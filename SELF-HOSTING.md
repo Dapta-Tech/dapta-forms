@@ -605,6 +605,13 @@ in the public form and in the builder's canvas.
   `TRUST_PROXY_HOPS` to match the number of proxies in front of the API.
 - **Web calls the wrong API after moving it** — `NEXT_PUBLIC_API_URL` is inlined at
   build time; rebuild the web image with the new `--build-arg NEXT_PUBLIC_API_URL`.
+- **Buttons, menus and the theme toggle do nothing, but links work** (several web
+  replicas): the replicas run different builds of the web image. Every build names
+  its JS chunks differently and each replica serves only its own, so a page from
+  one replica asks the load balancer for chunks that the other answers with 404,
+  and the page never hydrates. Run one image digest on every web replica. Never
+  push a second build under a tag that is already deployed, and deploy by digest
+  where you can.
 - **Webhook deliveries fail with a redirect / SSRF error** — the receiver returned a
   3xx or resolves to a private/loopback address; both are refused by design.
 
