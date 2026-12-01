@@ -661,6 +661,52 @@ export interface FormsMessages {
         placeholder: string;
         connected: string;
       };
+      /**
+       * The chat with Dapti that leads the home when the deployment turns it on
+       * (`DAPTI_CHAT_ENABLED`). Dapti's own answers are not in the catalog.
+       */
+      dapti: {
+        /** Accessible name of the chat region. */
+        label: string;
+        title: string;
+        subtitle: string;
+        /** Messages the empty chat offers; tapping one sends it. */
+        suggestions: string[];
+        placeholder: string;
+        send: string;
+        stop: string;
+        you: string;
+        thinking: string;
+        toolRunning: string; // {tool}
+        toolDone: string; // {tool}
+        toolFailed: string; // {tool}
+        unavailable: string;
+        builderLink: string;
+        error: string;
+        interrupted: string;
+        retry: string;
+        /** The free messages of the day are used up (the full screen comes with the counter). */
+        limit: string;
+        otherPlaceholder: string;
+        confirmDefault: string;
+        cancelDefault: string;
+        open: string;
+        phoneLabel: string;
+        phoneCountry: string;
+        phoneNumber: string;
+        phoneInvalid: string;
+        panelLoading: string;
+        upgradeTitle: string;
+        upgradeBody: string;
+        upgradeMax: string;
+        upgradeLite: string;
+        /** Sent back to Dapti when the card has no message of its own. */
+        upgradeLiteMessage: string;
+        handoffTitle: string;
+        handoffTitleNamed: string; // {name}
+        handoffBody: string;
+        handoffOpen: string;
+      };
     };
     /**
      * In-app announcements (`ANNOUNCEMENTS` in `announcements.ts`): the card at
@@ -3798,6 +3844,49 @@ export const en: FormsMessages = {
         placeholder: 'Ask {app}…',
         connected: 'dForms connected',
       },
+      dapti: {
+        label: 'Chat with Dapti',
+        title: 'What are we building today?',
+        subtitle: 'Dapti creates, edits, publishes and analyzes your forms for you. Just ask.',
+        suggestions: [
+          'Create a lead form for my business',
+          'Build a customer satisfaction survey',
+          'Make me a quiz that scores leads',
+          'How did my forms do this week?',
+        ],
+        placeholder: 'Message Dapti',
+        send: 'Send',
+        stop: 'Stop',
+        you: 'You',
+        thinking: 'Thinking',
+        toolRunning: 'Using {tool}',
+        toolDone: 'Done: {tool}',
+        toolFailed: 'Failed: {tool}',
+        unavailable: 'Dapti is not available right now. Keep going in the builder.',
+        builderLink: 'Open the builder',
+        error: 'Dapti ran into a problem with this answer.',
+        interrupted: 'The answer was cut off.',
+        retry: 'Try again',
+        limit: 'You used your free messages for today.',
+        otherPlaceholder: 'Type another answer',
+        confirmDefault: 'Confirm',
+        cancelDefault: 'Edit',
+        open: 'Open',
+        phoneLabel: 'Your phone number',
+        phoneCountry: 'Country',
+        phoneNumber: 'Number',
+        phoneInvalid: 'Check the number',
+        panelLoading: 'Working on it',
+        upgradeTitle: 'This task needs more firepower',
+        upgradeBody: 'Dapti Max does it better and faster, but you can try Lite.',
+        upgradeMax: 'Use Max in Dapta',
+        upgradeLite: 'Try Lite anyway',
+        upgradeLiteMessage: 'Go ahead in Lite mode.',
+        handoffTitle: 'This part happens in Dapta',
+        handoffTitleNamed: '{name} lives in Dapta',
+        handoffBody: 'Open the Dapta app to finish this step.',
+        handoffOpen: 'Open Dapta',
+      },
     },
     announcements: {
       close: 'Close announcement',
@@ -6924,6 +7013,49 @@ export const es: FormsMessages = {
         done: 'Listo. Ya está publicado en dForms.',
         placeholder: 'Pregúntale a {app}…',
         connected: 'dForms conectado',
+      },
+      dapti: {
+        label: 'Chat con Dapti',
+        title: '¿Qué armamos hoy?',
+        subtitle: 'Dapti crea, edita, publica y analiza tus formularios por ti. Solo pídeselo.',
+        suggestions: [
+          'Crea un form de leads para mi negocio',
+          'Arma una encuesta de satisfacción',
+          'Hazme un quiz que califique leads',
+          '¿Cómo me fue con mis forms esta semana?',
+        ],
+        placeholder: 'Escríbele a Dapti',
+        send: 'Enviar',
+        stop: 'Detener',
+        you: 'Tú',
+        thinking: 'Pensando',
+        toolRunning: 'Usando {tool}',
+        toolDone: 'Listo: {tool}',
+        toolFailed: 'Falló: {tool}',
+        unavailable: 'Dapti no está disponible, sigue en el builder.',
+        builderLink: 'Ir al builder',
+        error: 'Dapti tuvo un problema con esta respuesta.',
+        interrupted: 'La respuesta se cortó.',
+        retry: 'Reintentar',
+        limit: 'Usaste tus mensajes gratis de hoy.',
+        otherPlaceholder: 'Escribe otra respuesta',
+        confirmDefault: 'Confirmar',
+        cancelDefault: 'Editar',
+        open: 'Abrir',
+        phoneLabel: 'Tu número de teléfono',
+        phoneCountry: 'País',
+        phoneNumber: 'Número',
+        phoneInvalid: 'Revisa el número',
+        panelLoading: 'Trabajando en ello',
+        upgradeTitle: 'Esta tarea necesita más potencia',
+        upgradeBody: 'Dapti Max lo hace mejor y más rápido, pero puedes probar con Lite.',
+        upgradeMax: 'Usar Max en Dapta',
+        upgradeLite: 'Probar con Lite',
+        upgradeLiteMessage: 'Sigue en modo Lite.',
+        handoffTitle: 'Esta parte se hace en Dapta',
+        handoffTitleNamed: '{name} vive en Dapta',
+        handoffBody: 'Abre la app de Dapta para terminar este paso.',
+        handoffOpen: 'Abrir Dapta',
       },
     },
     announcements: {

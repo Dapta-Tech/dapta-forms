@@ -11,6 +11,9 @@ import { AgentBanner } from './_components/agent-banner';
 import { AgentCard } from './_components/agent-card';
 import { HomeTopRow } from './_components/home-banner';
 import { IntegrationsBanner } from './_components/integrations-banner';
+import { DaptiChat } from './_components/dapti/dapti-chat';
+import { daptiChatEnabled } from '@/lib/dapti/config';
+import { daptaAiUrl } from '@/lib/dapta-ai-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -77,20 +80,33 @@ export default async function AdminHome() {
     .slice(0, RECENT_LIMIT);
   const picker = messages.picker;
   const zone = me.timezone ?? 'UTC';
+  // The deployment's chat with Dapti leads the home in place of the agents
+  // banner and card; off (every fork), the home is exactly what it was.
+  const daptiOn = daptiChatEnabled();
+  const announcementBanner =
+    announcement?.banner && bannerCopy ? (
+      <IntegrationsBanner
+        id={announcement.id}
+        copy={bannerCopy}
+        cta={announcement.cta}
+        logos={announcement.banner.logos}
+      />
+    ) : null;
 
   return (
     <div className="mx-auto max-w-[1520px] px-4 py-8 sm:px-8 sm:py-10">
-      <HomeTopRow split={Boolean(bannerCopy)}>
-        <AgentBanner m={h.agentBanner} layout={bannerCopy ? 'split' : 'wide'} />
-        {announcement?.banner && bannerCopy ? (
-          <IntegrationsBanner
-            id={announcement.id}
-            copy={bannerCopy}
-            cta={announcement.cta}
-            logos={announcement.banner.logos}
-          />
-        ) : null}
-      </HomeTopRow>
+      {daptiOn ? (
+        <>
+          {announcementBanner ? <div className="mb-8">{announcementBanner}</div> : null}
+          {/* Keyed by workspace: switching workspace starts a new conversation. */}
+          <DaptiChat key={me.accountId} m={h.dapti} builderHref="/admin/forms" daptaUrl={daptaAiUrl()} />
+        </>
+      ) : (
+        <HomeTopRow split={Boolean(bannerCopy)}>
+          <AgentBanner m={h.agentBanner} layout={bannerCopy ? 'split' : 'wide'} />
+          {announcementBanner}
+        </HomeTopRow>
+      )}
       <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         {/* Two lines at ONE size: the greeting in ink, what the page is in grey.
             The grey line is the subtitle, promoted, so the page opens with a
@@ -128,7 +144,7 @@ export default async function AdminHome() {
         />
       </div>
 
-      <AgentCard m={h.agentCard} />
+      {daptiOn ? null : <AgentCard m={h.agentCard} />}
 
       <section aria-labelledby="home-recent" className="min-w-0">
         <div className="flex items-center justify-between gap-3 border-b border-border pb-3">

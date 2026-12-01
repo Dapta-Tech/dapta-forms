@@ -1,0 +1,68 @@
+/**
+ * Recorded shapes of Dapti's chat stream, for the unit tests and the e2e mock
+ * (`qa/dapti-mock.mjs` builds the same frames). The `usage` and
+ * `credits_optin_required` payloads are the ones of the Dapti-in-dForms
+ * contract; the rest follow what Dapti's backend sends on every turn.
+ */
+
+export interface SseFrame {
+  event?: string;
+  data: unknown;
+}
+
+export function sseText(frames: SseFrame[]): string {
+  return frames.map((f) => `${f.event ? `event: ${f.event}\n` : ''}data: ${JSON.stringify(f.data)}\n\n`).join('');
+}
+
+export const USAGE_FREE: SseFrame = {
+  event: 'usage',
+  data: { mode: 'free', free_used: 12, free_limit: 25, balance: null },
+};
+
+export const USAGE_CREDITS: SseFrame = {
+  event: 'usage',
+  data: { mode: 'credits', free_used: 25, free_limit: 25, balance: 6840 },
+};
+
+export const CREDITS_OPTIN: SseFrame = {
+  event: 'credits_optin_required',
+  data: { free_limit: 25, balance: 6840 },
+};
+
+export const CREDITS_OPTIN_NO_BALANCE: SseFrame = {
+  event: 'credits_optin_required',
+  data: { free_limit: 25, balance: 0 },
+};
+
+export const CREATE_FORM_ANSWER = [
+  'Listo, creé el form **Leads Q1** como borrador.',
+  '',
+  '```dcb-card',
+  'title: Leads Q1',
+  'subtitle: Borrador',
+  'description: 4 preguntas de contacto y presupuesto',
+  'link: /admin/forms/frm_01example/edit',
+  'link_label: Abrir en el builder',
+  '```',
+  '',
+  '```dcb-select',
+  'question: ¿Qué hacemos ahora?',
+  'options:',
+  '  - label: Publicarlo',
+  '  - label: Agregar una pregunta',
+  '```',
+].join('\n');
+
+/** A whole turn: usage first, a tool call, the answer in tokens, then the final answer. */
+export function createFormTurn(conversationId = 'conv-1'): SseFrame[] {
+  const tokens = CREATE_FORM_ANSWER.match(/[\s\S]{1,24}/g) ?? [];
+  return [
+    USAGE_FREE,
+    { data: { type: 'tool_started', conversation_id: conversationId, data: { tool: 'dforms_create_form' } } },
+    { data: { type: 'tool_result', data: { tool: 'dforms_create_form', success: true } } },
+    ...tokens.map((token) => ({ data: { type: 'llm_token', data: { token } } })),
+    { data: { type: 'some_future_event', data: { anything: true } } },
+    { data: { type: 'final_response', conversation_id: conversationId, content: CREATE_FORM_ANSWER } },
+    { data: { type: 'done' } },
+  ];
+}

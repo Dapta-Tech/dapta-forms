@@ -1,0 +1,105 @@
+import type { NextRequest } from 'next/server';
+import { getSession, hostFetch } from '@/lib/auth-session';
+import type { FormDetail, Me } from '@/lib/admin-api';
+import { daptiChatConfig } from '@/lib/dapti/config';
+import { daptiContextFor, type DaptiPage } from '@/lib/dapti/context';
+import { buildDaptiStreamRequest, parseDaptiChatInput } from '@/lib/dapti/upstream';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * One chat message to Dapti, streamed back as Dapti's own server-sent events.
+ *
+ * The browser only ever talks to this same-origin route. It sends the message
+ * and the form it has open; everything else is decided here, on the server:
+ * who the person is (their IAM token, from the httpOnly session cookie), which
+ * workspace (the identity service's id, from `/v1/me`), the dForms surface key
+ * and the `context_injection`. None of it is ever written into the response, so
+ * the token and the key cannot reach the browser.
+ *
+ * Off (404) unless the deployment turned the chat on (`lib/dapti/config.ts`).
+ * Every failure to reach Dapti answers a JSON error, which the chat shows as
+ * "Dapti is not available, keep going in the builder".
+ */
+
+/** How long Dapti may take to start answering before the turn counts as failed. */
+const CONNECT_TIMEOUT_MS = 30_000;
+
+function fail(status: number, error: string): Response {
+  return Response.json({ error }, { status, headers: { 'cache-control': 'no-store' } });
+}
+
+/** The status a person reads for the form: anything waiting to be published, or never live, is a draft. */
+function formStatus(form: FormDetail): 'draft' | 'published' {
+  const liveSteps = Array.isArray(form.config?.steps) ? form.config.steps.length : 0;
+  return form.draftConfig || liveSteps === 0 ? 'draft' : 'published';
+}
+
+async function pageFor(formId: string | null): Promise<DaptiPage> {
+  if (!formId) return { kind: 'home' };
+  const res = await hostFetch(`/v1/forms/${encodeURIComponent(formId)}`).catch(() => null);
+  if (!res?.ok) return { kind: 'home' };
+  const form = (await res.json().catch(() => null)) as FormDetail | null;
+  if (!form?.id) return { kind: 'home' };
+  return { kind: 'form', id: form.id, name: form.name, status: formStatus(form) };
+}
+
+export async function POST(req: NextRequest): Promise<Response> {
+  const config = daptiChatConfig();
+  if (!config) return fail(404, 'NOT_FOUND');
+  // A JSON body only: a cross-site form post cannot send this type without a
+  // preflight this route never answers.
+  if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) {
+    return fail(415, 'UNSUPPORTED_MEDIA_TYPE');
+  }
+  const input = parseDaptiChatInput(await req.json().catch(() => null));
+  if (!input) return fail(400, 'BAD_REQUEST');
+
+  // Who and where, from the API with the person's own session (an expired one
+  // is refreshed once, as every server action does).
+  const meRes = await hostFetch('/v1/me');
+  if (!meRes.ok) return fail(502, 'DAPTI_UNAVAILABLE');
+  const me = (await meRes.json().catch(() => null)) as Me | null;
+  const workspaceId = me?.daptaWorkspaceId;
+  if (!workspaceId) return fail(503, 'DAPTI_UNAVAILABLE');
+
+  const page = await pageFor(input.formId);
+  const session = await getSession();
+  const request = buildDaptiStreamRequest({
+    config,
+    accessToken: session?.provider === 'workos' ? session.accessToken : null,
+    workspaceId,
+    input,
+    context: daptiContextFor(page),
+  });
+
+  // The browser leaving cancels the turn upstream; a Dapti that never starts
+  // answering is given up on. The timer stops once the answer starts: the
+  // answer itself may stream for minutes.
+  const upstreamAbort = new AbortController();
+  const onClientGone = () => upstreamAbort.abort();
+  req.signal.addEventListener('abort', onClientGone, { once: true });
+  const timer = setTimeout(() => upstreamAbort.abort(), CONNECT_TIMEOUT_MS);
+  let upstream: Response;
+  try {
+    upstream = await fetch(request.url, { ...request.init, cache: 'no-store', signal: upstreamAbort.signal });
+  } catch {
+    return fail(502, 'DAPTI_UNAVAILABLE');
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!upstream.ok || !upstream.body) {
+    await upstream.body?.cancel().catch(() => undefined);
+    return fail(upstream.status === 401 ? 401 : 502, 'DAPTI_UNAVAILABLE');
+  }
+
+  // Dapti's events, byte for byte, and none of its headers.
+  return new Response(upstream.body, {
+    status: 200,
+    headers: {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store, no-transform',
+      'x-accel-buffering': 'no',
+    },
+  });
+}
