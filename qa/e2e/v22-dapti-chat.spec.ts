@@ -1,0 +1,141 @@
+import { test, expect, type Page, type Request, type Response } from '@playwright/test';
+
+/**
+ * The chat with Dapti on the home, end to end, against the stand-in for Dapti
+ * in qa/dapti-mock.mjs (booted with the chat on by qa/dev-dapti.sh). Runs on a
+ * desktop and on a 375 px phone (qa/playwright.dapti.config.ts).
+ *
+ *  - asking for a form shows Dapti's answer and its blocks in dForms' look;
+ *  - the server, not the browser, sends the surface key and the [dForms]
+ *    context, and neither the key nor any Bearer token shows in any request or
+ *    response the browser sees;
+ *  - a block of an invented type reads as text;
+ *  - with Dapti down (503) the chat sends the person to the builder.
+ */
+
+const MOCK = process.env.QA_DAPTI_MOCK_URL ?? 'http://localhost:4499';
+const SURFACE_KEY = 'e2e-surface-key-never-in-the-browser';
+const SIGNAL_GREEN = 'rgb(61, 220, 132)';
+
+interface Seen {
+  where: string;
+  text: string;
+}
+
+/** Everything the browser sends and receives, as text, to search for secrets. */
+function recordNetwork(page: Page): Seen[] {
+  const seen: Seen[] = [];
+  page.on('request', (req: Request) => {
+    seen.push({ where: `request ${req.url()}`, text: `${JSON.stringify(req.headers())}\n${req.postData() ?? ''}` });
+  });
+  page.on('response', async (res: Response) => {
+    const headers = JSON.stringify(await res.allHeaders().catch(() => ({})));
+    const body = await res.text().catch(() => '');
+    seen.push({ where: `response ${res.url()}`, text: `${headers}\n${body}` });
+  });
+  return seen;
+}
+
+async function setMode(mode: 'ok' | 'down' | 'hologram') {
+  await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode }) });
+}
+
+async function openHome(page: Page) {
+  await page.goto('/admin');
+  // An in-app announcement may open over the dashboard; it is not what this tests.
+  const dialog = page.getByRole('dialog');
+  if (await dialog.isVisible().catch(() => false)) await page.keyboard.press('Escape');
+  await expect(page.getByTestId('dapti-chat')).toBeVisible();
+}
+
+test.beforeEach(async () => {
+  await fetch(`${MOCK}/__reset`, { method: 'POST' });
+});
+
+test('asking for a form shows Dapti\'s answer and blocks in dForms style', async ({ page }) => {
+  const seen = recordNetwork(page);
+  await openHome(page);
+
+  const chips = page.getByTestId('dapti-suggestions').getByRole('button');
+  await expect(chips).toHaveCount(4);
+  await chips.first().click();
+
+  // The first answer (locators are lazy: `last()` would follow the next one).
+  const answer = page.getByTestId('dapti-assistant-message').first();
+  await expect(answer).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+  await expect(answer.getByTestId('dapti-tool')).toHaveText(/create form/);
+  await expect(answer.getByTestId('dapti-markdown').first()).toContainText('Listo, creé el form Leads Q1 como borrador.');
+  await expect(answer.locator('[data-dcb-type="dcb-card"]')).toContainText('Leads Q1');
+  await expect(answer.locator('[data-dcb-type="dcb-card"] a')).toHaveAttribute('href', '/admin/forms');
+  const select = answer.locator('[data-dcb-type="dcb-select"]');
+  await expect(select.getByRole('button', { name: 'Publicarlo' })).toBeVisible();
+
+  // dForms' look: Hanken Grotesk, white card, the signal green on the send button.
+  const font = await answer.evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(font.toLowerCase()).toContain('hanken grotesk');
+  await page.getByTestId('dapti-input').fill('hola');
+  const sendBg = await page.getByTestId('dapti-send').evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(sendBg).toBe(SIGNAL_GREEN);
+  await page.getByTestId('dapti-input').fill('');
+
+  // Choosing an option sends it in the same conversation.
+  await select.getByRole('button', { name: 'Publicarlo' }).click();
+  await expect(page.getByTestId('dapti-assistant-message')).toHaveCount(2);
+  await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+  await expect(select.getByRole('button', { name: 'Publicarlo' })).toHaveAttribute('aria-pressed', 'true');
+
+  // What Dapti received: the server's headers and context, the conversation kept.
+  const received = (await (await fetch(`${MOCK}/__requests`)).json()) as {
+    workspace: string;
+    headers: Record<string, string>;
+    body: { question: string; agent: string; conversation_id: string | null; context_injection: string };
+  }[];
+  expect(received).toHaveLength(2);
+  expect(received[0]!.workspace).toBe('3b2c0000-0000-4000-8000-0000000e2e01');
+  expect(received[0]!.headers['x-dforms-surface-key']).toBe(SURFACE_KEY);
+  expect(received[0]!.headers['x-client-platform']).toBe('dforms');
+  expect(received[0]!.body.agent).toBe('dapti');
+  expect(received[0]!.body.context_injection.split('\n')[0]).toBe('[dForms]');
+  expect(received[0]!.body.conversation_id).toBeNull();
+  expect(received[1]!.body).toMatchObject({ question: 'Publicarlo', conversation_id: 'conv-e2e-1' });
+
+  // Nothing secret ever reaches the browser.
+  await page.waitForTimeout(300);
+  // A token is a JWT after "Bearer" (the API guide's text says "Bearer $DFORMS_API_KEY",
+  // which is copy, not a credential), or an Authorization header on any request.
+  const leaks = seen.filter(
+    (s) =>
+      s.text.includes(SURFACE_KEY) ||
+      /bearer\s+ey[A-Za-z0-9_-]+\./i.test(s.text) ||
+      (s.where.startsWith('request ') && /"authorization"/i.test(s.text)),
+  );
+  expect(leaks.map((l) => l.where)).toEqual([]);
+  expect(seen.some((s) => s.where.includes('/api/dapti/stream'))).toBe(true);
+  expect(seen.some((s) => s.where.startsWith('request http://localhost:4499'))).toBe(false);
+
+  // No sideways scroll on any width.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('a block of an invented type reads as text', async ({ page }) => {
+  await setMode('hologram');
+  await openHome(page);
+  await page.getByTestId('dapti-input').fill('muéstrame algo');
+  await page.getByTestId('dapti-send').click();
+  const raw = page.getByTestId('dapti-raw-block');
+  await expect(raw).toBeVisible({ timeout: 15_000 });
+  await expect(raw).toHaveAttribute('data-dcb-type', 'dcb-hologram');
+  await expect(raw).toContainText('title: Un bloque que dForms no conoce');
+  await expect(page.getByTestId('dapti-block')).toHaveCount(0);
+});
+
+test('with Dapti down the chat sends the person to the builder', async ({ page }) => {
+  await setMode('down');
+  await openHome(page);
+  await page.getByTestId('dapti-suggestions').getByRole('button').first().click();
+  const box = page.getByTestId('dapti-unavailable');
+  await expect(box).toBeVisible({ timeout: 15_000 });
+  await expect(box).toContainText('Dapti is not available right now. Keep going in the builder.');
+  await expect(box.getByRole('link', { name: 'Open the builder' })).toHaveAttribute('href', '/admin/forms');
+});
