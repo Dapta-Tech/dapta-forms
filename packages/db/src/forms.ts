@@ -478,8 +478,12 @@ export async function getFormById(db: Db, accountId: string, id: string): Promis
   return r ? mapForm(r) : null;
 }
 
-/** How a form was born (`form.created_via`, 0024). NULL on forms from before the column. */
-export type FormCreatedVia = 'web' | 'api' | 'mcp';
+/**
+ * How a form was born (`form.created_via`, 0024): `web`, `api`, `mcp`, or
+ * `chat` (an assistant inside the app, through the internal tool routes).
+ * NULL on forms from before the column.
+ */
+export type FormCreatedVia = 'web' | 'api' | 'mcp' | 'chat';
 
 export async function createForm(
   db: Db,

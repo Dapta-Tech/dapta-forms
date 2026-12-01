@@ -34,10 +34,12 @@ describe("form.created_via", () => {
   it("stores what createForm is given, and NULL when it is given nothing", async () => {
     const api = await createForm(db, accountId, { name: "By key", createdVia: "api" });
     const web = await createForm(db, accountId, { name: "By hand", createdVia: "web" });
+    const chat = await createForm(db, accountId, { name: "By assistant", createdVia: "chat" });
     const seeded = await createForm(db, accountId, { name: "Seeded" });
-    if (!api.ok || !web.ok || !seeded.ok) throw new Error("setup");
+    if (!api.ok || !web.ok || !chat.ok || !seeded.ok) throw new Error("setup");
     expect(await via(api.value.id)).toBe("api");
     expect(await via(web.value.id)).toBe("web");
+    expect(await via(chat.value.id)).toBe("chat");
     expect(await via(seeded.value.id)).toBeNull();
   });
 

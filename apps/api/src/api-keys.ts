@@ -47,11 +47,12 @@ export function apiKeyFromRequest(req: ReqLike): string | null {
 /**
  * How a principal creates things, for `form.created_via` and the `via`
  * property of the product events: `api` with an API key over REST, `mcp`
- * through the MCP endpoint (an API key or an MCP connection), `web` with a
- * session (the dashboard and the onboarding).
+ * through the MCP endpoint (an API key or an MCP connection), `chat` through
+ * the internal tool routes of the in-app assistant, `web` with a session (the
+ * dashboard and the onboarding).
  */
-export function createdVia(p: Pick<HostPrincipal, 'via' | 'channel'>): 'api' | 'mcp' | 'web' {
+export function createdVia(p: Pick<HostPrincipal, 'via' | 'channel'>): 'api' | 'mcp' | 'chat' | 'web' {
   if (!isAgentPrincipal(p)) return 'web';
-  if (!isApiKeyPrincipal(p)) return 'mcp';
+  if (!isApiKeyPrincipal(p)) return p.channel === 'dapti' ? 'chat' : 'mcp';
   return p.channel === 'mcp' ? 'mcp' : 'api';
 }

@@ -337,6 +337,7 @@ function memberCaller(
   label: string,
   m: { accountId: string; accountName: string; memberId: string; role: string },
   access: 'member' | 'staff' = 'member',
+  channel?: 'dapti',
 ): McpCaller {
   return {
     accountId: m.accountId,
@@ -348,8 +349,27 @@ function memberCaller(
     label,
     personId: person.id,
     ...(access === 'staff' ? { access } : {}),
-    context: { req: inProcessRequest({ accountId: m.accountId, memberId: m.memberId }) } satisfies ApiCallerContext,
+    context: {
+      req: inProcessRequest({ accountId: m.accountId, memberId: m.memberId, ...(channel ? { channel } : {}) }),
+    } satisfies ApiCallerContext,
   };
+}
+
+/**
+ * The connection the internal tool routes act as (`dapti-tools.controller.ts`):
+ * one person with exactly one workspace, the one the caller verified, as the
+ * person's active member there (the route found it). Built here, like every
+ * in-process principal, so the boot check on `McpHandlers` covers what it can
+ * reach. Its calls are marked `channel: 'dapti'` (a form it creates records
+ * `created_via = 'chat'`), and it takes the same write bucket as an MCP
+ * connection of the same member.
+ */
+export function internalRouteConnection(
+  person: { id: string; email: string | null },
+  m: { accountId: string; accountName: string; memberId: string; role: string },
+): McpConnection {
+  const label = `dapti:${person.id}`;
+  return { personId: person.id, email: person.email, label, workspaces: [memberCaller(person, label, m, 'member', 'dapti')] };
 }
 
 const staffLogger = new Logger('McpStaffAccess');

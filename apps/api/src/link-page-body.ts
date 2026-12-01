@@ -58,8 +58,17 @@ export function isLinkPageWrite(req: Head): boolean {
   return req.method === 'POST' && path === LINK_PAGES_BODY_PATH;
 }
 
+/** `POST /internal/dapti/tools/:name`: one MCP tool call from the internal tool routes. */
+const DAPTI_TOOL_CALL = /^\/internal\/dapti\/tools\/[^/]+$/;
+
+/**
+ * A tool call that may carry a whole link page: the MCP endpoint, and the
+ * internal tool routes that run the same tools (`dapti-tools.controller.ts`).
+ */
 export function isMcpPost(req: Head): boolean {
-  return req.method === 'POST' && pathOf(req) === MCP_BODY_PATH && isJson(req);
+  if (req.method !== 'POST' || !isJson(req)) return false;
+  const path = pathOf(req) ?? '';
+  return path === MCP_BODY_PATH || DAPTI_TOOL_CALL.test(path);
 }
 
 /** The ceiling this reader applies to a request, or null when it leaves the request to the global parser. */

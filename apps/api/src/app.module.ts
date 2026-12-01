@@ -14,6 +14,7 @@ import {
   API_KEY_RATE_LIMITER,
   AUTH_PROVIDER,
   CAPTCHA,
+  DAPTI_TOOL_GATEWAY,
   DB,
   EMAIL,
   ENTITLEMENTS,
@@ -53,6 +54,8 @@ import { createObjectStorage } from './storage';
 import { createCaptchaVerifier } from './captcha';
 import { UploadService } from './upload.service';
 import { resolveEntitlementsProvider } from './entitlements.provider';
+import { resolveDaptiToolGateway } from './dapti-tools';
+import { DaptiToolsController } from './dapti-tools.controller';
 import { createAuthProvider, type NewPersonObserver, type SignupObserver } from './auth.provider';
 import { WorkspaceProjection } from './workspace-projection';
 import { IamWorkspacesClient } from './iam-workspaces';
@@ -143,6 +146,10 @@ function newPersonObserver(referrals: ReferralService): NewPersonObserver | unde
     // GET /.well-known/oauth-protected-resource/mcp: where an MCP client finds
     // the login (RFC 9728). 404 unless MCP_OAUTH_PROVIDER is set.
     McpOAuthMetadataController,
+    // GET /internal/dapti/tools + POST /internal/dapti/tools/:name: the MCP
+    // tools for an in-app assistant, server to server. 404 unless
+    // DAPTI_SERVICE_KEY is set (see dapti-tools.ts).
+    DaptiToolsController,
     // GET /.well-known/openai-apps-challenge: OpenAI's domain-verification
     // token for the ChatGPT app. 404 unless OPENAI_APPS_CHALLENGE_TOKEN is set.
     OpenAiAppsChallengeController,
@@ -198,6 +205,8 @@ function newPersonObserver(referrals: ReferralService): NewPersonObserver | unde
     // customer's Dapta AI subscription via the upstream service. OSS default:
     // disabled provider + PREMIUM_FEATURES=open (everything unlocked).
     { provide: ENTITLEMENTS, useFactory: (env: ServerEnv) => resolveEntitlementsProvider(env), inject: [ENV] },
+    // The internal tool routes: off (404) on every fork, on with DAPTI_SERVICE_KEY.
+    { provide: DAPTI_TOOL_GATEWAY, useFactory: (env: ServerEnv) => resolveDaptiToolGateway(env), inject: [ENV] },
     { provide: PREMIUM_MODE, useFactory: (env: ServerEnv) => vanityPremiumMode(env), inject: [ENV] },
     // Hiding the "Made with dForms" attribution: the same variable, but unset
     // means locked whenever the identity service (the paid verdict's only
