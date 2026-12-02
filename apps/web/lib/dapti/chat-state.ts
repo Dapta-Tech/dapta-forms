@@ -16,9 +16,10 @@ export interface DaptiTool {
 /**
  * Where an assistant message stands. `limit`: the turn ran nothing because of
  * the allowance, either the free messages of the day are used up or the Dapta
- * credits could not be used (`limitReason`; the counter and the consent screen
- * are drawn elsewhere); `interrupted`: the stream ended before Dapti said it
- * was done; `unavailable`: Dapti could not be reached at all.
+ * credits could not be used (`limitReason`; the counter and the limit screen
+ * are drawn elsewhere, `dapti-usage.tsx`); `interrupted`: the stream ended
+ * before Dapti said it was done; `unavailable`: Dapti could not be reached at
+ * all.
  */
 export type DaptiMessageStatus = 'streaming' | 'done' | 'error' | 'interrupted' | 'limit' | 'unavailable';
 

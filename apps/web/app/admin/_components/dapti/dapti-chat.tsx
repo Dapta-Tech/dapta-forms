@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { t } from '@quill/shared';
 import {
   answerAfter,
@@ -13,15 +13,42 @@ import {
 } from '@/lib/dapti/chat-state';
 import { splitDaptiSegments } from '@/lib/dapti/dcb';
 import { readSseStream, type DaptiStreamEvent } from '@/lib/dapti/sse';
+import {
+  canAskWhatIsDapta,
+  isPendingAllowance,
+  readGate,
+  usageFromView,
+  withBalance,
+  type DaptiAllowance,
+  type DaptiGate,
+  type DaptiUsageSetup,
+} from '@/lib/dapti/usage';
 import { cn } from '@/lib/cn';
 import { DaptiBlockView, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
 import { DaptiMarkdown } from './dapti-markdown';
+import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter } from './dapti-usage';
 
 /** The same-origin route that talks to Dapti for the browser. */
 export const DAPTI_STREAM_PATH = '/api/dapti/stream';
 
 interface SendOptions {
   liteUpgradeAck?: boolean;
+}
+
+/** Where the limit screen sends people when the home handed no links. */
+const CONNECT_GUIDE = '/admin/developers/connect';
+
+/** A JSON POST to one of the chat's own allowance routes; null when it did not answer. */
+async function postJson(path: string): Promise<Response | null> {
+  return fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+}
+
+/** The Dapta balance from the chat's usage route, or null. */
+async function readBalance(): Promise<{ usage: ReturnType<typeof usageFromView> } | null> {
+  const res = await fetch('/api/dapti/usage?balance=1', { headers: { accept: 'application/json' } }).catch(() => null);
+  if (!res?.ok) return null;
+  const body = (await res.json().catch(() => null)) as { usage?: unknown } | null;
+  return { usage: usageFromView(body?.usage) };
 }
 
 let counter = 0;
@@ -33,6 +60,19 @@ function browserTimezone(): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * What the chat leaves behind for the next one in the same page load: "New
+ * chat" and a resumed conversation mount a fresh chat, and the counter and the
+ * once-per-person memory note must not go back to their first-paint values.
+ * The home owns it and the chat writes it.
+ */
+export interface DaptiChatCarry {
+  /** The newest counter any chat drew, ahead of the first-paint allowance. */
+  usage: DaptiUsage | null;
+  /** The memory note was already on screen (and stored as seen). */
+  memoryNoticeShown: boolean;
 }
 
 /**
@@ -55,6 +95,8 @@ export function DaptiChat({
   onQuestion,
   onStreamEvent,
   fill = false,
+  allowance = null,
+  carry,
 }: {
   m: DaptiMessages;
   /** Where "keep going in the builder" leads. */
@@ -72,11 +114,30 @@ export function DaptiChat({
   onStreamEvent?: (event: DaptiStreamEvent) => void;
   /** Fill the parent's height, the composer pinned to the bottom (the home's chat beside its preview). */
   fill?: boolean;
+  /**
+   * The counter, the links and the memory note (`lib/dapti/usage-server.ts`),
+   * or their promise: the chat draws without them and adds them once they come.
+   */
+  allowance?: DaptiAllowance;
+  /** The counter and the memory note across remounts (`DaptiChatCarry`). */
+  carry?: DaptiChatCarry;
 }) {
   const [messages, setMessages] = useState<DaptiChatMessage[]>(() => initialMessages ?? []);
   const [streaming, setStreaming] = useState(false);
   const [draft, setDraft] = useState('');
-  const [usage, setUsage] = useState<DaptiUsage | null>(null);
+  const [setup, setSetup] = useState<DaptiUsageSetup | null>(() => (isPendingAllowance(allowance) ? null : (allowance ?? null)));
+  const [usage, setUsage] = useState<DaptiUsage | null>(
+    () => carry?.usage ?? (isPendingAllowance(allowance) ? null : (allowance?.usage ?? null)),
+  );
+  const [gate, setGate] = useState<DaptiGate | null>(null);
+  const [askedWhatIsDapta, setAskedWhatIsDapta] = useState(false);
+  const [whatIsDaptaNote, setWhatIsDaptaNote] = useState<'used' | 'failed' | null>(null);
+  const [consentFailed, setConsentFailed] = useState(false);
+  const [gateBusy, setGateBusy] = useState(false);
+  const whatIsDaptaTurn = useRef<0 | 1 | 2>(0);
+  const memoryReported = useRef(false);
+  /** An earlier chat of this page already showed the memory note: this one does not. */
+  const memoryShownBefore = useRef(carry?.memoryNoticeShown === true);
   const [origin, setOrigin] = useState<string | undefined>(undefined);
   const conversationId = useRef<string | null>(initialConversationId);
   const liteAck = useRef(false);
@@ -85,7 +146,32 @@ export function DaptiChat({
   const input = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => setOrigin(window.location.origin), []);
+
+  // The home does not wait for Dapti: the allowance may still be on its way.
+  // When it lands, the counter takes its figure unless a turn already sent a
+  // newer one; a promise that fails just leaves the chat without a counter.
+  useEffect(() => {
+    if (!isPendingAllowance(allowance)) {
+      setSetup(allowance ?? null);
+      return;
+    }
+    let live = true;
+    Promise.resolve(allowance).then(
+      (loaded) => {
+        if (!live) return;
+        setSetup(loaded ?? null);
+        if (loaded?.usage) setUsage((current) => current ?? loaded.usage);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [allowance]);
   useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    if (carry && usage) carry.usage = usage;
+  }, [carry, usage]);
 
   // Follow the answer as it streams in.
   useEffect(() => {
@@ -103,6 +189,11 @@ export function DaptiChat({
       if (!question || abort.current) return;
       if (opts.liteUpgradeAck) liteAck.current = true;
       onQuestion?.(question);
+      setGate(null);
+      setWhatIsDaptaNote(null);
+      // The two "What is Dapta?" turns carry their own instruction (added by the server).
+      const whatIsDapta = whatIsDaptaTurn.current;
+      whatIsDaptaTurn.current = whatIsDapta === 1 ? 2 : 0;
       const assistantId = newId();
       setMessages((list) => [
         ...list,
@@ -124,6 +215,7 @@ export function DaptiChat({
             formId,
             timezone: browserTimezone(),
             liteUpgradeAck: liteAck.current,
+            ...(whatIsDapta ? { whatIsDapta } : {}),
           }),
           signal: controller.signal,
         });
@@ -143,6 +235,8 @@ export function DaptiChat({
           const meta = daptiEventMeta(event);
           if (meta.conversationId) conversationId.current = meta.conversationId;
           if (meta.usage) setUsage(meta.usage);
+          const limitGate = readGate(event);
+          if (limitGate) setGate(limitGate);
           finished = finished || meta.finished;
         }
         patch(assistantId, (msg) => settleMessage(msg, finished));
@@ -164,6 +258,33 @@ export function DaptiChat({
 
   const stop = () => abort.current?.abort();
 
+  // The screen that offers credits names the balance; when Dapti could not
+  // read it, the server reads it from Dapta billing. Same for the counter.
+  const needsGateBalance = gate?.kind === 'optin' && gate.balance === null;
+  const needsUsageBalance = usage?.mode === 'credits' && usage.balance === null;
+  useEffect(() => {
+    if (!needsGateBalance && !needsUsageBalance) return;
+    let live = true;
+    void readBalance().then((r) => {
+      const balance = r?.usage?.balance ?? null;
+      if (!live || balance === null) return;
+      if (needsGateBalance) setGate((g) => (g ? withBalance(g, balance) : g));
+      if (needsUsageBalance) setUsage((u) => (u && u.mode === 'credits' && u.balance === null ? { ...u, balance } : u));
+    });
+    return () => {
+      live = false;
+    };
+  }, [needsGateBalance, needsUsageBalance]);
+
+  // The memory note shows once per person: stored as seen as soon as it is on screen.
+  const showMemoryNotice = setup?.showMemoryNotice === true && !memoryShownBefore.current;
+  useEffect(() => {
+    if (!showMemoryNotice || memoryReported.current) return;
+    memoryReported.current = true;
+    if (carry) carry.memoryNoticeShown = true;
+    void postJson('/api/dapti/memory-notice');
+  }, [showMemoryNotice, carry]);
+
   /** Send again the question a failed answer belonged to. */
   const retry = (assistantIndex: number) => {
     const question = messages[assistantIndex - 1];
@@ -171,6 +292,65 @@ export function DaptiChat({
     setMessages((list) => list.slice(0, assistantIndex - 1));
     void send(question.text);
   };
+
+  /** Yes to Dapta credits (stored once per person), then the message that hit the limit runs again. */
+  const continueWithCredits = async () => {
+    setGateBusy(true);
+    setConsentFailed(false);
+    const res = await postJson('/api/dapti/credits-consent');
+    setGateBusy(false);
+    if (!res?.ok) {
+      setConsentFailed(true);
+      return;
+    }
+    setGate(null);
+    retry(messages.length - 1);
+  };
+
+  /**
+   * Two extra free turns for Dapti to explain Dapta, once a day. None given
+   * says why on the limit screen: already taken today (the button goes), or
+   * Dapti did not answer (the button stays, to try again).
+   */
+  const whatIsDapta = async () => {
+    setAskedWhatIsDapta(true);
+    setWhatIsDaptaNote(null);
+    setGateBusy(true);
+    const res = await postJson('/api/dapti/what-is-dapta');
+    const body = res?.ok ? ((await res.json().catch(() => null)) as { extraTurns?: unknown } | null) : null;
+    setGateBusy(false);
+    if (typeof body?.extraTurns !== 'number') {
+      setAskedWhatIsDapta(false);
+      setWhatIsDaptaNote('failed');
+      return;
+    }
+    if (body.extraTurns <= 0) {
+      setWhatIsDaptaNote('used');
+      return;
+    }
+    whatIsDaptaTurn.current = 1;
+    void send(m.usage.whatIsDaptaQuestion);
+  };
+
+  // While the free messages are used up and nothing is chosen, the composer waits.
+  const capped = gate?.kind === 'optin' || gate?.kind === 'no_credits';
+  const lastIndex = messages.length - 1;
+  const limitScreen =
+    gate && messages[lastIndex]?.status === 'limit' ? (
+      <DaptiLimitScreen
+        gate={gate}
+        m={m}
+        locale={setup?.locale}
+        links={setup?.links ?? { claude: CONNECT_GUIDE, chatgpt: CONNECT_GUIDE, memory: null }}
+        showWhatIsDapta={canAskWhatIsDapta(gate, askedWhatIsDapta)}
+        whatIsDaptaNote={whatIsDaptaNote}
+        busy={streaming || gateBusy}
+        consentFailed={consentFailed}
+        onUseCredits={() => void continueWithCredits()}
+        onWhatIsDapta={() => void whatIsDapta()}
+        onRetry={() => retry(lastIndex)}
+      />
+    ) : null;
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -249,6 +429,7 @@ export function DaptiChat({
                 builderHref={builderHref}
                 daptaUrl={daptaUrl}
                 origin={origin}
+                limitScreen={i === lastIndex ? limitScreen : null}
               />
             ),
           )
@@ -267,6 +448,7 @@ export function DaptiChat({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
+          disabled={capped}
           placeholder={m.placeholder}
           aria-label={m.placeholder}
           data-testid="dapti-input"
@@ -285,7 +467,7 @@ export function DaptiChat({
         ) : (
           <button
             type="submit"
-            disabled={!draft.trim()}
+            disabled={!draft.trim() || capped}
             aria-label={m.send}
             title={m.send}
             data-testid="dapti-send"
@@ -295,6 +477,12 @@ export function DaptiChat({
           </button>
         )}
       </form>
+      {usage || showMemoryNotice ? (
+        <div className="flex flex-col gap-1.5 bg-background/60 px-3 pb-3 sm:px-4" data-testid="dapti-footer">
+          {usage ? <DaptiUsageMeter usage={usage} m={m} locale={setup?.locale} /> : null}
+          {showMemoryNotice ? <DaptiMemoryNotice m={m} href={setup?.links.memory ?? null} /> : null}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -309,6 +497,7 @@ function AssistantMessage({
   builderHref,
   daptaUrl,
   origin,
+  limitScreen,
 }: {
   message: DaptiChatMessage;
   m: DaptiMessages;
@@ -319,6 +508,8 @@ function AssistantMessage({
   builderHref: string;
   daptaUrl: string | null;
   origin?: string;
+  /** The limit screen, drawn in place of the plain limit line on the turn that hit it. */
+  limitScreen?: ReactNode;
 }) {
   const segments = splitDaptiSegments(message.text);
   const thinking = message.status === 'streaming' && !message.text.trim() && !message.tools.some((tool) => tool.status === 'running');
@@ -422,7 +613,8 @@ function AssistantMessage({
           </button>
         </p>
       ) : null}
-      {message.status === 'limit' ? (
+      {message.status === 'limit' && limitScreen ? limitScreen : null}
+      {message.status === 'limit' && !limitScreen ? (
         <p
           className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
           role={message.limitReason === 'credits' ? 'alert' : undefined}

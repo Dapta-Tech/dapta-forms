@@ -17,6 +17,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
 import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
+import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { DaptiHome, type DaptiAnalyticsContext } from './dapti-home';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -60,7 +61,7 @@ let narrow = false;
 
 const analytics: DaptiAnalyticsContext = { signupCohort: '2026-11', firstForm: true, fromOnboarding: false };
 
-async function mount() {
+async function mount(allowance: DaptiAllowance = null) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -77,6 +78,7 @@ async function mount() {
         timeZone="UTC"
         showAttribution
         analytics={analytics}
+        allowance={allowance}
       />,
     );
   });
@@ -236,6 +238,36 @@ describe('DaptiHome', () => {
     expect(JSON.parse(last[1].body).conversationId).toBe('c-old');
     // A resumed conversation is not a new one.
     expect(capture.mock.calls.filter(([name]) => name === 'forms_chat_started')).toHaveLength(0);
+  });
+
+  it('keeps the latest counter and shows the memory note once across new chats and resumed ones', async () => {
+    const allowance = {
+      usage: { mode: 'free' as const, freeUsed: 0, freeLimit: 25, balance: null },
+      links: { claude: '/c', chatgpt: '/g', memory: '/m' },
+      showMemoryNotice: true,
+      locale: 'es' as const,
+    };
+    streams.push(sse(writeTurn('dforms_list_forms', {})));
+    await mount(Promise.resolve(allowance));
+    await settle();
+    const usageText = () => q('[data-testid="dapti-usage-text"]')?.textContent ?? '';
+    expect(usageText()).toContain('0 de 25');
+    expect(q('[data-testid="dapti-memory-notice"]')).not.toBeNull();
+    await ask('Uno');
+    expect(usageText()).toContain('12 de 25');
+
+    await act(async () => (q('[data-testid="dapti-new-chat"]') as HTMLButtonElement).click());
+    await settle();
+    expect(usageText()).toContain('12 de 25');
+    expect(q('[data-testid="dapti-memory-notice"]')).toBeNull();
+
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    await act(async () => (qa('[data-testid="dapti-history-row"]')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(usageText()).toContain('12 de 25');
+    expect(q('[data-testid="dapti-memory-notice"]')).toBeNull();
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/memory-notice')).toHaveLength(1);
   });
 
   it('sends the chat analytics with the device and the cohort', async () => {

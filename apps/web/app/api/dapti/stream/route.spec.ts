@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { createFormTurn, sseText } from '@/lib/dapti/fixtures';
+import { CREDITS_OPTIN, createFormTurn, gatedTurn, sseText } from '@/lib/dapti/fixtures';
 
 const getSession = vi.fn();
 const hostFetch = vi.fn();
@@ -116,6 +116,35 @@ describe('POST /api/dapti/stream', () => {
     upstream.mockRejectedValueOnce(new TypeError('fetch failed'));
     const res = await POST(post({ question: 'hola' }));
     expect(res.status).toBe(502);
+  });
+
+  it('stops a turn that does not start with usage, so a wrong surface key never runs a billed turn', async () => {
+    const [, ...withoutUsage] = createFormTurn();
+    upstream.mockResolvedValueOnce(new Response(sseText(withoutUsage), { headers: { 'content-type': 'text/event-stream' } }));
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+    // The turn is cancelled upstream.
+    expect((upstream.mock.calls[0]![1].signal as AbortSignal).aborted).toBe(true);
+  });
+
+  it('stops a turn that starts with a token', async () => {
+    upstream.mockResolvedValueOnce(
+      new Response(sseText([{ data: { type: 'llm_token', data: { token: 'Hola' } } }, { data: { type: 'done' } }]), {
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+    );
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+  });
+
+  it('passes a turn stopped by the allowance through', async () => {
+    const text = sseText(gatedTurn(CREDITS_OPTIN));
+    upstream.mockResolvedValueOnce(new Response(text, { headers: { 'content-type': 'text/event-stream' } }));
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(text);
   });
 
   it('sends no Authorization for a session without an IAM token', async () => {

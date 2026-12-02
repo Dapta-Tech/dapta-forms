@@ -13,6 +13,7 @@ import { HomeTopRow } from './_components/home-banner';
 import { IntegrationsBanner } from './_components/integrations-banner';
 import { DaptiHome } from './_components/dapti/dapti-home';
 import { daptiChatEnabled } from '@/lib/dapti/config';
+import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 
 export const dynamic = 'force-dynamic';
@@ -87,6 +88,11 @@ export default async function AdminHome({
   // The deployment's chat with Dapti leads the home in place of the agents
   // banner and card; off (every fork), the home is exactly what it was.
   const daptiOn = daptiChatEnabled();
+  // Not awaited: the home renders at once and the chat's counter streams in
+  // when Dapti answers, so a slow or down Dapti never delays the home.
+  const daptiAllowance = daptiOn
+    ? loadDaptiUsageSetup({ workspaceId: me.daptaWorkspaceId, locale }).catch(() => null)
+    : null;
   const announcementBanner =
     announcement?.banner && bannerCopy ? (
       <IntegrationsBanner
@@ -120,6 +126,7 @@ export default async function AdminHome({
               // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
               fromOnboarding: (await searchParams)?.start === 'chat',
             }}
+            allowance={daptiAllowance}
           />
         </>
       ) : (

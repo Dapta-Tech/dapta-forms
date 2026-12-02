@@ -44,8 +44,12 @@ function safeId(id: string): string {
   return id.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
 }
 
-export function daptiContextFor(page: DaptiPage): string {
-  const lines = [DFORMS_CONTEXT_TAG, ...RULES];
+/**
+ * `extraRules`: lines for this turn only (the "What is Dapta?" turns), kept
+ * before the page line so the block still ends with where the person is.
+ */
+export function daptiContextFor(page: DaptiPage, extraRules: string[] = []): string {
+  const lines = [DFORMS_CONTEXT_TAG, ...RULES, ...extraRules];
   if (page.kind === 'form' && safeId(page.id)) {
     const id = safeId(page.id);
     lines.push(`- If the user says "this form" or names no other form, use form_id=${id}.`);

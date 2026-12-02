@@ -3,7 +3,9 @@ import { getSession, hostFetch } from '@/lib/auth-session';
 import type { FormDetail, Me } from '@/lib/admin-api';
 import { daptiChatConfig } from '@/lib/dapti/config';
 import { daptiContextFor, type DaptiPage } from '@/lib/dapti/context';
+import { guardDformsTurn } from '@/lib/dapti/surface-guard';
 import { buildDaptiStreamRequest, parseDaptiChatInput } from '@/lib/dapti/upstream';
+import { whatIsDaptaRules } from '@/lib/dapti/usage';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,12 +72,12 @@ export async function POST(req: NextRequest): Promise<Response> {
     accessToken: session?.provider === 'workos' ? session.accessToken : null,
     workspaceId,
     input,
-    context: daptiContextFor(page),
+    context: daptiContextFor(page, input.whatIsDapta ? whatIsDaptaRules(input.whatIsDapta) : []),
   });
 
   // The browser leaving cancels the turn upstream; a Dapti that never starts
-  // answering is given up on. The timer stops once the answer starts: the
-  // answer itself may stream for minutes.
+  // answering is given up on. The timer stops once the first event arrives:
+  // the answer itself may stream for minutes.
   const upstreamAbort = new AbortController();
   const onClientGone = () => upstreamAbort.abort();
   req.signal.addEventListener('abort', onClientGone, { once: true });
@@ -84,17 +86,27 @@ export async function POST(req: NextRequest): Promise<Response> {
   try {
     upstream = await fetch(request.url, { ...request.init, cache: 'no-store', signal: upstreamAbort.signal });
   } catch {
-    return fail(502, 'DAPTI_UNAVAILABLE');
-  } finally {
     clearTimeout(timer);
+    return fail(502, 'DAPTI_UNAVAILABLE');
   }
   if (!upstream.ok || !upstream.body) {
+    clearTimeout(timer);
     await upstream.body?.cancel().catch(() => undefined);
     return fail(upstream.status === 401 ? 401 : 502, 'DAPTI_UNAVAILABLE');
   }
 
+  // Contract C5: a dForms turn starts with `usage`, a gate event or `error`.
+  // Anything else first means Dapti did not see this as a dForms turn (a wrong
+  // or missing surface key) and would bill it as a normal one with no counter,
+  // so the turn is cancelled upstream and the chat shows Dapti as unavailable.
+  const body = await guardDformsTurn(upstream.body).finally(() => clearTimeout(timer));
+  if (!body) {
+    upstreamAbort.abort();
+    return fail(502, 'DAPTI_UNAVAILABLE');
+  }
+
   // Dapti's events, byte for byte, and none of its headers.
-  return new Response(upstream.body, {
+  return new Response(body, {
     status: 200,
     headers: {
       'content-type': 'text/event-stream; charset=utf-8',

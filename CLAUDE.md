@@ -137,7 +137,9 @@ layer, run this before you push.
    by the PERSON (the caller's own `member.external_id`, resolved through their
    account), so an announcement closed in one workspace stays closed in the
    others. It holds nothing about any account and is never read for anyone
-   but the caller.
+   but the caller. One-time notices (`apps/api/src/notices.controller.ts`,
+   the Dapti chat's memory note) share that table and key, under ids
+   prefixed `notice:`.
    The referral state (`referrer`, `referral`, `referral_invite`) is the second such
    exception, keyed by the person too ([ADR 0005](docs/adr/0005-referral-state-is-keyed-by-person.md)).
    The playbook state (`playbook_state`, `apps/api/src/playbooks.controller.ts`)

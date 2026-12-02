@@ -718,6 +718,38 @@ export interface FormsMessages {
         limit: string;
         /** Dapti stopped the turn because the Dapta credits could not be used (`credits_exhausted`). */
         limitCredits: string;
+        /**
+         * What the person spends on Dapti: the counter under the composer, the
+         * screen once the free messages are used up, and the one-time memory note.
+         * Credits are never mentioned while free messages are left.
+         */
+        usage: {
+          free: string; // {used} {limit}
+          credits: string; // {balance}
+          /** On credits when the balance could not be read. */
+          creditsNoBalance: string;
+          creditsInfo: string;
+          creditsInfoLabel: string;
+          capTitle: string; // {limit}
+          capTitleNoCredits: string; // {limit}
+          capBody: string;
+          capBodyNoCredits: string;
+          useCredits: string; // {balance}
+          useCreditsNoBalance: string;
+          consentFailed: string;
+          whatIsDapta: string;
+          /** The message sent for the person after "What is Dapta?". */
+          whatIsDaptaQuestion: string;
+          /** "What is Dapta?" gave no extra turns: they were already taken today. */
+          whatIsDaptaUsed: string;
+          /** "What is Dapta?" could not reach Dapti. */
+          whatIsDaptaFailed: string;
+          continueClaude: string;
+          continueChatgpt: string;
+          paywallUnavailable: string;
+          memory: string;
+          memoryLink: string;
+        };
         otherPlaceholder: string;
         confirmDefault: string;
         cancelDefault: string;
@@ -3929,6 +3961,29 @@ export const en: FormsMessages = {
         retry: 'Try again',
         limit: 'You used your free messages for today.',
         limitCredits: 'Dapti could not use your Dapta credits for this message. Try again in a few minutes.',
+        usage: {
+          free: "You're using your free messages: {used} of {limit} today",
+          credits: "You're using Dapta credits: {balance} left",
+          creditsNoBalance: "You're using Dapta credits",
+          creditsInfo: 'These credits are shared with Dapta and also work for AI agents.',
+          creditsInfoLabel: 'About Dapta credits',
+          capTitle: 'You used your {limit} messages for today. They come back tomorrow.',
+          capTitleNoCredits: 'You used your {limit} messages for today. Come back tomorrow.',
+          capBody: 'You can keep going with your Dapta credits, or in Claude or ChatGPT with the dForms connector.',
+          capBodyNoCredits: 'Meanwhile, you can keep going in Claude or ChatGPT with the dForms connector.',
+          useCredits: 'Continue with my Dapta credits · {balance} left',
+          useCreditsNoBalance: 'Continue with my Dapta credits',
+          consentFailed: 'We could not turn on your credits. Try again.',
+          whatIsDapta: 'What is Dapta?',
+          whatIsDaptaQuestion: 'What is Dapta?',
+          whatIsDaptaUsed: 'You already used the extra messages about Dapta today.',
+          whatIsDaptaFailed: 'Dapti could not answer that right now. Try again.',
+          continueClaude: 'Continue in Claude',
+          continueChatgpt: 'Continue in ChatGPT',
+          paywallUnavailable: 'Dapta credits are not available right now. Try again in a few minutes.',
+          memory: 'Dapti remembers your name, language and your company context, also in Dapta.',
+          memoryLink: 'See what it remembers',
+        },
         otherPlaceholder: 'Type another answer',
         confirmDefault: 'Confirm',
         cancelDefault: 'Edit',
@@ -7127,6 +7182,29 @@ export const es: FormsMessages = {
         retry: 'Reintentar',
         limit: 'Usaste tus mensajes gratis de hoy.',
         limitCredits: 'Dapti no pudo usar tus créditos de Dapta para este mensaje. Intenta de nuevo en unos minutos.',
+        usage: {
+          free: 'Estás usando tus mensajes gratis: {used} de {limit} hoy',
+          credits: 'Estás usando créditos de Dapta: quedan {balance}',
+          creditsNoBalance: 'Estás usando créditos de Dapta',
+          creditsInfo: 'Estos créditos se comparten con Dapta y también sirven para agentes de IA.',
+          creditsInfoLabel: 'Sobre los créditos de Dapta',
+          capTitle: 'Usaste tus {limit} mensajes de hoy. Vuelven mañana.',
+          capTitleNoCredits: 'Usaste tus {limit} mensajes de hoy. Vuelve mañana.',
+          capBody: 'Puedes seguir con tus créditos de Dapta, o en Claude o ChatGPT con el conector de dForms.',
+          capBodyNoCredits: 'Mientras tanto, puedes seguir en Claude o ChatGPT con el conector de dForms.',
+          useCredits: 'Seguir con mis créditos de Dapta · saldo {balance}',
+          useCreditsNoBalance: 'Seguir con mis créditos de Dapta',
+          consentFailed: 'No pudimos activar tus créditos. Intenta de nuevo.',
+          whatIsDapta: '¿Qué es Dapta?',
+          whatIsDaptaQuestion: '¿Qué es Dapta?',
+          whatIsDaptaUsed: 'Ya usaste hoy los mensajes extra sobre Dapta.',
+          whatIsDaptaFailed: 'Dapti no pudo responder eso ahora. Intenta de nuevo.',
+          continueClaude: 'Seguir en Claude',
+          continueChatgpt: 'Seguir en ChatGPT',
+          paywallUnavailable: 'Los créditos de Dapta no están disponibles ahora. Intenta de nuevo en unos minutos.',
+          memory: 'Dapti recuerda tu nombre, idioma y el contexto de tu empresa, también en Dapta.',
+          memoryLink: 'Ver lo que recuerda',
+        },
         otherPlaceholder: 'Escribe otra respuesta',
         confirmDefault: 'Confirmar',
         cancelDefault: 'Editar',

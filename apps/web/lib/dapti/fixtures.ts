@@ -67,6 +67,20 @@ export function createFormTurn(conversationId = 'conv-1'): SseFrame[] {
   ];
 }
 
+/*
+ * The allowance events of the contract, one per state the chat draws
+ * (fixtures `sse-usage.json` and `sse-credits-optin.json`).
+ */
+
+/** Message 26 of 27: the "What is Dapta?" bonus raised the day's limit. */
+export const USAGE_FREE_BONUS: SseFrame = {
+  event: 'usage',
+  data: { mode: 'free', free_used: 26, free_limit: 27, balance: null },
+};
+
+/** Used up and no credits left: "come back tomorrow". */
+export const CREDITS_OPTIN_NO_CREDITS: SseFrame = CREDITS_OPTIN_NO_BALANCE;
+
 /** Credits are on but billing did not answer: the turn runs nothing (`sse-credits-optin.json`). */
 export const CREDITS_EXHAUSTED_PAYWALL: SseFrame = {
   event: 'credits_exhausted',
@@ -76,4 +90,14 @@ export const CREDITS_EXHAUSTED_PAYWALL: SseFrame = {
 /** A turn that did not run: the gate event, then `done`, with no `usage` before it. */
 export function gatedTurn(gate: SseFrame): SseFrame[] {
   return [gate, { data: { type: 'done' } }];
+}
+
+/** A short turn that runs, with its `usage` first. */
+export function shortTurn(usage: SseFrame, text = 'Listo.', conversationId = 'conv-1'): SseFrame[] {
+  return [
+    usage,
+    { data: { type: 'llm_token', data: { token: text } } },
+    { data: { type: 'final_response', conversation_id: conversationId, content: text } },
+    { data: { type: 'done' } },
+  ];
 }

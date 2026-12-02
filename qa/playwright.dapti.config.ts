@@ -16,7 +16,7 @@ const configDir = path.dirname(fileURLToPath(import.meta.url));
 const channel = process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {};
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /v22-dapti-chat\.spec\.ts/,
+  testMatch: /v2[0-9]-dapti-(chat|usage)\.spec\.ts/,
   timeout: 45_000,
   retries: 0,
   workers: 1,

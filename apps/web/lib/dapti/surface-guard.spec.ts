@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { CREDITS_EXHAUSTED_PAYWALL, CREDITS_OPTIN, createFormTurn, gatedTurn, sseText, USAGE_FREE } from './fixtures';
+import { guardDformsTurn } from './surface-guard';
+
+const encoder = new TextEncoder();
+
+/** A body that hands out `chunks` one read at a time and records whether it was cancelled. */
+function body(chunks: string[]) {
+  const state = { cancelled: false };
+  let i = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (i < chunks.length) controller.enqueue(encoder.encode(chunks[i++]!));
+      else controller.close();
+    },
+    cancel() {
+      state.cancelled = true;
+    },
+  });
+  return { stream, state };
+}
+
+async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
+  return new Response(stream).text();
+}
+
+describe('guardDformsTurn', () => {
+  it('passes a turn that starts with usage through, byte for byte', async () => {
+    const text = sseText(createFormTurn());
+    const { stream, state } = body([text.slice(0, 7), text.slice(7, 60), text.slice(60)]);
+    const guarded = await guardDformsTurn(stream);
+    expect(guarded).not.toBeNull();
+    expect(await readAll(guarded!)).toBe(text);
+    expect(state.cancelled).toBe(false);
+  });
+
+  it('passes keep-alives before the first event', async () => {
+    const text = `: keep-alive\n\n${sseText([USAGE_FREE, { data: { type: 'done' } }])}`;
+    const guarded = await guardDformsTurn(body([text]).stream);
+    expect(await readAll(guarded!)).toBe(text);
+  });
+
+  it.each([
+    ['credits_optin_required', gatedTurn(CREDITS_OPTIN)],
+    ['credits_exhausted', gatedTurn(CREDITS_EXHAUSTED_PAYWALL)],
+    ['error', [{ data: { type: 'error', message: 'boom' } }, { data: { type: 'done' } }]],
+  ])('passes a turn that starts with %s', async (_name, frames) => {
+    const text = sseText(frames);
+    const guarded = await guardDformsTurn(body([text]).stream);
+    expect(await readAll(guarded!)).toBe(text);
+  });
+
+  it('refuses and cancels a turn that starts with anything else', async () => {
+    const { stream, state } = body([sseText([{ data: { type: 'llm_token', data: { token: 'Hola' } } }]), 'data: {"type":"done"}\n\n']);
+    expect(await guardDformsTurn(stream)).toBeNull();
+    expect(state.cancelled).toBe(true);
+  });
+
+  it('refuses a turn whose usage comes after another event', async () => {
+    const text = sseText([{ data: { type: 'tool_started', data: { tool: 'x' } } }, USAGE_FREE]);
+    expect(await guardDformsTurn(body([text]).stream)).toBeNull();
+  });
+
+  it('refuses a stream that ends with no event', async () => {
+    expect(await guardDformsTurn(body([': keep-alive\n\n']).stream)).toBeNull();
+    expect(await guardDformsTurn(body([]).stream)).toBeNull();
+  });
+
+  it('refuses a stream that sends too much before its first event', async () => {
+    const { stream, state } = body(Array.from({ length: 80 }, () => `: ${'x'.repeat(1024)}\n\n`));
+    expect(await guardDformsTurn(stream)).toBeNull();
+    expect(state.cancelled).toBe(true);
+  });
+
+  it('refuses a stream that fails before its first event', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error('reset'));
+      },
+    });
+    expect(await guardDformsTurn(stream)).toBeNull();
+  });
+});

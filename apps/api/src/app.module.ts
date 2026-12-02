@@ -67,6 +67,7 @@ import { AdminCrudController } from './admin-crud.controller';
 import { BrandingController } from './branding.controller';
 import { AttributionController } from './attribution.controller';
 import { ANNOUNCEMENTS_OPTIONS, AnnouncementsController, isDaptaDeployment } from './announcements.controller';
+import { NoticesController } from './notices.controller';
 import { PLAYBOOKS_OPTIONS, PlaybooksController, PublicPlaybooksController } from './playbooks.controller';
 import { AttributionService } from './attribution.service';
 import { ReferralService, referralOptions } from './referral.service';
@@ -131,6 +132,9 @@ function newPersonObserver(referrals: ReferralService): NewPersonObserver | unde
     // GET /v1/me/announcement + POST /v1/me/announcements/:id: in-app news,
     // once per person. Session only (see the controller).
     AnnouncementsController,
+    // GET + POST /v1/me/notices/:id: one-time notices (the Dapti chat's memory
+    // note), once per person. Session only (see the controller).
+    NoticesController,
     // /v1/me/playbooks: the playbooks gallery with each person's state (read,
     // last read, "New"). Per person, any role, session only (see the controller).
     PlaybooksController,

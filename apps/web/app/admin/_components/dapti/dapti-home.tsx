@@ -7,9 +7,10 @@ import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { formIdsInText, previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
 import type { DaptiStreamEvent } from '@/lib/dapti/sse';
+import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
-import { DaptiChat } from './dapti-chat';
+import { DaptiChat, type DaptiChatCarry } from './dapti-chat';
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
@@ -74,6 +75,7 @@ export function DaptiHome({
   timeZone,
   showAttribution,
   analytics,
+  allowance = null,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
@@ -85,6 +87,8 @@ export function DaptiHome({
   timeZone: string;
   showAttribution: boolean;
   analytics: DaptiAnalyticsContext;
+  /** The counter, the links and the memory note, or their promise (`lib/dapti/usage-server.ts`). */
+  allowance?: DaptiAllowance;
 }) {
   const narrow = useNarrow();
   const [chatKey, setChatKey] = useState(0);
@@ -103,6 +107,16 @@ export function DaptiHome({
   narrowRef.current = narrow;
   /** `chat_started` goes once per new conversation, not per message nor per resumed one. */
   const announced = useRef(false);
+  /**
+   * The counter and the memory note outlive "New chat" and a resumed
+   * conversation (each mounts a fresh chat); a new allowance from the server
+   * starts them again.
+   */
+  const carryRef = useRef<{ allowance: DaptiAllowance; carry: DaptiChatCarry } | null>(null);
+  if (carryRef.current?.allowance !== allowance) {
+    carryRef.current = { allowance, carry: { usage: null, memoryNoticeShown: false } };
+  }
+  const carry = carryRef.current.carry;
 
   const props = useCallback(
     () => ({
@@ -303,6 +317,8 @@ export function DaptiHome({
             onQuestion={onQuestion}
             onStreamEvent={onStreamEvent}
             fill={tall}
+            allowance={allowance}
+            carry={carry}
           />
         </div>
         {hasPreview ? (
