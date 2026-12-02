@@ -26,6 +26,7 @@ import type {
 } from '@quill/types';
 import type { HostPrincipal } from './auth.service';
 import { isAdmin } from './permissions';
+import { upstreamWorkspaceIdOf } from './staff';
 import { DisabledEntitlementsProvider, type EntitlementsProvider } from './entitlements.provider';
 import { DaptaSyncEffects } from './dapta-sync-effects';
 import { EmailEffects } from './email-effects';
@@ -119,9 +120,16 @@ export class AdminService {
         required = false;
       }
     }
+    // The identity service's id of this workspace, for the dashboard SERVER to
+    // reach services keyed by it (the Dapti chat). Null on a workspace that has
+    // none (the local provider, a legacy row): those features stay off there.
+    const account = await this.db.get<{ external_id: string | null }>(
+      sql`SELECT external_id FROM account WHERE id = ${p.accountId} LIMIT 1`,
+    );
     // Only while the wizard is owed: it is all this decides (the hub's short one).
     return {
       ...view,
+      daptaWorkspaceId: upstreamWorkspaceIdOf(account?.external_id),
       onboardingRequired: required,
       ...(required ? { foundingMember: await this.founded(p) } : {}),
     };

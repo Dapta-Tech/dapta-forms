@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+import { createFormTurn, sseText } from '@/lib/dapti/fixtures';
+
+const getSession = vi.fn();
+const hostFetch = vi.fn();
+vi.mock('@/lib/auth-session', () => ({
+  getSession: (...a: unknown[]) => getSession(...a),
+  hostFetch: (...a: unknown[]) => hostFetch(...a),
+}));
+
+import { POST } from './route';
+
+const TOKEN = 'eyJ.secret-iam-token.sig';
+const SURFACE_KEY = 'surface-key-never-in-browser';
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+function post(body: unknown, contentType = 'application/json') {
+  return new NextRequest('https://forms.example.com/api/dapti/stream', {
+    method: 'POST',
+    headers: { 'content-type': contentType },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+}
+
+const upstream = vi.fn();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv('DAPTI_CHAT_ENABLED', 'true');
+  vi.stubEnv('DAPTI_API_URL', 'https://dapti.example.com');
+  vi.stubEnv('DFORMS_SURFACE_KEY', SURFACE_KEY);
+  vi.stubGlobal('fetch', upstream);
+  getSession.mockResolvedValue({ provider: 'workos', accessToken: TOKEN, refreshToken: 'r' });
+  hostFetch.mockImplementation(async (path: string) => {
+    if (path === '/v1/me') return json({ accountId: 'acc-1', daptaWorkspaceId: 'ws-iam-1' });
+    if (path === '/v1/forms/frm_1')
+      return json({ id: 'frm_1', name: 'Leads Q1', config: { steps: [{}] }, draftConfig: { steps: [] } });
+    return json({ error: 'NOT_FOUND' }, 404);
+  });
+  upstream.mockResolvedValue(new Response(sseText(createFormTurn()), { headers: { 'content-type': 'text/event-stream', 'set-cookie': 'upstream=1' } }));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe('POST /api/dapti/stream', () => {
+  it('streams Dapti back, having sent the token, the surface key and the context from the server', async () => {
+    const res = await POST(post({ question: 'Crea un form de leads', conversationId: null }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+
+    const [url, init] = upstream.mock.calls[0]!;
+    expect(url).toBe('https://dapti.example.com/dapti/workspaces/ws-iam-1/chat/stream');
+    expect(init.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(init.headers['x-dforms-surface-key']).toBe(SURFACE_KEY);
+    expect(init.headers['x-client-platform']).toBe('dforms');
+    const body = JSON.parse(init.body);
+    expect(body.agent).toBe('dapti');
+    expect(body.context_injection.split('\n')[0]).toBe('[dForms]');
+    expect(body.context_injection).toContain('The user is on the dForms home (forms list).');
+
+    const text = await res.text();
+    expect(text).toContain('"type":"final_response"');
+    expect(text).not.toContain(TOKEN);
+    expect(text).not.toContain(SURFACE_KEY);
+    // None of Dapti's own headers reach the browser.
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect([...res.headers.values()].join(' ')).not.toContain(SURFACE_KEY);
+  });
+
+  it('names the open form, read on the server, in the context', async () => {
+    await POST(post({ question: 'publícalo', formId: 'frm_1' }));
+    const body = JSON.parse(upstream.mock.calls[0]![1].body);
+    expect(body.context_injection.split('\n').at(-1)).toBe('The user is on the form "Leads Q1" (form_id=frm_1, status=draft).');
+  });
+
+  it('falls back to the home line when the form cannot be read', async () => {
+    await POST(post({ question: 'hola', formId: 'frm_missing' }));
+    const body = JSON.parse(upstream.mock.calls[0]![1].body);
+    expect(body.context_injection.split('\n').at(-1)).toBe('The user is on the dForms home (forms list).');
+  });
+
+  it('is not there while the chat is off', async () => {
+    vi.stubEnv('DAPTI_CHAT_ENABLED', '');
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('refuses a body that is not JSON, or not a message', async () => {
+    expect((await POST(post('question=hola', 'application/x-www-form-urlencoded'))).status).toBe(415);
+    expect((await POST(post({ question: '' }))).status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('answers unavailable when the workspace has no identity-service id', async () => {
+    hostFetch.mockResolvedValueOnce(json({ accountId: 'acc-1', daptaWorkspaceId: null }));
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('answers unavailable when Dapti is down', async () => {
+    upstream.mockResolvedValueOnce(new Response('upstream says no', { status: 503 }));
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+  });
+
+  it('answers unavailable when Dapti cannot be reached', async () => {
+    upstream.mockRejectedValueOnce(new TypeError('fetch failed'));
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(502);
+  });
+
+  it('sends no Authorization for a session without an IAM token', async () => {
+    getSession.mockResolvedValue({ provider: 'local', email: 'dev@example.com' });
+    await POST(post({ question: 'hola' }));
+    expect(upstream.mock.calls[0]![1].headers).not.toHaveProperty('authorization');
+  });
+});

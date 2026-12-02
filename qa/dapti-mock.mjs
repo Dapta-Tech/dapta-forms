@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+/**
+ * A stand-in for Dapti's chat stream, for qa/e2e/v22-dapti-chat.spec.ts. It
+ * answers `POST /dapti/workspaces/:ws/chat/stream` with recorded event shapes,
+ * so the chat is tested end to end without any real service.
+ *
+ * Test controls, on the same port:
+ *   POST /__mode      {"mode": "ok" | "down" | "hologram"}   what the next turns answer
+ *   GET  /__requests  every stream request received (headers and body)
+ *   POST /__reset     forget the requests, back to "ok"
+ *
+ * Usage: node qa/dapti-mock.mjs [port]   (default 4499)
+ */
+import { createServer } from 'node:http';
+
+const port = Number(process.argv[2] ?? process.env.DAPTI_MOCK_PORT ?? 4499);
+let mode = 'ok';
+let requests = [];
+
+const ANSWER = [
+  'Listo, creé el form **Leads Q1** como borrador.',
+  '',
+  '```dcb-card',
+  'title: Leads Q1',
+  'subtitle: Borrador',
+  'description: 4 preguntas de contacto y presupuesto',
+  'link: /admin/forms',
+  'link_label: Ver mis forms',
+  '```',
+  '',
+  '```dcb-select',
+  'question: ¿Qué hacemos ahora?',
+  'options:',
+  '  - label: Publicarlo',
+  '  - label: Agregar una pregunta',
+  '```',
+].join('\n');
+
+const HOLOGRAM = 'Te muestro algo nuevo:\n\n```dcb-hologram\ntitle: Un bloque que dForms no conoce\nsize: big\n```';
+
+const frame = (data, event) => `${event ? `event: ${event}\n` : ''}data: ${JSON.stringify(data)}\n\n`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function stream(res, conversationId, text, withTool) {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+  res.write(frame({ mode: 'free', free_used: 3, free_limit: 25, balance: null }, 'usage'));
+  if (withTool) {
+    res.write(frame({ type: 'tool_started', conversation_id: conversationId, data: { tool: 'dforms_create_form' } }));
+    await sleep(400);
+    res.write(frame({ type: 'tool_result', data: { tool: 'dforms_create_form', success: true } }));
+  }
+  res.write(': keep-alive\n\n');
+  res.write(frame({ type: 'brand_new_event_type', data: { ignored: true } }));
+  for (const token of text.match(/[\s\S]{1,16}/g) ?? []) {
+    res.write(frame({ type: 'llm_token', data: { token } }));
+    await sleep(15);
+  }
+  res.write(frame({ type: 'final_response', conversation_id: conversationId, content: text }));
+  res.write(frame({ type: 'done' }));
+  res.end();
+}
+
+createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', `http://localhost:${port}`);
+  if (req.method === 'POST' && url.pathname === '/__mode') {
+    mode = JSON.parse((await readBody(req)) || '{}').mode ?? 'ok';
+    res.writeHead(204).end();
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/__reset') {
+    mode = 'ok';
+    requests = [];
+    res.writeHead(204).end();
+    return;
+  }
+  if (req.method === 'GET' && url.pathname === '/__requests') {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(requests));
+    return;
+  }
+  const m = /^\/dapti\/workspaces\/([^/]+)\/chat\/stream$/.exec(url.pathname);
+  if (req.method === 'POST' && m) {
+    const raw = await readBody(req);
+    let body = null;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      /* recorded as null */
+    }
+    requests.push({ workspace: decodeURIComponent(m[1]), headers: req.headers, body });
+    if (mode === 'down') {
+      res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ detail: 'down' }));
+      return;
+    }
+    const conversationId = body?.conversation_id ?? 'conv-e2e-1';
+    if (mode === 'hologram') await stream(res, conversationId, HOLOGRAM, false);
+    else await stream(res, conversationId, ANSWER, true);
+    return;
+  }
+  res.writeHead(404).end();
+}).listen(port, () => console.log(`dapti mock on :${port}`));

@@ -325,6 +325,12 @@ export interface Me {
   role: AccountRole;
   status: MemberStatus;
   /**
+   * The identity service's id of this workspace, for server code that reaches
+   * services keyed by it (the Dapti chat route). Null where the workspace has
+   * none (the local provider); optional so an older API still parses.
+   */
+  daptaWorkspaceId?: string | null;
+  /**
    * Whether this person still owes the first-run wizard. Computed by the API —
    * the dashboard deliberately does NOT read the feature flag itself. Two copies
    * of the switch that disagreed would bounce every user into a wizard whose
