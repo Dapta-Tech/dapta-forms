@@ -25,6 +25,7 @@ import {
   MCP_FORM_HANDLERS,
   authenticateMcpConnection,
   authenticateMcpKey,
+  defaultStaffLog,
   keyAllowedRoutes,
   type McpHandlers,
 } from './mcp.backend';
@@ -76,6 +77,8 @@ export class McpController implements OnModuleInit {
   private parityHandlers: McpParityHandlers | null = null;
   /** Where an MCP sign-in that reaches no workspace, or is refused, is logged (one JSON line, never the subject). A field so specs can read it. */
   oauthLogSink: (line: string) => void = (line) => this.logger.log(line);
+  /** Where a staff entry over a sign-in is logged (`mcp.staff_access`, one JSON line each). A field so specs can read it. */
+  staffLogSink: (line: string) => void = defaultStaffLog;
 
   constructor(
     @Inject(ENV) env: ServerEnv,
@@ -129,6 +132,7 @@ export class McpController implements OnModuleInit {
                 linkMaxAgeMs: env.OAUTH_LINK_MAX_AGE_DAYS * 86_400_000,
                 staffDomains: env.IAM_STAFF_DOMAINS,
                 log: (line) => this.oauthLogSink(line),
+                staffLog: (line) => this.staffLogSink(line),
               }),
             resourceMetadataUrl: oauth.resourceMetadataUrl,
           }

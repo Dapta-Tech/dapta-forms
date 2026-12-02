@@ -628,6 +628,11 @@ describe('staff of the deployment, by the verified email their token carries', (
     );
     expect(grants).toEqual([{ role: 'admin', access_grant: 'staff' }]);
     expect(h.audit.some((line) => (JSON.parse(line) as { via?: string }).via === 'staff_grant')).toBe(true);
+    // Each entry is logged on the MCP channel (the internal tool routes log theirs as dapti).
+    const entries = h.staffLog.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries[0]).toMatchObject({ msg: 'mcp.staff_access', channel: 'mcp', via: 'staff_grant', granted: true, accountId: h.other.accountId });
+    expect(entries.every((e) => e.channel === 'mcp')).toBe(true);
 
     // The next token without the claims (the person stopped being staff): the grant is out of reach.
     const later = await h.signIn(idp.client(p.subject));

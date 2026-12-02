@@ -1,12 +1,19 @@
 /**
  * Who the deployment's STAFF are: people whose email is on one of the
- * domains `IAM_STAFF_DOMAINS` lists. In the web app, staff may search every
- * workspace and enter any of them as an admin, through an access grant
- * (`member.access_grant = 'staff'`), judged on the email the identity
- * service's token carries on each request. An MCP sign-in reaches only the
- * grants such a request stamped within `STAFF_GRANT_MAX_AGE_MS`, and never
- * searches or enters other workspaces (docs/adr/0003). A pure function, so
- * every surface that asks applies the same rule.
+ * domains `IAM_STAFF_DOMAINS` lists. Staff may enter any workspace the
+ * identity service owns as an admin, through an access grant
+ * (`member.access_grant = 'staff'`), judged on a verified email on each
+ * request, never on a flag:
+ *
+ *   - the web app: the email the identity service's token carries;
+ *   - an MCP sign-in: the verified email its access token carries
+ *     (docs/adr/0004), and, for a token without it, the grants a staff web
+ *     request stamped within `STAFF_GRANT_MAX_AGE_MS` (docs/adr/0003);
+ *   - the internal tool routes (`dapti-tools.controller.ts`): the verified
+ *     email the in-cluster caller signed into the call's scope
+ *     (docs/adr/0007).
+ *
+ * A pure function, so every surface that asks applies the same rule.
  */
 
 /**
