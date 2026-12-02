@@ -12,6 +12,7 @@ import { test, expect, type Page } from '@playwright/test';
  *  - the limit screen: yes to credits once, then the message runs;
  *  - "What is Dapta?": two extra turns, the server adds the instruction;
  *  - no credits: come back tomorrow; billing down: try again;
+ *  - a turn that does not start with usage (wrong surface key) never shows;
  *  - the memory note shows once per person;
  *  - none of it lays out wider than the phone.
  */
@@ -20,7 +21,7 @@ const MOCK = process.env.QA_DAPTI_MOCK_URL ?? 'http://localhost:4499';
 const SURFACE_KEY = 'e2e-surface-key-never-in-the-browser';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-type Mode = 'ok' | 'credits' | 'optin' | 'nocredits' | 'paywall';
+type Mode = 'ok' | 'credits' | 'optin' | 'nocredits' | 'paywall' | 'nousage';
 
 async function setMode(mode: Mode) {
   await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode }) });
@@ -148,6 +149,19 @@ test('with billing down, the person can try again', async ({ page }) => {
   await page.getByTestId('dapti-limit-retry').click();
   await expect(page.getByTestId('dapti-limit-screen')).toHaveCount(0);
   await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+});
+
+test('a turn that does not start with usage is stopped and Dapti shows as unavailable', async ({ page }) => {
+  await setMode('nousage');
+  await openHome(page);
+  await ask(page, 'crea otro form');
+  const box = page.getByTestId('dapti-unavailable');
+  await expect(box).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'unavailable');
+  // None of the answer reached the page.
+  await expect(page.getByTestId('dapti-block')).toHaveCount(0);
+  await expect(page.getByText('Leads Q1')).toHaveCount(0);
+  expect(await streamBodies()).toHaveLength(1);
 });
 
 test('the memory note shows once per person', async ({ page }) => {

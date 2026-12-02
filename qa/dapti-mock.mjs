@@ -11,7 +11,8 @@
  *   POST /__mode      {"mode": "ok" | "down" | "hologram" | "credits" | "optin" | "nocredits" | "paywall"}
  *                     what the next turns answer ("optin": the free messages are
  *                     used up until credits-consent; "nocredits": used up, balance 0;
- *                     "paywall": credits on, billing down)
+ *                     "paywall": credits on, billing down; "nousage": the turn
+                     runs with no `usage` first, as with a wrong surface key)
  *   GET  /__requests  every stream request received (headers and body)
  *   GET  /__rest      every allowance request received (method, path, headers)
  *   POST /__reset     forget the requests and the allowance state, back to "ok"
@@ -76,7 +77,7 @@ async function readBody(req) {
 
 async function stream(res, conversationId, text, withTool) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-  res.write(frame(usageNow(), 'usage'));
+  if (mode !== 'nousage') res.write(frame(usageNow(), 'usage'));
   if (withTool) {
     res.write(frame({ type: 'tool_started', conversation_id: conversationId, data: { tool: 'dforms_create_form' } }));
     await sleep(400);
