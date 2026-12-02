@@ -142,4 +142,12 @@ describe('inAppPath', () => {
     expect(inAppPath('javascript:alert(1)', 'https://app.example.com')).toBeNull();
     expect(inAppPath('')).toBeNull();
   });
+
+  it('drops paths a browser would turn into another site once it strips tabs and newlines', () => {
+    for (const link of ['/\t/evil.example.com', '/\n/evil.example.com', '/\r\n/evil.example.com', '/\t\\evil.example.com']) {
+      expect(inAppPath(link)).toBeNull();
+      expect(inAppPath(link, 'https://app.example.com')).toBeNull();
+    }
+    expect(inAppPath('/admin/forms/x/edit?q=1#a', 'https://app.example.com')).toBe('/admin/forms/x/edit?q=1#a');
+  });
 });

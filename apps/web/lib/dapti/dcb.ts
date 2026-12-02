@@ -272,8 +272,19 @@ export function splitDaptiSegments(text: string): DaptiSegment[] {
  */
 export function inAppPath(link: string, origin?: string): string | null {
   const v = link.trim();
-  if (!v) return null;
-  if (/^\/(?![/\\])/.test(v)) return v;
+  // A browser drops tabs and newlines inside a URL (`/\t/evil.com` is
+  // `//evil.com`), so a link with any control character is never trusted.
+  // eslint-disable-next-line no-control-regex
+  if (!v || /[\u0000-\u001f\u007f]/.test(v)) return null;
+  if (/^\/(?![/\\])/.test(v)) {
+    // Resolved the way the browser will, it must stay on the same origin.
+    try {
+      const url = new URL(v, IN_APP_BASE);
+      return url.origin === IN_APP_BASE ? `${url.pathname}${url.search}${url.hash}` : null;
+    } catch {
+      return null;
+    }
+  }
   if (!origin) return null;
   try {
     const url = new URL(v);
@@ -283,3 +294,6 @@ export function inAppPath(link: string, origin?: string): string | null {
     return null;
   }
 }
+
+/** A placeholder origin to resolve app paths against; only its sameness matters. */
+const IN_APP_BASE = 'https://in-app.invalid';
