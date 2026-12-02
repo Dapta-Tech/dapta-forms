@@ -387,6 +387,9 @@ export function internalRouteConnection(
  * `mcp.staff_access` with `channel: 'dapti'`, and `list_my_workspaces` says
  * `staff: true`.
  *
+ * `person.email` is the email dForms already holds for the person (or null),
+ * never the caller's scope email: it is what a minted grant row carries.
+ *
  * Checked up front, before any tool runs (both read only):
  *   - null when `accountId` is not an account staff may enter
  *     (`grantableAccount`): local-only, or never projected.
@@ -429,6 +432,20 @@ export async function internalRouteStaffConnection(
     },
   };
   return { personId: person.id, email: person.email, label, workspaces: [], staff };
+}
+
+/**
+ * The email dForms already holds for a person, from a membership of their
+ * own (never a staff grant row), or null. Prefers an active one, then the
+ * oldest.
+ */
+export async function heldEmailOf(db: Db, personId: string): Promise<string | null> {
+  const row = await db.get<{ email: string | null }>(
+    sql`SELECT email FROM member
+        WHERE external_id = ${personId} AND access_grant IS NULL AND email IS NOT NULL
+        ORDER BY (status = 'active') DESC, created_at ASC, id ASC LIMIT 1`,
+  );
+  return row?.email ?? null;
 }
 
 const staffLogger = new Logger('McpStaffAccess');

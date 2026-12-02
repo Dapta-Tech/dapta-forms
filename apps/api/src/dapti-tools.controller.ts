@@ -7,7 +7,7 @@ import { getAccountByExternalId, sql, type Db } from '@quill/db';
 import { BackendError, findTool, parseToolArgs, type McpCall, type McpConnection } from '@quill/mcp';
 import { header, type ReqLike } from './auth.provider';
 import { DAPTI_SERVICE_TOKEN_HEADER, daptiManifest, type DaptiManifest, type DaptiToolGateway } from './dapti-tools';
-import { defaultStaffLog, internalRouteConnection, internalRouteStaffConnection } from './mcp.backend';
+import { defaultStaffLog, heldEmailOf, internalRouteConnection, internalRouteStaffConnection } from './mcp.backend';
 import { McpController } from './mcp.controller';
 import { isStaffEmail, upstreamWorkspaceIdOf } from './staff';
 import { DAPTI_TOOL_GATEWAY, DB, ENV } from './tokens';
@@ -98,8 +98,9 @@ function noSuchRoute(req: { method?: string; url?: string }): HttpException {
  *      when a tool that acts in a workspace runs, after its arguments
  *      parsed: a tool that acts in no workspace, or invalid arguments, write
  *      no row and log nothing. The entry is logged as `mcp.staff_access`
- *      with `channel: "dapti"`, and every such call's audit line says
- *      `via: "staff_grant"`.
+ *      with `channel: "dapti"`, every such call's audit line says
+ *      `via: "staff_grant"`, and the row carries the email dForms already
+ *      holds for the person, never the scope's.
  *   3. Anyone else: 403 `NOT_A_MEMBER`.
  *
  * The call runs through the MCP endpoint's own `FormsMcpServer.execute`, so it
@@ -212,14 +213,16 @@ export class DaptiToolsController {
    * A person with no active membership in the workspace: staff enter through
    * the staff grant (the MCP door's own entry), anyone else is refused.
    * Judged on the verified email alone, again on every call, so a person who
-   * stops being staff loses access on the next one.
+   * stops being staff loses access on the next one. That email only judges:
+   * the connection, and any grant row it mints, carry the email dForms
+   * already holds for the person.
    */
   private async staffConnectionFor(iamUserId: string, accountId: string, iamUserEmail: string | undefined): Promise<McpConnection> {
     if (!iamUserEmail || !isStaffEmail(iamUserEmail, this.env.IAM_STAFF_DOMAINS)) throw notAMember();
     try {
       const connection = await internalRouteStaffConnection(
         this.db,
-        { id: iamUserId, email: iamUserEmail },
+        { id: iamUserId, email: await heldEmailOf(this.db, iamUserId) },
         accountId,
         (line) => this.staffLogSink(line),
       );

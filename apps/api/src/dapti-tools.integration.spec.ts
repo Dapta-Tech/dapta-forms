@@ -330,6 +330,18 @@ const rowsOf = (h: Harness, personId: string) =>
     sql`SELECT id, account_id, role, status, access_grant, email FROM member WHERE external_id = ${personId} ORDER BY created_at ASC, id ASC`,
   );
 
+const grantsOf = async (h: Harness, personId: string) => (await rowsOf(h, personId)).filter((r) => r.access_grant === 'staff');
+
+/** The address dForms knows a staff person by, unlike the one their scope carries. */
+const KNOWN_EMAIL = 'ana@known.example.com';
+
+/** A membership of the person's own in the other workspace, under `email`. */
+const ownMembershipElsewhere = (h: Harness, personId: string, email: string) =>
+  h.db.run(
+    sql`INSERT INTO member (id, account_id, handle, display_name, email, role, status, external_id, created_at)
+        VALUES (${randomUUID()}, ${h.other.accountId}, ${'ana'}, ${'Ana'}, ${email}, ${'member'}, ${'active'}, ${personId}, ${Date.now()})`,
+  );
+
 const staffLines = (h: Harness) => h.staffLog.map((line) => JSON.parse(line) as Record<string, unknown>);
 
 const toolCalls = async (h: Harness) =>
@@ -341,6 +353,7 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
   it('enters a customer workspace through a new staff grant, audited as staff on the dapti channel, and reuses it next time', async () => {
     const h = await bootStaff({ PRODUCT_ANALYTICS_KEY: 'phc_spec_key' });
     const p = staffPerson();
+    await ownMembershipElsewhere(h, p.id, KNOWN_EMAIL);
 
     const res = await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) });
     expect(res.status).toBe(200);
@@ -349,8 +362,9 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
     expect(result.structuredContent!.workspace).toEqual({ id: h.accountId, name: 'Acme Inc.', access: 'staff' });
     expect((result.structuredContent!.forms as Array<{ id: string }>).map((f) => f.id)).toContain(h.formId);
 
-    const rows = await rowsOf(h, p.id);
-    expect(rows).toEqual([{ id: expect.any(String), account_id: h.accountId, role: 'admin', status: 'active', access_grant: 'staff', email: p.email }]);
+    const rows = await grantsOf(h, p.id);
+    // The email dForms holds for the person, never the scope's.
+    expect(rows).toEqual([{ id: expect.any(String), account_id: h.accountId, role: 'admin', status: 'active', access_grant: 'staff', email: KNOWN_EMAIL }]);
     const grantId = rows[0]!.id;
 
     expect(JSON.parse(h.audit.at(-1)!)).toMatchObject({
@@ -381,7 +395,7 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
 
     // Again: the same row, reused, never a second one.
     expect((await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) })).status).toBe(200);
-    expect(await rowsOf(h, p.id)).toHaveLength(1);
+    expect(await grantsOf(h, p.id)).toHaveLength(1);
     expect(staffLines(h).at(-1)).toMatchObject({ channel: 'dapti', memberId: grantId, granted: false });
     expect(JSON.parse(h.audit.at(-1)!)).toMatchObject({ via: 'staff_grant', channel: 'dapti', memberId: grantId });
   });
@@ -485,6 +499,19 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
     const who = (await (await callTool(h, 'whoami', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
     expect(who.isError, who.content[0]?.text).toBeUndefined();
     expect(who.structuredContent!.staff).toBe(true);
+  });
+
+  it('keeps the email dForms holds for the person on the grant row, or none, never the scope email', async () => {
+    const h = await bootStaff();
+    const known = staffPerson();
+    await ownMembershipElsewhere(h, known.id, KNOWN_EMAIL);
+    expect((await callTool(h, 'list_forms', { args: {}, scope: staffScope(known) })).status).toBe(200);
+    expect(await grantsOf(h, known.id)).toEqual([expect.objectContaining({ account_id: h.accountId, email: KNOWN_EMAIL })]);
+
+    // dForms holds no email for this one: the row carries none.
+    const unknown = staffPerson();
+    expect((await callTool(h, 'list_forms', { args: {}, scope: staffScope(unknown) })).status).toBe(200);
+    expect(await rowsOf(h, unknown.id)).toEqual([expect.objectContaining({ account_id: h.accountId, access_grant: 'staff', email: null })]);
   });
 
   it('acts as an active membership of their own, with no staff audit and no grant', async () => {
