@@ -14,6 +14,8 @@ export interface DaptiChatInput {
   formId: string | null;
   timezone: string | null;
   liteUpgradeAck: boolean;
+  /** Which of the two "What is Dapta?" turns this is; absent on every other turn. */
+  whatIsDapta?: 1 | 2;
 }
 
 /** Long enough for a pasted brief; past it a message is refused, not cut. */
@@ -37,7 +39,9 @@ export function parseDaptiChatInput(body: unknown): DaptiChatInput | null {
   const formId = optionalId(b.formId);
   if (conversationId === undefined || formId === undefined) return null;
   const timezone = typeof b.timezone === 'string' && TIMEZONE.test(b.timezone) ? b.timezone : null;
-  return { question, conversationId, formId, timezone, liteUpgradeAck: b.liteUpgradeAck === true };
+  const input: DaptiChatInput = { question, conversationId, formId, timezone, liteUpgradeAck: b.liteUpgradeAck === true };
+  if (b.whatIsDapta === 1 || b.whatIsDapta === 2) input.whatIsDapta = b.whatIsDapta;
+  return input;
 }
 
 export interface DaptiStreamRequest {

@@ -7,6 +7,7 @@ import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { formIdsInText, previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
 import type { DaptiStreamEvent } from '@/lib/dapti/sse';
+import type { DaptiUsageSetup } from '@/lib/dapti/usage';
 import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
 import { DaptiChat } from './dapti-chat';
@@ -74,6 +75,7 @@ export function DaptiHome({
   timeZone,
   showAttribution,
   analytics,
+  allowance = null,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
@@ -85,6 +87,8 @@ export function DaptiHome({
   timeZone: string;
   showAttribution: boolean;
   analytics: DaptiAnalyticsContext;
+  /** The counter, the links and the memory note on first paint (`lib/dapti/usage-server.ts`). */
+  allowance?: DaptiUsageSetup | null;
 }) {
   const narrow = useNarrow();
   const [chatKey, setChatKey] = useState(0);
@@ -303,6 +307,7 @@ export function DaptiHome({
             onQuestion={onQuestion}
             onStreamEvent={onStreamEvent}
             fill={tall}
+            allowance={allowance}
           />
         </div>
         {hasPreview ? (

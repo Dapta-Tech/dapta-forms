@@ -1,0 +1,294 @@
+// @vitest-environment happy-dom
+/**
+ * What the person spends on Dapti, in the chat, with Dapti mocked by the
+ * contract's allowance events: the counter (free messages, then credits with
+ * its "i"), the limit screen and each of its buttons (yes to credits, "What is
+ * Dapta?", Claude and ChatGPT), "come back tomorrow", credits that could not
+ * be charged, and the memory note that shows once.
+ */
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getMessages } from '@quill/shared';
+import {
+  CREDITS_EXHAUSTED_PAYWALL,
+  CREDITS_OPTIN,
+  CREDITS_OPTIN_NO_CREDITS,
+  USAGE_CREDITS,
+  USAGE_FREE,
+  USAGE_FREE_BONUS,
+  gatedTurn,
+  shortTurn,
+  sseText,
+  type SseFrame,
+} from '@/lib/dapti/fixtures';
+import type { DaptiUsageSetup } from '@/lib/dapti/usage';
+import { DaptiChat } from './dapti-chat';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const es = getMessages('es').admin.home.dapti;
+const en = getMessages('en').admin.home.dapti;
+
+const sse = (frames: SseFrame[]) =>
+  new Response(sseText(frames), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const LINKS = {
+  claude: 'https://claude.example.com/directory/dforms',
+  chatgpt: '/admin/developers/connect',
+  memory: 'https://app.example.com/account-settings/dapti',
+};
+
+function setup(over: Partial<DaptiUsageSetup> = {}): DaptiUsageSetup {
+  return { usage: null, links: LINKS, showMemoryNotice: false, locale: 'es', ...over };
+}
+
+let root: Root | undefined;
+let host: HTMLDivElement | undefined;
+const fetchMock = vi.fn();
+
+async function mount(allowance: DaptiUsageSetup | null = setup(), m = es) {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(<DaptiChat m={m} builderHref="/admin/forms" daptaUrl={null} allowance={allowance} />);
+  });
+}
+
+async function settle() {
+  for (let i = 0; i < 6; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+}
+
+const q = (sel: string) => host!.querySelector(sel);
+const text = (sel: string) => q(sel)?.textContent ?? '';
+const click = async (sel: string) => {
+  await act(async () => (q(sel) as HTMLElement).click());
+  await settle();
+};
+
+async function say(message: string) {
+  const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    setter.call(input, message);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await click('[data-testid="dapti-send"]');
+}
+
+/** Bodies of every call to the chat's stream route, in order. */
+const streamBodies = () =>
+  fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream').map(([, init]) => JSON.parse(init.body));
+const calledPaths = () => fetchMock.mock.calls.map(([url]) => url as string);
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  host?.remove();
+  root = undefined;
+  vi.unstubAllGlobals();
+});
+
+describe('the counter', () => {
+  it('shows the free messages of the day on first paint, with no word about credits', async () => {
+    await mount(setup({ usage: { mode: 'free', freeUsed: 12, freeLimit: 25, balance: null } }));
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando tus mensajes gratis: 12 de 25 hoy');
+    expect(q('[data-testid="dapti-usage-donut"]')!.getAttribute('data-fraction')).toBe('0.48');
+    expect(q('[data-testid="dapti-usage-info"]')).toBeNull();
+    expect(host!.textContent).not.toMatch(/créditos/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('follows the usage event of each turn, the bonus limit included', async () => {
+    fetchMock.mockResolvedValueOnce(sse(shortTurn(USAGE_FREE_BONUS)));
+    await mount(setup({ usage: { mode: 'free', freeUsed: 12, freeLimit: 25, balance: null } }));
+    await say('hola');
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando tus mensajes gratis: 26 de 27 hoy');
+  });
+
+  it('on credits, shows the balance in the person\'s number format and what the credits are', async () => {
+    await mount(setup({ usage: { mode: 'credits', freeUsed: 25, freeLimit: 25, balance: 6840 } }));
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando créditos de Dapta: quedan 6.840');
+    expect(q('[data-testid="dapti-usage"]')!.getAttribute('data-mode')).toBe('credits');
+    expect(q('[data-testid="dapti-usage-info-text"]')).toBeNull();
+    await click('[data-testid="dapti-usage-info"]');
+    expect(text('[data-testid="dapti-usage-info-text"]')).toBe(
+      'Estos créditos se comparten con Dapta y también sirven para agentes de IA.',
+    );
+  });
+
+  it('switches to credits when a turn says so, in English too', async () => {
+    fetchMock.mockResolvedValueOnce(sse(shortTurn(USAGE_CREDITS)));
+    await mount(setup({ locale: 'en' }), en);
+    expect(q('[data-testid="dapti-usage"]')).toBeNull();
+    await say('hello');
+    expect(text('[data-testid="dapti-usage-text"]')).toBe("You're using Dapta credits: 6,840 left");
+  });
+
+  it('asks the server for the balance when Dapti sent none', async () => {
+    fetchMock
+      .mockResolvedValueOnce(sse(shortTurn({ event: 'usage', data: { mode: 'credits', free_used: 25, free_limit: 25, balance: null } })))
+      .mockResolvedValueOnce(json({ usage: { mode: 'credits', freeUsed: 25, freeLimit: 25, balance: 120 } }));
+    await mount();
+    await say('hola');
+    expect(calledPaths()).toEqual(['/api/dapti/stream', '/api/dapti/usage?balance=1']);
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando créditos de Dapta: quedan 120');
+  });
+});
+
+describe('the limit screen', () => {
+  it('offers credits with the balance, "What is Dapta?", Claude and ChatGPT, and holds the composer', async () => {
+    fetchMock.mockResolvedValueOnce(sse(gatedTurn(CREDITS_OPTIN)));
+    await mount();
+    await say('crea otro form');
+    const screen = q('[data-testid="dapti-limit-screen"]')!;
+    expect(screen.getAttribute('data-gate')).toBe('optin');
+    expect(text('[data-testid="dapti-limit-title"]')).toBe('Usaste tus 25 mensajes de hoy. Vuelven mañana.');
+    expect(text('[data-testid="dapti-use-credits"]')).toBe('Seguir con mis créditos de Dapta · saldo 6.840');
+    expect(text('[data-testid="dapti-what-is-dapta"]')).toBe('¿Qué es Dapta?');
+    const claude = q('[data-testid="dapti-continue-claude"]') as HTMLAnchorElement;
+    expect(claude.getAttribute('href')).toBe(LINKS.claude);
+    expect(claude.getAttribute('target')).toBe('_blank');
+    expect((q('[data-testid="dapti-continue-chatgpt"]') as HTMLAnchorElement).getAttribute('href')).toBe(LINKS.chatgpt);
+    expect((q('[data-testid="dapti-input"]') as HTMLTextAreaElement).disabled).toBe(true);
+    // The screen replaces the plain limit line, never both.
+    expect(q('[data-testid="dapti-limit"]')).toBeNull();
+  });
+
+  it('asks for the yes once, then the message that hit the limit runs on credits', async () => {
+    fetchMock
+      .mockResolvedValueOnce(sse(gatedTurn(CREDITS_OPTIN)))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+      .mockResolvedValueOnce(sse(shortTurn(USAGE_CREDITS, 'Listo, lo creé.')));
+    await mount();
+    await say('crea otro form');
+    await click('[data-testid="dapti-use-credits"]');
+
+    expect(calledPaths()).toEqual(['/api/dapti/stream', '/api/dapti/credits-consent', '/api/dapti/stream']);
+    const consent = fetchMock.mock.calls[1]![1];
+    expect(consent.method).toBe('POST');
+    expect(consent.headers['content-type']).toBe('application/json');
+    expect(streamBodies()[1].question).toBe('crea otro form');
+    expect(q('[data-testid="dapti-limit-screen"]')).toBeNull();
+    expect(host!.querySelectorAll('[data-testid="dapti-user-message"]')).toHaveLength(1);
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando créditos de Dapta: quedan 6.840');
+    expect((q('[data-testid="dapti-input"]') as HTMLTextAreaElement).disabled).toBe(false);
+  });
+
+  it('says so when the yes could not be stored, and keeps the screen', async () => {
+    fetchMock.mockResolvedValueOnce(sse(gatedTurn(CREDITS_OPTIN))).mockResolvedValueOnce(json({ error: 'x' }, 502));
+    await mount();
+    await say('crea otro form');
+    await click('[data-testid="dapti-use-credits"]');
+    expect(q('[data-testid="dapti-consent-failed"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-limit-screen"]')).not.toBeNull();
+    expect(streamBodies()).toHaveLength(1);
+  });
+
+  it('"What is Dapta?" takes the two extra turns, and Dapti explains in both', async () => {
+    fetchMock
+      .mockResolvedValueOnce(sse(gatedTurn(CREDITS_OPTIN)))
+      .mockResolvedValueOnce(json({ extraTurns: 2 }))
+      .mockResolvedValueOnce(sse(shortTurn(USAGE_FREE_BONUS, 'Dapta es...')))
+      .mockResolvedValueOnce(sse(shortTurn({ event: 'usage', data: { mode: 'free', free_used: 27, free_limit: 27, balance: null } }, 'Mira https://dapta.ai')))
+      .mockResolvedValueOnce(sse(shortTurn(USAGE_FREE)));
+    await mount();
+    await say('crea otro form');
+    await click('[data-testid="dapti-what-is-dapta"]');
+    expect(calledPaths().slice(0, 3)).toEqual(['/api/dapti/stream', '/api/dapti/what-is-dapta', '/api/dapti/stream']);
+    expect(streamBodies()[1]).toMatchObject({ question: '¿Qué es Dapta?', whatIsDapta: 1 });
+    await say('¿y cuánto cuesta?');
+    expect(streamBodies()[2]).toMatchObject({ whatIsDapta: 2 });
+    await say('gracias');
+    expect('whatIsDapta' in streamBodies()[3]).toBe(false);
+  });
+
+  it('hides "What is Dapta?" once it was used today', async () => {
+    fetchMock
+      .mockResolvedValueOnce(sse(gatedTurn(CREDITS_OPTIN)))
+      .mockResolvedValueOnce(json({ extraTurns: 0 }));
+    await mount();
+    await say('crea otro form');
+    await click('[data-testid="dapti-what-is-dapta"]');
+    expect(q('[data-testid="dapti-what-is-dapta"]')).toBeNull();
+    expect(streamBodies()).toHaveLength(1);
+
+    // A limit of 27 means the bonus was taken earlier today.
+    fetchMock.mockReset();
+    if (root) await act(async () => root!.unmount());
+    host?.remove();
+    fetchMock.mockResolvedValueOnce(sse(gatedTurn({ event: 'credits_optin_required', data: { free_limit: 27, balance: 50 } })));
+    await mount();
+    await say('otro');
+    expect(text('[data-testid="dapti-limit-title"]')).toBe('Usaste tus 27 mensajes de hoy. Vuelven mañana.');
+    expect(q('[data-testid="dapti-what-is-dapta"]')).toBeNull();
+  });
+
+  it('with no credits: come back tomorrow, Claude and ChatGPT only', async () => {
+    fetchMock.mockResolvedValueOnce(sse(gatedTurn(CREDITS_OPTIN_NO_CREDITS)));
+    await mount();
+    await say('crea otro form');
+    expect(q('[data-testid="dapti-limit-screen"]')!.getAttribute('data-gate')).toBe('no_credits');
+    expect(text('[data-testid="dapti-limit-title"]')).toBe('Usaste tus 25 mensajes de hoy. Vuelve mañana.');
+    expect(q('[data-testid="dapti-use-credits"]')).toBeNull();
+    expect(q('[data-testid="dapti-what-is-dapta"]')).toBeNull();
+    expect(q('[data-testid="dapti-continue-claude"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-continue-chatgpt"]')).not.toBeNull();
+  });
+
+  it('reads the balance from the server when the consent event has none', async () => {
+    fetchMock
+      .mockResolvedValueOnce(sse(gatedTurn({ event: 'credits_optin_required', data: { free_limit: 25, balance: null } })))
+      .mockResolvedValueOnce(json({ usage: { mode: 'free', freeUsed: 25, freeLimit: 25, balance: 0 } }));
+    await mount();
+    await say('crea otro form');
+    expect(calledPaths()[1]).toBe('/api/dapti/usage?balance=1');
+    expect(q('[data-testid="dapti-limit-screen"]')!.getAttribute('data-gate')).toBe('no_credits');
+  });
+
+  it('when credits could not be charged: try again, and the composer stays open', async () => {
+    fetchMock
+      .mockResolvedValueOnce(sse(gatedTurn(CREDITS_EXHAUSTED_PAYWALL)))
+      .mockResolvedValueOnce(sse(shortTurn(USAGE_CREDITS)));
+    await mount();
+    await say('crea otro form');
+    expect(q('[data-testid="dapti-limit-screen"]')!.getAttribute('data-gate')).toBe('paywall_unavailable');
+    expect(text('[data-testid="dapti-limit-title"]')).toBe(es.usage.paywallUnavailable);
+    expect((q('[data-testid="dapti-input"]') as HTMLTextAreaElement).disabled).toBe(false);
+    await click('[data-testid="dapti-limit-retry"]');
+    expect(streamBodies()).toHaveLength(2);
+    expect(streamBodies()[1].question).toBe('crea otro form');
+    expect(q('[data-testid="dapti-limit-screen"]')).toBeNull();
+  });
+});
+
+describe('the memory note', () => {
+  it('shows one line with the link, and is stored as seen once', async () => {
+    fetchMock.mockResolvedValue(json({ ok: true }));
+    await mount(setup({ showMemoryNotice: true }));
+    await settle();
+    expect(text('[data-testid="dapti-memory-notice"]')).toContain(
+      'Dapti recuerda tu nombre, idioma y el contexto de tu empresa, también en Dapta.',
+    );
+    const link = q('[data-testid="dapti-memory-notice"] a') as HTMLAnchorElement;
+    expect(link.textContent).toBe('Ver lo que recuerda');
+    expect(link.getAttribute('href')).toBe(LINKS.memory);
+    expect(calledPaths()).toEqual(['/api/dapti/memory-notice']);
+    await act(async () => root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} allowance={setup({ showMemoryNotice: true })} />));
+    await settle();
+    expect(calledPaths()).toEqual(['/api/dapti/memory-notice']);
+  });
+
+  it('does not show for someone who already saw it', async () => {
+    await mount(setup({ showMemoryNotice: false }));
+    expect(q('[data-testid="dapti-memory-notice"]')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

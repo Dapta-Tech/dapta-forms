@@ -136,12 +136,14 @@ describe('DaptiChat', () => {
     await settle();
     const answer = q('[data-testid="dapti-assistant-message"]')!;
     expect(answer.getAttribute('data-status')).toBe('limit');
-    const note = answer.querySelector('[data-testid="dapti-limit"]')!;
-    expect(note.getAttribute('data-limit-reason')).toBe('credits');
-    expect(note.textContent).toContain(es.limitCredits);
     expect(answer.querySelector('[data-testid="dapti-markdown"]')).toBeNull();
+    // The limit screen says it in place of the plain line (dapti-usage.tsx).
+    expect(answer.querySelector('[data-testid="dapti-limit"]')).toBeNull();
+    const screen = answer.querySelector('[data-testid="dapti-limit-screen"]')!;
+    expect(screen.getAttribute('data-gate')).toBe('paywall_unavailable');
+    expect(screen.textContent).toContain(es.usage.paywallUnavailable);
 
-    const retry = [...note.querySelectorAll('button')].find((b) => b.textContent === es.retry) as HTMLButtonElement;
+    const retry = screen.querySelector('[data-testid="dapti-limit-retry"]') as HTMLButtonElement;
     await act(async () => retry.click());
     await settle();
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body).question).toBe('Crea un form de leads para mi negocio');

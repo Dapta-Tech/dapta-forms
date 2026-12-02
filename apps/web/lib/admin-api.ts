@@ -1217,6 +1217,8 @@ export const adminApi = {
   /** Report what the caller did with an announcement: on screen, card closed, or route reached. */
   recordAnnouncement: (id: string, event: AnnouncementEvent) =>
     req<{ ok: boolean }>('POST', `/v1/me/announcements/${encodeURIComponent(id)}`, { event }),
+  /** Whether the caller was already shown a one-time notice (`notices.controller.ts` in the API). */
+  notice: (id: 'dapti-memory') => req<{ seen: boolean }>('GET', `/v1/me/notices/${encodeURIComponent(id)}`),
   /**
    * The playbooks gallery for the caller (the person, not the workspace).
    * Reading it records nothing. Read once per request: the layout (for the

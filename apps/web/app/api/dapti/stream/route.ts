@@ -4,6 +4,7 @@ import type { FormDetail, Me } from '@/lib/admin-api';
 import { daptiChatConfig } from '@/lib/dapti/config';
 import { daptiContextFor, type DaptiPage } from '@/lib/dapti/context';
 import { buildDaptiStreamRequest, parseDaptiChatInput } from '@/lib/dapti/upstream';
+import { whatIsDaptaRules } from '@/lib/dapti/usage';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     accessToken: session?.provider === 'workos' ? session.accessToken : null,
     workspaceId,
     input,
-    context: daptiContextFor(page),
+    context: daptiContextFor(page, input.whatIsDapta ? whatIsDaptaRules(input.whatIsDapta) : []),
   });
 
   // The browser leaving cancels the turn upstream; a Dapti that never starts
