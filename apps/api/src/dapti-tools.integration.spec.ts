@@ -424,6 +424,69 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
     }
   });
 
+  it('enters no grant for a tool that acts in no workspace, nor for invalid arguments', async () => {
+    const h = await bootStaff();
+    const p = staffPerson();
+    for (const name of ['get_form_guide', 'list_my_workspaces']) {
+      const res = (await (await callTool(h, name, { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+      expect(res.isError, `${name}: ${res.content[0]?.text}`).toBeUndefined();
+    }
+    const invalid = (await (await callTool(h, 'get_form', { args: { form_id: 42 }, scope: staffScope(p) })).json()) as ToolResult;
+    expect(invalid.isError).toBe(true);
+    expect(invalid.content[0]!.text).toMatch(/^VALIDATION_FAILED: /);
+    expect(await rowsOf(h, p.id)).toHaveLength(0);
+    expect(h.staffLog).toHaveLength(0);
+    for (const line of h.audit.map((l) => JSON.parse(l) as Record<string, unknown>)) {
+      expect(line.via, String(line.tool)).toBeUndefined();
+      expect(line.memberId, String(line.tool)).toBeNull();
+    }
+
+    // A tool that acts in the workspace still enters, audited as staff on the dapti channel.
+    const listed = (await (await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+    expect(listed.isError, listed.content[0]?.text).toBeUndefined();
+    const rows = await rowsOf(h, p.id);
+    expect(rows).toEqual([expect.objectContaining({ account_id: h.accountId, access_grant: 'staff', status: 'active' })]);
+    expect(staffLines(h)).toEqual([expect.objectContaining({ msg: 'mcp.staff_access', channel: 'dapti', memberId: rows[0]!.id, granted: true })]);
+    expect(JSON.parse(h.audit.at(-1)!)).toMatchObject({ tool: 'list_forms', via: 'staff_grant', channel: 'dapti', memberId: rows[0]!.id });
+  });
+
+  it('still refuses a workspace staff may not enter, or a membership that is not active, on a tool that acts in no workspace', async () => {
+    const h = await bootStaff();
+    const p = staffPerson();
+    const unknown = await callTool(h, 'get_form_guide', { args: {}, scope: { ...staffScope(p), iam_workspace_id: OTHER_IAM_WORKSPACE } });
+    expect(unknown.status).toBe(404);
+    await h.db.run(
+      sql`INSERT INTO member (id, account_id, handle, display_name, email, role, status, external_id, created_at)
+          VALUES (${randomUUID()}, ${h.accountId}, ${'ana'}, ${'Ana'}, ${p.email}, ${'member'}, ${'disabled'}, ${p.id}, ${Date.now()})`,
+    );
+    expect((await callTool(h, 'list_my_workspaces', { args: {}, scope: staffScope(p) })).status).toBe(403);
+    expect(h.staffLog).toHaveLength(0);
+  });
+
+  it('says staff in list_my_workspaces, and its search finds the pinned workspace only', async () => {
+    const h = await bootStaff();
+    await h.db.run(sql`UPDATE account SET synced_at = ${Date.now()} WHERE id = ${h.other.accountId}`);
+    const p = staffPerson();
+    const listed = (await (await callTool(h, 'list_my_workspaces', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+    expect(listed.isError, listed.content[0]?.text).toBeUndefined();
+    expect(listed.structuredContent!.staff).toBe(true);
+
+    const found = (await (await callTool(h, 'list_my_workspaces', { args: { search: 'Acme' }, scope: staffScope(p) })).json()) as ToolResult;
+    expect(found.isError, found.content[0]?.text).toBeUndefined();
+    expect(found.structuredContent!.staff).toBe(true);
+    expect(found.structuredContent!.workspaces).toEqual([expect.objectContaining({ name: 'Acme Inc.', role: 'admin', access: 'staff' })]);
+    const elsewhere = (await (await callTool(h, 'list_my_workspaces', { args: { search: 'Globex' }, scope: staffScope(p) })).json()) as ToolResult;
+    expect(elsewhere.structuredContent!.workspaces).toEqual([]);
+    // Listing and searching enter nothing.
+    expect(await rowsOf(h, p.id)).toHaveLength(0);
+    expect(h.staffLog).toHaveLength(0);
+
+    // whoami, which acts in the workspace, says staff too.
+    const who = (await (await callTool(h, 'whoami', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+    expect(who.isError, who.content[0]?.text).toBeUndefined();
+    expect(who.structuredContent!.staff).toBe(true);
+  });
+
   it('acts as an active membership of their own, with no staff audit and no grant', async () => {
     const h = await bootStaff();
     const p = staffPerson();

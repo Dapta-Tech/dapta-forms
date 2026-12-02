@@ -94,8 +94,11 @@ function noSuchRoute(req: { method?: string; url?: string }): HttpException {
  *      workspace the identity service owns and the projection confirmed
  *      (else 404), never over a membership of their own that is not active
  *      (403), as the `admin` grant row (`access_grant = 'staff'`) reused or
- *      minted. The entry is logged as `mcp.staff_access` with
- *      `channel: "dapti"`, and every call's audit line says
+ *      minted. Like the MCP door's `staff.enter`, the grant is entered only
+ *      when a tool that acts in a workspace runs, after its arguments
+ *      parsed: a tool that acts in no workspace, or invalid arguments, write
+ *      no row and log nothing. The entry is logged as `mcp.staff_access`
+ *      with `channel: "dapti"`, and every such call's audit line says
  *      `via: "staff_grant"`.
  *   3. Anyone else: 403 `NOT_A_MEMBER`.
  *
@@ -136,15 +139,15 @@ export class DaptiToolsController {
     if (!parsed.success) throw badRequest();
     const { scope, trace_id: traceId } = parsed.data;
 
-    const credential = await this.connectionFor(scope.iam_user_id, scope.iam_workspace_id, scope.iam_user_email);
+    const { credential, staffIn } = await this.connectionFor(scope.iam_user_id, scope.iam_workspace_id, scope.iam_user_email);
 
     // The workspace is the pinned one. A `workspace_id` in the arguments is
-    // dropped before the tool sees it, whatever it names. A workspace reached
-    // through a staff grant is never used unless named (a customer's), so a
-    // staff call names the pinned one itself, by its local id.
+    // dropped before the tool sees it, whatever it names. Staff act there
+    // only through a staff grant, never used unless named (a customer's), so
+    // a staff call to a tool that acts in a workspace names the pinned one
+    // itself, by its local id; the grant is entered when that tool runs.
     const { workspace_id: _ignored, ...rest } = parsed.data.args ?? {};
-    const pinned = credential.workspaces[0];
-    const named = pinned?.access === 'staff' && def.workspace !== 'none' ? { ...rest, workspace_id: pinned.accountId } : rest;
+    const named = staffIn && def.workspace !== 'none' ? { ...rest, workspace_id: staffIn } : rest;
     const args = parseToolArgs(def, named);
     if (!args.ok) return { isError: true, content: [{ type: 'text' as const, text: args.failure.render() }] };
 
@@ -174,13 +177,19 @@ export class DaptiToolsController {
   }
 
   /**
-   * The person as an MCP connection with exactly one workspace, the pinned
-   * one, acting as their active member there or, for staff, through a staff
-   * access grant. Built from this database on every call: the workspace by
-   * its identity-service id (`external_id`, never a local-only account), the
-   * member by the person's id there. This route never projects an account.
+   * The person as an MCP connection reaching exactly one workspace, the
+   * pinned one: as their active member there or, for staff, through a staff
+   * access grant entered when a tool acts there (`staffIn`: the pinned
+   * account's local id). Built from this database on every call: the
+   * workspace by its identity-service id (`external_id`, never a local-only
+   * account), the member by the person's id there. This route never projects
+   * an account.
    */
-  private async connectionFor(iamUserId: string, iamWorkspaceId: string, iamUserEmail: string | undefined): Promise<McpConnection> {
+  private async connectionFor(
+    iamUserId: string,
+    iamWorkspaceId: string,
+    iamUserEmail: string | undefined,
+  ): Promise<{ credential: McpConnection; staffIn: string | null }> {
     const workspaceId = UUID_SHAPED.test(iamWorkspaceId) ? iamWorkspaceId.toLowerCase() : iamWorkspaceId;
     if (!upstreamWorkspaceIdOf(workspaceId)) throw notFound();
     const account = await getAccountByExternalId(this.db, workspaceId);
@@ -191,11 +200,12 @@ export class DaptiToolsController {
             AND status = 'active' AND access_grant IS NULL
           ORDER BY created_at ASC, id ASC LIMIT 1`,
     );
-    if (!member) return this.staffConnectionFor(iamUserId, account.id, iamUserEmail);
-    return internalRouteConnection(
+    if (!member) return { credential: await this.staffConnectionFor(iamUserId, account.id, iamUserEmail), staffIn: account.id };
+    const credential = internalRouteConnection(
       { id: iamUserId, email: member.email ?? null },
       { accountId: account.id, accountName: account.name, memberId: member.id, role: member.role },
     );
+    return { credential, staffIn: null };
   }
 
   /**

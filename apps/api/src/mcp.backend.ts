@@ -41,6 +41,7 @@ import {
   type StaffWorkspaceHit,
   type UpdateFormInput,
   type WhoAmI,
+  normalizeWorkspaceSearch,
 } from '@quill/mcp';
 import type { AdminCrudController } from './admin-crud.controller';
 import type { AnalyticsController } from './analytics.controller';
@@ -375,12 +376,18 @@ export function internalRouteConnection(
 /**
  * The connection the internal tool routes act as for STAFF of the deployment
  * (the caller judged the verified email with `isStaffEmail`) in a workspace
- * where the person holds no active membership: the same entry as the MCP
- * door's `staffAccessFor(...).enter`, through the `admin` row
- * `grantStaffAccess` mints or finds (`access_grant = 'staff'`), and the same
- * refusals. Its calls are marked `access: 'staff'` and `channel: 'dapti'`,
- * and the entry is logged as `mcp.staff_access` with `channel: 'dapti'`.
+ * where the person holds no active membership. It carries no workspace of its
+ * own and a `staff` access scoped to that one workspace, so it enters exactly
+ * as the MCP door's `staffAccessFor(...).enter` does: only when a tool that
+ * acts in a workspace runs there (`resolveWorkspace`, after its arguments
+ * parsed), through the `admin` row `grantStaffAccess` mints or finds
+ * (`access_grant = 'staff'`). A tool that acts in no workspace, or a call
+ * with invalid arguments, writes no row and logs no entry. Its calls are
+ * marked `access: 'staff'` and `channel: 'dapti'`, the entry is logged as
+ * `mcp.staff_access` with `channel: 'dapti'`, and `list_my_workspaces` says
+ * `staff: true`.
  *
+ * Checked up front, before any tool runs (both read only):
  *   - null when `accountId` is not an account staff may enter
  *     (`grantableAccount`): local-only, or never projected.
  *   - throws `MEMBERSHIP_NOT_ACTIVE` when the person holds a membership of
@@ -388,15 +395,40 @@ export function internalRouteConnection(
  */
 export async function internalRouteStaffConnection(
   db: Db,
-  person: { id: string; email: string },
+  person: { id: string; email: string | null },
   accountId: string,
   log: (line: string) => void = defaultStaffLog,
 ): Promise<McpConnection | null> {
   const account = await grantableAccount(db, accountId);
   if (!account || account.id !== accountId) return null;
+  const held = await db.get<{ access_grant: string | null }>(
+    sql`SELECT access_grant FROM member WHERE account_id = ${account.id} AND external_id = ${person.id} LIMIT 1`,
+  );
+  if (held && held.access_grant === null) throw membershipNotActive();
   const label = `dapti:${person.id}`;
-  const caller = await enterThroughStaffGrant(db, person, person.email, label, account, log, 'dapti');
-  return { personId: person.id, email: person.email, label, workspaces: [caller] };
+  const pinned = (id: string): boolean => {
+    const raw = id.trim();
+    const wanted = UUID_SHAPED.test(raw) ? raw.toLowerCase() : raw;
+    return wanted === account.id || wanted === account.workspaceId;
+  };
+  const staff: McpStaffAccess = {
+    // The only workspace these routes act in: listed when its name matches.
+    async search(query) {
+      const q = query.trim().toLowerCase();
+      const needle = normalizeWorkspaceSearch(query);
+      const name = account.name.toLowerCase();
+      const hit = name.includes(q) || (needle !== '' && normalizeWorkspaceSearch(account.name).includes(needle));
+      if (!hit) return [];
+      return [
+        { id: account.workspaceId, localId: account.id, name: account.name, accountName: null, role: 'admin', access: 'staff', matchedOn: 'name' },
+      ];
+    },
+    async enter(workspaceId) {
+      if (!pinned(workspaceId)) return null;
+      return enterThroughStaffGrant(db, person, null, label, account, log, 'dapti');
+    },
+  };
+  return { personId: person.id, email: person.email, label, workspaces: [], staff };
 }
 
 const staffLogger = new Logger('McpStaffAccess');
