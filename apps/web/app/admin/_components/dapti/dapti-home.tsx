@@ -1,0 +1,334 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FormsMessages } from '@quill/shared';
+import { cn } from '@/lib/cn';
+import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
+import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
+import { formIdsInText, previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
+import type { DaptiStreamEvent } from '@/lib/dapti/sse';
+import { captureEvent } from '@/lib/product-analytics';
+import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
+import { DaptiChat } from './dapti-chat';
+import type { DaptiMessages } from './dapti-blocks';
+import { DaptiHistory } from './dapti-history';
+import { DaptiPreview, type TouchedForm } from './dapti-preview';
+
+type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
+
+/** Below this width the chat and the preview are two tabs (Tailwind's `md`). */
+export const DAPTI_TABS_QUERY = '(max-width: 767px)';
+
+/** What every chat event carries, to slice it by device and cohort. */
+export interface DaptiAnalyticsContext {
+  /** The month the workspace finished its first-run wizard (`YYYY-MM`), or null. */
+  signupCohort: string | null;
+  /** The workspace had no form yet when the home loaded: its first form is born here. */
+  firstForm: boolean;
+  /** The person came straight from the wizard's "build it with Dapti". */
+  fromOnboarding: boolean;
+}
+
+interface Resumed {
+  conversationId: string;
+  messages: DaptiChatMessage[];
+}
+
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia(DAPTI_TABS_QUERY);
+    const sync = () => setNarrow(query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
+  return narrow;
+}
+
+/**
+ * The home's chat with Dapti and everything around it:
+ *
+ *  - the live preview: after each dForms write (a `tool_result` of the
+ *    `WRITE` class), the form's draft is read again and posted into the
+ *    builder's preview frame, beside the chat on a desktop;
+ *  - on a phone (under 768 px), two tabs, Chat and Preview, the composer at
+ *    the bottom, and a jump to Preview when a turn changed a form;
+ *  - "Open in the builder" on the form shown, and a switcher between the
+ *    forms the conversation touched;
+ *  - the history of the person's dForms conversations; opening one resumes it;
+ *  - `chat_started`, `form_created_in_chat` and `dapta_action_in_chat`, with
+ *    the device and the cohort.
+ *
+ * Before the first message and with no form to show, the chat looks exactly as
+ * it did alone: the tabs and the preview appear with the first form.
+ */
+export function DaptiHome({
+  m,
+  home,
+  previewM,
+  builderHref,
+  daptaUrl,
+  accountCode,
+  locale,
+  timeZone,
+  showAttribution,
+  analytics,
+}: {
+  m: DaptiMessages;
+  home: HomeMessages;
+  previewM: EditorMessages['preview'];
+  builderHref: string;
+  daptaUrl: string | null;
+  accountCode: string;
+  locale: string;
+  timeZone: string;
+  showAttribution: boolean;
+  analytics: DaptiAnalyticsContext;
+}) {
+  const narrow = useNarrow();
+  const [chatKey, setChatKey] = useState(0);
+  const [resumed, setResumed] = useState<Resumed | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [started, setStarted] = useState(false);
+  const [touched, setTouched] = useState<TouchedForm[]>([]);
+  const [activeFormId, setActiveFormId] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [tab, setTab] = useState<'chat' | 'preview'>('chat');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [resumeError, setResumeError] = useState(false);
+  /** A turn of this conversation changed a form: Preview takes over on a phone when it ends. */
+  const changedThisTurn = useRef(false);
+  const narrowRef = useRef(narrow);
+  narrowRef.current = narrow;
+  /** `chat_started` goes once per new conversation, not per message nor per resumed one. */
+  const announced = useRef(false);
+
+  const props = useCallback(
+    () => ({
+      device: narrowRef.current ? 'mobile' : 'desktop',
+      signup_cohort: analytics.signupCohort,
+      first_form: analytics.firstForm,
+      from_onboarding: analytics.fromOnboarding,
+    }),
+    [analytics],
+  );
+
+  const showForm = useCallback((id: string) => {
+    setTouched((list) => (list.some((f) => f.id === id) ? list : [...list, { id, name: null }]));
+    setActiveFormId(id);
+    setVersion((n) => n + 1);
+  }, []);
+
+  const onQuestion = useCallback(() => {
+    setStarted(true);
+    changedThisTurn.current = false;
+    if (announced.current) return;
+    announced.current = true;
+    captureEvent('chat_started', props());
+  }, [props]);
+
+  const onStreamEvent = useCallback(
+    (event: DaptiStreamEvent) => {
+      if (typeof event.conversation_id === 'string' && event.conversation_id) setConversationId(event.conversation_id);
+
+      const change = previewChangeFor(event);
+      if (change?.kind === 'form') {
+        showForm(change.formId);
+        changedThisTurn.current = true;
+      } else if (change?.kind === 'refresh') {
+        setVersion((n) => n + 1);
+        changedThisTurn.current = true;
+      } else if (change?.kind === 'deleted') {
+        setTouched((list) => list.filter((f) => f.id !== change.formId));
+        setActiveFormId((current) => (current === change.formId ? null : current));
+      }
+
+      const tool = toolAnalyticsFor(event);
+      if (tool?.event === 'form_created_in_chat') captureEvent('form_created_in_chat', { ...props(), form_id: tool.formId });
+      if (tool?.event === 'dapta_action_in_chat') captureEvent('dapta_action_in_chat', { ...props(), tool: tool.tool });
+
+      // The turn is over: on a phone, show what it changed.
+      if ((event.type === 'final_response' || event.type === 'done') && changedThisTurn.current) {
+        changedThisTurn.current = false;
+        if (narrowRef.current) setTab('preview');
+      }
+    },
+    [props, showForm],
+  );
+
+  // A deleted form leaves the last other one on screen, if there is one.
+  useEffect(() => {
+    if (activeFormId === null && touched.length) setActiveFormId(touched[touched.length - 1]!.id);
+  }, [activeFormId, touched]);
+
+  const onLoaded = useCallback((form: DaptiPreviewForm) => {
+    setTouched((list) => list.map((f) => (f.id === form.id && f.name !== form.name ? { ...f, name: form.name } : f)));
+  }, []);
+
+  const onGone = useCallback((id: string) => {
+    setTouched((list) => list.filter((f) => f.id !== id));
+    setActiveFormId((current) => (current === id ? null : current));
+  }, []);
+
+  const reset = (next: Resumed | null) => {
+    setResumed(next);
+    setConversationId(next?.conversationId ?? null);
+    setStarted(Boolean(next?.messages.length));
+    const ids = (next?.messages ?? []).filter((msg) => msg.role === 'assistant').flatMap((msg) => formIdsInText(msg.text));
+    // Each form once, where the conversation last pointed at it: the last one is shown.
+    const ordered = ids.filter((id, i) => ids.lastIndexOf(id) === i);
+    setTouched(ordered.map((id) => ({ id, name: null })));
+    setActiveFormId(ordered[ordered.length - 1] ?? null);
+    setVersion((n) => n + 1);
+    setTab('chat');
+    setHistoryOpen(false);
+    setResumeError(false);
+    changedThisTurn.current = false;
+    announced.current = Boolean(next);
+    setChatKey((n) => n + 1);
+  };
+
+  const openConversation = async (id: string) => {
+    if (id === conversationId) {
+      setHistoryOpen(false);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      const body = (await res.json()) as { conversationId: string; messages: { role: 'user' | 'assistant'; text: string }[] };
+      reset({
+        conversationId: body.conversationId,
+        messages: body.messages.map((msg, i) => ({
+          id: `h${i}`,
+          role: msg.role,
+          text: msg.text,
+          tools: [],
+          status: 'done',
+        })),
+      });
+    } catch {
+      setResumeError(true);
+    }
+  };
+
+  const hasPreview = activeFormId !== null;
+  // Tall enough to work in once there is something in it; before that the chat
+  // keeps its compact first look.
+  const tall = started || hasPreview;
+  const showTabs = hasPreview && narrow;
+
+  return (
+    <section data-testid="dapti-home" data-tab={showTabs ? tab : undefined} className="mb-10 flex flex-col gap-3">
+      <div className="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setHistoryOpen((open) => !open)}
+          aria-expanded={historyOpen}
+          data-testid="dapti-history-toggle"
+          className="inline-flex h-9 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent"
+        >
+          <i aria-hidden className="pi pi-history" style={{ fontSize: 13 }} />
+          {home.history}
+        </button>
+        {started || resumed ? (
+          <button
+            type="button"
+            onClick={() => reset(null)}
+            data-testid="dapti-new-chat"
+            className="inline-flex h-9 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent"
+          >
+            <i aria-hidden className="pi pi-plus" style={{ fontSize: 12 }} />
+            {home.newChat}
+          </button>
+        ) : null}
+      </div>
+      {historyOpen ? (
+        <DaptiHistory m={home} locale={locale} timeZone={timeZone} currentId={conversationId} onOpen={(id) => void openConversation(id)} />
+      ) : null}
+      {resumeError ? (
+        <p className="text-sm text-muted-foreground" role="alert">
+          {home.resumeError}
+        </p>
+      ) : null}
+
+      {showTabs ? (
+        <div role="tablist" aria-label={home.tabsLabel} className="grid grid-cols-2 gap-1 rounded-full border border-border bg-card p-1" data-testid="dapti-tabs">
+          {(['chat', 'preview'] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`dapti-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls={`dapti-panel-${id}`}
+              onClick={() => setTab(id)}
+              data-testid={`dapti-tab-${id}`}
+              className={cn(
+                'h-9 rounded-full text-sm font-semibold transition-colors',
+                tab === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {id === 'chat' ? home.tabChat : home.tabPreview}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div
+        className={cn(
+          hasPreview && 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-4',
+          // A phone: the panel fills the screen under the dashboard's top bar,
+          // so the composer sits at the bottom of it.
+          tall && 'h-[calc(100dvh-9.5rem)] min-h-[420px] md:h-[min(780px,calc(100dvh-11rem))] md:min-h-[520px]',
+        )}
+      >
+        <div
+          id="dapti-panel-chat"
+          role={showTabs ? 'tabpanel' : undefined}
+          aria-labelledby={showTabs ? 'dapti-tab-chat' : undefined}
+          className={cn('min-h-0', tall && 'h-full', showTabs && tab !== 'chat' && 'hidden')}
+        >
+          <DaptiChat
+            key={chatKey}
+            m={m}
+            builderHref={builderHref}
+            daptaUrl={daptaUrl}
+            formId={activeFormId}
+            initialConversationId={resumed?.conversationId ?? null}
+            initialMessages={resumed?.messages}
+            onQuestion={onQuestion}
+            onStreamEvent={onStreamEvent}
+            fill={tall}
+          />
+        </div>
+        {hasPreview ? (
+          <div
+            id="dapti-panel-preview"
+            role={showTabs ? 'tabpanel' : undefined}
+            aria-labelledby={showTabs ? 'dapti-tab-preview' : undefined}
+            className={cn('h-full min-h-0', showTabs && tab !== 'preview' && 'hidden')}
+          >
+            <DaptiPreview
+              formId={activeFormId}
+              version={version}
+              touched={touched}
+              onSelect={(id) => {
+                setActiveFormId(id);
+                setVersion((n) => n + 1);
+              }}
+              onLoaded={onLoaded}
+              onGone={onGone}
+              accountCode={accountCode}
+              locale={locale}
+              showAttribution={showAttribution}
+              m={home}
+              previewM={previewM}
+            />
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}

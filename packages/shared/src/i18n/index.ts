@@ -662,6 +662,35 @@ export interface FormsMessages {
         connected: string;
       };
       /**
+       * Around the chat with Dapti: the live preview of the form it writes, the
+       * Chat and Preview tabs on a phone, and the history of conversations.
+       */
+      daptiHome: {
+        tabsLabel: string;
+        tabChat: string;
+        tabPreview: string;
+        /** Accessible name of the preview panel. */
+        previewLabel: string;
+        previewEmpty: string;
+        previewLoading: string;
+        previewError: string;
+        previewGone: string;
+        openInBuilder: string;
+        draft: string;
+        published: string;
+        /** Label of the list of forms the conversation touched, when there are several. */
+        formsTouched: string;
+        history: string;
+        historyTitle: string;
+        historyEmpty: string;
+        historyError: string;
+        historyLoading: string;
+        untitled: string;
+        newChat: string;
+        resumeError: string;
+        current: string;
+      };
+      /**
        * The chat with Dapti that leads the home when the deployment turns it on
        * (`DAPTI_CHAT_ENABLED`). Dapti's own answers are not in the catalog.
        */
@@ -3367,6 +3396,12 @@ export interface FormsMessages {
         /** Badge on the card the previous answer pre-selected. */
         recommended: string;
         cta: string;
+        /** The way out of the templates when the chat with Dapti is on: the first form is born in the chat. */
+        chatTitle: string;
+        chatDescription: string;
+        chatCta: string;
+        /** Heading over the templates, under the chat option. */
+        orTemplate: string;
         /**
          * `name`/`description` are the CARD; `formName` is what the created form
          * is actually called. They are two strings because they are two jobs —
@@ -3845,6 +3880,29 @@ export const en: FormsMessages = {
         done: 'Done. It is live in dForms.',
         placeholder: 'Ask {app}…',
         connected: 'dForms connected',
+      },
+      daptiHome: {
+        tabsLabel: 'Chat and preview',
+        tabChat: 'Chat',
+        tabPreview: 'Preview',
+        previewLabel: 'Live preview',
+        previewEmpty: 'Your form shows up here while Dapti builds it.',
+        previewLoading: 'Loading the form',
+        previewError: 'The preview could not load. Open the form in the builder.',
+        previewGone: 'This form was deleted.',
+        openInBuilder: 'Open in the builder',
+        draft: 'Draft',
+        published: 'Published',
+        formsTouched: 'Forms in this chat',
+        history: 'Conversations',
+        historyTitle: 'Your conversations in dForms',
+        historyEmpty: 'No conversations yet.',
+        historyError: 'The conversations could not load.',
+        historyLoading: 'Loading conversations',
+        untitled: 'Untitled conversation',
+        newChat: 'New conversation',
+        resumeError: 'This conversation could not open.',
+        current: 'Open now',
       },
       dapti: {
         label: 'Chat with Dapti',
@@ -6515,6 +6573,10 @@ export const en: FormsMessages = {
         helper: 'Start from one of these: every question is yours to change.',
         recommended: 'Recommended for you',
         cta: 'Create my form',
+        chatTitle: 'Tell Dapti what you need',
+        chatDescription: 'Describe your form in your own words and watch it come together beside the chat.',
+        chatCta: 'Build it with Dapti',
+        orTemplate: 'Or start from a template',
         options: {
           'lead-qualifier': {
             name: 'Lead qualifier',
@@ -7016,6 +7078,29 @@ export const es: FormsMessages = {
         done: 'Listo. Ya está publicado en dForms.',
         placeholder: 'Pregúntale a {app}…',
         connected: 'dForms conectado',
+      },
+      daptiHome: {
+        tabsLabel: 'Chat y vista previa',
+        tabChat: 'Chat',
+        tabPreview: 'Vista previa',
+        previewLabel: 'Vista previa en vivo',
+        previewEmpty: 'Aquí verás tu form mientras Dapti lo arma.',
+        previewLoading: 'Cargando el form',
+        previewError: 'No se pudo cargar la vista previa. Ábrelo en el builder.',
+        previewGone: 'Este form se eliminó.',
+        openInBuilder: 'Abrir en el builder',
+        draft: 'Borrador',
+        published: 'Publicado',
+        formsTouched: 'Forms de este chat',
+        history: 'Conversaciones',
+        historyTitle: 'Tus conversaciones en dForms',
+        historyEmpty: 'Aún no tienes conversaciones.',
+        historyError: 'No se pudieron cargar las conversaciones.',
+        historyLoading: 'Cargando conversaciones',
+        untitled: 'Conversación sin título',
+        newChat: 'Nueva conversación',
+        resumeError: 'No se pudo abrir esta conversación.',
+        current: 'Abierta',
       },
       dapti: {
         label: 'Chat con Dapti',
@@ -9698,6 +9783,10 @@ export const es: FormsMessages = {
         helper: 'Empieza con uno de estos. Cada pregunta es tuya para cambiarla.',
         recommended: 'Recomendado para ti',
         cta: 'Crear mi formulario',
+        chatTitle: 'Cuéntale a Dapti lo que necesitas',
+        chatDescription: 'Describe tu formulario con tus palabras y míralo armarse al lado del chat.',
+        chatCta: 'Armarlo con Dapti',
+        orTemplate: 'O empieza con una plantilla',
         options: {
           'lead-qualifier': {
             name: 'Calificador de leads',

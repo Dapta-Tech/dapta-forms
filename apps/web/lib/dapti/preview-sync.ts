@@ -1,0 +1,136 @@
+import type { DaptiStreamEvent } from './sse';
+import { bareDformsTool, isDformsWriteTool } from './write-tools';
+
+/**
+ * What one stream event means for the live preview beside the chat, and for
+ * the chat's analytics. Pure, so every shape Dapti can send is tested without
+ * a browser.
+ *
+ * A `tool_result` of Dapti's backend carries the tool's `input` (its
+ * arguments) and, for small results, its `output` (the MCP result, or a
+ * preview of it cut at 800 characters). The form a write touched is read from
+ * the input (`form_id`) or, for a tool that makes a new form, from the output.
+ */
+
+/** What the preview does after one event. */
+export type PreviewChange =
+  /** Show this form (fetch its draft again even when it is the one on screen). */
+  | { kind: 'form'; formId: string; created: boolean }
+  /** This form is gone: stop showing it. */
+  | { kind: 'deleted'; formId: string }
+  /** A write that names no form (the brand kit, a folder): read the form on screen again. */
+  | { kind: 'refresh' };
+
+/** The ids dForms gives forms, as the chat route accepts them. */
+const FORM_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+/** The tools whose result names a form that did not exist before the call. */
+const CREATES = new Set(['create_form', 'duplicate_form']);
+
+function record(v: unknown): Record<string, unknown> | null {
+  if (typeof v === 'string') {
+    try {
+      return record(JSON.parse(v));
+    } catch {
+      return null;
+    }
+  }
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function formId(v: unknown): string | null {
+  return typeof v === 'string' && FORM_ID.test(v) ? v : null;
+}
+
+/**
+ * The new form's id in a create result, whatever wrapper it arrives in: the
+ * structured result (`{ form: { id } }`), a JSON string of it, the MCP
+ * content list, or the text summary (`Created "Leads Q1" (frm_01).`), which
+ * comes first and so survives the 800 character cut.
+ */
+export function createdFormId(output: unknown, depth = 0): string | null {
+  if (output == null || depth > 3) return null;
+  if (Array.isArray(output)) {
+    for (const item of output) {
+      const found = createdFormId(record(item)?.text ?? item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  const obj = record(output);
+  if (obj) {
+    const form = record(obj.form);
+    const direct = formId(form?.id);
+    if (direct) return direct;
+    const structured = record(obj.structuredContent);
+    if (structured) return createdFormId(structured, depth + 1);
+    if (Array.isArray(obj.content)) return createdFormId(obj.content, depth + 1);
+    return null;
+  }
+  if (typeof output !== 'string') return null;
+  const summary = /Created "[\s\S]*?" \(([A-Za-z0-9_-]{1,100})\)/.exec(output);
+  if (summary) return summary[1] ?? null;
+  // Also inside a JSON string that was itself serialized (`\"form\"`).
+  const json = /\\?"form\\?"\s*:\s*\{[^{}]*?\\?"id\\?"\s*:\s*\\?"([A-Za-z0-9_-]{1,100})\\?"/.exec(output);
+  return json?.[1] ?? null;
+}
+
+/** The tool name of a tool event, as the stream names it. */
+export function toolNameOf(event: DaptiStreamEvent): string | null {
+  const name = event.data?.tool ?? event.data?.tool_name;
+  return typeof name === 'string' && name ? name : null;
+}
+
+/** The preview change one stream event asks for, or null when it changes nothing. */
+export function previewChangeFor(event: DaptiStreamEvent): PreviewChange | null {
+  if (event.type !== 'tool_result') return null;
+  const name = toolNameOf(event);
+  if (!isDformsWriteTool(name) || event.data?.success === false) return null;
+  const bare = bareDformsTool(name) as string;
+  const data = event.data as Record<string, unknown>;
+  const input = record(data.input);
+  if (CREATES.has(bare)) {
+    const id = createdFormId(data.output);
+    return id ? { kind: 'form', formId: id, created: true } : { kind: 'refresh' };
+  }
+  const id = formId(input?.form_id);
+  if (bare === 'delete_form') return id ? { kind: 'deleted', formId: id } : null;
+  return id ? { kind: 'form', formId: id, created: false } : { kind: 'refresh' };
+}
+
+/**
+ * The forms an earlier answer of Dapti points at, through the builder links of
+ * its cards (`/admin/forms/<id>/edit`), oldest first. Used when a conversation
+ * is resumed, to show the last form it worked on.
+ */
+export function formIdsInText(text: string): string[] {
+  const ids: string[] = [];
+  for (const match of text.matchAll(/\/admin\/forms\/([A-Za-z0-9_-]{1,100})\/edit\b/g)) {
+    if (match[1]) ids.push(match[1]);
+  }
+  return ids;
+}
+
+/** What a finished tool call means for the chat's analytics. */
+export type ToolAnalytics =
+  | { event: 'form_created_in_chat'; formId: string | null }
+  | { event: 'dapta_action_in_chat'; tool: string }
+  | null;
+
+/**
+ * `form_created_in_chat` for a successful `dforms_create_form`;
+ * `dapta_action_in_chat` for a successful tool that is not a dForms one (Dapti
+ * reached into the rest of Dapta from here). Only on `tool_result`, so a tool
+ * is counted once, when it finished.
+ */
+export function toolAnalyticsFor(event: DaptiStreamEvent): ToolAnalytics {
+  if (event.type !== 'tool_result' || event.data?.success === false) return null;
+  const name = toolNameOf(event);
+  if (!name) return null;
+  const bare = bareDformsTool(name);
+  if (bare === 'create_form') {
+    return { event: 'form_created_in_chat', formId: createdFormId((event.data as Record<string, unknown>).output) };
+  }
+  if (bare === null) return { event: 'dapta_action_in_chat', tool: name };
+  return null;
+}

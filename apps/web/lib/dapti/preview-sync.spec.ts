@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import type { DaptiStreamEvent } from './sse';
+import { createdFormId, formIdsInText, previewChangeFor, toolAnalyticsFor } from './preview-sync';
+
+const result = (tool: string, data: Record<string, unknown> = {}): DaptiStreamEvent => ({
+  type: 'tool_result',
+  data: { tool, tool_name: tool, display_name: tool, success: true, ...data } as DaptiStreamEvent['data'],
+});
+
+describe('previewChangeFor', () => {
+  it('shows the form a write names in its input', () => {
+    expect(previewChangeFor(result('dforms_update_form', { input: { form_id: 'frm_1', config: {} } }))).toEqual({
+      kind: 'form',
+      formId: 'frm_1',
+      created: false,
+    });
+    expect(previewChangeFor(result('dforms_publish_form', { input: { form_id: 'frm_1' } }))?.kind).toBe('form');
+  });
+
+  it('reads an input that arrives as a JSON string', () => {
+    expect(previewChangeFor(result('dforms_update_form', { input: '{"form_id":"frm_2"}' }))).toMatchObject({ formId: 'frm_2' });
+  });
+
+  it('shows a new form, read from the create result', () => {
+    expect(
+      previewChangeFor(result('dforms_create_form', { input: { name: 'Leads' }, output: 'Created "Leads Q1" (frm_new). It is live now.' })),
+    ).toEqual({ kind: 'form', formId: 'frm_new', created: true });
+  });
+
+  it('refreshes the form on screen when a write names no form', () => {
+    expect(previewChangeFor(result('dforms_apply_brand_kit', { input: { workspace_id: 'x' } }))).toEqual({ kind: 'refresh' });
+    expect(previewChangeFor(result('dforms_create_form', { output: 'Created … [truncated]' }))).toEqual({ kind: 'refresh' });
+  });
+
+  it('drops a deleted form', () => {
+    expect(previewChangeFor(result('dforms_delete_form', { input: { form_id: 'frm_1' } }))).toEqual({ kind: 'deleted', formId: 'frm_1' });
+  });
+
+  it('ignores reads, failures, other events and tools of other servers', () => {
+    expect(previewChangeFor(result('dforms_get_form', { input: { form_id: 'frm_1' } }))).toBeNull();
+    expect(previewChangeFor(result('dforms_update_form', { input: { form_id: 'frm_1' }, success: false }))).toBeNull();
+    expect(previewChangeFor({ type: 'tool_started', data: { tool: 'dforms_update_form' } })).toBeNull();
+    expect(previewChangeFor(result('update_form', { input: { form_id: 'frm_1' } }))).toBeNull();
+  });
+
+  it('never takes an id that is not one', () => {
+    expect(previewChangeFor(result('dforms_update_form', { input: { form_id: '../../v1/me' } }))).toEqual({ kind: 'refresh' });
+  });
+});
+
+describe('createdFormId', () => {
+  it('reads every wrapper the result can arrive in', () => {
+    expect(createdFormId({ form: { id: 'frm_a' } })).toBe('frm_a');
+    expect(createdFormId({ structuredContent: { form: { id: 'frm_b' } } })).toBe('frm_b');
+    expect(createdFormId([{ type: 'text', text: 'Created "X" (frm_c).' }])).toBe('frm_c');
+    expect(createdFormId('{"form":{"id":"frm_d","name":"X"}}')).toBe('frm_d');
+    expect(createdFormId('[{"type":"text","text":"{\\"form\\":{\\"id\\":\\"frm_e\\",\\"name\\":\\"X\\"')).toBe('frm_e');
+    expect(createdFormId('Created "A "quoted" name" (frm_f).')).toBe('frm_f');
+    expect(createdFormId(null)).toBeNull();
+    expect(createdFormId(42)).toBeNull();
+  });
+});
+
+describe('formIdsInText', () => {
+  it('finds the builder links of an answer, in order', () => {
+    expect(formIdsInText('link: /admin/forms/frm_1/edit\n...\nlink: /admin/forms/frm_2/edit?x=1')).toEqual(['frm_1', 'frm_2']);
+    expect(formIdsInText('see /admin/forms')).toEqual([]);
+  });
+});
+
+describe('toolAnalyticsFor', () => {
+  it('counts a form created in the chat', () => {
+    expect(toolAnalyticsFor(result('dforms_create_form', { output: 'Created "X" (frm_1).' }))).toEqual({
+      event: 'form_created_in_chat',
+      formId: 'frm_1',
+    });
+  });
+
+  it('counts a tool of the rest of Dapta', () => {
+    expect(toolAnalyticsFor(result('voice-agents_create_voice_agent'))).toEqual({
+      event: 'dapta_action_in_chat',
+      tool: 'voice-agents_create_voice_agent',
+    });
+  });
+
+  it('counts nothing else', () => {
+    expect(toolAnalyticsFor(result('dforms_update_form'))).toBeNull();
+    expect(toolAnalyticsFor(result('voice-agents_x', { success: false }))).toBeNull();
+    expect(toolAnalyticsFor({ type: 'tool_started', data: { tool: 'voice-agents_x' } })).toBeNull();
+  });
+});
