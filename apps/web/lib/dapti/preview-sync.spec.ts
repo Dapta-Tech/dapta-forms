@@ -56,6 +56,9 @@ describe('createdFormId', () => {
     expect(createdFormId('{"form":{"id":"frm_d","name":"X"}}')).toBe('frm_d');
     expect(createdFormId('[{"type":"text","text":"{\\"form\\":{\\"id\\":\\"frm_e\\",\\"name\\":\\"X\\"')).toBe('frm_e');
     expect(createdFormId('Created "A "quoted" name" (frm_f).')).toBe('frm_f');
+    expect(createdFormId('Created "Encuesta "NPS" (2026)" (frm_01). It is live now.')).toBe('frm_01');
+    expect(createdFormId('Created "Copia (v2)" (frm_g), a copy of frm_src. https://x')).toBe('frm_g');
+    expect(createdFormId([{ type: 'text', text: 'Created "Encuesta (2026)" (frm_h).' }])).toBe('frm_h');
     expect(createdFormId(null)).toBeNull();
     expect(createdFormId(42)).toBeNull();
   });

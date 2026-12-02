@@ -46,7 +46,8 @@ function formId(v: unknown): string | null {
  * The new form's id in a create result, whatever wrapper it arrives in: the
  * structured result (`{ form: { id } }`), a JSON string of it, the MCP
  * content list, or the text summary (`Created "Leads Q1" (frm_01).`), which
- * comes first and so survives the 800 character cut.
+ * comes first and so survives the 800 character cut. A structured id wins
+ * over the summary, whose name is not escaped.
  */
 export function createdFormId(output: unknown, depth = 0): string | null {
   if (output == null || depth > 3) return null;
@@ -68,11 +69,15 @@ export function createdFormId(output: unknown, depth = 0): string | null {
     return null;
   }
   if (typeof output !== 'string') return null;
-  const summary = /Created "[\s\S]*?" \(([A-Za-z0-9_-]{1,100})\)/.exec(output);
-  if (summary) return summary[1] ?? null;
+  // The structured form first: unlike the summary, a name cannot fake it.
   // Also inside a JSON string that was itself serialized (`\"form\"`).
   const json = /\\?"form\\?"\s*:\s*\{[^{}]*?\\?"id\\?"\s*:\s*\\?"([A-Za-z0-9_-]{1,100})\\?"/.exec(output);
-  return json?.[1] ?? null;
+  if (json?.[1]) return json[1];
+  // The name is not escaped (`Created "Encuesta "NPS" (2026)" (frm_01).`): the
+  // id is the parenthesis the summary's `.` or `, a copy of` follows (or the
+  // end, when the cut fell right there).
+  const summary = /Created "[\s\S]*?" \(([A-Za-z0-9_-]{1,100})\)(?:\.|, a copy of |$)/.exec(output);
+  return summary?.[1] ?? null;
 }
 
 /** The tool name of a tool event, as the stream names it. */
