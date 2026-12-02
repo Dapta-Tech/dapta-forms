@@ -181,6 +181,7 @@ them. Copy it to `.env` to override (a real environment variable always wins).
 | `CALENDLY_API_TOKEN` | _(empty)_ | Enriches bookings made through Calendly |
 | `STORAGE_BUCKET` | _(empty)_ | Any S3-compatible bucket; enables file uploads |
 | `CAPTCHA_SITE_KEY` / `CAPTCHA_SECRET_KEY` | _(empty)_ | Both set enables Cloudflare Turnstile |
+| `DAPTI_CHAT_ENABLED` / `DAPTI_API_URL` / `DFORMS_SURFACE_KEY` | _(empty)_ | All three set shows a chat with the Dapti assistant on the admin home |
 
 When one Docker image is promoted across environments, set `API_URL` per
 environment: `NEXT_PUBLIC_*` values are frozen into the image at build time.
