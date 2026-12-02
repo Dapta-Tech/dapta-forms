@@ -172,7 +172,8 @@ describe('the "What is Dapta?" turns of the stream', () => {
   });
 
   it('adds nothing on a normal turn, nor for a value it does not know', async () => {
-    upstream.mockResolvedValue(new Response(sseText(createFormTurn()), { headers: { 'content-type': 'text/event-stream' } }));
+    // A fresh body per turn: the stream route reads its first event.
+    upstream.mockImplementation(async () => new Response(sseText(createFormTurn()), { headers: { 'content-type': 'text/event-stream' } }));
     for (const whatIsDapta of [undefined, 3, 'yes']) {
       upstream.mockClear();
       await streamPOST(
