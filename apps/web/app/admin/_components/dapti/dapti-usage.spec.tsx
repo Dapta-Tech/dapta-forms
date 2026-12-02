@@ -22,7 +22,7 @@ import {
   sseText,
   type SseFrame,
 } from '@/lib/dapti/fixtures';
-import type { DaptiUsageSetup } from '@/lib/dapti/usage';
+import type { DaptiAllowance, DaptiUsageSetup } from '@/lib/dapti/usage';
 import { DaptiChat } from './dapti-chat';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,7 +49,7 @@ let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 const fetchMock = vi.fn();
 
-async function mount(allowance: DaptiUsageSetup | null = setup(), m = es) {
+async function mount(allowance: DaptiAllowance = setup(), m = es) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -104,6 +104,41 @@ describe('the counter', () => {
     expect(q('[data-testid="dapti-usage-info"]')).toBeNull();
     expect(host!.textContent).not.toMatch(/créditos/i);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('draws the chat without waiting for the allowance, and adds the counter when it comes', async () => {
+    let resolve!: (s: DaptiUsageSetup | null) => void;
+    const pending = new Promise<DaptiUsageSetup | null>((r) => (resolve = r));
+    await mount(pending);
+    expect(q('[data-testid="dapti-input"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-suggestions"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-usage"]')).toBeNull();
+    fetchMock.mockResolvedValue(new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    await act(async () => resolve(setup({ usage: { mode: 'free', freeUsed: 4, freeLimit: 25, balance: null }, showMemoryNotice: true })));
+    await settle();
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando tus mensajes gratis: 4 de 25 hoy');
+    expect(q('[data-testid="dapti-memory-notice"]')).not.toBeNull();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/dapti/memory-notice']);
+  });
+
+  it('keeps a newer counter from a turn over an allowance that lands late, and shrugs off one that fails', async () => {
+    let resolve!: (s: DaptiUsageSetup | null) => void;
+    const pending = new Promise<DaptiUsageSetup | null>((r) => (resolve = r));
+    fetchMock.mockResolvedValueOnce(sse(shortTurn(USAGE_FREE_BONUS)));
+    await mount(pending);
+    await act(async () => (q('[data-testid="dapti-suggestions"] button') as HTMLButtonElement).click());
+    await settle();
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando tus mensajes gratis: 26 de 27 hoy');
+    await act(async () => resolve(setup({ usage: { mode: 'free', freeUsed: 4, freeLimit: 25, balance: null } })));
+    await settle();
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando tus mensajes gratis: 26 de 27 hoy');
+
+    if (root) await act(async () => root!.unmount());
+    host?.remove();
+    await mount(Promise.reject(new Error('Dapti is down')));
+    await settle();
+    expect(q('[data-testid="dapti-input"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-usage"]')).toBeNull();
   });
 
   it('follows the usage event of each turn, the bonus limit included', async () => {

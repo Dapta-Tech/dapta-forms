@@ -88,7 +88,11 @@ export default async function AdminHome({
   // The deployment's chat with Dapti leads the home in place of the agents
   // banner and card; off (every fork), the home is exactly what it was.
   const daptiOn = daptiChatEnabled();
-  const daptiAllowance = daptiOn ? await loadDaptiUsageSetup({ workspaceId: me.daptaWorkspaceId, locale }) : null;
+  // Not awaited: the home renders at once and the chat's counter streams in
+  // when Dapti answers, so a slow or down Dapti never delays the home.
+  const daptiAllowance = daptiOn
+    ? loadDaptiUsageSetup({ workspaceId: me.daptaWorkspaceId, locale }).catch(() => null)
+    : null;
   const announcementBanner =
     announcement?.banner && bannerCopy ? (
       <IntegrationsBanner

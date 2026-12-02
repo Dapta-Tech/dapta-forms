@@ -8,6 +8,7 @@ import { test, expect, type Page } from '@playwright/test';
  * qa/dapti-mock.mjs (booted with the chat on by qa/dev-dapti.sh). Desktop and
  * a 375 px phone (qa/playwright.dapti.config.ts).
  *
+ *  - the home never waits for Dapti: the chat draws first, the counter after;
  *  - the counter on first paint (free messages), and on credits with its "i";
  *  - the limit screen: yes to credits once, then the message runs;
  *  - "What is Dapta?": two extra turns, the server adds the instruction;
@@ -66,6 +67,16 @@ async function noSideScroll(page: Page) {
 
 test.beforeEach(async () => {
   await fetch(`${MOCK}/__reset`, { method: 'POST' });
+});
+
+test('the home does not wait for a slow Dapti: the chat draws first, the counter after', async ({ page }) => {
+  await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode: 'ok', usageDelayMs: 4000 }) });
+  await page.goto('/admin', { waitUntil: 'commit' });
+  // Well before Dapti answers the usage read, the chat is there and usable...
+  await expect(page.getByTestId('dapti-input')).toBeVisible({ timeout: 3000 });
+  await expect(page.getByTestId('dapti-usage')).toHaveCount(0);
+  // ...and the counter joins it once Dapti does.
+  await expect(page.getByTestId('dapti-usage-text')).toHaveText(/3 (of|de) 25/, { timeout: 15_000 });
 });
 
 test('the counter shows the free messages on first paint, then credits with what they are', async ({ page }) => {

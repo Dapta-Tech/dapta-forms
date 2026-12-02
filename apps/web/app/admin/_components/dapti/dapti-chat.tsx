@@ -13,7 +13,16 @@ import {
 } from '@/lib/dapti/chat-state';
 import { splitDaptiSegments } from '@/lib/dapti/dcb';
 import { readSseStream, type DaptiStreamEvent } from '@/lib/dapti/sse';
-import { canAskWhatIsDapta, readGate, usageFromView, withBalance, type DaptiGate, type DaptiUsageSetup } from '@/lib/dapti/usage';
+import {
+  canAskWhatIsDapta,
+  isPendingAllowance,
+  readGate,
+  usageFromView,
+  withBalance,
+  type DaptiAllowance,
+  type DaptiGate,
+  type DaptiUsageSetup,
+} from '@/lib/dapti/usage';
 import { cn } from '@/lib/cn';
 import { DaptiBlockView, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
 import { DaptiMarkdown } from './dapti-markdown';
@@ -91,13 +100,17 @@ export function DaptiChat({
   onStreamEvent?: (event: DaptiStreamEvent) => void;
   /** Fill the parent's height, the composer pinned to the bottom (the home's chat beside its preview). */
   fill?: boolean;
-  /** The counter, the links and the memory note on first paint (`lib/dapti/usage-server.ts`). */
-  allowance?: DaptiUsageSetup | null;
+  /**
+   * The counter, the links and the memory note (`lib/dapti/usage-server.ts`),
+   * or their promise: the chat draws without them and adds them once they come.
+   */
+  allowance?: DaptiAllowance;
 }) {
   const [messages, setMessages] = useState<DaptiChatMessage[]>(() => initialMessages ?? []);
   const [streaming, setStreaming] = useState(false);
   const [draft, setDraft] = useState('');
-  const [usage, setUsage] = useState<DaptiUsage | null>(allowance?.usage ?? null);
+  const [setup, setSetup] = useState<DaptiUsageSetup | null>(() => (isPendingAllowance(allowance) ? null : (allowance ?? null)));
+  const [usage, setUsage] = useState<DaptiUsage | null>(() => (isPendingAllowance(allowance) ? null : (allowance?.usage ?? null)));
   const [gate, setGate] = useState<DaptiGate | null>(null);
   const [askedWhatIsDapta, setAskedWhatIsDapta] = useState(false);
   const [consentFailed, setConsentFailed] = useState(false);
@@ -112,6 +125,28 @@ export function DaptiChat({
   const input = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => setOrigin(window.location.origin), []);
+
+  // The home does not wait for Dapti: the allowance may still be on its way.
+  // When it lands, the counter takes its figure unless a turn already sent a
+  // newer one; a promise that fails just leaves the chat without a counter.
+  useEffect(() => {
+    if (!isPendingAllowance(allowance)) {
+      setSetup(allowance ?? null);
+      return;
+    }
+    let live = true;
+    Promise.resolve(allowance).then(
+      (loaded) => {
+        if (!live) return;
+        setSetup(loaded ?? null);
+        if (loaded?.usage) setUsage((current) => current ?? loaded.usage);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [allowance]);
   useEffect(() => () => abort.current?.abort(), []);
 
   // Follow the answer as it streams in.
@@ -217,7 +252,7 @@ export function DaptiChat({
   }, [needsGateBalance, needsUsageBalance]);
 
   // The memory note shows once per person: stored as seen as soon as it is on screen.
-  const showMemoryNotice = allowance?.showMemoryNotice === true;
+  const showMemoryNotice = setup?.showMemoryNotice === true;
   useEffect(() => {
     if (!showMemoryNotice || memoryReported.current) return;
     memoryReported.current = true;
@@ -266,8 +301,8 @@ export function DaptiChat({
       <DaptiLimitScreen
         gate={gate}
         m={m}
-        locale={allowance?.locale}
-        links={allowance?.links ?? { claude: CONNECT_GUIDE, chatgpt: CONNECT_GUIDE, memory: null }}
+        locale={setup?.locale}
+        links={setup?.links ?? { claude: CONNECT_GUIDE, chatgpt: CONNECT_GUIDE, memory: null }}
         showWhatIsDapta={canAskWhatIsDapta(gate, askedWhatIsDapta)}
         busy={streaming || gateBusy}
         consentFailed={consentFailed}
@@ -404,8 +439,8 @@ export function DaptiChat({
       </form>
       {usage || showMemoryNotice ? (
         <div className="flex flex-col gap-1.5 bg-background/60 px-3 pb-3 sm:px-4" data-testid="dapti-footer">
-          {usage ? <DaptiUsageMeter usage={usage} m={m} locale={allowance?.locale} /> : null}
-          {showMemoryNotice ? <DaptiMemoryNotice m={m} href={allowance?.links.memory ?? null} /> : null}
+          {usage ? <DaptiUsageMeter usage={usage} m={m} locale={setup?.locale} /> : null}
+          {showMemoryNotice ? <DaptiMemoryNotice m={m} href={setup?.links.memory ?? null} /> : null}
         </div>
       ) : null}
     </section>

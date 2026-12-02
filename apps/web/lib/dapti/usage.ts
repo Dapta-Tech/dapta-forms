@@ -29,6 +29,18 @@ export interface DaptiUsageSetup {
   locale: 'es' | 'en';
 }
 
+/**
+ * What the home hands the chat: the setup itself, or its promise. The home
+ * does not wait for Dapti before it renders; the chat draws at once and the
+ * counter (and the memory note) appear when the promise settles.
+ */
+export type DaptiAllowance = DaptiUsageSetup | PromiseLike<DaptiUsageSetup | null> | null;
+
+/** Whether the allowance is still on its way. */
+export function isPendingAllowance(a: DaptiAllowance | undefined): a is PromiseLike<DaptiUsageSetup | null> {
+  return typeof (a as PromiseLike<unknown> | null | undefined)?.then === 'function';
+}
+
 /** The free messages a person gets per day before the "What is Dapta?" bonus. */
 export const FREE_DAILY_LIMIT = 25;
 

@@ -8,7 +8,8 @@
  * credits-consent, what-is-dapta), for qa/e2e/v24-dapti-usage.spec.ts.
  *
  * Test controls, on the same port:
- *   POST /__mode      {"mode": "ok" | "down" | "hologram" | "credits" | "optin" | "nocredits" | "paywall"}
+ *   POST /__mode      {"mode": "ok" | "down" | "hologram" | "credits" | "optin" | "nocredits" | "paywall",
+ *                      "usageDelayMs"?: number}
  *                     what the next turns answer ("optin": the free messages are
  *                     used up until credits-consent; "nocredits": used up, balance 0;
  *                     "paywall": credits on, billing down; "nousage": the turn
@@ -28,6 +29,8 @@ let rest = [];
 // The allowance of the day, as the backend would keep it.
 let consented = false;
 let bonusTaken = false;
+// How long the usage read waits before it answers (a slow Dapti), in ms.
+let usageDelayMs = 0;
 
 const FREE = 25;
 function usageNow() {
@@ -97,7 +100,9 @@ async function stream(res, conversationId, text, withTool) {
 createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://localhost:${port}`);
   if (req.method === 'POST' && url.pathname === '/__mode') {
-    mode = JSON.parse((await readBody(req)) || '{}').mode ?? 'ok';
+    const control = JSON.parse((await readBody(req)) || '{}');
+    mode = control.mode ?? 'ok';
+    usageDelayMs = Number(control.usageDelayMs) || 0;
     res.writeHead(204).end();
     return;
   }
@@ -107,6 +112,7 @@ createServer(async (req, res) => {
     rest = [];
     consented = false;
     bonusTaken = false;
+    usageDelayMs = 0;
     res.writeHead(204).end();
     return;
   }
@@ -123,6 +129,7 @@ createServer(async (req, res) => {
     rest.push({ method: req.method, path: `${url.pathname}${url.search}`, headers: req.headers });
     const [, , what] = allowance;
     if (req.method === 'GET' && what === 'usage') {
+      if (usageDelayMs) await sleep(usageDelayMs);
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(usageNow()));
     } else if (req.method === 'POST' && what === 'credits-consent') {
       consented = true;
