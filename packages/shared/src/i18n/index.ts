@@ -687,6 +687,8 @@ export interface FormsMessages {
         retry: string;
         /** The free messages of the day are used up (the full screen comes with the counter). */
         limit: string;
+        /** Dapti stopped the turn because the Dapta credits could not be used (`credits_exhausted`). */
+        limitCredits: string;
         otherPlaceholder: string;
         confirmDefault: string;
         cancelDefault: string;
@@ -3868,6 +3870,7 @@ export const en: FormsMessages = {
         interrupted: 'The answer was cut off.',
         retry: 'Try again',
         limit: 'You used your free messages for today.',
+        limitCredits: 'Dapti could not use your Dapta credits for this message. Try again in a few minutes.',
         otherPlaceholder: 'Type another answer',
         confirmDefault: 'Confirm',
         cancelDefault: 'Edit',
@@ -7038,6 +7041,7 @@ export const es: FormsMessages = {
         interrupted: 'La respuesta se cortó.',
         retry: 'Reintentar',
         limit: 'Usaste tus mensajes gratis de hoy.',
+        limitCredits: 'Dapti no pudo usar tus créditos de Dapta para este mensaje. Intenta de nuevo en unos minutos.',
         otherPlaceholder: 'Escribe otra respuesta',
         confirmDefault: 'Confirmar',
         cancelDefault: 'Editar',

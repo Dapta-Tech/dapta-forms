@@ -14,12 +14,20 @@ export interface DaptiTool {
 }
 
 /**
- * Where an assistant message stands. `limit`: the free messages of the day are
- * used up and the turn ran nothing (the counter and the consent screen are
- * drawn elsewhere); `interrupted`: the stream ended before Dapti said it was
- * done; `unavailable`: Dapti could not be reached at all.
+ * Where an assistant message stands. `limit`: the turn ran nothing because of
+ * the allowance, either the free messages of the day are used up or the Dapta
+ * credits could not be used (`limitReason`; the counter and the consent screen
+ * are drawn elsewhere); `interrupted`: the stream ended before Dapti said it
+ * was done; `unavailable`: Dapti could not be reached at all.
  */
 export type DaptiMessageStatus = 'streaming' | 'done' | 'error' | 'interrupted' | 'limit' | 'unavailable';
+
+/**
+ * Why a `limit` turn ran nothing: `credits` when Dapti stopped it with
+ * `credits_exhausted` (credits are on but could not be charged). Absent: the
+ * free messages of the day are used up (`credits_optin_required`).
+ */
+export type DaptiLimitReason = 'credits';
 
 export interface DaptiChatMessage {
   id: string;
@@ -27,6 +35,7 @@ export interface DaptiChatMessage {
   text: string;
   tools: DaptiTool[];
   status: DaptiMessageStatus;
+  limitReason?: DaptiLimitReason;
 }
 
 /** The `usage` event of a dForms turn: free messages used today, or credits. */
@@ -101,6 +110,8 @@ export function applyDaptiEvent(message: DaptiChatMessage, event: DaptiStreamEve
       return { ...base, message: { ...message, status: 'error' }, finished: true };
     case 'credits_optin_required':
       return { ...base, message: { ...message, status: 'limit' }, finished: true };
+    case 'credits_exhausted':
+      return { ...base, message: { ...message, status: 'limit', limitReason: 'credits' }, finished: true };
     case 'done':
       return {
         ...base,

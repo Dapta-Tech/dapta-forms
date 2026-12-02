@@ -11,7 +11,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
-import { createFormTurn, sseText } from '@/lib/dapti/fixtures';
+import { CREDITS_EXHAUSTED_PAYWALL, createFormTurn, gatedTurn, sseText } from '@/lib/dapti/fixtures';
 import { DaptiChat } from './dapti-chat';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -125,6 +125,26 @@ describe('DaptiChat', () => {
     const box = q('[data-testid="dapti-unavailable"]');
     expect(box?.textContent).toContain('Dapti no está disponible, sigue en el builder.');
     expect(box?.querySelector('a[href="/admin/forms"]')?.textContent).toContain('Ir al builder');
+  });
+
+  it('says why a turn stopped by the credits ran nothing, and offers to send it again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(sseResponse(sseText(gatedTurn(CREDITS_EXHAUSTED_PAYWALL))))
+      .mockResolvedValueOnce(sseResponse(sseText([{ data: { type: 'final_response', content: 'Listo.' } }, { data: { type: 'done' } }])));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    const answer = q('[data-testid="dapti-assistant-message"]')!;
+    expect(answer.getAttribute('data-status')).toBe('limit');
+    const note = answer.querySelector('[data-testid="dapti-limit"]')!;
+    expect(note.getAttribute('data-limit-reason')).toBe('credits');
+    expect(note.textContent).toContain(es.limitCredits);
+    expect(answer.querySelector('[data-testid="dapti-markdown"]')).toBeNull();
+
+    const retry = [...note.querySelectorAll('button')].find((b) => b.textContent === es.retry) as HTMLButtonElement;
+    await act(async () => retry.click());
+    await settle();
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body).question).toBe('Crea un form de leads para mi negocio');
   });
 
   it('confirms with the protocol words and marks a cut-off answer', async () => {

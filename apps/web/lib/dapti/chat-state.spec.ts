@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { answerAfter, applyDaptiEvent, daptiEventMeta, settleMessage, toolLabel, type DaptiChatMessage } from './chat-state';
 import { parseSseChunk } from './sse';
-import { CREATE_FORM_ANSWER, CREDITS_OPTIN, USAGE_CREDITS, createFormTurn, sseText } from './fixtures';
+import { CREATE_FORM_ANSWER, CREDITS_EXHAUSTED_PAYWALL, CREDITS_OPTIN, USAGE_CREDITS, createFormTurn, gatedTurn, sseText } from './fixtures';
 
 const blank = (): DaptiChatMessage => ({ id: 'a', role: 'assistant', text: '', tools: [], status: 'streaming' });
 
@@ -46,6 +46,15 @@ describe('applyDaptiEvent', () => {
     const { message } = play(sseText([CREDITS_OPTIN, { data: { type: 'done' } }]));
     expect(message.status).toBe('limit');
     expect(message.text).toBe('');
+  });
+
+  it('ends the turn on the credits event as a stopped turn that says why, not an empty answer', () => {
+    const { message, finished } = play(sseText(gatedTurn(CREDITS_EXHAUSTED_PAYWALL)));
+    expect(finished).toBe(true);
+    expect(message.status).toBe('limit');
+    expect(message.limitReason).toBe('credits');
+    expect(message.text).toBe('');
+    expect(daptiEventMeta(parseSseChunk(sseText([CREDITS_EXHAUSTED_PAYWALL])).events[0]!).finished).toBe(true);
   });
 
   it('ends the turn on an error event', () => {

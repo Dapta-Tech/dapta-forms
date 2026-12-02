@@ -66,3 +66,14 @@ export function createFormTurn(conversationId = 'conv-1'): SseFrame[] {
     { data: { type: 'done' } },
   ];
 }
+
+/** Credits are on but billing did not answer: the turn runs nothing (`sse-credits-optin.json`). */
+export const CREDITS_EXHAUSTED_PAYWALL: SseFrame = {
+  event: 'credits_exhausted',
+  data: { stop_reason: 'paywall_unavailable' },
+};
+
+/** A turn that did not run: the gate event, then `done`, with no `usage` before it. */
+export function gatedTurn(gate: SseFrame): SseFrame[] {
+  return [gate, { data: { type: 'done' } }];
+}

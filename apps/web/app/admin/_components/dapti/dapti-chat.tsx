@@ -401,8 +401,18 @@ function AssistantMessage({
         </p>
       ) : null}
       {message.status === 'limit' ? (
-        <p className="text-sm text-muted-foreground" data-testid="dapti-limit">
-          {m.limit}
+        <p
+          className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+          role={message.limitReason === 'credits' ? 'alert' : undefined}
+          data-testid="dapti-limit"
+          data-limit-reason={message.limitReason ?? 'free'}
+        >
+          {message.limitReason === 'credits' ? m.limitCredits : m.limit}
+          {message.limitReason === 'credits' ? (
+            <button type="button" onClick={onRetry} disabled={busy} className="font-semibold text-foreground underline underline-offset-2 disabled:opacity-60">
+              {m.retry}
+            </button>
+          ) : null}
         </p>
       ) : null}
     </div>
