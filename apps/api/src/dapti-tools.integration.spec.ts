@@ -88,6 +88,46 @@ describe('the service key', () => {
   });
 });
 
+describe('a request that did not come from inside the cluster', () => {
+  // Express matches routes ignoring case, so `/INTERNAL/...` reaches the
+  // handler while a case-sensitive edge rule for `/internal` lets it through.
+  it('answers 404 to any path not spelled exactly in lowercase, even with the right key', async () => {
+    const h = await boot();
+    for (const path of ['/INTERNAL/dapti/tools', '/Internal/Dapti/Tools', '/internal/DAPTI/tools', '/internal/dapti/TOOLS']) {
+      const list = await fetch(`${h.base}${path}`, { headers: { 'x-dapta-service-token': KEY } });
+      expect(list.status, path).toBe(404);
+      expect(await list.json(), path).toEqual({ message: `Cannot GET ${path}`, error: 'Not Found', statusCode: 404 });
+    }
+    const call = await fetch(`${h.base}/INTERNAL/dapti/tools/create_form`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dapta-service-token': KEY },
+      body: JSON.stringify({ args: { name: 'Shouted', config: LEAD }, scope }),
+    });
+    expect(call.status).toBe(404);
+    expect(h.audit).toHaveLength(0);
+    expect(await h.db.get(sql`SELECT id FROM form WHERE name = 'Shouted'`)).toBeUndefined();
+  });
+
+  it('answers 404 to a request a load balancer forwarded (x-amzn-trace-id), even with the right key', async () => {
+    const h = await boot();
+    const traced = { 'x-dapta-service-token': KEY, 'x-amzn-trace-id': 'Root=1-67891233-abcdef012345678912345678' };
+    const list = await getManifest(h, traced);
+    expect(list.status).toBe(404);
+    expect(await list.json()).toEqual({ message: 'Cannot GET /internal/dapti/tools', error: 'Not Found', statusCode: 404 });
+    const call = await callTool(h, 'create_form', { args: { name: 'Forwarded', config: LEAD }, scope }, traced);
+    expect(call.status).toBe(404);
+    expect(h.audit).toHaveLength(0);
+    expect(await h.db.get(sql`SELECT id FROM form WHERE name = 'Forwarded'`)).toBeUndefined();
+  });
+
+  it('still serves the exact lowercase path without that header, with a query string too', async () => {
+    const h = await boot();
+    expect((await getManifest(h)).status).toBe(200);
+    const res = await fetch(`${h.base}/internal/dapti/tools?x=1`, { headers: { 'x-dapta-service-token': KEY } });
+    expect(res.status).toBe(200);
+  });
+});
+
 describe('GET /internal/dapti/tools', () => {
   it('lists exactly the catalog, each tool with its schema, annotations and class', async () => {
     const h = await boot();

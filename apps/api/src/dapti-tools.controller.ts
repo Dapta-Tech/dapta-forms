@@ -39,6 +39,23 @@ const UUID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 /** A request id the audit line can carry as is (the MCP endpoint's rule for `x-request-id`). */
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{8,64}$/;
 
+/**
+ * The only spellings of these routes this service answers: lowercase, as the
+ * in-cluster caller sends them. Express matches routes ignoring case, so
+ * without this `/INTERNAL/dapti/tools` would reach the handler while an edge
+ * rule that hides `/internal` (case-sensitive) lets it through.
+ */
+const IN_CLUSTER_PATH = /^\/internal\/dapti\/tools(?:\/[^/]+)?\/?$/;
+
+/**
+ * Set by an AWS load balancer on every request it forwards. A call through the
+ * cluster's own Service never carries it, so its presence means the request
+ * came from outside, whatever the ingress rules say.
+ */
+const LOAD_BALANCER_TRACE_HEADER = 'x-amzn-trace-id';
+
+type InternalReq = ReqLike & { method?: string; url?: string; originalUrl?: string };
+
 /** The answer of a route that does not exist, word for word as Nest gives it. */
 function noSuchRoute(req: { method?: string; url?: string }): HttpException {
   const path = (req.url ?? '').split('?')[0];
@@ -56,7 +73,9 @@ function noSuchRoute(req: { method?: string; url?: string }): HttpException {
  *     (`scope.iam_workspace_id`), and answer the tool result unchanged.
  *
  * With the gateway off (no `DAPTI_SERVICE_KEY`) both answer the 404 of a route
- * that does not exist, before reading anything else. On, the service key is
+ * that does not exist, before reading anything else. So does a request from
+ * outside the cluster: a path not spelled exactly in lowercase, or one carrying
+ * `x-amzn-trace-id` (a load balancer forwarded it). On, the service key is
  * checked first (401), then the tool (404), the body (400), the workspace
  * (404) and the person's ACTIVE membership there (403). A staff access grant
  * is not a membership: this route never acts through one.
@@ -78,7 +97,7 @@ export class DaptiToolsController {
 
   @Get('tools')
   @Header('Cache-Control', 'no-store')
-  manifest(@Req() req: ReqLike & { method?: string; url?: string }): DaptiManifest {
+  manifest(@Req() req: InternalReq): DaptiManifest {
     this.admit(req);
     return daptiManifest();
   }
@@ -86,7 +105,7 @@ export class DaptiToolsController {
   @Post('tools/:name')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  async call(@Req() req: ReqLike & { method?: string; url?: string }, @Param('name') name: string, @Body() body: unknown) {
+  async call(@Req() req: InternalReq, @Param('name') name: string, @Body() body: unknown) {
     this.admit(req);
     const def = findTool(name);
     if (!def) throw notFound();
@@ -112,9 +131,18 @@ export class DaptiToolsController {
     return this.moduleRef.get(McpController, { strict: false }).server.execute(def, args.args, call);
   }
 
-  /** 404 with the gateway off, 401 without the right key. */
-  private admit(req: ReqLike & { method?: string; url?: string }): void {
+  /**
+   * 404 with the gateway off, and 404 for a request that did not come from
+   * inside the cluster (any path not spelled exactly in lowercase, or a
+   * request a load balancer forwarded), before the key is read: these routes
+   * must not exist from outside, whatever the ingress does. Then 401 without
+   * the right key.
+   */
+  private admit(req: InternalReq): void {
     if (!this.gateway.enabled) throw noSuchRoute(req);
+    const rawPath = (req.originalUrl ?? req.url ?? '').split('?')[0] ?? '';
+    if (!IN_CLUSTER_PATH.test(rawPath)) throw noSuchRoute(req);
+    if (header(req, LOAD_BALANCER_TRACE_HEADER) !== undefined) throw noSuchRoute(req);
     if (!this.gateway.authorize(header(req, DAPTI_SERVICE_TOKEN_HEADER))) throw unauthorized();
   }
 

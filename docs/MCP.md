@@ -494,7 +494,10 @@ MCP endpoint. The call runs through the same `execute` as `/mcp`: the member's
 live role, the write bucket of that member, the timeout and the audit line,
 which says `channel: "dapti"`, as does the `$mcp_tool_call` event. A form
 created this way records `created_via = 'chat'`. These routes trust whoever
-holds the key, so keep them off any public host.
+holds the key, so keep them off any public host. The API also refuses, with the
+same 404 and before reading the key, any path not spelled exactly in lowercase
+and any request carrying `x-amzn-trace-id` (set by an AWS load balancer), so
+the routes answer only a call made inside the cluster, whatever the ingress does.
 
 ## Check it yourself
 
