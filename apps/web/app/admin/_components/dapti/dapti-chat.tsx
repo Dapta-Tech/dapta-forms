@@ -113,6 +113,7 @@ export function DaptiChat({
   const [usage, setUsage] = useState<DaptiUsage | null>(() => (isPendingAllowance(allowance) ? null : (allowance?.usage ?? null)));
   const [gate, setGate] = useState<DaptiGate | null>(null);
   const [askedWhatIsDapta, setAskedWhatIsDapta] = useState(false);
+  const [whatIsDaptaNote, setWhatIsDaptaNote] = useState<'used' | 'failed' | null>(null);
   const [consentFailed, setConsentFailed] = useState(false);
   const [gateBusy, setGateBusy] = useState(false);
   const whatIsDaptaTurn = useRef<0 | 1 | 2>(0);
@@ -166,6 +167,7 @@ export function DaptiChat({
       if (opts.liteUpgradeAck) liteAck.current = true;
       onQuestion?.(question);
       setGate(null);
+      setWhatIsDaptaNote(null);
       // The two "What is Dapta?" turns carry their own instruction (added by the server).
       const whatIsDapta = whatIsDaptaTurn.current;
       whatIsDaptaTurn.current = whatIsDapta === 1 ? 2 : 0;
@@ -281,14 +283,27 @@ export function DaptiChat({
     retry(messages.length - 1);
   };
 
-  /** Two extra free turns for Dapti to explain Dapta, once a day. */
+  /**
+   * Two extra free turns for Dapti to explain Dapta, once a day. None given
+   * says why on the limit screen: already taken today (the button goes), or
+   * Dapti did not answer (the button stays, to try again).
+   */
   const whatIsDapta = async () => {
     setAskedWhatIsDapta(true);
+    setWhatIsDaptaNote(null);
     setGateBusy(true);
     const res = await postJson('/api/dapti/what-is-dapta');
     const body = res?.ok ? ((await res.json().catch(() => null)) as { extraTurns?: unknown } | null) : null;
     setGateBusy(false);
-    if (typeof body?.extraTurns !== 'number' || body.extraTurns <= 0) return;
+    if (typeof body?.extraTurns !== 'number') {
+      setAskedWhatIsDapta(false);
+      setWhatIsDaptaNote('failed');
+      return;
+    }
+    if (body.extraTurns <= 0) {
+      setWhatIsDaptaNote('used');
+      return;
+    }
     whatIsDaptaTurn.current = 1;
     void send(m.usage.whatIsDaptaQuestion);
   };
@@ -304,6 +319,7 @@ export function DaptiChat({
         locale={setup?.locale}
         links={setup?.links ?? { claude: CONNECT_GUIDE, chatgpt: CONNECT_GUIDE, memory: null }}
         showWhatIsDapta={canAskWhatIsDapta(gate, askedWhatIsDapta)}
+        whatIsDaptaNote={whatIsDaptaNote}
         busy={streaming || gateBusy}
         consentFailed={consentFailed}
         onUseCredits={() => void continueWithCredits()}

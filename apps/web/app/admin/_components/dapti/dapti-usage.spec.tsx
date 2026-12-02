@@ -245,6 +245,19 @@ describe('the limit screen', () => {
     expect('whatIsDapta' in streamBodies()[3]).toBe(false);
   });
 
+  it('says so when "What is Dapta?" could not reach Dapti, and keeps the button to try again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(sse(gatedTurn(CREDITS_OPTIN)))
+      .mockResolvedValueOnce(json({ error: 'DAPTI_UNAVAILABLE' }, 502));
+    await mount();
+    await say('crea otro form');
+    await click('[data-testid="dapti-what-is-dapta"]');
+    expect(q('[data-testid="dapti-what-is-dapta-note"]')!.getAttribute('data-note')).toBe('failed');
+    expect(text('[data-testid="dapti-what-is-dapta-note"]')).toBe(es.usage.whatIsDaptaFailed);
+    expect(q('[data-testid="dapti-what-is-dapta"]')).not.toBeNull();
+    expect(streamBodies()).toHaveLength(1);
+  });
+
   it('hides "What is Dapta?" once it was used today', async () => {
     fetchMock
       .mockResolvedValueOnce(sse(gatedTurn(CREDITS_OPTIN)))
@@ -253,6 +266,9 @@ describe('the limit screen', () => {
     await say('crea otro form');
     await click('[data-testid="dapti-what-is-dapta"]');
     expect(q('[data-testid="dapti-what-is-dapta"]')).toBeNull();
+    // Not a silent disappearance: the screen says why.
+    expect(q('[data-testid="dapti-what-is-dapta-note"]')!.getAttribute('data-note')).toBe('used');
+    expect(text('[data-testid="dapti-what-is-dapta-note"]')).toBe(es.usage.whatIsDaptaUsed);
     expect(streamBodies()).toHaveLength(1);
 
     // A limit of 27 means the bonus was taken earlier today.

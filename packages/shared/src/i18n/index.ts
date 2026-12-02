@@ -740,6 +740,10 @@ export interface FormsMessages {
           whatIsDapta: string;
           /** The message sent for the person after "What is Dapta?". */
           whatIsDaptaQuestion: string;
+          /** "What is Dapta?" gave no extra turns: they were already taken today. */
+          whatIsDaptaUsed: string;
+          /** "What is Dapta?" could not reach Dapti. */
+          whatIsDaptaFailed: string;
           continueClaude: string;
           continueChatgpt: string;
           paywallUnavailable: string;
@@ -3972,6 +3976,8 @@ export const en: FormsMessages = {
           consentFailed: 'We could not turn on your credits. Try again.',
           whatIsDapta: 'What is Dapta?',
           whatIsDaptaQuestion: 'What is Dapta?',
+          whatIsDaptaUsed: 'You already used the extra messages about Dapta today.',
+          whatIsDaptaFailed: 'Dapti could not answer that right now. Try again.',
           continueClaude: 'Continue in Claude',
           continueChatgpt: 'Continue in ChatGPT',
           paywallUnavailable: 'Dapta credits are not available right now. Try again in a few minutes.',
@@ -7191,6 +7197,8 @@ export const es: FormsMessages = {
           consentFailed: 'No pudimos activar tus créditos. Intenta de nuevo.',
           whatIsDapta: '¿Qué es Dapta?',
           whatIsDaptaQuestion: '¿Qué es Dapta?',
+          whatIsDaptaUsed: 'Ya usaste hoy los mensajes extra sobre Dapta.',
+          whatIsDaptaFailed: 'Dapti no pudo responder eso ahora. Intenta de nuevo.',
           continueClaude: 'Seguir en Claude',
           continueChatgpt: 'Seguir en ChatGPT',
           paywallUnavailable: 'Los créditos de Dapta no están disponibles ahora. Intenta de nuevo en unos minutos.',

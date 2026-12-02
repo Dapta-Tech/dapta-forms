@@ -113,6 +113,7 @@ export function DaptiLimitScreen({
   locale,
   links,
   showWhatIsDapta,
+  whatIsDaptaNote = null,
   busy,
   consentFailed,
   onUseCredits,
@@ -124,6 +125,11 @@ export function DaptiLimitScreen({
   locale?: string;
   links: DaptiUsageLinks;
   showWhatIsDapta: boolean;
+  /**
+   * What became of "What is Dapta?" when it gave no extra turns: `used`, they
+   * were already taken today; `failed`, Dapti did not answer (the button stays).
+   */
+  whatIsDaptaNote?: 'used' | 'failed' | null;
   busy: boolean;
   consentFailed: boolean;
   onUseCredits: () => void;
@@ -174,6 +180,11 @@ export function DaptiLimitScreen({
           {u.continueChatgpt}
         </a>
       </div>
+      {whatIsDaptaNote ? (
+        <p className="mt-3 text-sm text-muted-foreground" role="alert" data-testid="dapti-what-is-dapta-note" data-note={whatIsDaptaNote}>
+          {whatIsDaptaNote === 'used' ? u.whatIsDaptaUsed : u.whatIsDaptaFailed}
+        </p>
+      ) : null}
       {consentFailed ? (
         <p className="mt-3 text-sm text-muted-foreground" role="alert" data-testid="dapti-consent-failed">
           {u.consentFailed}
