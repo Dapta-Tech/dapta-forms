@@ -57,6 +57,7 @@ describe('buildDaptiStreamRequest', () => {
       conversation_id: 'c-1',
       context_injection: '[dForms]\nctx',
       user_timezone: 'America/Bogota',
+      model_tier: 'lite',
     });
   });
 
@@ -71,5 +72,6 @@ describe('buildDaptiStreamRequest', () => {
     expect(req.init.headers).not.toHaveProperty('authorization');
     expect(req.url).toBe('https://dapti.example.com/dapti/workspaces/ws%2F1/chat/stream');
     expect(JSON.parse(req.init.body).lite_upgrade_ack).toBe(true);
+    expect(JSON.parse(req.init.body).model_tier).toBe('lite');
   });
 });

@@ -46,6 +46,13 @@ export interface DaptiStreamRequest {
 }
 
 /**
+ * Every dForms turn runs on the Lite tier. Dapti forces it server side for a
+ * dForms turn whatever the request says; asking for it here too keeps a turn
+ * on Lite even if that ever changes.
+ */
+export const DAPTI_MODEL_TIER = 'lite';
+
+/**
  * The stream call: the person's own IAM token (absent on the local dev
  * provider, which has none, and Dapti then refuses the turn), the surface key
  * that makes the turn a dForms one, and the telemetry-only platform header.
@@ -70,6 +77,7 @@ export function buildDaptiStreamRequest(p: {
     conversation_id: p.input.conversationId,
     context_injection: p.context,
     user_timezone: p.input.timezone,
+    model_tier: DAPTI_MODEL_TIER,
   };
   if (p.input.liteUpgradeAck) body.lite_upgrade_ack = true;
   return {

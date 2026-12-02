@@ -88,13 +88,14 @@ test('asking for a form shows Dapti\'s answer and blocks in dForms style', async
   const received = (await (await fetch(`${MOCK}/__requests`)).json()) as {
     workspace: string;
     headers: Record<string, string>;
-    body: { question: string; agent: string; conversation_id: string | null; context_injection: string };
+    body: { question: string; agent: string; conversation_id: string | null; context_injection: string; model_tier: string };
   }[];
   expect(received).toHaveLength(2);
   expect(received[0]!.workspace).toBe('3b2c0000-0000-4000-8000-0000000e2e01');
   expect(received[0]!.headers['x-dforms-surface-key']).toBe(SURFACE_KEY);
   expect(received[0]!.headers['x-client-platform']).toBe('dforms');
   expect(received[0]!.body.agent).toBe('dapti');
+  expect(received.map((r) => r.body.model_tier)).toEqual(['lite', 'lite']);
   expect(received[0]!.body.context_injection.split('\n')[0]).toBe('[dForms]');
   expect(received[0]!.body.conversation_id).toBeNull();
   expect(received[1]!.body).toMatchObject({ question: 'Publicarlo', conversation_id: 'conv-e2e-1' });
