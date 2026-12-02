@@ -280,8 +280,10 @@ export function DaptiHome({
         className={cn(
           hasPreview && 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-4',
           // A phone: the panel fills the screen under the dashboard's top bar,
-          // so the composer sits at the bottom of it.
-          tall && 'h-[calc(100dvh-9.5rem)] min-h-[420px] md:h-[min(780px,calc(100dvh-11rem))] md:min-h-[520px]',
+          // the buttons above the chat and, with a form, the tabs, so the
+          // composer sits at the bottom of the screen.
+          tall && (showTabs ? 'h-[calc(100dvh-13.5rem)]' : 'h-[calc(100dvh-10.5rem)]'),
+          tall && 'min-h-[360px] md:h-[min(780px,calc(100dvh-11rem))] md:min-h-[520px]',
         )}
       >
         <div
@@ -323,6 +325,7 @@ export function DaptiHome({
               accountCode={accountCode}
               locale={locale}
               showAttribution={showAttribution}
+              narrow={narrow}
               m={home}
               previewM={previewM}
             />

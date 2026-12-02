@@ -37,6 +37,7 @@ export function DaptiPreview({
   accountCode,
   locale,
   showAttribution,
+  narrow = false,
   m,
   previewM,
 }: {
@@ -52,6 +53,8 @@ export function DaptiPreview({
   accountCode: string;
   locale: string;
   showAttribution: boolean;
+  /** On a phone: the phone width only, without the device switch. */
+  narrow?: boolean;
   m: HomeMessages;
   previewM: EditorMessages['preview'];
 }) {
@@ -140,7 +143,8 @@ export function DaptiPreview({
       {shown ? (
         <div className="min-h-0 flex-1">
           <PreviewFrame
-            device={device}
+            device={narrow ? 'mobile' : device}
+            deviceSwitch={!narrow}
             onDeviceChange={setDevice}
             publicPath={publicFormPath(accountCode, shown.slug)}
             config={shown.config}
