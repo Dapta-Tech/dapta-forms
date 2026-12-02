@@ -1,7 +1,9 @@
 /**
  * The internal tool routes over the real app (`/internal/dapti/*`): off on a
  * fork, behind the service key when on, and every call run through the MCP
- * endpoint's own `execute` as the pinned workspace's active member.
+ * endpoint's own `execute` as the pinned workspace's active member, or, for
+ * staff judged on the scope's verified email, through a staff access grant
+ * (docs/adr/0007).
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -195,7 +197,7 @@ describe('POST /internal/dapti/tools/:name', () => {
     expect(h.audit).toHaveLength(0);
   });
 
-  it('refuses a disabled member, an invitation and a staff access grant with 403', async () => {
+  it('refuses a disabled member, an invitation and a staff access grant with 403 when the scope carries no staff email', async () => {
     const h = await boot();
     const person = randomUUID();
     const memberId = randomUUID();
@@ -297,5 +299,271 @@ describe('POST /internal/dapti/tools/:name', () => {
     const second = (await (await callTool(h, 'create_folder', { args: { name: 'Two' }, scope })).json()) as ToolResult;
     expect(second.isError).toBe(true);
     expect(second.content[0]!.text).toMatch(/^RATE_LIMITED: Too many writes by this member\./);
+  });
+});
+
+// --- Staff of the deployment, judged on scope.iam_user_email (docs/adr/0007) ----
+
+const STAFF_DOMAIN = 'staff.example.com';
+
+/** Boot with staff on and the seeded workspace confirmed by the projection, as a customer's workspace. */
+async function bootStaff(env: Parameters<typeof bootHarness>[0] = {}) {
+  const h = await boot({ DAPTI_SERVICE_KEY: KEY, IAM_STAFF_DOMAINS: STAFF_DOMAIN, ...env });
+  await h.db.run(sql`UPDATE account SET synced_at = ${Date.now()} WHERE id = ${h.accountId}`);
+  return h;
+}
+
+function staffPerson() {
+  const id = randomUUID();
+  return { id, email: `ana.${id.slice(0, 8)}@${STAFF_DOMAIN}` };
+}
+
+const staffScope = (p: { id: string; email: string }, extra: Record<string, unknown> = {}) => ({
+  iam_user_id: p.id,
+  iam_workspace_id: IAM_WORKSPACE,
+  iam_user_email: p.email,
+  ...extra,
+});
+
+const rowsOf = (h: Harness, personId: string) =>
+  h.db.all<{ id: string; account_id: string; role: string; status: string; access_grant: string | null; email: string | null }>(
+    sql`SELECT id, account_id, role, status, access_grant, email FROM member WHERE external_id = ${personId} ORDER BY created_at ASC, id ASC`,
+  );
+
+const staffLines = (h: Harness) => h.staffLog.map((line) => JSON.parse(line) as Record<string, unknown>);
+
+const toolCalls = async (h: Harness) =>
+  (await listOutbox(h.db, { kind: 'analytics' }))
+    .map((r) => JSON.parse(String(r.payload)) as { event: string; properties?: Record<string, unknown> })
+    .filter((e) => e.event === '$mcp_tool_call');
+
+describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
+  it('enters a customer workspace through a new staff grant, audited as staff on the dapti channel, and reuses it next time', async () => {
+    const h = await bootStaff({ PRODUCT_ANALYTICS_KEY: 'phc_spec_key' });
+    const p = staffPerson();
+
+    const res = await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) });
+    expect(res.status).toBe(200);
+    const result = (await res.json()) as ToolResult;
+    expect(result.isError, result.content[0]?.text).toBeUndefined();
+    expect(result.structuredContent!.workspace).toEqual({ id: h.accountId, name: 'Acme Inc.', access: 'staff' });
+    expect((result.structuredContent!.forms as Array<{ id: string }>).map((f) => f.id)).toContain(h.formId);
+
+    const rows = await rowsOf(h, p.id);
+    expect(rows).toEqual([{ id: expect.any(String), account_id: h.accountId, role: 'admin', status: 'active', access_grant: 'staff', email: p.email }]);
+    const grantId = rows[0]!.id;
+
+    expect(JSON.parse(h.audit.at(-1)!)).toMatchObject({
+      msg: 'mcp.tool_call',
+      channel: 'dapti',
+      via: 'staff_grant',
+      tool: 'list_forms',
+      caller: `dapti:${p.id}`,
+      accountId: h.accountId,
+      memberId: grantId,
+      personId: p.id,
+      result: 'ok',
+    });
+    expect(staffLines(h)).toEqual([
+      {
+        msg: 'mcp.staff_access',
+        channel: 'dapti',
+        via: 'staff_grant',
+        personId: p.id,
+        accountId: h.accountId,
+        memberId: grantId,
+        workspaceId: IAM_WORKSPACE,
+        granted: true,
+      },
+    ]);
+    await vi.waitFor(async () => expect(await toolCalls(h)).toHaveLength(1), { timeout: 5000 });
+    expect((await toolCalls(h))[0]!.properties).toMatchObject({ channel: 'dapti', staff_access: true, $mcp_tool_name: 'list_forms' });
+
+    // Again: the same row, reused, never a second one.
+    expect((await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) })).status).toBe(200);
+    expect(await rowsOf(h, p.id)).toHaveLength(1);
+    expect(staffLines(h).at(-1)).toMatchObject({ channel: 'dapti', memberId: grantId, granted: false });
+    expect(JSON.parse(h.audit.at(-1)!)).toMatchObject({ via: 'staff_grant', channel: 'dapti', memberId: grantId });
+  });
+
+  it('writes in the pinned workspace only, whatever workspace_id the arguments name, and records created_via chat', async () => {
+    const h = await bootStaff();
+    await h.db.run(sql`UPDATE account SET synced_at = ${Date.now()} WHERE id = ${h.other.accountId}`);
+    const p = staffPerson();
+    for (const elsewhere of [OTHER_IAM_WORKSPACE, h.other.accountId]) {
+      const res = await callTool(h, 'create_form', {
+        args: { workspace_id: elsewhere, name: `Staff ${elsewhere.slice(-4)}`, config: LEAD },
+        scope: staffScope(p),
+      });
+      expect(res.status).toBe(200);
+      const result = (await res.json()) as ToolResult;
+      expect(result.isError, result.content[0]?.text).toBeUndefined();
+      const id = (result.structuredContent!.form as { id: string }).id;
+      const grantId = (await rowsOf(h, p.id))[0]!.id;
+      expect(await h.db.get(sql`SELECT account_id, created_via, created_by FROM form WHERE id = ${id}`)).toEqual({
+        account_id: h.accountId,
+        created_via: 'chat',
+        created_by: grantId,
+      });
+    }
+    expect(await h.db.get(sql`SELECT id FROM form WHERE account_id = ${h.other.accountId} AND name LIKE 'Staff%'`)).toBeUndefined();
+    // Only the pinned workspace got a grant.
+    expect((await rowsOf(h, p.id)).map((r) => r.account_id)).toEqual([h.accountId]);
+  });
+
+  it('runs whoami in the pinned workspace and the tools that act in no workspace', async () => {
+    const h = await bootStaff();
+    const p = staffPerson();
+    const who = (await (await callTool(h, 'whoami', { args: { workspace_id: OTHER_IAM_WORKSPACE }, scope: staffScope(p) })).json()) as ToolResult;
+    expect(who.isError, who.content[0]?.text).toBeUndefined();
+    expect(JSON.stringify(who.structuredContent)).toContain(h.accountId);
+    expect(JSON.stringify(who.structuredContent)).not.toContain(h.other.accountId);
+    for (const name of ['get_form_guide', 'list_my_workspaces']) {
+      const res = (await (await callTool(h, name, { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+      expect(res.isError, `${name}: ${res.content[0]?.text}`).toBeUndefined();
+    }
+  });
+
+  it('acts as an active membership of their own, with no staff audit and no grant', async () => {
+    const h = await bootStaff();
+    const p = staffPerson();
+    const memberId = randomUUID();
+    await h.db.run(
+      sql`INSERT INTO member (id, account_id, handle, display_name, email, role, status, external_id, created_at)
+          VALUES (${memberId}, ${h.accountId}, ${'ana'}, ${'Ana'}, ${p.email}, ${'member'}, ${'active'}, ${p.id}, ${Date.now()})`,
+    );
+    const result = (await (await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+    expect(result.isError, result.content[0]?.text).toBeUndefined();
+    expect(result.structuredContent!.workspace).toEqual({ id: h.accountId, name: 'Acme Inc.', access: 'member' });
+    const line = JSON.parse(h.audit.at(-1)!) as Record<string, unknown>;
+    expect(line).toMatchObject({ channel: 'dapti', memberId });
+    expect(line.via).toBeUndefined();
+    expect(h.staffLog).toHaveLength(0);
+    expect(await rowsOf(h, p.id)).toHaveLength(1);
+  });
+
+  it('never replaces a disabled membership or a pending invitation: 403 and nothing created', async () => {
+    const h = await bootStaff();
+    const p = staffPerson();
+    const memberId = randomUUID();
+    await h.db.run(
+      sql`INSERT INTO member (id, account_id, handle, display_name, email, role, status, external_id, created_at)
+          VALUES (${memberId}, ${h.accountId}, ${'ana'}, ${'Ana'}, ${p.email}, ${'member'}, ${'disabled'}, ${p.id}, ${Date.now()})`,
+    );
+    for (const status of ['disabled', 'invited']) {
+      await h.db.run(sql`UPDATE member SET status = ${status} WHERE id = ${memberId}`);
+      const res = await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) });
+      expect(res.status, status).toBe(403);
+      expect(await res.json()).toEqual({ error: { code: 'NOT_A_MEMBER', message: 'The user is not an active member of this workspace.' } });
+      expect(await rowsOf(h, p.id), status).toEqual([expect.objectContaining({ id: memberId, status, access_grant: null })]);
+    }
+    expect(h.audit).toHaveLength(0);
+    expect(h.staffLog).toHaveLength(0);
+  });
+
+  it('loses access on the next call without a staff email, even with the grant row in place', async () => {
+    const h = await bootStaff();
+    const p = staffPerson();
+    expect((await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) })).status).toBe(200);
+    for (const email of [undefined, `ana@example.com`]) {
+      const res = await callTool(h, 'list_forms', { args: {}, scope: { iam_user_id: p.id, iam_workspace_id: IAM_WORKSPACE, ...(email ? { iam_user_email: email } : {}) } });
+      expect(res.status, String(email)).toBe(403);
+    }
+    expect(await rowsOf(h, p.id)).toHaveLength(1);
+  });
+
+  it('refuses everyone who is not staff by the email, whatever else the scope or the arguments claim', async () => {
+    const h = await bootStaff();
+    const id = randomUUID();
+    const scopes: Array<Record<string, unknown>> = [
+      { iam_user_id: id, iam_workspace_id: IAM_WORKSPACE },
+      { iam_user_id: id, iam_workspace_id: IAM_WORKSPACE, iam_user_email: 'someone@example.com' },
+      { iam_user_id: id, iam_workspace_id: IAM_WORKSPACE, iam_user_email: `a@${STAFF_DOMAIN}.example.org` },
+      { iam_user_id: id, iam_workspace_id: IAM_WORKSPACE, iam_user_email: `a@x@${STAFF_DOMAIN}` },
+      { iam_user_id: id, iam_workspace_id: IAM_WORKSPACE, iam_user_email: `a@sub.${STAFF_DOMAIN}` },
+      { iam_user_id: id, iam_workspace_id: IAM_WORKSPACE, iam_user_email: `a@not${STAFF_DOMAIN}` },
+      { iam_user_id: id, iam_workspace_id: IAM_WORKSPACE, is_dapta_team: true },
+      { iam_user_id: id, iam_workspace_id: IAM_WORKSPACE, staff: true, is_staff: true },
+    ];
+    for (const s of scopes) {
+      const res = await callTool(h, 'list_forms', { args: {}, scope: s });
+      expect(res.status, JSON.stringify(s)).toBe(403);
+      expect(await res.json()).toEqual({ error: { code: 'NOT_A_MEMBER', message: 'The user is not an active member of this workspace.' } });
+    }
+    // A staff email inside the arguments is not the scope's.
+    for (const args of [{ is_dapta_team: true }, { staff: true }, { iam_user_email: `a@${STAFF_DOMAIN}` }]) {
+      const res = await callTool(h, 'list_forms', { args, scope: { iam_user_id: id, iam_workspace_id: IAM_WORKSPACE } });
+      expect(res.status, JSON.stringify(args)).toBe(403);
+    }
+    expect(await rowsOf(h, id)).toHaveLength(0);
+    expect(h.audit).toHaveLength(0);
+    expect(h.staffLog).toHaveLength(0);
+  });
+
+  it('makes nobody staff with IAM_STAFF_DOMAINS unset', async () => {
+    const h = await boot({ DAPTI_SERVICE_KEY: KEY });
+    await h.db.run(sql`UPDATE account SET synced_at = ${Date.now()} WHERE id = ${h.accountId}`);
+    const p = staffPerson();
+    expect((await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) })).status).toBe(403);
+    expect(await rowsOf(h, p.id)).toHaveLength(0);
+  });
+
+  it('answers 401 to a missing or wrong service key with a staff email, and creates nothing', async () => {
+    const h = await bootStaff();
+    const p = staffPerson();
+    for (const headers of [{}, { 'x-dapta-service-token': 'wrong' }] as Array<Record<string, string>>) {
+      const res = await callTool(h, 'create_form', { args: { name: 'Keyless', config: LEAD }, scope: staffScope(p) }, headers);
+      expect(res.status).toBe(401);
+    }
+    expect(await rowsOf(h, p.id)).toHaveLength(0);
+    expect(await h.db.get(sql`SELECT id FROM form WHERE name = 'Keyless'`)).toBeUndefined();
+  });
+
+  it('answers 404 for an unknown, local-only or never projected workspace, and projects no account', async () => {
+    const h = await bootStaff();
+    const p = staffPerson();
+    const accounts = async () => (await h.db.get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM account`))!.n;
+    const before = await accounts();
+
+    // Unknown to dForms.
+    expect((await callTool(h, 'list_forms', { args: {}, scope: { ...staffScope(p), iam_workspace_id: randomUUID() } })).status).toBe(404);
+    // Owned by the identity service but never confirmed by the projection.
+    expect((await callTool(h, 'list_forms', { args: {}, scope: { ...staffScope(p), iam_workspace_id: OTHER_IAM_WORKSPACE } })).status).toBe(404);
+    // Local-only ids, even confirmed.
+    for (const local of ['dev:globex', 'local:globex', `legacy:${randomUUID()}`]) {
+      await h.db.run(sql`UPDATE account SET external_id = ${local}, synced_at = ${Date.now()} WHERE id = ${h.other.accountId}`);
+      expect((await callTool(h, 'list_forms', { args: {}, scope: { ...staffScope(p), iam_workspace_id: local } })).status, local).toBe(404);
+    }
+    expect(await accounts()).toBe(before);
+    expect(await rowsOf(h, p.id)).toHaveLength(0);
+    expect(h.staffLog).toHaveLength(0);
+  });
+
+  it('answers 404 with the gateway off, staff email or not', async () => {
+    const h = await boot({ IAM_STAFF_DOMAINS: STAFF_DOMAIN });
+    await h.db.run(sql`UPDATE account SET synced_at = ${Date.now()} WHERE id = ${h.accountId}`);
+    const p = staffPerson();
+    expect((await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) })).status).toBe(404);
+    expect(await rowsOf(h, p.id)).toHaveLength(0);
+  });
+
+  it('rejects an email longer than an address can be (400)', async () => {
+    const h = await bootStaff();
+    const p = staffPerson();
+    const res = await callTool(h, 'list_forms', { args: {}, scope: staffScope(p, { iam_user_email: `${'a'.repeat(320)}@${STAFF_DOMAIN}` }) });
+    expect(res.status).toBe(400);
+  });
+
+  it('shares the write budget of the grant row, as for any member', async () => {
+    const h = await bootStaff({ MCP_WRITE_RATE_LIMIT_CAPACITY: '1', MCP_WRITE_RATE_LIMIT_REFILL_PER_SEC: '0.001' });
+    const p = staffPerson();
+    const first = (await (await callTool(h, 'create_folder', { args: { name: 'One' }, scope: staffScope(p) })).json()) as ToolResult;
+    expect(first.isError, first.content[0]?.text).toBeUndefined();
+    const second = (await (await callTool(h, 'create_folder', { args: { name: 'Two' }, scope: staffScope(p) })).json()) as ToolResult;
+    expect(second.isError).toBe(true);
+    expect(second.content[0]!.text).toMatch(/^RATE_LIMITED: Too many writes by this member\./);
+    // The owner's own budget is untouched.
+    const owner = (await (await callTool(h, 'create_folder', { args: { name: 'Three' }, scope })).json()) as ToolResult;
+    expect(owner.isError, owner.content[0]?.text).toBeUndefined();
   });
 });

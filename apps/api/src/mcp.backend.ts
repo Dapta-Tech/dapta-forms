@@ -372,8 +372,36 @@ export function internalRouteConnection(
   return { personId: person.id, email: person.email, label, workspaces: [memberCaller(person, label, m, 'member', 'dapti')] };
 }
 
+/**
+ * The connection the internal tool routes act as for STAFF of the deployment
+ * (the caller judged the verified email with `isStaffEmail`) in a workspace
+ * where the person holds no active membership: the same entry as the MCP
+ * door's `staffAccessFor(...).enter`, through the `admin` row
+ * `grantStaffAccess` mints or finds (`access_grant = 'staff'`), and the same
+ * refusals. Its calls are marked `access: 'staff'` and `channel: 'dapti'`,
+ * and the entry is logged as `mcp.staff_access` with `channel: 'dapti'`.
+ *
+ *   - null when `accountId` is not an account staff may enter
+ *     (`grantableAccount`): local-only, or never projected.
+ *   - throws `MEMBERSHIP_NOT_ACTIVE` when the person holds a membership of
+ *     their own there that is not active (disabled, removed, an invitation).
+ */
+export async function internalRouteStaffConnection(
+  db: Db,
+  person: { id: string; email: string },
+  accountId: string,
+  log: (line: string) => void = defaultStaffLog,
+): Promise<McpConnection | null> {
+  const account = await grantableAccount(db, accountId);
+  if (!account || account.id !== accountId) return null;
+  const label = `dapti:${person.id}`;
+  const caller = await enterThroughStaffGrant(db, person, person.email, label, account, log, 'dapti');
+  return { personId: person.id, email: person.email, label, workspaces: [caller] };
+}
+
 const staffLogger = new Logger('McpStaffAccess');
-const defaultStaffLog = (line: string): void => staffLogger.log(line);
+/** Where a staff entry is logged when no sink is given: one JSON line each. */
+export const defaultStaffLog = (line: string): void => staffLogger.log(line);
 
 /** Ids are stored lowercase UUIDs; an upper-case copy names the same workspace. */
 const UUID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -464,45 +492,73 @@ function staffAccessFor(
       // Named by the identity service's id, but a workspace of their own: as that member.
       const mine = own.find((w) => w.accountId === account.id);
       if (mine) return mine;
-      const held = await db.get<{ id: string; status: string; access_grant: string | null }>(
-        sql`SELECT id, status, access_grant FROM member WHERE account_id = ${account.id} AND external_id = ${person.id} LIMIT 1`,
-      );
-      // A membership of the person's own that is not active stays as it is:
-      // a member the owner disabled stays disabled, an invitation stays one.
-      if (held && held.access_grant === null) throw membershipNotActive();
-      let memberId: string;
-      let granted = false;
-      if (held && held.status === 'active' && held.access_grant === 'staff') {
-        memberId = held.id;
-      } else {
-        try {
-          ({ memberId } = await grantStaffAccess(
-            db,
-            { externalId: person.id, email: tokenEmail ?? person.email, displayName: null },
-            { workspaceId: account.workspaceId, workspaceName: account.name, iamAccountId: account.iamAccountId },
-          ));
-        } catch (error) {
-          // A membership appeared between the read above and the grant.
-          if (error instanceof StaffGrantRefused) throw membershipNotActive();
-          throw error;
-        }
-        granted = true;
-      }
-      log(
-        JSON.stringify({
-          msg: 'mcp.staff_access',
-          channel: 'mcp',
-          via: 'staff_grant',
-          personId: person.id,
-          accountId: account.id,
-          memberId,
-          workspaceId: account.workspaceId,
-          granted,
-        }),
-      );
-      return memberCaller(person, label, { accountId: account.id, accountName: account.name, memberId, role: 'admin' }, 'staff');
+      return enterThroughStaffGrant(db, person, tokenEmail, label, account, log, 'mcp');
     },
   };
+}
+
+/**
+ * Staff entry into `account`, where the person is not acting as an active
+ * member of their own: shared by the MCP door (`staffAccessFor(...).enter`,
+ * channel `mcp`) and the internal tool routes (`internalRouteStaffConnection`,
+ * channel `dapti`), so both apply one rule. A membership of the person's own
+ * there that is not active is never replaced (MEMBERSHIP_NOT_ACTIVE).
+ * Otherwise the person acts as the active `admin` grant row, reused or minted
+ * by `grantStaffAccess`, and the entry is logged as `mcp.staff_access` with
+ * the channel it came through.
+ */
+async function enterThroughStaffGrant(
+  db: Db,
+  person: Person,
+  tokenEmail: string | null,
+  label: string,
+  account: GrantableAccount,
+  log: (line: string) => void,
+  channel: 'mcp' | 'dapti',
+): Promise<McpCaller> {
+  const held = await db.get<{ id: string; status: string; access_grant: string | null }>(
+    sql`SELECT id, status, access_grant FROM member WHERE account_id = ${account.id} AND external_id = ${person.id} LIMIT 1`,
+  );
+  // A membership of the person's own that is not active stays as it is:
+  // a member the owner disabled stays disabled, an invitation stays one.
+  if (held && held.access_grant === null) throw membershipNotActive();
+  let memberId: string;
+  let granted = false;
+  if (held && held.status === 'active' && held.access_grant === 'staff') {
+    memberId = held.id;
+  } else {
+    try {
+      ({ memberId } = await grantStaffAccess(
+        db,
+        { externalId: person.id, email: tokenEmail ?? person.email, displayName: null },
+        { workspaceId: account.workspaceId, workspaceName: account.name, iamAccountId: account.iamAccountId },
+      ));
+    } catch (error) {
+      // A membership appeared between the read above and the grant.
+      if (error instanceof StaffGrantRefused) throw membershipNotActive();
+      throw error;
+    }
+    granted = true;
+  }
+  log(
+    JSON.stringify({
+      msg: 'mcp.staff_access',
+      channel,
+      via: 'staff_grant',
+      personId: person.id,
+      accountId: account.id,
+      memberId,
+      workspaceId: account.workspaceId,
+      granted,
+    }),
+  );
+  return memberCaller(
+    person,
+    label,
+    { accountId: account.id, accountName: account.name, memberId, role: 'admin' },
+    'staff',
+    channel === 'dapti' ? 'dapti' : undefined,
+  );
 }
 
 export function reqOf(caller: McpCaller): ReqLike {
