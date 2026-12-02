@@ -63,6 +63,19 @@ function browserTimezone(): string | null {
 }
 
 /**
+ * What the chat leaves behind for the next one in the same page load: "New
+ * chat" and a resumed conversation mount a fresh chat, and the counter and the
+ * once-per-person memory note must not go back to their first-paint values.
+ * The home owns it and the chat writes it.
+ */
+export interface DaptiChatCarry {
+  /** The newest counter any chat drew, ahead of the first-paint allowance. */
+  usage: DaptiUsage | null;
+  /** The memory note was already on screen (and stored as seen). */
+  memoryNoticeShown: boolean;
+}
+
+/**
  * The chat with Dapti on the home. Its whole conversation lives in this
  * component: the home mounts it keyed by workspace, so switching workspace
  * starts a new conversation, and nothing about one workspace's chat survives
@@ -83,6 +96,7 @@ export function DaptiChat({
   onStreamEvent,
   fill = false,
   allowance = null,
+  carry,
 }: {
   m: DaptiMessages;
   /** Where "keep going in the builder" leads. */
@@ -105,12 +119,16 @@ export function DaptiChat({
    * or their promise: the chat draws without them and adds them once they come.
    */
   allowance?: DaptiAllowance;
+  /** The counter and the memory note across remounts (`DaptiChatCarry`). */
+  carry?: DaptiChatCarry;
 }) {
   const [messages, setMessages] = useState<DaptiChatMessage[]>(() => initialMessages ?? []);
   const [streaming, setStreaming] = useState(false);
   const [draft, setDraft] = useState('');
   const [setup, setSetup] = useState<DaptiUsageSetup | null>(() => (isPendingAllowance(allowance) ? null : (allowance ?? null)));
-  const [usage, setUsage] = useState<DaptiUsage | null>(() => (isPendingAllowance(allowance) ? null : (allowance?.usage ?? null)));
+  const [usage, setUsage] = useState<DaptiUsage | null>(
+    () => carry?.usage ?? (isPendingAllowance(allowance) ? null : (allowance?.usage ?? null)),
+  );
   const [gate, setGate] = useState<DaptiGate | null>(null);
   const [askedWhatIsDapta, setAskedWhatIsDapta] = useState(false);
   const [whatIsDaptaNote, setWhatIsDaptaNote] = useState<'used' | 'failed' | null>(null);
@@ -118,6 +136,8 @@ export function DaptiChat({
   const [gateBusy, setGateBusy] = useState(false);
   const whatIsDaptaTurn = useRef<0 | 1 | 2>(0);
   const memoryReported = useRef(false);
+  /** An earlier chat of this page already showed the memory note: this one does not. */
+  const memoryShownBefore = useRef(carry?.memoryNoticeShown === true);
   const [origin, setOrigin] = useState<string | undefined>(undefined);
   const conversationId = useRef<string | null>(initialConversationId);
   const liteAck = useRef(false);
@@ -149,6 +169,9 @@ export function DaptiChat({
     };
   }, [allowance]);
   useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    if (carry && usage) carry.usage = usage;
+  }, [carry, usage]);
 
   // Follow the answer as it streams in.
   useEffect(() => {
@@ -254,12 +277,13 @@ export function DaptiChat({
   }, [needsGateBalance, needsUsageBalance]);
 
   // The memory note shows once per person: stored as seen as soon as it is on screen.
-  const showMemoryNotice = setup?.showMemoryNotice === true;
+  const showMemoryNotice = setup?.showMemoryNotice === true && !memoryShownBefore.current;
   useEffect(() => {
     if (!showMemoryNotice || memoryReported.current) return;
     memoryReported.current = true;
+    if (carry) carry.memoryNoticeShown = true;
     void postJson('/api/dapti/memory-notice');
-  }, [showMemoryNotice]);
+  }, [showMemoryNotice, carry]);
 
   /** Send again the question a failed answer belonged to. */
   const retry = (assistantIndex: number) => {

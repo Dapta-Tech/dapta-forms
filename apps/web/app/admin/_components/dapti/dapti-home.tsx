@@ -10,7 +10,7 @@ import type { DaptiStreamEvent } from '@/lib/dapti/sse';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
-import { DaptiChat } from './dapti-chat';
+import { DaptiChat, type DaptiChatCarry } from './dapti-chat';
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
@@ -107,6 +107,16 @@ export function DaptiHome({
   narrowRef.current = narrow;
   /** `chat_started` goes once per new conversation, not per message nor per resumed one. */
   const announced = useRef(false);
+  /**
+   * The counter and the memory note outlive "New chat" and a resumed
+   * conversation (each mounts a fresh chat); a new allowance from the server
+   * starts them again.
+   */
+  const carryRef = useRef<{ allowance: DaptiAllowance; carry: DaptiChatCarry } | null>(null);
+  if (carryRef.current?.allowance !== allowance) {
+    carryRef.current = { allowance, carry: { usage: null, memoryNoticeShown: false } };
+  }
+  const carry = carryRef.current.carry;
 
   const props = useCallback(
     () => ({
@@ -308,6 +318,7 @@ export function DaptiHome({
             onStreamEvent={onStreamEvent}
             fill={tall}
             allowance={allowance}
+            carry={carry}
           />
         </div>
         {hasPreview ? (
