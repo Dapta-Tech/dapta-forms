@@ -82,6 +82,10 @@ export async function fillBalance(p: { accessToken: string | null; workspaceId: 
  * Everything the chat needs on first paint, or null when the chat is off.
  * Each part fails on its own: no counter yet, or no memory note, never an
  * error on the home.
+ *
+ * Without a Dapta workspace there is no Dapti to remember anything: no
+ * counter, and the memory note is neither read nor shown (so it is never
+ * stored as seen either, and still shows once the workspace is linked).
  */
 export async function loadDaptiUsageSetup(p: {
   workspaceId: string | null | undefined;
@@ -89,14 +93,17 @@ export async function loadDaptiUsageSetup(p: {
 }): Promise<DaptiUsageSetup | null> {
   const config = daptiChatConfig();
   if (!config) return null;
+  const links = daptiUsageLinks();
+  const workspaceId = p.workspaceId;
+  if (!workspaceId) return { usage: null, links, showMemoryNotice: false, locale: p.locale };
   const accessToken = await daptiAccessToken();
   const [usage, notice] = await Promise.all([
-    p.workspaceId ? readDaptiUsage({ config, accessToken, workspaceId: p.workspaceId }).catch(() => null) : null,
+    readDaptiUsage({ config, accessToken, workspaceId }).catch(() => null),
     adminApi.notice('dapti-memory').catch(() => null),
   ]);
   return {
     usage,
-    links: daptiUsageLinks(),
+    links,
     // Unread (the API failed): not shown, so a person is never shown it twice.
     showMemoryNotice: notice !== null && !notice.seen,
     locale: p.locale,

@@ -148,6 +148,14 @@ describe('POST /api/dapti/memory-notice', () => {
     expect(hostFetch).toHaveBeenCalledWith('/v1/me/notices/dapti-memory', expect.objectContaining({ method: 'POST' }));
   });
 
+  it('stores nothing for someone with no Dapta workspace', async () => {
+    hostFetch.mockImplementation(async (path: string) =>
+      path === '/v1/me' ? json({ accountId: 'acc-1', daptaWorkspaceId: null }) : json({ ok: true }),
+    );
+    expect((await memoryPOST(post('/api/dapti/memory-notice'))).status).toBe(503);
+    expect(hostFetch).not.toHaveBeenCalledWith('/v1/me/notices/dapti-memory', expect.anything());
+  });
+
   it('is off without the chat', async () => {
     vi.stubEnv('DAPTI_CHAT_ENABLED', '');
     expect((await memoryPOST(post('/api/dapti/memory-notice'))).status).toBe(404);
@@ -212,7 +220,16 @@ describe('loadDaptiUsageSetup (the home\'s first paint)', () => {
     expect(seen?.showMemoryNotice).toBe(false);
     expect(seen?.usage).toBeNull();
     notice.mockRejectedValueOnce(new Error('down'));
-    expect((await loadDaptiUsageSetup({ workspaceId: null, locale: 'en' }))?.showMemoryNotice).toBe(false);
+    expect((await loadDaptiUsageSetup({ workspaceId: 'ws-iam-1', locale: 'en' }))?.showMemoryNotice).toBe(false);
+  });
+
+  it('without a Dapta workspace: no counter, and the memory note is neither read nor shown', async () => {
+    notice.mockResolvedValue({ seen: false });
+    const setup = await loadDaptiUsageSetup({ workspaceId: null, locale: 'en' });
+    expect(setup).toMatchObject({ usage: null, showMemoryNotice: false, locale: 'en' });
+    expect(setup?.links.chatgpt).toBe('/admin/developers/connect');
+    expect(notice).not.toHaveBeenCalled();
+    expect(upstream).not.toHaveBeenCalled();
   });
 
   it('is null when the chat is off', async () => {
