@@ -436,6 +436,8 @@ export interface OnboardingComplete {
   flow?: 'hub';
   playbook?: string;
   playbookLocale?: 'es' | 'en';
+  /** `chat`: the first form is born in the chat with Dapti, so the completion creates none. */
+  start?: 'template' | 'chat';
 }
 
 export interface FormSummary {

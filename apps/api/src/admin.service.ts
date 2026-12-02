@@ -259,6 +259,10 @@ export class AdminService {
     await this.daptaSync?.enqueueComplete(p.accountId, p.memberId);
     await this.sendHubPlaybook(p, input);
 
+    // The first form is born in the chat with Dapti: the wizard is done, the
+    // answers are stored and synced, and nothing is created here.
+    if (input.start === 'chat') return { completed: true, formId: null };
+
     // Not guarded by `hasExtraHubspotDestination`, unlike POST /v1/forms: the
     // config here is a static server-authored template from the registry, never
     // caller input, and no template declares `destinations` at all. If one ever

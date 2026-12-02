@@ -467,3 +467,22 @@
     width: 100%;
   }
 }
+
+/* The chat path, above the templates where the home leads with the chat with
+   Dapti: the same card as a template, with the signal edge that marks the
+   recommended one, and its own button. */
+.ob__chat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  margin-bottom: 20px;
+  border: 1px solid var(--pf-primary-edge);
+  border-radius: var(--pf-radius);
+  background: color-mix(in oklab, var(--pf-primary) 8%, var(--card));
+  color: var(--card-foreground);
+}
+
+.ob__chat .ob__cta {
+  margin-top: 8px;
+}
