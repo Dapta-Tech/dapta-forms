@@ -333,6 +333,20 @@ export const serverEnvSchema = z.object({
   // only proves control of the domain. Unset (the default): that path is 404.
   OPENAI_APPS_CHALLENGE_TOKEN: z.string().optional(),
 
+  // The shared secret of the internal tool routes (`/internal/dapti/tools`):
+  // a server-to-server assistant lists the MCP tools there and runs them as a
+  // member of a workspace it has already verified, sending this value as
+  // `x-dapta-service-token`. Unset or blank (the default, and every fork):
+  // those routes answer 404 as if they did not exist. Server-only.
+  DAPTI_SERVICE_KEY: blankAsUnset(
+    z
+      .string()
+      .refine((v) => v.trim().length >= 32, {
+        message: 'DAPTI_SERVICE_KEY must be at least 32 characters (openssl rand -base64 32).',
+      })
+      .optional(),
+  ),
+
   // How long after the identity service last vouched for a member at a
   // verified web login (the issue time of that login's token, stamped on the
   // member) an MCP sign-in may still act as that member. dForms is not told

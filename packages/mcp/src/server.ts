@@ -48,6 +48,14 @@ export interface McpCall {
   credential: McpCredential;
   /** The client the request came from, when it says. */
   client?: McpClientInfo;
+  /**
+   * Where the call came in when it is not this package's HTTP door: a host
+   * that runs `execute` from a route of its own names it here (for example
+   * `dapti`, an assistant calling the tools server to server). It reaches the
+   * audit line and the usage event, and grants or refuses nothing. Absent:
+   * the MCP endpoint itself (`mcp`).
+   */
+  channel?: string;
 }
 
 /**
@@ -73,6 +81,8 @@ export interface McpToolCallEvent {
   personId: string | null;
   /** True when the call acted through a staff access grant or the person is staff of the deployment. */
   staff: boolean;
+  /** Where the call came in (`McpCall.channel`): `mcp` for the MCP endpoint itself. */
+  channel?: string;
 }
 
 /** Per-request context the door hands the SDK handler through `authInfo.extra`. */
@@ -273,6 +283,7 @@ export class FormsMcpServer {
       personId: call && isConnection(call.credential) ? call.credential.personId : null,
       // A staff call outside the person's own workspaces says so on its line.
       ...(actedAs?.access === 'staff' ? { via: 'staff_grant' } : {}),
+      ...(call?.channel ? { channel: call.channel } : {}),
       tool: def.name,
       argsHash: argsHash(args),
       affected: result?.affected ?? [],
@@ -301,6 +312,7 @@ export class FormsMcpServer {
         memberId: line.memberId,
         personId: line.personId,
         staff: actedAs?.access === 'staff' || Boolean(connection?.staff),
+        channel: call.channel ?? 'mcp',
       });
     } catch {
       /* usage reporting must never break a call */

@@ -97,10 +97,18 @@ describe('McpUsageReporter', () => {
       $mcp_source: 'posthog_mcp_analytics',
       product: 'forms',
       credential_type: 'api_key',
+      channel: 'mcp',
       staff_access: false,
     });
     // No workspace name ever travels.
     expect(JSON.stringify(p)).not.toContain('Secret Workspace');
+  });
+
+  it('says where the call came in: the in-app assistant as dapti', async () => {
+    const reporter = new McpUsageReporter(db, new AnalyticsEffects(db, envWith(KEY)), []);
+    await reporter.report(event({ channel: 'dapti', credentialType: 'oauth', personId: 'person-1' }));
+    const [p] = await payloads();
+    expect(p!.properties).toMatchObject({ channel: 'dapti', $mcp_tool_name: 'update_form' });
   });
 
   it('reports a failure by its code, lowercased', async () => {

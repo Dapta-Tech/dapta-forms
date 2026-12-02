@@ -21,3 +21,5 @@ export const STORAGE = Symbol('STORAGE');
 export const CAPTCHA = Symbol('CAPTCHA');
 /** The MCP OAuth adapter (`McpOAuth`), or null with MCP_OAUTH_PROVIDER unset. */
 export const MCP_OAUTH = Symbol('MCP_OAUTH');
+/** The internal tool routes' gateway (`DaptiToolGateway`): disabled unless DAPTI_SERVICE_KEY is set. */
+export const DAPTI_TOOL_GATEWAY = Symbol('DAPTI_TOOL_GATEWAY');

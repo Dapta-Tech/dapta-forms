@@ -109,11 +109,13 @@ export interface HostPrincipal
   apiKeyId?: string;
   /**
    * `'mcp'` when the call came through the MCP endpoint rather than the REST
-   * routes: every `mcp_connection`, and an API key used through the MCP. A
-   * label for the created-via metric only: it grants and refuses nothing, and
-   * only the in-process principal can set it (see `in-process-principal.ts`).
+   * routes: every `mcp_connection`, and an API key used through the MCP.
+   * `'dapti'` when an MCP tool ran from the internal tool routes an in-app
+   * assistant calls (always as an `mcp_connection`). A label for the
+   * created-via metric only: it grants and refuses nothing, and only the
+   * in-process principal can set it (see `in-process-principal.ts`).
    */
-  channel?: 'mcp';
+  channel?: 'mcp' | 'dapti';
 }
 
 /**

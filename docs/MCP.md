@@ -464,6 +464,40 @@ All optional; unset (or blank) means the safe default. See
 | `OAUTH_LINK_MAX_AGE_DAYS` | API | `30` (days after a member's last verified web login that a sign-in may act as it) |
 | `IAM_STAFF_DOMAINS` | API (the web app's switcher, and an MCP sign-in whose token carries a verified email) | unset (nobody is staff) |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | API (served at `/.well-known/openai-apps-challenge`, OpenAI's domain check for a ChatGPT app) | unset (404) |
+| `DAPTI_SERVICE_KEY` | API (the internal tool routes below; at least 32 characters) | unset (404) |
+
+### Internal tool routes
+
+A deployment that hosts an assistant inside its own app can let that assistant
+run these same tools server to server, without an MCP client. With
+`DAPTI_SERVICE_KEY` set, forms-api answers two internal routes; unset (every
+fork), both answer 404 as if they did not exist.
+
+- `GET /internal/dapti/tools`: every tool of the catalog with its description,
+  input JSON Schema and annotations (the ones `tools/list` publishes), plus a
+  `version` hash of the list. Each tool also carries `dapti_class` (`WRITE`,
+  `READ`, or `NOT_WRITE` for `whoami`, `list_my_workspaces` and
+  `get_form_guide`) and `reads_responses` (true for the tools whose result
+  carries text a respondent typed). Every input schema has a `workspace_id`.
+- `POST /internal/dapti/tools/<name>` with
+  `{ "args": {...}, "scope": { "iam_user_id": "...", "iam_workspace_id": "..." }, "trace_id": null }`:
+  runs the tool as the person's active member in that workspace, found by the
+  identity service's ids (`account.external_id`, `member.external_id`), and
+  answers the tool result exactly as the MCP endpoint would. A `workspace_id`
+  inside `args` is ignored: the workspace is always the one in `scope`.
+
+Both take the key in `x-dapta-service-token` (401 without it). A call answers
+404 for an unknown tool or workspace, 400 for a malformed body and 403 when the
+person has no active membership there (a staff access grant does not count).
+Invalid arguments come back as a tool error (`VALIDATION_FAILED`), like on the
+MCP endpoint. The call runs through the same `execute` as `/mcp`: the member's
+live role, the write bucket of that member, the timeout and the audit line,
+which says `channel: "dapti"`, as does the `$mcp_tool_call` event. A form
+created this way records `created_via = 'chat'`. These routes trust whoever
+holds the key, so keep them off any public host. The API also refuses, with the
+same 404 and before reading the key, any path not spelled exactly in lowercase
+and any request carrying `x-amzn-trace-id` (set by an AWS load balancer), so
+the routes answer only a call made inside the cluster, whatever the ingress does.
 
 ## Check it yourself
 
