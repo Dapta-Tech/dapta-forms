@@ -95,6 +95,7 @@ export function OnboardingWizard({
   locale,
   cohort,
   hub: hubOnArrival = null,
+  chat = false,
 }: {
   messages: Messages;
   locale: Locale;
@@ -106,6 +107,11 @@ export function OnboardingWizard({
   cohort: OnboardingCohort;
   /** Set when they signed up on their way to a playbook (lib/hub-entry.ts). */
   hub?: HubEntry | null;
+  /**
+   * The home leads with the chat with Dapti: the last screen offers to build
+   * the first form there, and the templates stay as the other way.
+   */
+  chat?: boolean;
 }) {
   // Pinned for the visit: a server re-render after the return-path cookie
   // expired must not swap the question list under someone halfway through it.
@@ -123,6 +129,8 @@ export function OnboardingWizard({
   const [submitting, startSubmit] = useTransition();
   /** Set when the completion could not be made — see `finish`. */
   const [failed, setFailed] = useState(false);
+  /** The failed completion was the chat path, so its retry is the chat path too. */
+  const [chatPicked, setChatPicked] = useState(false);
   /**
    * The phone field as it is being typed.
    *
@@ -335,10 +343,12 @@ export function OnboardingWizard({
   }, [index, syncStepUrl]);
 
   const finish = useCallback(
-    (id: string) => {
+    (id: string, start: 'template' | 'chat' = 'template') => {
       captureEvent('onboarding_template_picked', {
-        template: id,
-        recommended: id === recommended,
+        // The chat path picks no template: it says so rather than naming the
+        // `blank` it records.
+        template: start === 'chat' ? 'chat' : id,
+        recommended: start === 'template' && id === recommended,
         use_case: answers.useCase ?? null,
         cohort,
         ...flowProps,
@@ -371,6 +381,7 @@ export function OnboardingWizard({
               // industry is indistinguishable from a gap in our own data.
               cohort,
               locale,
+              ...(start === 'chat' ? { start } : {}),
               ...(hub
                 ? {
                     flow: 'hub' as const,
@@ -386,7 +397,10 @@ export function OnboardingWizard({
         // unwritten — the first-run gate reads the same column this request
         // failed to set and would bounce them back into a wizard remounted at
         // question one, with their answers gone. Say so, and offer a retry.
-        if (result && !result.ok) setFailed(true);
+        if (result && !result.ok) {
+          setChatPicked(start === 'chat');
+          setFailed(true);
+        }
       });
     },
     [answers, cohort, locale, recommended, hub, flowProps],
@@ -402,6 +416,7 @@ export function OnboardingWizard({
   // The completion did not go through. The template pick is still in state, so
   // retrying is one button and nothing has to be re-answered.
   if (failed) {
+    if (chatPicked) return <FailedScreen m={m} onRetry={() => finish('blank', 'chat')} />;
     const pick = template ?? recommended;
     return <FailedScreen m={m} onRetry={pick ? () => finish(pick) : undefined} />;
   }
@@ -523,6 +538,26 @@ export function OnboardingWizard({
               </div>
 
               <div className="pf__fields">
+                {chat ? (
+                  <>
+                    {/* The first form born in the chat: nothing is created
+                        here; the home's chat with Dapti builds it. `blank` is
+                        what the completion records as the template. */}
+                    <div className="ob__chat" data-testid="onboarding-chat">
+                      <span className="ob__template-name">{m.templates.chatTitle}</span>
+                      <span className="ob__template-desc">{m.templates.chatDescription}</span>
+                      <button
+                        type="button"
+                        className="pf__btn ob__cta"
+                        data-testid="onboarding-chat-cta"
+                        onClick={() => finish('blank', 'chat')}
+                      >
+                        {m.templates.chatCta}
+                      </button>
+                    </div>
+                    <p className="ob__label">{m.templates.orTemplate}</p>
+                  </>
+                ) : null}
                 <ul className="ob__templates">
                   {templates.map((t) => {
                     const isRecommended = t.id === recommended;

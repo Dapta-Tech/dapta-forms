@@ -12,7 +12,7 @@ import {
   type DaptiUsage,
 } from '@/lib/dapti/chat-state';
 import { splitDaptiSegments } from '@/lib/dapti/dcb';
-import { readSseStream } from '@/lib/dapti/sse';
+import { readSseStream, type DaptiStreamEvent } from '@/lib/dapti/sse';
 import { cn } from '@/lib/cn';
 import { DaptiBlockView, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
 import { DaptiMarkdown } from './dapti-markdown';
@@ -50,6 +50,11 @@ export function DaptiChat({
   builderHref,
   daptaUrl,
   formId = null,
+  initialConversationId = null,
+  initialMessages,
+  onQuestion,
+  onStreamEvent,
+  fill = false,
 }: {
   m: DaptiMessages;
   /** Where "keep going in the builder" leads. */
@@ -58,13 +63,22 @@ export function DaptiChat({
   daptaUrl: string | null;
   /** The form the person has open, if any; the server reads its name and status. */
   formId?: string | null;
+  /** A conversation resumed from the history: its id and its stored messages. */
+  initialConversationId?: string | null;
+  initialMessages?: DaptiChatMessage[];
+  /** Each message the person sends, before it goes out. */
+  onQuestion?: (question: string) => void;
+  /** Each event of Dapti's stream, as it arrives (the live preview reads the tool results). */
+  onStreamEvent?: (event: DaptiStreamEvent) => void;
+  /** Fill the parent's height, the composer pinned to the bottom (the home's chat beside its preview). */
+  fill?: boolean;
 }) {
-  const [messages, setMessages] = useState<DaptiChatMessage[]>([]);
+  const [messages, setMessages] = useState<DaptiChatMessage[]>(() => initialMessages ?? []);
   const [streaming, setStreaming] = useState(false);
   const [draft, setDraft] = useState('');
   const [usage, setUsage] = useState<DaptiUsage | null>(null);
   const [origin, setOrigin] = useState<string | undefined>(undefined);
-  const conversationId = useRef<string | null>(null);
+  const conversationId = useRef<string | null>(initialConversationId);
   const liteAck = useRef(false);
   const abort = useRef<AbortController | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -88,6 +102,7 @@ export function DaptiChat({
       const question = text.trim();
       if (!question || abort.current) return;
       if (opts.liteUpgradeAck) liteAck.current = true;
+      onQuestion?.(question);
       const assistantId = newId();
       setMessages((list) => [
         ...list,
@@ -124,6 +139,7 @@ export function DaptiChat({
         }
         for await (const event of readSseStream(res.body)) {
           patch(assistantId, (msg) => applyDaptiEvent(msg, event).message);
+          onStreamEvent?.(event);
           const meta = daptiEventMeta(event);
           if (meta.conversationId) conversationId.current = meta.conversationId;
           if (meta.usage) setUsage(meta.usage);
@@ -143,7 +159,7 @@ export function DaptiChat({
         setStreaming(false);
       }
     },
-    [formId, patch],
+    [formId, patch, onQuestion, onStreamEvent],
   );
 
   const stop = () => abort.current?.abort();
@@ -179,11 +195,17 @@ export function DaptiChat({
       data-testid="dapti-chat"
       data-free-used={usage?.freeUsed}
       data-free-limit={usage?.freeLimit}
-      className="mb-10 flex flex-col overflow-hidden rounded-3xl border border-border bg-card"
+      className={cn(
+        'flex flex-col overflow-hidden rounded-3xl border border-border bg-card',
+        fill ? 'h-full min-h-0' : 'mb-10',
+      )}
     >
       <div
         ref={scroller}
-        className={cn('flex flex-col gap-4 overflow-y-auto px-4 py-5 sm:px-6', empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]')}
+        className={cn(
+          'flex flex-col gap-4 overflow-y-auto px-4 py-5 sm:px-6',
+          fill ? 'min-h-0 flex-1' : empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]',
+        )}
         aria-live="polite"
         aria-busy={streaming}
       >

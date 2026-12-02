@@ -292,6 +292,30 @@ describe('POST /v1/account/onboarding/complete', () => {
     expect((await getAccountOnboarding(db, accountId))?.onboarding?.template).toBe('lead-qualifier');
   });
 
+  it('completes without a form when the first form is left to the chat with Dapti', async () => {
+    const analytics = new AnalyticsEffects(db, ANALYTICS_ON as never);
+    const c = controllerWith(true, analytics);
+    const res = await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', role: 'founder' });
+    expect(res).toEqual({ completed: true, formId: null });
+    expect(await formCount()).toBe(0);
+    const state = await getAccountOnboarding(db, accountId);
+    expect(state?.completedAt).toBeTruthy();
+    expect(state?.onboarding?.role).toBe('founder');
+    // Completed, with the chat named; no form announced, since none exists.
+    const payloads = await capturedPayloads();
+    expect(payloads.find((e) => e.event === 'forms_onboarding_completed')?.properties).toMatchObject({ start: 'chat', form_id: null });
+    expect(payloads.some((e) => e.event === 'forms_form_created')).toBe(false);
+    // The gate lets them through to the home, where the chat is.
+    expect((await c.completeOnboarding(asOwner(), { template: 'blank' })).completed).toBe(false);
+    expect(await formCount()).toBe(0);
+  });
+
+  it('reads an unknown start as the template path', async () => {
+    const res = await controllerWith(true).completeOnboarding(asOwner(), { template: 'blank', start: 'nope' });
+    expect(res.completed).toBe(true);
+    expect(res.formId).toBeTruthy();
+  });
+
   it('rejects an unknown template rather than quietly building a different form', async () => {
     await expect(
       controllerWith(true).completeOnboarding(asOwner(), { template: 'nope' }),

@@ -11,13 +11,17 @@ import { AgentBanner } from './_components/agent-banner';
 import { AgentCard } from './_components/agent-card';
 import { HomeTopRow } from './_components/home-banner';
 import { IntegrationsBanner } from './_components/integrations-banner';
-import { DaptiChat } from './_components/dapti/dapti-chat';
+import { DaptiHome } from './_components/dapti/dapti-home';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminHome() {
+export default async function AdminHome({
+  searchParams,
+}: {
+  searchParams?: Promise<{ start?: string | string[] }>;
+}) {
   const locale = await getLocale();
   const messages = getMessages(locale).admin;
   const h = messages.home;
@@ -99,7 +103,24 @@ export default async function AdminHome() {
         <>
           {announcementBanner ? <div className="mb-8">{announcementBanner}</div> : null}
           {/* Keyed by workspace: switching workspace starts a new conversation. */}
-          <DaptiChat key={me.accountId} m={h.dapti} builderHref="/admin/forms" daptaUrl={daptaAiUrl()} />
+          <DaptiHome
+            key={me.accountId}
+            m={h.dapti}
+            home={h.daptiHome}
+            previewM={getMessages(locale).admin.editor.preview}
+            builderHref="/admin/forms"
+            daptaUrl={daptaAiUrl()}
+            accountCode={me.accountCode}
+            locale={locale}
+            timeZone={zone}
+            showAttribution={me.attributionBadge?.showing !== false}
+            analytics={{
+              signupCohort: signupCohort(me.onboardingCompletedAt),
+              firstForm: forms.length === 0,
+              // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
+              fromOnboarding: (await searchParams)?.start === 'chat',
+            }}
+          />
         </>
       ) : (
         <HomeTopRow split={Boolean(bannerCopy)}>
@@ -222,6 +243,16 @@ export default async function AdminHome() {
       </section>
     </div>
   );
+}
+
+/**
+ * The month the workspace finished its first-run wizard, `YYYY-MM` in UTC: the
+ * cohort the chat's events are sliced by. Null for a workspace that never ran it.
+ */
+function signupCohort(completedAt: number | null): string | null {
+  if (!completedAt) return null;
+  const d = new Date(completedAt);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 7);
 }
 
 /** How many forms the recent list shows before "View all" takes over. */

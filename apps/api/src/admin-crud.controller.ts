@@ -420,6 +420,8 @@ export class AdminCrudController {
         form_id: result.formId,
         // Only on a shortened path: an ordinary completion's event is unchanged.
         ...(input.flow ? { flow: input.flow } : {}),
+        // Only when the first form is left to the chat with Dapti.
+        ...(input.start === 'chat' ? { start: 'chat' } : {}),
       });
       // The wizard is the THIRD way a form is born, alongside `createForm` and
       // `duplicateForm`, and it has to announce itself the same way they do.

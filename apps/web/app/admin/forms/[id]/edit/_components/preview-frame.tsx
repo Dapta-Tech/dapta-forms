@@ -129,6 +129,7 @@ export function PreviewFrame({
   hideAddressBar = false,
   endSlot,
   showAttribution = true,
+  deviceSwitch = true,
   m,
 }: {
   device: PreviewDevice;
@@ -160,6 +161,12 @@ export function PreviewFrame({
    * config so the frame shows the badge exactly when the public form will.
    */
   showAttribution?: boolean;
+  /**
+   * Show the mobile/tablet/desktop switch and the viewport size. Off where the
+   * frame is itself on a phone (the chat's Preview tab): there the one useful
+   * width is the phone's, and the switch would not fit beside the navigation.
+   */
+  deviceSwitch?: boolean;
   m: EditorMessages['preview'];
 }) {
   const x = getPreviewExtras(locale);
@@ -335,7 +342,10 @@ export function PreviewFrame({
         <div
           role="radiogroup"
           aria-label={m.device}
-          className="inline-flex h-8 items-center gap-0.5 rounded-full border border-input bg-card p-0.5"
+          className={cn(
+            'h-8 items-center gap-0.5 rounded-full border border-input bg-card p-0.5',
+            deviceSwitch ? 'inline-flex' : 'hidden',
+          )}
         >
           {DEVICES.map((d) => (
             <button
@@ -366,7 +376,10 @@ export function PreviewFrame({
             title={viewportLabel}
             aria-label={viewportLabel}
             data-testid="preview-viewport"
-            className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-2xs tabular-nums text-muted-foreground/70"
+            className={cn(
+              'h-8 shrink-0 items-center whitespace-nowrap text-2xs tabular-nums text-muted-foreground/70',
+              deviceSwitch ? 'inline-flex' : 'hidden',
+            )}
           >
             {width} × {height}
             {percent < 100 ? ` · ${percent}%` : ''}

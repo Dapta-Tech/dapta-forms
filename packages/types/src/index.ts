@@ -2834,6 +2834,15 @@ export const ONBOARDING_FLOWS = ['hub'] as const;
 export type OnboardingFlow = (typeof ONBOARDING_FLOWS)[number];
 
 /**
+ * Where the first form is born when the wizard ends: from the template picked
+ * (the default), or in the chat with Dapti, where the deployment has it on.
+ * `chat` completes the wizard and creates no form: the person describes it to
+ * Dapti on the home instead.
+ */
+export const ONBOARDING_STARTS = ['template', 'chat'] as const;
+export type OnboardingStart = (typeof ONBOARDING_STARTS)[number];
+
+/**
  * The two questions of the `hub` flow: the same pair the `dapta` cohort answers.
  *
  * Neither has a home in the IAM question bank, so a cold signup on this flow
@@ -3006,5 +3015,11 @@ export const onboardingCompleteSchema = z.object({
   playbook: z.string().max(120).optional().catch(undefined),
   /** The language they were reading the hub in, when the link said so. */
   playbookLocale: z.enum(['en', 'es']).optional().catch(undefined),
+  /**
+   * `chat`: the first form is born in the chat with Dapti, so the completion
+   * creates none (`template` is then only recorded). Tolerant like the hub
+   * fields: a bad value reads as the template path.
+   */
+  start: z.enum(ONBOARDING_STARTS).optional().catch(undefined),
 });
 export type OnboardingCompleteInput = z.infer<typeof onboardingCompleteSchema>;

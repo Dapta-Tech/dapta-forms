@@ -1,0 +1,253 @@
+// @vitest-environment happy-dom
+/**
+ * The home's chat with its live preview, history and analytics, driven in a
+ * DOM with Dapti's stream mocked:
+ *
+ *  - a dForms write shows the form beside the chat in the builder's preview
+ *    frame, and the next write updates that same frame without reloading it;
+ *  - on a phone the chat and the preview are tabs, and a turn that changed a
+ *    form ends on Preview;
+ *  - "Open in the builder" points at the form's editor;
+ *  - the history lists dForms conversations and opening one resumes it;
+ *  - chat_started, form_created_in_chat and dapta_action_in_chat go out with
+ *    the device and the cohort.
+ */
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getMessages } from '@quill/shared';
+import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
+import { DaptiHome, type DaptiAnalyticsContext } from './dapti-home';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const messages = getMessages('es').admin;
+const capture = vi.fn();
+
+class FakeResizeObserver {
+  observe() {}
+  disconnect() {}
+  unobserve() {}
+}
+
+function sse(frames: SseFrame[]): Response {
+  return new Response(sseText(frames), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+function writeTurn(tool: string, data: Record<string, unknown>, conversationId = 'conv-1'): SseFrame[] {
+  return [
+    USAGE_FREE,
+    { data: { type: 'tool_started', conversation_id: conversationId, data: { tool } } },
+    { data: { type: 'tool_result', data: { tool, success: true, ...data } } },
+    { data: { type: 'final_response', conversation_id: conversationId, content: 'Listo.' } },
+    { data: { type: 'done' } },
+  ];
+}
+
+const FORMS: Record<string, { id: string; name: string; slug: string; config: unknown; hasDraft: boolean; updatedAt: number }> = {
+  frm_1: { id: 'frm_1', name: 'Leads Q1', slug: 'leads-q1', config: { version: 1, steps: [{ key: 'a', type: 'text', question: 'Uno' }] }, hasDraft: true, updatedAt: 1 },
+  frm_2: { id: 'frm_2', name: 'Encuesta', slug: 'encuesta', config: { version: 1, steps: [] }, hasDraft: false, updatedAt: 2 },
+};
+
+let root: Root | undefined;
+let host: HTMLDivElement | undefined;
+const fetchMock = vi.fn();
+let streams: Response[] = [];
+let narrow = false;
+
+const analytics: DaptiAnalyticsContext = { signupCohort: '2026-11', firstForm: true, fromOnboarding: false };
+
+async function mount() {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(
+      <DaptiHome
+        m={messages.home.dapti}
+        home={messages.home.daptiHome}
+        previewM={messages.editor.preview}
+        builderHref="/admin/forms"
+        daptaUrl={null}
+        accountCode="acme"
+        locale="es"
+        timeZone="UTC"
+        showAttribution
+        analytics={analytics}
+      />,
+    );
+  });
+}
+
+async function settle() {
+  for (let i = 0; i < 8; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+}
+
+async function ask(text: string) {
+  const input = host!.querySelector('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    setter.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => (host!.querySelector('[data-testid="dapti-send"]') as HTMLButtonElement).click());
+  await settle();
+}
+
+const q = (sel: string) => host!.querySelector(sel);
+const qa = (sel: string) => [...host!.querySelectorAll(sel)];
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  capture.mockReset();
+  streams = [];
+  narrow = false;
+  vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+  vi.stubGlobal('posthog', { capture });
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: narrow,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  window.matchMedia = globalThis.matchMedia;
+  (window as unknown as { posthog: unknown }).posthog = { capture };
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url === '/api/dapti/stream') return streams.shift() ?? json({ error: 'x' }, 502);
+    const form = /^\/api\/dapti\/forms\/(.+)$/.exec(url);
+    if (form) {
+      const found = FORMS[decodeURIComponent(form[1]!)];
+      return found ? json(found) : json({ error: 'NOT_FOUND' }, 404);
+    }
+    if (url === '/api/dapti/conversations')
+      return json({ conversations: [{ conversationId: 'c-old', title: 'Form de leads', updatedAt: Date.parse('2026-12-01T15:00:00Z') }] });
+    if (url === '/api/dapti/conversations/c-old')
+      return json({
+        conversationId: 'c-old',
+        messages: [
+          { role: 'user', text: 'Crea un form de leads' },
+          { role: 'assistant', text: 'Listo.\n\n```dcb-card\ntitle: Encuesta\nlink: /admin/forms/frm_2/edit\n```' },
+        ],
+      });
+    return json({ error: 'NOT_FOUND' }, 404);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  host?.remove();
+  root = undefined;
+  delete (window as unknown as { posthog?: unknown }).posthog;
+  vi.unstubAllGlobals();
+});
+
+describe('DaptiHome', () => {
+  it('opens as the chat alone: no preview and no tabs before there is a form', async () => {
+    await mount();
+    expect(q('[data-testid="dapti-chat"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    expect(q('[data-testid="dapti-tabs"]')).toBeNull();
+  });
+
+  it('shows each write in the same preview frame, without reloading it', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+
+    const preview = q('[data-testid="dapti-preview"]')!;
+    expect(preview.getAttribute('data-form-id')).toBe('frm_1');
+    expect(q('[data-testid="dapti-preview-name"]')!.textContent).toBe('Leads Q1');
+    expect(fetchMock).toHaveBeenCalledWith('/api/dapti/forms/frm_1', expect.anything());
+    const frame = q('[data-testid="preview-iframe"]');
+    expect(frame?.getAttribute('src')).toBe('/preview');
+    expect(q('[data-testid="dapti-open-builder"]')!.getAttribute('href')).toBe('/admin/forms/frm_1/edit');
+
+    // A second write: the draft is read again, the frame is the same element.
+    streams.push(sse(writeTurn('dforms_create_form', { output: 'Created "Encuesta" (frm_2).' })));
+    await ask('Ahora una encuesta');
+    expect(q('[data-testid="preview-iframe"]')).toBe(frame);
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+    expect(q('[data-testid="dapti-preview-name"]')!.textContent).toBe('Encuesta');
+    // Two forms touched: the switcher lists both.
+    expect(qa('[data-testid="dapti-preview-forms"] button').map((b) => b.textContent)).toEqual(['Leads Q1', 'Encuesta']);
+  });
+
+  it('tells Dapti which form the person is looking at', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_get_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Uno');
+    await ask('Dos');
+    const bodies = fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream').map(([, init]) => JSON.parse(init.body));
+    expect(bodies[0].formId).toBeNull();
+    expect(bodies[1].formId).toBe('frm_1');
+    expect(bodies[1].conversationId).toBe('conv-1');
+  });
+
+  it('on a phone, ends a turn that changed a form on the Preview tab', async () => {
+    narrow = true;
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_list_forms', {})));
+    await mount();
+    await ask('Agrega una pregunta');
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
+    expect(q('[data-testid="dapti-tab-preview"]')!.getAttribute('aria-selected')).toBe('true');
+    expect(q('#dapti-panel-chat')!.className).toContain('hidden');
+
+    // Back to the chat; a turn that only reads stays there.
+    await act(async () => (q('[data-testid="dapti-tab-chat"]') as HTMLButtonElement).click());
+    await ask('¿Cuántos forms tengo?');
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+  });
+
+  it('drops a deleted form from the preview', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_delete_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Uno');
+    expect(q('[data-testid="dapti-preview"]')).not.toBeNull();
+    await ask('Bórralo');
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+  });
+
+  it('lists the dForms conversations and resumes one, with its last form in the preview', async () => {
+    await mount();
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    const rows = qa('[data-testid="dapti-history-row"]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.textContent).toContain('Form de leads');
+
+    await act(async () => (rows[0] as HTMLButtonElement).click());
+    await settle();
+    expect(qa('[data-testid="dapti-user-message"]').map((el) => el.textContent)).toEqual([
+      `${messages.home.dapti.you}Crea un form de leads`,
+    ]);
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+
+    // The next message continues that conversation.
+    streams.push(sse(writeTurn('dforms_list_forms', {}, 'c-old')));
+    await ask('Sigue');
+    const last = fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream').at(-1)!;
+    expect(JSON.parse(last[1].body).conversationId).toBe('c-old');
+    // A resumed conversation is not a new one.
+    expect(capture.mock.calls.filter(([name]) => name === 'forms_chat_started')).toHaveLength(0);
+  });
+
+  it('sends the chat analytics with the device and the cohort', async () => {
+    streams.push(sse(writeTurn('dforms_create_form', { output: 'Created "Encuesta" (frm_2).' })));
+    streams.push(sse(writeTurn('voice-agents_create_voice_agent', {})));
+    await mount();
+    await ask('Crea una encuesta');
+    await ask('Y un agente de voz');
+    const base = { device: 'desktop', signup_cohort: '2026-11', first_form: true, from_onboarding: false };
+    expect(capture).toHaveBeenCalledWith('forms_chat_started', base);
+    expect(capture).toHaveBeenCalledWith('forms_form_created_in_chat', { ...base, form_id: 'frm_2' });
+    expect(capture).toHaveBeenCalledWith('forms_dapta_action_in_chat', { ...base, tool: 'voice-agents_create_voice_agent' });
+    expect(capture.mock.calls.filter(([name]) => name === 'forms_chat_started')).toHaveLength(1);
+  });
+});
