@@ -150,4 +150,13 @@ describe('inAppPath', () => {
     }
     expect(inAppPath('/admin/forms/x/edit?q=1#a', 'https://app.example.com')).toBe('/admin/forms/x/edit?q=1#a');
   });
+
+  it('drops paths whose dot segments normalize to another host', () => {
+    for (const link of ['/.//evil.example.com', '/a/..//evil.example.com', '/%2e//evil.example.com', '/./\\evil.example.com']) {
+      expect(inAppPath(link)).toBeNull();
+      expect(inAppPath(link, 'https://app.example.com')).toBeNull();
+      expect(inAppPath(`https://app.example.com${link}`, 'https://app.example.com')).toBeNull();
+    }
+    expect(inAppPath('/admin/./forms/../forms/x', 'https://app.example.com')).toBe('/admin/forms/x');
+  });
 });

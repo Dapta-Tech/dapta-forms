@@ -280,7 +280,7 @@ export function inAppPath(link: string, origin?: string): string | null {
     // Resolved the way the browser will, it must stay on the same origin.
     try {
       const url = new URL(v, IN_APP_BASE);
-      return url.origin === IN_APP_BASE ? `${url.pathname}${url.search}${url.hash}` : null;
+      return url.origin === IN_APP_BASE ? appPath(url) : null;
     } catch {
       return null;
     }
@@ -289,10 +289,20 @@ export function inAppPath(link: string, origin?: string): string | null {
   try {
     const url = new URL(v);
     if (url.origin !== origin) return null;
-    return `${url.pathname}${url.search}${url.hash}`;
+    return appPath(url);
   } catch {
     return null;
   }
+}
+
+/**
+ * The path of a same-origin URL, or null when its normalized path would leave
+ * the site: `/.//evil.com` and `/a/..//evil.com` normalize to `//evil.com`,
+ * which a browser reads as another host.
+ */
+function appPath(url: URL): string | null {
+  const path = `${url.pathname}${url.search}${url.hash}`;
+  return /^\/(?![/\\])/.test(path) ? path : null;
 }
 
 /** A placeholder origin to resolve app paths against; only its sameness matters. */
