@@ -326,6 +326,8 @@ export interface FormsMessages {
       off: string;
       /** Accessible name of a row's publish switch. // {name} */
       toggleLabel: string;
+      /** Under a row's name, the title visitors see, only when the two differ. // {title} */
+      visitorTitle: string;
       /** // {n} */
       buttons: string;
       /** The same, for exactly one button. */
@@ -3913,6 +3915,7 @@ export const en: FormsMessages = {
       live: 'Published',
       off: 'Not published',
       toggleLabel: 'Publish {name}',
+      visitorTitle: 'Visitors see: {title}',
       buttons: '{n} buttons',
       buttonsOne: '1 button',
       edited: 'Edited {date}',
@@ -7254,6 +7257,7 @@ export const es: FormsMessages = {
       live: 'Publicada',
       off: 'Sin publicar',
       toggleLabel: 'Publicar {name}',
+      visitorTitle: 'Los visitantes ven: {title}',
       buttons: '{n} botones',
       buttonsOne: '1 botón',
       edited: 'Editada {date}',

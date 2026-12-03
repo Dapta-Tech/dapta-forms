@@ -34,8 +34,9 @@ const iconButton =
 
 /**
  * The workspace's link pages (Account settings, Public page): one row per
- * page with its name, address, whether it is published, how many buttons it
- * holds and when it was last edited, and what people do with a page (edit,
+ * page with its name (and the title visitors see, when it differs), address,
+ * whether it is published, how many buttons it holds and when it was last
+ * edited, and what people do with a page (edit,
  * copy the link, QR, duplicate, make it the main page, delete). "New page"
  * asks for an internal name and an address, then opens the editor.
  *
@@ -253,6 +254,8 @@ export function LinkPagesList({
         <ul className="mt-6 divide-y divide-border rounded-xl border border-border" data-testid="link-pages-list">
           {pages.map((p) => {
             const name = nameOf(p);
+            // The title visitors see, when it drifted from the name shown here.
+            const title = p.title?.trim() && p.title.trim() !== name.trim() ? p.title.trim() : null;
             const edit = `/admin/account/public-page/${encodeURIComponent(p.id)}`;
             return (
               <li
@@ -276,6 +279,11 @@ export function LinkPagesList({
                       </span>
                     ) : null}
                   </div>
+                  {title ? (
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground" title={title} data-testid="link-pages-title">
+                      {t(m.visitorTitle, { title })}
+                    </p>
+                  ) : null}
                   <p className="mt-0.5 truncate text-xs text-muted-foreground" title={urlOf(p)} data-testid="link-pages-url">
                     {(origin ? urlOf(p) : pathOf(p)).replace(/^https?:\/\//, '')}
                   </p>
