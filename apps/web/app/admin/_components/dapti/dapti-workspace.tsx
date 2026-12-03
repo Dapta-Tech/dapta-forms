@@ -38,7 +38,7 @@ export function DaptiWorkspaceChanged({
     <div
       role="alert"
       data-testid="dapti-workspace-changed"
-      className="w-full max-w-[640px] rounded-2xl border border-signal-edge bg-signal/10 p-4 text-sm text-foreground"
+      className="w-full rounded-2xl border border-signal-edge bg-signal/10 p-4 text-sm text-foreground"
     >
       <p className="flex items-start gap-2">
         <i aria-hidden className="pi pi-exclamation-circle mt-0.5" style={{ fontSize: 13 }} />

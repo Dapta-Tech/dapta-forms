@@ -103,7 +103,7 @@ export function DaptiAttachments({
 }) {
   if (!documents?.length && !artifacts?.length) return null;
   return (
-    <div className="flex w-full max-w-[640px] min-w-0 flex-col gap-2" data-testid="dapti-attachments">
+    <div className="flex w-full max-w-[720px] min-w-0 flex-col gap-2" data-testid="dapti-attachments">
       {documents?.map((doc, i) => <FileCard key={`${doc.fileName}-${i}`} doc={doc} m={m} />)}
       {artifacts?.map((a) => <ArtifactCard key={a.id} artifact={a} m={m} />)}
     </div>

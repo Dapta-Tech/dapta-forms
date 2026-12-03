@@ -184,7 +184,7 @@ export function DaptiLimitScreen({
       role="status"
       data-testid="dapti-limit-screen"
       data-gate={gate.kind}
-      className="w-full max-w-[640px] rounded-2xl border border-border bg-background p-4 sm:p-5"
+      className="w-full rounded-2xl border border-border bg-background p-4 sm:p-5"
     >
       <p className="font-semibold text-foreground" data-testid="dapti-limit-title">
         {title}

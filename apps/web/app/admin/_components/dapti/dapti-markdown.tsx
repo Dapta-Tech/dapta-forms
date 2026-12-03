@@ -8,8 +8,13 @@ import { publicLinkOf, type DaptiPublicLink } from '@/lib/dapti/public-link';
  * Dapti's markdown in the chat's size. The text is parsed into plain data
  * (`lib/markdown.ts`) and drawn as React elements, so raw HTML in an answer is
  * never interpreted and a link only becomes one when it points at `https:`,
- * `http:` or a path of this app. Hanken Grotesk throughout, code included:
- * the design system has no monospaced face.
+ * `http:` or a path of this app. Hanken Grotesk throughout; a fenced code
+ * block alone takes the system's monospaced face, so its columns line up.
+ *
+ * Laid out for reading in the chat's column: 16 px text with room between
+ * paragraphs, lists indented with a quiet marker, small headings (never page
+ * sized), links in the signal ink, and a table or a code block that is wider
+ * than the column scrolls inside it instead of widening the page.
  *
  * Bare `https://` addresses are links too (`autolink`), and a link to a public
  * form or page of this app (`lib/dapti/public-link.ts`) is drawn as a chip
@@ -92,7 +97,7 @@ function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
         );
       case 'code':
         return (
-          <code key={i} className="rounded bg-muted px-1 py-0.5 font-sans text-[0.9em] font-medium text-foreground">
+          <code key={i} className="rounded-md bg-muted px-1.5 py-0.5 text-[0.9em] font-medium text-foreground">
             {n.text}
           </code>
         );
@@ -104,7 +109,7 @@ function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
           <a
             key={i}
             href={n.href}
-            className="font-medium text-foreground underline decoration-signal-edge underline-offset-2 hover:decoration-2"
+            className="font-medium text-signal-ink underline decoration-signal-ink/40 underline-offset-2 hover:decoration-signal-ink"
             {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
           >
             <InlineRun nodes={n.children} />
@@ -119,13 +124,48 @@ function Text({ text }: { text: string }) {
   return <InlineRun nodes={parseInline(text, { autolink: true })} />;
 }
 
+/** A plain number, amount or percentage: "31", "1.214", "$ 2,500.50", "-3", "12 %". */
+const NUMBER = /^[-+]?[$€£]?\s?\d[\d.,\s]*\s?%?$/;
+
+/**
+ * The columns of a table that hold numbers only, to be aligned to the right:
+ * every filled cell of the column (emphasis aside) is a number. An empty
+ * column, or one with any word in it, stays on the left.
+ */
+export function numericColumns(header: string[], rows: string[][]): boolean[] {
+  return header.map((_, col) => {
+    let seen = false;
+    for (const row of rows) {
+      const cell = (row[col] ?? '').replace(/[*_`]/g, '').trim();
+      if (!cell) continue;
+      if (!NUMBER.test(cell)) return false;
+      seen = true;
+    }
+    return seen;
+  });
+}
+
+/** Markdown levels 1 to 4 under the page's own headings: small, never page sized. */
+const HEADING: Record<1 | 2 | 3 | 4, { tag: 'h3' | 'h4' | 'h5' | 'h6'; className: string }> = {
+  1: { tag: 'h3', className: 'text-lg' },
+  2: { tag: 'h4', className: 'text-[17px]' },
+  3: { tag: 'h5', className: 'text-base' },
+  4: { tag: 'h6', className: 'text-base' },
+};
+
 function BlockView({ block }: { block: Block }): ReactNode {
   switch (block.kind) {
-    case 'heading':
-      return <p className="mt-3 font-semibold text-foreground first:mt-0">{<Text text={block.text} />}</p>;
+    case 'heading': {
+      const { tag: Tag, className } = HEADING[block.level];
+      return (
+        <Tag className={`mt-5 font-semibold leading-snug tracking-tight text-foreground first:mt-0 ${className}`}>
+          <Text text={block.text} />
+        </Tag>
+      );
+    }
     case 'paragraph':
       return (
-        <p className="mt-2 first:mt-0">
+        <p className="mt-3 first:mt-0">
           <Text text={block.text} />
         </p>
       );
@@ -134,12 +174,12 @@ function BlockView({ block }: { block: Block }): ReactNode {
       return (
         <Tag
           start={block.ordered && block.start !== 1 ? block.start : undefined}
-          className={`mt-2 flex flex-col gap-1 pl-5 first:mt-0 marker:text-muted-foreground ${
+          className={`mt-3 flex flex-col gap-1.5 pl-6 first:mt-0 marker:text-muted-foreground ${
             block.ordered ? 'list-decimal' : 'list-disc'
           }`}
         >
           {block.items.map((item, i) => (
-            <li key={i} className="pl-0.5">
+            <li key={i} className="pl-1 [&>*:first-child]:mt-0 [&>ol]:mt-1.5 [&>p]:mt-1.5 [&>ul]:mt-1.5">
               {item.map((b, j) => (
                 <BlockView key={j} block={b} />
               ))}
@@ -150,7 +190,7 @@ function BlockView({ block }: { block: Block }): ReactNode {
     }
     case 'quote':
       return (
-        <blockquote className="mt-2 border-l-2 border-signal-edge pl-3 first:mt-0">
+        <blockquote className="mt-3 border-l-[3px] border-border pl-4 text-muted-foreground first:mt-0">
           {block.blocks.map((b, i) => (
             <BlockView key={i} block={b} />
           ))}
@@ -158,18 +198,27 @@ function BlockView({ block }: { block: Block }): ReactNode {
       );
     case 'code':
       return (
-        <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-muted/40 p-3 font-sans text-sm first:mt-0">
-          {block.text}
+        <pre
+          data-testid="dapti-code"
+          className="mt-3 max-w-full overflow-x-auto whitespace-pre rounded-xl border border-border bg-muted/60 px-4 py-3 font-mono text-[13px] leading-6 text-foreground first:mt-0"
+        >
+          <code>{block.text}</code>
         </pre>
       );
-    case 'table':
+    case 'table': {
+      const numeric = numericColumns(block.header, block.rows);
+      const align = (col: number) => (numeric[col] ? 'text-right tabular-nums whitespace-nowrap' : 'text-left');
       return (
-        <div className="mt-2 overflow-x-auto rounded-lg border border-border first:mt-0">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="bg-muted">
+        <div data-testid="dapti-table" className="mt-3 max-w-full overflow-x-auto first:mt-0">
+          <table className="w-full border-collapse text-[15px] leading-6 sm:text-sm">
+            <thead>
               <tr>
                 {block.header.map((h, i) => (
-                  <th key={i} scope="col" className="px-3 py-2 font-semibold text-foreground">
+                  <th
+                    key={i}
+                    scope="col"
+                    className={`border-b border-border px-3 py-2 align-bottom font-semibold text-muted-foreground first:pl-0 last:pr-0 ${align(i)}`}
+                  >
                     <Text text={h} />
                   </th>
                 ))}
@@ -177,9 +226,9 @@ function BlockView({ block }: { block: Block }): ReactNode {
             </thead>
             <tbody>
               {block.rows.map((row, i) => (
-                <tr key={i} className="border-t border-border">
+                <tr key={i} className="border-b border-border/60 last:border-b-0">
                   {row.map((cell, j) => (
-                    <td key={j} className="px-3 py-2 align-top">
+                    <td key={j} className={`px-3 py-2 align-top first:pl-0 last:pr-0 ${align(j)}`}>
                       <Text text={cell} />
                     </td>
                   ))}
@@ -189,8 +238,9 @@ function BlockView({ block }: { block: Block }): ReactNode {
           </table>
         </div>
       );
+    }
     case 'rule':
-      return <hr className="my-3 border-border" />;
+      return <hr className="my-5 border-border" />;
     case 'media':
       // A playbook media marker means nothing in a chat answer.
       return null;
@@ -202,7 +252,7 @@ export function DaptiMarkdown({ text, links = null }: { text: string; links?: Da
   const blocks = parseMarkdown(text);
   return (
     <LinkChips.Provider value={links}>
-      <div className="text-[15px] leading-6 text-foreground/90" data-testid="dapti-markdown">
+      <div className="min-w-0 break-words text-base leading-[1.65] text-foreground/90" data-testid="dapti-markdown">
         {blocks.map((b, i) => (
           <BlockView key={i} block={b} />
         ))}
