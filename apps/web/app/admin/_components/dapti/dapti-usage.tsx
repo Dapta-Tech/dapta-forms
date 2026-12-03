@@ -75,9 +75,13 @@ export function DaptiUsageMeter({ usage, m, locale }: { usage: DaptiUsage; m: Da
             aria-controls={infoId}
             title={u.creditsInfo}
             data-testid="dapti-usage-info"
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+            // A phone: a 44x44 hit area around the same 24 px drawing; the
+            // negative margin keeps the line as it was.
+            className="group -m-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground md:m-0 md:h-6 md:w-6"
           >
-            <i aria-hidden className="pi pi-info-circle" style={{ fontSize: 12 }} />
+            <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full group-hover:bg-accent">
+              <i className="pi pi-info-circle" style={{ fontSize: 12 }} />
+            </span>
           </button>
           {info ? (
             <p

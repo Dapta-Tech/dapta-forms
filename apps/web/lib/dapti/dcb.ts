@@ -286,6 +286,25 @@ export function splitDaptiSegments(text: string): DaptiSegment[] {
   return segments;
 }
 
+/** The blocks that ask the person something and wait for the answer: the turn ends on them. */
+export const WAITING_BLOCK_TYPES = ['dcb-select', 'dcb-template-select', 'dcb-confirm'] as const;
+
+export type DaptiWaitingBlock = Extract<DaptiBlock, { type: (typeof WAITING_BLOCK_TYPES)[number] }>;
+
+/**
+ * The block an answer ends on when it waits for the person (a select, a
+ * template pick or a confirm), else null. "Ends on" is the last block of the
+ * answer, markdown after it included; a block still streaming in (an unclosed
+ * fence) or one this app cannot draw never counts.
+ */
+export function waitingBlock(text: string): DaptiWaitingBlock | null {
+  const fences = splitDaptiSegments(text).filter((seg) => seg.kind !== 'markdown');
+  const last = fences[fences.length - 1];
+  if (last?.kind !== 'block') return null;
+  const block = last.block;
+  return (WAITING_BLOCK_TYPES as readonly string[]).includes(block.type) ? (block as DaptiWaitingBlock) : null;
+}
+
 /**
  * A link a block may open: a path of this app, or an absolute URL on this
  * app's own origin (turned into its path). Anything else is dropped: a block

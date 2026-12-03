@@ -15,7 +15,7 @@ import {
   type DaptiToolStatus,
   type DaptiUsage,
 } from '@/lib/dapti/chat-state';
-import { splitDaptiSegments } from '@/lib/dapti/dcb';
+import { splitDaptiSegments, waitingBlock } from '@/lib/dapti/dcb';
 import { DAPTI_RECOVERY_TIMING, pollStoredReply, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
 import { resumedChatMessages } from '@/lib/dapti/resume';
 import { readSseStream, type DaptiStreamEvent } from '@/lib/dapti/sse';
@@ -81,6 +81,25 @@ function browserTimezone(): string | null {
  */
 export type DaptiTurnOutcome = 'finished' | 'cut' | 'stopped' | 'refused' | 'dropped' | 'detached';
 
+/** What else the home learns when a turn ends (`onTurnEnd`). */
+export interface DaptiTurnEnd {
+  /**
+   * Dapti finished the turn on a question that waits for the person (a
+   * select, a template pick or a confirm: `waitingBlock`). False for any turn
+   * that did not finish.
+   */
+  waiting: boolean;
+}
+
+/** The person asked the system for less motion: scrolls jump instead of gliding. */
+function reducedMotion(): boolean {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
 /** A turn to look for: the assistant message it fills and what to look for. */
 interface Recovery extends DaptiRecoveryTarget {
   assistantId: string;
@@ -123,6 +142,9 @@ export function DaptiChat({
   onTurnEnd,
   onRecovery,
   fill = false,
+  dock = false,
+  collapsed = false,
+  onDockResize,
   allowance = null,
   carry,
 }: {
@@ -150,12 +172,25 @@ export function DaptiChat({
   onQuestion?: (question: string) => void;
   /** Each event of Dapti's stream, as it arrives (the live preview reads the tool results). */
   onStreamEvent?: (event: DaptiStreamEvent) => void;
-  /** Each turn the person sent, once its stream is over (`DaptiTurnOutcome`). */
-  onTurnEnd?: (outcome: DaptiTurnOutcome) => void;
+  /** Each turn the person sent, once its stream is over (`DaptiTurnOutcome`, `DaptiTurnEnd`). */
+  onTurnEnd?: (outcome: DaptiTurnOutcome, turn: DaptiTurnEnd) => void;
   /** A lost turn was found again (its stored reply), or not in time (null). */
   onRecovery?: (found: DaptiRecovered | null) => void;
   /** Fill the parent's height, the composer pinned to the bottom (the home's chat beside its preview). */
   fill?: boolean;
+  /**
+   * A phone: the composer and the counter sit in one bar fixed to the bottom
+   * of the screen, above the safe area and the keyboard (the home sets
+   * `--dapti-kb`). The bar's height goes to `onDockResize`.
+   */
+  dock?: boolean;
+  /**
+   * The conversation is out of sight (the phone's Preview tab): only the
+   * composer stays, and it sends to the same conversation.
+   */
+  collapsed?: boolean;
+  /** The docked bar's height in px, each time it changes; 0 without a dock. */
+  onDockResize?: (height: number) => void;
   /**
    * The counter, the links and the memory note (`lib/dapti/usage-server.ts`),
    * or their promise: the chat draws without them and adds them once they come.
@@ -192,6 +227,9 @@ export function DaptiChat({
   const [recovering, setRecovering] = useState(false);
   const scroller = useRef<HTMLDivElement | null>(null);
   const input = useRef<HTMLTextAreaElement | null>(null);
+  const dockRef = useRef<HTMLDivElement | null>(null);
+  /** Goes up when a turn ends on a question that waits: it scrolls into view. */
+  const [waitingScroll, setWaitingScroll] = useState(0);
 
   useEffect(() => setOrigin(window.location.origin), []);
 
@@ -232,6 +270,32 @@ export function DaptiChat({
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
+
+  // A turn ended on a question that waits: bring it, with its buttons, into
+  // the window (the page too, not only the history box). Only at the end of
+  // the turn, never while tokens stream.
+  useEffect(() => {
+    if (!waitingScroll) return;
+    const el = scroller.current?.querySelector<HTMLElement>('[data-dapti-waiting]');
+    el?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  }, [waitingScroll]);
+
+  // The docked bar's height, for the space the page keeps free under it.
+  const dockResize = useRef(onDockResize);
+  dockResize.current = onDockResize;
+  useEffect(() => {
+    const el = dockRef.current;
+    if (!dock || !el) {
+      dockResize.current?.(0);
+      return;
+    }
+    const report = () => dockResize.current?.(Math.round(el.getBoundingClientRect().height));
+    report();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [dock]);
 
   const patch = useCallback((id: string, change: (msg: DaptiChatMessage) => DaptiChatMessage) => {
     setMessages((list) => list.map((msg) => (msg.id === id ? change(msg) : msg)));
@@ -320,6 +384,8 @@ export function DaptiChat({
       let finished = false;
       let outcome: DaptiTurnOutcome = 'cut';
       let lost: Recovery | null = null;
+      // The answer as the stream folds it, to read how the turn ended.
+      let answer: DaptiChatMessage = { id: assistantId, role: 'assistant', text: '', tools: [], status: 'streaming' };
       try {
         const res = await fetch(DAPTI_STREAM_PATH, {
           method: 'POST',
@@ -347,6 +413,7 @@ export function DaptiChat({
           return;
         }
         for await (const event of readSseStream(res.body)) {
+          answer = applyDaptiEvent(answer, event).message;
           patch(assistantId, (msg) => applyDaptiEvent(msg, event).message);
           onStreamEvent?.(event);
           const meta = daptiEventMeta(event);
@@ -394,8 +461,11 @@ export function DaptiChat({
       } finally {
         if (abort.current === controller) abort.current = null;
         setStreaming(false);
-        // The one place a turn ends: the home clears or keeps its marker here.
-        onTurnEnd?.(outcome);
+        const waiting = outcome === 'finished' && settleMessage(answer, true).status === 'done' && waitingBlock(answer.text) !== null;
+        if (waiting) setWaitingScroll((n) => n + 1);
+        // The one place a turn ends: the home clears or keeps its marker, and
+        // decides the phone's tab, here.
+        onTurnEnd?.(outcome, { waiting });
       }
       if (lost) void recover(lost, DAPTI_RECOVERY_TIMING.dropWindowMs);
     },
@@ -521,76 +591,10 @@ export function DaptiChat({
   // leaves it open until a newer card or a change made by Dapti replaces it.
   const confirmStates = useMemo(() => daptiConfirmStates(messages), [messages]);
 
-  return (
-    <section
-      aria-label={m.label}
-      data-testid="dapti-chat"
-      data-free-used={usage?.freeUsed}
-      data-free-limit={usage?.freeLimit}
-      className={cn(
-        'flex flex-col overflow-hidden rounded-3xl border border-border bg-card',
-        fill ? 'h-full min-h-0' : 'mb-10',
-      )}
-    >
-      <div
-        ref={scroller}
-        className={cn(
-          'flex flex-col gap-4 overflow-y-auto px-4 py-5 sm:px-6',
-          fill ? 'min-h-0 flex-1' : empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]',
-        )}
-        aria-live="polite"
-        aria-busy={streaming}
-      >
-        {empty ? (
-          <div className="flex flex-col gap-4 py-2 sm:py-4">
-            <div>
-              <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{m.title}</h2>
-              <p className="mt-1 text-base text-muted-foreground">{m.subtitle}</p>
-            </div>
-            <div className="flex flex-wrap gap-2" data-testid="dapti-suggestions">
-              {m.suggestions.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => void send(s)}
-                  className="min-h-10 rounded-full border border-border bg-background px-4 py-2 text-left text-sm font-medium text-foreground transition-colors hover:border-signal-edge hover:bg-signal/10"
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          messages.map((msg, i) =>
-            msg.role === 'user' ? (
-              <div key={msg.id} className="flex justify-end" data-testid="dapti-user-message">
-                <p className="sr-only">{m.you}</p>
-                <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-4 py-2 text-[15px] leading-6 text-foreground">
-                  {msg.text}
-                </p>
-              </div>
-            ) : (
-              <AssistantMessage
-                key={msg.id}
-                message={msg}
-                m={m}
-                answer={answerAfter(messages, i)}
-                confirmStates={confirmStates[i] ?? []}
-                busy={streaming || recovering}
-                onSend={(text, opts) => void send(text, opts)}
-                onRetry={() => retry(i)}
-                onCheckAgain={() => checkAgain(msg.id)}
-                checking={recovering}
-                builderHref={builderHref}
-                daptaUrl={daptaUrl}
-                daptaHandoff={daptaHandoff}
-                origin={origin}
-                limitScreen={i === lastIndex ? limitScreen : null}
-              />
-            ),
-          )
-        )}
-      </div>
+  // The composer and the counter: in the chat's card, or in the bar docked
+  // to the bottom of a phone's screen. One of them only, never both.
+  const composer = (
+    <>
       <form
         className="flex items-end gap-2 border-t border-border bg-background/60 p-3 sm:p-4"
         onSubmit={(e) => {
@@ -639,8 +643,108 @@ export function DaptiChat({
           {showMemoryNotice ? <DaptiMemoryNotice m={m} href={setup?.links.memory ?? null} /> : null}
         </div>
       ) : null}
+    </>
+  );
+
+  return (
+    <section
+      aria-label={m.label}
+      data-testid="dapti-chat"
+      data-free-used={usage?.freeUsed}
+      data-free-limit={usage?.freeLimit}
+      data-collapsed={collapsed || undefined}
+      className={cn(
+        'flex flex-col overflow-hidden rounded-3xl',
+        // Collapsed on a phone, only the docked composer is left: no empty card.
+        collapsed ? 'border-0' : 'border border-border bg-card',
+        fill && !collapsed ? 'h-full min-h-0' : !fill && !collapsed && 'mb-10',
+      )}
+    >
+      <div
+        ref={scroller}
+        hidden={collapsed}
+        data-testid="dapti-log"
+        className={cn(
+          'flex flex-col gap-4 overflow-y-auto px-4 py-5 sm:px-6',
+          fill ? 'min-h-0 flex-1' : empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]',
+        )}
+        aria-live="polite"
+        aria-busy={streaming}
+      >
+        {empty ? (
+          <div className="flex flex-col gap-4 py-2 sm:py-4">
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{m.title}</h2>
+              <p className="mt-1 text-base text-muted-foreground">{m.subtitle}</p>
+            </div>
+            <div className="flex flex-wrap gap-2" data-testid="dapti-suggestions">
+              {m.suggestions.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => void send(s)}
+                  className="min-h-11 rounded-full border border-border bg-background px-4 py-2 text-left text-sm font-medium text-foreground transition-colors hover:border-signal-edge hover:bg-signal/10 md:min-h-10"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          messages.map((msg, i) =>
+            msg.role === 'user' ? (
+              <div key={msg.id} className="flex justify-end" data-testid="dapti-user-message">
+                <p className="sr-only">{m.you}</p>
+                <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-4 py-2 text-[15px] leading-6 text-foreground">
+                  {msg.text}
+                </p>
+              </div>
+            ) : (
+              <AssistantMessage
+                key={msg.id}
+                message={msg}
+                m={m}
+                answer={answerAfter(messages, i)}
+                confirmStates={confirmStates[i] ?? []}
+                busy={streaming || recovering}
+                onSend={(text, opts) => void send(text, opts)}
+                onRetry={() => retry(i)}
+                onCheckAgain={() => checkAgain(msg.id)}
+                checking={recovering}
+                builderHref={builderHref}
+                daptaUrl={daptaUrl}
+                daptaHandoff={daptaHandoff}
+                origin={origin}
+                limitScreen={i === lastIndex ? limitScreen : null}
+                last={i === lastIndex}
+              />
+            ),
+          )
+        )}
+      </div>
+      {dock ? (
+        <div
+          ref={dockRef}
+          data-testid="dapti-dock"
+          // Fixed to the bottom of the screen: above the home indicator (safe
+          // area) and, on iOS, above the keyboard (`--dapti-kb`, set by the
+          // home). Under the mobile top bar and the navigation drawer.
+          className="fixed inset-x-0 z-20 bg-background pb-[env(safe-area-inset-bottom)]"
+          style={{ bottom: 'var(--dapti-kb, 0px)' }}
+        >
+          {composer}
+        </div>
+      ) : (
+        composer
+      )}
     </section>
   );
+}
+
+/** The index of the last segment that came from a fence (a block, raw or pending), or -1. */
+function lastFenceIndex(segments: ReturnType<typeof splitDaptiSegments>): number {
+  for (let i = segments.length - 1; i >= 0; i--) if (segments[i]!.kind !== 'markdown') return i;
+  return -1;
 }
 
 const TOOL_ICON: Record<DaptiToolStatus, string> = {
@@ -673,6 +777,7 @@ function AssistantMessage({
   daptaHandoff,
   origin,
   limitScreen,
+  last = false,
 }: {
   message: DaptiChatMessage;
   m: DaptiMessages;
@@ -692,9 +797,15 @@ function AssistantMessage({
   origin?: string;
   /** The limit screen, drawn in place of the plain limit line on the turn that hit it. */
   limitScreen?: ReactNode;
+  /** The last message of the conversation: its closing question is marked to scroll to. */
+  last?: boolean;
 }) {
   const segments = splitDaptiSegments(message.text);
   let confirmIndex = 0;
+  // The block the turn ends on, when it waits for the person: the chat scrolls
+  // it into view at the end of the turn (`data-dapti-waiting`).
+  const waitingAt =
+    last && message.status === 'done' && waitingBlock(message.text) ? lastFenceIndex(segments) : -1;
   const thinking = message.status === 'streaming' && !message.text.trim() && !message.tools.some((tool) => tool.status === 'running');
   return (
     <div className="flex max-w-full flex-col items-start gap-2" data-testid="dapti-assistant-message" data-status={message.status}>
@@ -750,7 +861,7 @@ function AssistantMessage({
                 // A confirm card has its own state; every other block is
                 // answered by the next message, as before.
                 const confirmState = seg.block.type === 'dcb-confirm' ? (confirmStates[confirmIndex++] ?? 'stale') : undefined;
-                return (
+                const view = (
                   <DaptiBlockView
                     key={i}
                     block={seg.block}
@@ -763,6 +874,15 @@ function AssistantMessage({
                     daptaHandoff={daptaHandoff}
                     origin={origin}
                   />
+                );
+                // On a phone the docked composer covers the bottom of the
+                // screen: the block stops above it.
+                return i === waitingAt ? (
+                  <div key={i} data-dapti-waiting="" className="scroll-mb-[calc(var(--dapti-dock-h,0px)+0.75rem)]">
+                    {view}
+                  </div>
+                ) : (
+                  view
                 );
               }
             }

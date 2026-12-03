@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
+import { waitingBlock } from '@/lib/dapti/dcb';
 import {
   claimOnboardingStart,
   forgetConversation,
@@ -22,7 +23,7 @@ import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { bareDformsTool } from '@/lib/dapti/write-tools';
 import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
-import { DaptiChat, type DaptiChatCarry, type DaptiTurnOutcome } from './dapti-chat';
+import { DaptiChat, type DaptiChatCarry, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
@@ -48,6 +49,60 @@ function dropOnboardingParam(): void {
 
 /** Below this width the chat and the preview are two tabs (Tailwind's `md`). */
 export const DAPTI_TABS_QUERY = '(max-width: 767px)';
+
+/**
+ * What sits above the chat panel on a phone, in px, so the panel fills the
+ * rest of the screen down to the docked composer: the dashboard's mobile top
+ * bar (a 44 px button, 8 px of padding above and below, a 1 px border), the
+ * row with Conversations and New conversation (44 px and the 12 px gap), and
+ * the Chat and Preview tabs (44 px, 4 px of padding, 1 px borders, the gap).
+ */
+export const PHONE_TOP_BAR_PX = 61;
+const PHONE_ACTIONS_ROW_PX = 56;
+const PHONE_TABS_ROW_PX = 66;
+
+/** Whether a conversation ends on a question Dapti waits for (`waitingBlock`). */
+function endsWaiting(messages: DaptiChatMessage[] | undefined): boolean {
+  const last = messages?.[messages.length - 1];
+  return last?.role === 'assistant' && last.status === 'done' && waitingBlock(last.text) !== null;
+}
+
+/**
+ * The docked composer's height and the iOS keyboard's overlap, as CSS custom
+ * properties on the document (`--dapti-dock-h`, `--dapti-kb`): the page keeps
+ * that much free at its bottom, the composer sits above the keyboard, and a
+ * question scrolled into view stops above the composer. Android Chrome shrinks
+ * the page with the keyboard by itself (the home's `interactive-widget`);
+ * iOS Safari does not, so its overlap is read from `visualViewport`.
+ */
+function useDockSpace(narrow: boolean): (height: number) => void {
+  const [dockH, setDockH] = useState(0);
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--dapti-dock-h', `${narrow ? dockH : 0}px`);
+    return () => {
+      root.removeProperty('--dapti-dock-h');
+    };
+  }, [narrow, dockH]);
+  useEffect(() => {
+    const root = document.documentElement.style;
+    const vv = window.visualViewport;
+    if (!narrow || !vv) return;
+    const sync = () => {
+      const overlap = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      root.setProperty('--dapti-kb', `${overlap}px`);
+    };
+    sync();
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      vv.removeEventListener('scroll', sync);
+      root.removeProperty('--dapti-kb');
+    };
+  }, [narrow]);
+  return setDockH;
+}
 
 /** What every chat event carries, to slice it by device and cohort. */
 export interface DaptiAnalyticsContext {
@@ -193,12 +248,20 @@ export function DaptiHome({
   const [resumed, setResumed] = useState<Resumed | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
+  const startedRef = useRef(started);
+  startedRef.current = started;
   const [touched, setTouched] = useState<TouchedForm[]>([]);
   const [activeFormId, setActiveFormId] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState<'chat' | 'preview'>('chat');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [resumeError, setResumeError] = useState(false);
+  /** Dapti ended its last turn on a question and the person has not answered yet. */
+  const [waiting, setWaiting] = useState(false);
+  const onDockResize = useDockSpace(narrow);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  /** The page's first message on a phone: the chat comes up to fill the screen. */
+  const [bringUp, setBringUp] = useState(0);
   /** The tab's key for this workspace's chat (`conversation-store.ts`). */
   const workspace = accountId;
   /** The open conversation, for the in-flight marker written as a message goes out. */
@@ -256,8 +319,14 @@ export function DaptiHome({
     acted.current = true;
     // Until the turn ends, a reload knows a turn was running and what it asked.
     storeInflight(workspace, { conversationId: conversationRef.current, question, sentAt: Date.now() });
+    if (!startedRef.current && narrowNow(narrowRef.current)) setBringUp((n) => n + 1);
+    startedRef.current = true;
     setStarted(true);
     changedThisTurn.current = false;
+    // Any message answers the question Dapti waited on; one sent from Preview
+    // shows Dapti working on Chat (the turn's end decides where it lands).
+    setWaiting(false);
+    setTab('chat');
     if (announced.current) return;
     announced.current = true;
     captureEvent('chat_started', props());
@@ -294,12 +363,6 @@ export function DaptiHome({
         if (flight) storeInflight(workspace, { ...flight, created: (flight.created ?? 0) + 1 });
       }
       if (tool?.event === 'dapta_action_in_chat') captureEvent('dapta_action_in_chat', { ...props(), tool: tool.tool });
-
-      // The turn is over: on a phone, show what it changed.
-      if ((event.type === 'final_response' || event.type === 'done') && changedThisTurn.current) {
-        changedThisTurn.current = false;
-        if (narrowRef.current) setTab('preview');
-      }
     },
     [props, showForm, keepConversation, workspace],
   );
@@ -307,9 +370,21 @@ export function DaptiHome({
   // The turn's stream is over. A turn the chat still looks for (a dropped
   // connection) or that it left mid answer (the page went away) keeps its
   // marker; every other one is done with it.
+  //
+  // On a phone this is the one place that picks the tab a turn ends on: a
+  // question that waits for the person (publish? which template? confirm?)
+  // keeps them on Chat, even when the turn changed a form; a turn that
+  // changed a form and asks nothing shows it on Preview.
   const onTurnEnd = useCallback(
-    (outcome: DaptiTurnOutcome) => {
-      if (outcome !== 'dropped' && outcome !== 'detached') storeInflight(workspace, null);
+    (outcome: DaptiTurnOutcome, turn: DaptiTurnEnd) => {
+      if (outcome === 'dropped' || outcome === 'detached') return;
+      storeInflight(workspace, null);
+      const changed = changedThisTurn.current;
+      changedThisTurn.current = false;
+      setWaiting(turn.waiting);
+      if (!narrowNow(narrowRef.current)) return;
+      if (turn.waiting) setTab('chat');
+      else if (changed && outcome === 'finished') setTab('preview');
     },
     [workspace],
   );
@@ -325,7 +400,12 @@ export function DaptiHome({
       const formId = reply.formIds.length === 1 ? reply.formIds[0]! : null;
       for (let i = reported; i < created; i++) captureEvent('form_created_in_chat', { ...props(), form_id: formId, recovered: true });
       changedThisTurn.current = false;
-      if (reply.formIds.length && narrowNow(narrowRef.current)) setTab('preview');
+      // The same rule as a turn that ended live (`onTurnEnd`).
+      const asks = waitingBlock(reply.text) !== null;
+      setWaiting(asks);
+      if (!narrowNow(narrowRef.current)) return;
+      if (asks) setTab('chat');
+      else if (reply.formIds.length) setTab('preview');
     },
     [props],
   );
@@ -372,6 +452,8 @@ export function DaptiHome({
     setActiveFormId(ordered[ordered.length - 1] ?? null);
     setVersion((n) => n + 1);
     setTab('chat');
+    // A resumed conversation that ended on a question still waits for it.
+    setWaiting(endsWaiting(next?.messages));
     setHistoryOpen(false);
     setResumeError(false);
     changedThisTurn.current = false;
@@ -445,16 +527,41 @@ export function DaptiHome({
   // keeps its compact first look.
   const tall = started || hasPreview;
   const showTabs = hasPreview && narrow;
+  const collapsed = showTabs && tab !== 'chat';
+  // Dapti waits for an answer and the person is looking at the form instead.
+  const waitingAside = waiting && showTabs && tab === 'preview';
+
+  // The first message on a phone brings the chat up under the top bar, so it
+  // fills the screen; the dashboard below stays a scroll away.
+  useEffect(() => {
+    if (bringUp) sectionRef.current?.scrollIntoView({ block: 'start' });
+  }, [bringUp]);
+
+  // A phone, once the chat is going: the panel fills the screen between the
+  // rows above it and the docked composer.
+  const phonePanel: CSSProperties | undefined =
+    narrow && tall
+      ? {
+          height: `calc(100dvh - ${PHONE_TOP_BAR_PX + PHONE_ACTIONS_ROW_PX + (showTabs ? PHONE_TABS_ROW_PX : 0)}px - var(--dapti-dock-h, 0px))`,
+          minHeight: 200,
+        }
+      : undefined;
 
   return (
-    <section data-testid="dapti-home" data-tab={showTabs ? tab : undefined} className="mb-10 flex flex-col gap-3">
+    <section
+      ref={sectionRef}
+      data-testid="dapti-home"
+      data-tab={showTabs ? tab : undefined}
+      className="mb-10 flex flex-col gap-3"
+      style={narrow ? { scrollMarginTop: PHONE_TOP_BAR_PX } : undefined}
+    >
       <div className="flex items-center justify-end gap-2">
         <button
           type="button"
           onClick={() => setHistoryOpen((open) => !open)}
           aria-expanded={historyOpen}
           data-testid="dapti-history-toggle"
-          className="inline-flex h-9 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent"
+          className="inline-flex h-11 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent md:h-9"
         >
           <i aria-hidden className="pi pi-history" style={{ fontSize: 13 }} />
           {home.history}
@@ -464,7 +571,7 @@ export function DaptiHome({
             type="button"
             onClick={() => reset(null)}
             data-testid="dapti-new-chat"
-            className="inline-flex h-9 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent"
+            className="inline-flex h-11 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent md:h-9"
           >
             <i aria-hidden className="pi pi-plus" style={{ fontSize: 12 }} />
             {home.newChat}
@@ -493,11 +600,19 @@ export function DaptiHome({
               onClick={() => setTab(id)}
               data-testid={`dapti-tab-${id}`}
               className={cn(
-                'h-9 rounded-full text-sm font-semibold transition-colors',
+                'inline-flex h-11 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors md:h-9',
                 tab === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
               )}
             >
               {id === 'chat' ? home.tabChat : home.tabPreview}
+              {id === 'chat' && waitingAside ? (
+                <span
+                  role="img"
+                  aria-label={home.waiting.dot}
+                  data-testid="dapti-waiting-dot"
+                  className="h-2 w-2 shrink-0 rounded-full bg-signal"
+                />
+              ) : null}
             </button>
           ))}
         </div>
@@ -506,18 +621,19 @@ export function DaptiHome({
       <div
         className={cn(
           hasPreview && 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-4',
-          // A phone: the panel fills the screen under the dashboard's top bar,
-          // the buttons above the chat and, with a form, the tabs, so the
-          // composer sits at the bottom of the screen.
-          tall && (showTabs ? 'h-[calc(100dvh-13.5rem)]' : 'h-[calc(100dvh-10.5rem)]'),
-          tall && 'min-h-[360px] md:h-[min(780px,calc(100dvh-11rem))] md:min-h-[520px]',
+          // A desktop: a fixed share of the window. A phone takes its height
+          // from `phonePanel` instead.
+          tall && 'md:h-[min(780px,calc(100dvh-11rem))] md:min-h-[520px]',
         )}
+        style={phonePanel}
       >
         <div
           id="dapti-panel-chat"
           role={showTabs ? 'tabpanel' : undefined}
           aria-labelledby={showTabs ? 'dapti-tab-chat' : undefined}
-          className={cn('min-h-0', tall && 'h-full', showTabs && tab !== 'chat' && 'hidden')}
+          // In Preview only the docked composer of the chat stays, so the
+          // person can ask for a change while looking at the form.
+          className={cn('min-h-0', tall && !collapsed && 'h-full')}
         >
           <DaptiChat
             key={chatKey}
@@ -533,6 +649,9 @@ export function DaptiHome({
             onTurnEnd={onTurnEnd}
             onRecovery={onRecovery}
             fill={tall}
+            dock={narrow}
+            collapsed={collapsed}
+            onDockResize={onDockResize}
             allowance={allowance}
             carry={carry}
           />
@@ -542,9 +661,28 @@ export function DaptiHome({
             id="dapti-panel-preview"
             role={showTabs ? 'tabpanel' : undefined}
             aria-labelledby={showTabs ? 'dapti-tab-preview' : undefined}
-            className={cn('h-full min-h-0', showTabs && tab !== 'preview' && 'hidden')}
+            className={cn('flex h-full min-h-0 flex-col gap-2', showTabs && tab !== 'preview' && 'hidden')}
           >
-            <DaptiPreview
+            {waitingAside ? (
+              <div
+                role="status"
+                data-testid="dapti-waiting-bar"
+                className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-signal-edge bg-signal/10 py-1 pl-4 pr-1 text-sm font-medium text-foreground"
+              >
+                <span className="min-w-0 truncate">{home.waiting.bar}</span>
+                <button
+                  type="button"
+                  onClick={() => setTab('chat')}
+                  data-testid="dapti-waiting-go"
+                  className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-foreground hover:bg-accent"
+                >
+                  {home.waiting.goToChat}
+                  <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
+                </button>
+              </div>
+            ) : null}
+            <div className="min-h-0 flex-1">
+              <DaptiPreview
               formId={activeFormId}
               version={version}
               touched={touched}
@@ -560,7 +698,8 @@ export function DaptiHome({
               narrow={narrow}
               m={home}
               previewM={previewM}
-            />
+              />
+            </div>
           </div>
         ) : null}
       </div>

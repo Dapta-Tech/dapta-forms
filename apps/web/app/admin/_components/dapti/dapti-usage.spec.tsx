@@ -153,6 +153,10 @@ describe('the counter', () => {
     expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando créditos de Dapta: quedan 6.840');
     expect(q('[data-testid="dapti-usage"]')!.getAttribute('data-mode')).toBe('credits');
     expect(q('[data-testid="dapti-usage-info-text"]')).toBeNull();
+    // The bigger phone hit area keeps the button's name (its size is measured in the phone e2e).
+    const info = q('[data-testid="dapti-usage-info"]')!;
+    expect(info.getAttribute('aria-label')).toBe(es.usage.creditsInfoLabel);
+    expect(info.querySelector('[aria-label]')).toBeNull();
     await click('[data-testid="dapti-usage-info"]');
     expect(text('[data-testid="dapti-usage-info-text"]')).toBe(
       'Estos créditos se comparten con Dapta y también sirven para agentes de IA.',

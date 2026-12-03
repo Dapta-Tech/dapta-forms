@@ -899,7 +899,7 @@ describe('DaptiChat, a dropped connection', () => {
     await settle();
     await act(async () => stream.cut());
     await settle();
-    expect(onTurnEnd).toHaveBeenCalledWith('dropped');
+    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false });
 
     fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Listo.', 'conv-9'))));
     await waitFor(() => status() === 'done');
@@ -911,6 +911,159 @@ describe('DaptiChat, a dropped connection', () => {
     });
     await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
     await settle();
-    expect(onTurnEnd).toHaveBeenLastCalledWith('finished');
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: false });
+  });
+});
+
+describe('DaptiChat, the end of a turn', () => {
+  const scrolled: { el: Element; opts: unknown }[] = [];
+  let reduced = false;
+  const nativeScrollIntoView = Element.prototype.scrollIntoView;
+
+  beforeEach(() => {
+    scrolled.length = 0;
+    reduced = false;
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: reduced && query.includes('prefers-reduced-motion'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    window.matchMedia = globalThis.matchMedia;
+    Element.prototype.scrollIntoView = function (this: Element, opts?: unknown) {
+      scrolled.push({ el: this, opts });
+    } as Element['scrollIntoView'];
+  });
+  afterEach(() => {
+    Element.prototype.scrollIntoView = nativeScrollIntoView;
+  });
+
+  async function mountWith(props: Partial<Parameters<typeof DaptiChat>[0]> = {}) {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} {...props} />);
+    });
+  }
+
+  async function type(text: string) {
+    const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
+    await settle();
+  }
+
+  it('says once per turn whether Dapti ended it on a question that waits for the person', async () => {
+    const onTurnEnd = vi.fn();
+    fetchMock
+      .mockResolvedValueOnce(sseResponse(sseText(createFormTurn('conv-7'))))
+      .mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Listo, publicado.', 'conv-7'))));
+    await mountWith({ onTurnEnd });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    // The answer ends on "publish it?": a select that waits for the person.
+    expect(onTurnEnd).toHaveBeenCalledTimes(1);
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: true });
+
+    await type('Publícalo');
+    expect(onTurnEnd).toHaveBeenCalledTimes(2);
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: false });
+  });
+
+  it('never says a turn waits when it did not finish', async () => {
+    const onTurnEnd = vi.fn();
+    // The answer streams a select but the stream ends before Dapti closes the turn.
+    const typeOf = (f: { data?: unknown }) => (f.data as { type?: string } | undefined)?.type;
+    const cut = createFormTurn('conv-7').filter((f) => typeOf(f) !== 'final_response' && typeOf(f) !== 'done');
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(cut)));
+    await mountWith({ onTurnEnd });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(onTurnEnd).toHaveBeenCalledTimes(1);
+    expect(onTurnEnd).toHaveBeenLastCalledWith('cut', { waiting: false });
+    expect(scrolled).toHaveLength(0);
+  });
+
+  it('scrolls the question that waits into view once, at the end of the turn, never while tokens stream', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(createFormTurn('conv-7'))));
+    await mountWith();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(scrolled).toHaveLength(1);
+    const target = scrolled[0]!.el;
+    expect(target.querySelector('[data-dcb-type="dcb-select"]')).not.toBeNull();
+    expect(scrolled[0]!.opts).toEqual({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  it('scrolls without animation when the person asks for reduced motion', async () => {
+    reduced = true;
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(createFormTurn('conv-7'))));
+    await mountWith();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(scrolled.map((s) => s.opts)).toEqual([{ block: 'nearest', behavior: 'auto' }]);
+  });
+
+  it('does not scroll a turn that asks nothing', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Tienes 3 forms.', 'conv-7'))));
+    await mountWith();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(scrolled).toHaveLength(0);
+  });
+});
+
+describe('DaptiChat on a phone: docked and collapsed', () => {
+  async function mountWith(props: Partial<Parameters<typeof DaptiChat>[0]> = {}) {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} allowance={{ usage: { mode: 'free', freeUsed: 3, freeLimit: 25, balance: null } } as never} {...props} />);
+    });
+  }
+
+  it('keeps the composer and the counter together in the bar docked at the bottom of the screen', async () => {
+    await mountWith({ dock: true });
+    const dock = q('[data-testid="dapti-dock"]')!;
+    expect(dock).not.toBeNull();
+    expect(dock.querySelector('[data-testid="dapti-input"]')).not.toBeNull();
+    expect(dock.querySelector('[data-testid="dapti-send"]')).not.toBeNull();
+    // One composer only: no second copy outside the bar.
+    expect(qa('[data-testid="dapti-input"]')).toHaveLength(1);
+  });
+
+  it('draws no docked bar on a desktop', async () => {
+    await mountWith();
+    expect(q('[data-testid="dapti-dock"]')).toBeNull();
+    expect(q('[data-testid="dapti-input"]')).not.toBeNull();
+  });
+
+  it('collapsed, hides the conversation and keeps the composer, which still sends to the same conversation', async () => {
+    fetchMock
+      .mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Hola.', 'conv-3'))))
+      .mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Hecho.', 'conv-3'))));
+    await mountWith({ dock: true });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} dock collapsed />);
+    });
+    expect(q('[data-testid="dapti-log"]')!.hasAttribute('hidden')).toBe(true);
+    const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    expect(input.disabled).toBe(false);
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(input, 'Cambia el título');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
+    await settle();
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({ question: 'Cambia el título', conversationId: 'conv-3' });
   });
 });
