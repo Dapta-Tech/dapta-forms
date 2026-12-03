@@ -5,8 +5,9 @@
  * detail, following the Dapti in dForms contract (C4, C7).
  *
  * Test controls, on the same port:
- *   POST /__turns          [{ "tool": "dforms_update_form", "input": {...}, "output": "..." }, ...]
- *                          the next turns, one per chat message (a turn with no tool only answers)
+ *   POST /__turns          [{ "tool": "dforms_update_form", "input": {...}, "output": "...", "usage": {...} }, ...]
+ *                          the next turns, one per chat message (a turn with no tool only answers;
+ *                          `usage` replaces the turn's counter event)
  *   POST /__conversations  { "list": [...rows as Dapti sends them], "detail": { "<id>": [...messages] } }
  *   GET  /__requests       every request received (method, path, query, headers)
  *   POST /__reset          forget everything
@@ -31,7 +32,8 @@ async function readBody(req) {
 
 async function stream(res, conversationId, turn) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-  res.write(frame({ mode: 'free', free_used: 1, free_limit: 25, balance: null }, 'usage'));
+  // A turn may carry its own counter (`usage`), e.g. the credits mode.
+  res.write(frame(turn?.usage ?? { mode: 'free', free_used: 1, free_limit: 25, balance: null }, 'usage'));
   if (turn?.tool) {
     res.write(frame({ type: 'tool_started', conversation_id: conversationId, data: { tool: turn.tool, input: turn.input } }));
     await sleep(150);

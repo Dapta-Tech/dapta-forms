@@ -22,7 +22,13 @@ export PUBLIC_APP_URL="http://localhost:$WEB_PORT"
 export EMAIL_PROVIDER="log-only"
 export AUTH_PROVIDER="local"
 export NEXT_DIST_DIR=".next-dapti-preview"
-export REFERRAL_PROGRAM="false"
+# The phone layout is checked with what sits above the chat in a real
+# workspace: the referral strip and the integrations announcement (a Dapta
+# announcement: the API reads the product name). REFERRAL_PROGRAM=false and
+# QA_DAPTI_PREVIEW_ANNOUNCEMENT=false turn them off.
+export REFERRAL_PROGRAM="${REFERRAL_PROGRAM:-true}"
+ANNOUNCEMENT_NAME="dForms"
+[[ "${QA_DAPTI_PREVIEW_ANNOUNCEMENT:-true}" == "true" ]] || ANNOUNCEMENT_NAME="Forms"
 export DAPTI_CHAT_ENABLED="true"
 export DAPTI_API_URL="http://localhost:$MOCK_PORT"
 # A value the spec looks for in everything the browser sees: it must never be there.
@@ -54,7 +60,7 @@ trap cleanup EXIT
 
 node qa/dapti-preview-mock.mjs "$MOCK_PORT" &
 MOCK_PID=$!
-pnpm --filter @quill/api dev &
+NEXT_PUBLIC_PRODUCT_NAME="$ANNOUNCEMENT_NAME" pnpm --filter @quill/api dev &
 API_PID=$!
 (cd apps/web && pnpm exec next start -p "$WEB_PORT") &
 WEB_PID=$!

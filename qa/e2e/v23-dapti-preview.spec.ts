@@ -8,7 +8,13 @@ import { test, expect, type Page } from '@playwright/test';
  *  - each dForms write Dapti makes shows in the live preview, and the next one
  *    updates the same preview document, without reloading it;
  *  - on a phone the view jumps to the Preview tab after a turn that changed
- *    the form, and the composer sits at the bottom of the screen;
+ *    the form and asks nothing, and stays on Chat when Dapti asks something
+ *    (a dot on Chat and a bar on Preview say so);
+ *  - on a phone the composer is docked to the bottom of the screen from the
+ *    first load, while the page scrolls and in the Preview tab, with the
+ *    referral strip and the integrations banner on (qa/dev-dapti-preview.sh);
+ *  - every control a thumb taps on the home measures at least 44x44;
+ *  - on a desktop, a confirm card that ends a turn scrolls fully into view;
  *  - on a phone the preview draws the form at its real size (no address bar,
  *    no bezel, scale 1) with 44 px controls and the short "n/total" position;
  *  - a write that adds a step opens the preview on it, phone and desktop;
@@ -26,6 +32,23 @@ interface Turn {
   input?: Record<string, unknown>;
   output?: string;
   answer?: string;
+  /** The turn's counter event, as Dapti sends it. */
+  usage?: Record<string, unknown>;
+}
+
+/** An answer that ends on a question Dapti waits for, as in the publish step of a phone session. */
+const PUBLISH_SELECT =
+  'Agregué la pregunta de talla como borrador.\n\n```dcb-select\nquestion: ¿Publicamos el cambio?\noptions:\n  - label: Publicar ahora\n  - label: Dejar en borrador\n```';
+const CONFIRM_CREATE =
+  'Este es el form que voy a crear.\n\n```dcb-confirm\ntitle: Crear QA Uno\ndescription: Un formulario de contacto con nombre, correo y mensaje.\nfields:\n  - label: Plantilla\n    value: Formulario de contacto\n  - label: Preguntas\n    value: "3"\nconfirm: Crear formulario\ncancel: Cancelar\n```';
+
+/** The box is fully on screen (with a pixel of rounding). */
+async function inViewport(page: Page, testId: string) {
+  const box = (await page.getByTestId(testId).boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(box, testId).not.toBeNull();
+  expect(box.y, `${testId} top`).toBeGreaterThanOrEqual(-1);
+  expect(box.y + box.height, `${testId} bottom`).toBeLessThanOrEqual(viewport.height + 1);
 }
 
 async function setTurns(turns: Turn[]) {
@@ -103,7 +126,10 @@ test('each write shows in the preview without reloading it, and the builder open
   if (isPhone(page)) {
     // The turn changed the form: the phone shows it.
     await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'preview');
-    await expect(page.getByTestId('dapti-chat')).toBeHidden();
+    // The conversation is out of sight; the composer stays docked on Preview.
+    await expect(page.getByTestId('dapti-log')).toBeHidden();
+    await expect(page.getByTestId('dapti-input')).toBeVisible();
+    await inViewport(page, 'dapti-input');
   } else {
     // Beside the chat.
     const chatBox = (await page.getByTestId('dapti-chat').boundingBox())!;
@@ -144,18 +170,139 @@ test('each write shows in the preview without reloading it, and the builder open
   await expect(page.getByText('Primera pregunta')).toHaveCount(0);
 });
 
-test('on a phone the composer sits at the bottom of the screen once the chat is going', async ({ page }) => {
+test('on a phone the composer is docked at the bottom of the screen, from the first load and while the page scrolls', async ({ page }) => {
   test.skip(!isPhone(page), 'phone layout');
-  await setTurns([{ answer: 'Hola, ¿qué armamos?' }]);
+  await setTurns([{ answer: 'Hola, ¿qué armamos?' }, { answer: 'Claro.' }, { answer: 'Listo.' }]);
   await openHome(page);
-  await send(page, 'Hola');
-  const input = (await page.getByTestId('dapti-input').boundingBox())!;
   const viewport = page.viewportSize()!;
-  expect(input.y + input.height).toBeGreaterThan(viewport.height - 120);
-  expect(input.y + input.height).toBeLessThanOrEqual(viewport.height);
+  const atBottom = async () => {
+    const input = (await page.getByTestId('dapti-input').boundingBox())!;
+    expect(input.y + input.height).toBeGreaterThan(viewport.height - 120);
+    expect(input.y + input.height).toBeLessThanOrEqual(viewport.height);
+  };
+  // The referral strip and the integrations banner are on, as in a real
+  // workspace; the composer is on screen anyway, before any message.
+  await expect(page.getByTestId('dapti-dock')).toBeVisible();
+  await atBottom();
+  // Dapti comes first: the integrations banner sits under the chat.
+  const banner = page.getByTestId('home-announcement-banner');
+  await expect(banner).toBeAttached();
+  expect((await banner.boundingBox())!.y).toBeGreaterThan((await page.getByTestId('dapti-chat').boundingBox())!.y);
+
+  await send(page, 'Hola');
+  await send(page, '¿Qué puedes hacer?');
+  await send(page, 'Gracias');
+  await atBottom();
+  // The page scrolls under it: the composer stays.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await atBottom();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await atBottom();
+  // The last answer is not under the composer.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByTestId('dapti-home').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  const last = (await page.getByTestId('dapti-assistant-message').last().boundingBox())!;
+  const dock = (await page.getByTestId('dapti-dock').boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(dock.y + 1);
   // No horizontal scroll at 375 px.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('on a phone a turn that asks something ends on Chat, and Preview says Dapti is waiting', async ({ page }) => {
+  test.skip(!isPhone(page), 'phone layout');
+  const formId = await createForm('Evento S8 e2e', ['¿Cuál es tu nombre?']);
+  await setTurns([
+    { tool: 'dforms_update_form', input: { form_id: formId }, answer: PUBLISH_SELECT },
+    { tool: 'dforms_publish_form', input: { form_id: formId }, answer: 'Publicado.' },
+  ]);
+  await openHome(page);
+  await send(page, 'agrega una pregunta de talla de camiseta');
+  const home = page.getByTestId('dapti-home');
+  await expect(home).toHaveAttribute('data-tab', 'chat');
+  // The question, with its options, is on screen above the composer.
+  const select = page.locator('[data-dcb-type="dcb-select"]').last();
+  await expect(select).toBeVisible();
+  const box = (await select.boundingBox())!;
+  const dock = (await page.getByTestId('dapti-dock').boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(dock.y + 1);
+
+  // Preview before answering: a dot on Chat and a bar with "Go to chat".
+  await page.getByTestId('dapti-tab-preview').click();
+  await expect(page.getByTestId('dapti-waiting-dot')).toBeVisible();
+  await expect(page.getByTestId('dapti-waiting-bar')).toBeVisible();
+  await page.getByTestId('dapti-waiting-go').click();
+  await expect(home).toHaveAttribute('data-tab', 'chat');
+
+  // Answered from the card: the dot and the bar go, and the change shows.
+  await select.getByRole('button', { name: /Publicar ahora/ }).click();
+  await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+  await expect(home).toHaveAttribute('data-tab', 'preview');
+  await expect(page.getByTestId('dapti-waiting-dot')).toHaveCount(0);
+  await expect(page.getByTestId('dapti-waiting-bar')).toHaveCount(0);
+});
+
+test('on a phone a message sent from Preview goes to the same conversation and shows Dapti working', async ({ page }) => {
+  test.skip(!isPhone(page), 'phone layout');
+  const formId = await createForm('Preview chat e2e', ['¿Cuál es tu nombre?']);
+  await setTurns([
+    { tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' },
+    { answer: 'Te cuento: el form tiene una pregunta.' },
+  ]);
+  await openHome(page);
+  await send(page, 'Arma el form');
+  await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'preview');
+  await page.getByTestId('dapti-input').fill('¿Cuántas preguntas tiene?');
+  await page.getByTestId('dapti-send').click();
+  await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'chat');
+  await expect(page.getByTestId('dapti-assistant-message').last()).toContainText('el form tiene una pregunta', { timeout: 15_000 });
+  const seen = (await (await fetch(`${MOCK}/__requests`)).json()) as { path: string; body?: { conversation_id?: string | null } }[];
+  const posts = seen.filter((r) => r.path.endsWith('/chat/stream'));
+  expect(posts).toHaveLength(2);
+  expect(posts[1]!.body?.conversation_id).toBeTruthy();
+  expect(posts[1]!.body?.conversation_id).toBe(posts[0]!.body?.conversation_id ?? posts[1]!.body?.conversation_id);
+});
+
+test('on a phone every control of the Dapti home is at least 44x44', async ({ page }) => {
+  test.skip(!isPhone(page), 'phone layout');
+  const formId = await createForm('Toques e2e', ['¿Cuál es tu nombre?']);
+  await setTurns([
+    {
+      tool: 'dforms_update_form',
+      input: { form_id: formId },
+      answer: 'Listo.',
+      usage: { mode: 'credits', free_used: 25, free_limit: 25, balance: 6840 },
+    },
+  ]);
+  await openHome(page);
+  const suggestions = page.locator('[data-testid="dapti-suggestions"] button');
+  expect(await suggestions.count()).toBeGreaterThan(0);
+  for (const chip of await suggestions.all()) expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await send(page, 'Arma el form');
+  for (const id of ['dapti-tab-chat', 'dapti-tab-preview', 'dapti-history-toggle', 'dapti-new-chat', 'dapti-usage-info']) {
+    const control = (await page.getByTestId(id).boundingBox())!;
+    expect(control.height, `${id} height`).toBeGreaterThanOrEqual(44);
+    if (id === 'dapti-usage-info') expect(control.width, `${id} width`).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test('on a desktop the confirm card that ends a turn is fully in view with its buttons', async ({ page }) => {
+  test.skip(isPhone(page), 'desktop layout');
+  await page.setViewportSize({ width: 1440, height: 760 });
+  await setTurns([{ answer: 'Hola.' }, { answer: 'Claro.' }, { answer: CONFIRM_CREATE }]);
+  await openHome(page);
+  await send(page, 'Hola');
+  await send(page, 'Quiero un form');
+  await send(page, 'crea un form QA Uno');
+  const card = page.locator('[data-dcb-type="dcb-confirm"]').last();
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Crear formulario' })).toBeInViewport({ ratio: 1 });
+  await expect(card.getByRole('button', { name: 'Cancelar' })).toBeInViewport({ ratio: 1 });
+  const box = (await card.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(760 + 1);
+  // The desktop keeps its dock-free layout.
+  await expect(page.getByTestId('dapti-dock')).toHaveCount(0);
 });
 
 test('on a phone the preview draws the form at its real size, with 44 px controls', async ({ page }) => {
