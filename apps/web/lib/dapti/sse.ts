@@ -16,7 +16,17 @@ export interface DaptiStreamEvent {
     display_name?: string;
     success?: boolean;
     message?: string;
+    /** `tool_pending` says `pending`, `tool_started` says `running`. */
+    status?: string;
+    /** Why a `tool_error` or a failed `tool_result` failed, already worded for a person. */
+    error?: string;
   };
+  /** `final_response`: every file the turn made (read by `readDaptiDocuments`). */
+  research_docs?: unknown;
+  /** `final_response`: the last file alone, for older clients. */
+  research_doc_data?: unknown;
+  /** `final_response`: the reports the turn saved (read by `readDaptiArtifacts`). */
+  artifact_data?: unknown;
   [key: string]: unknown;
 }
 

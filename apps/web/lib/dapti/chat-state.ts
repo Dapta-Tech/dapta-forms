@@ -1,16 +1,30 @@
 import type { DaptiStreamEvent } from './sse';
+import { usageFromJson } from './usage';
 
 /**
  * The chat's state, as plain data, and how each stream event changes it. Pure,
  * so the whole conversation logic is tested without a browser.
  */
 
-export type DaptiToolStatus = 'running' | 'done' | 'failed';
+/**
+ * Where a tool chip stands. `failed`: the engine said the call failed
+ * (`tool_error`, `tool_result` with `success: false`) or closed its own turn
+ * with the call still open. `unknown`: the chat stopped listening first (the
+ * person pressed Stop, or the connection dropped), so it cannot know whether
+ * the call ran upstream; a write may well have.
+ */
+export type DaptiToolStatus = 'running' | 'done' | 'failed' | 'unknown';
 
 export interface DaptiTool {
   name: string;
   label: string;
   status: DaptiToolStatus;
+  /**
+   * When the chat first saw the tool (`tool_pending`, or `tool_started` when
+   * no pending came first), in ms since the epoch. Kept through the later
+   * events of the same call, for the elapsed time of a long step.
+   */
+  startedAt?: number;
 }
 
 /**
@@ -20,8 +34,27 @@ export interface DaptiTool {
  * are drawn elsewhere, `dapti-usage.tsx`); `interrupted`: the stream ended
  * before Dapti said it was done; `unavailable`: Dapti could not be reached at
  * all.
+ *
+ * The recovery and refusal paths, set by the chat itself, never by a stream
+ * event: `recovering`: the connection dropped mid answer and the chat is
+ * looking for the stored reply; `still_working`: a reload found the turn
+ * still running; `lost`: no reply turned up in time, the request may still
+ * have run; `workspace_changed`: the route refused the turn because another
+ * tab switched workspace (409); `too_long`: the route refused the question
+ * for its length (413). None of them is ever settled by `settleMessage`.
  */
-export type DaptiMessageStatus = 'streaming' | 'done' | 'error' | 'interrupted' | 'limit' | 'unavailable';
+export type DaptiMessageStatus =
+  | 'streaming'
+  | 'done'
+  | 'error'
+  | 'interrupted'
+  | 'limit'
+  | 'unavailable'
+  | 'recovering'
+  | 'still_working'
+  | 'lost'
+  | 'workspace_changed'
+  | 'too_long';
 
 /**
  * Why a `limit` turn ran nothing: `credits` when Dapti stopped it with
@@ -30,6 +63,27 @@ export type DaptiMessageStatus = 'streaming' | 'done' | 'error' | 'interrupted' 
  */
 export type DaptiLimitReason = 'credits';
 
+/**
+ * A file Dapti made in the turn (a CSV export), from the `research_docs` of
+ * the final answer. The file itself stays in memory as base64: the browser
+ * builds the download from it and never draws it as text.
+ */
+export interface DaptiDocument {
+  fileName: string;
+  fileBase64: string;
+  /** `csv` when the file is a CSV (rows and columns apply), else `file`. */
+  kind: 'csv' | 'file';
+  title: string;
+  rowCount: number | null;
+  columnCount: number | null;
+}
+
+/** A report Dapti saved in Dapta during the turn (`artifact_data`); dForms only names it. */
+export interface DaptiArtifact {
+  id: string;
+  title: string;
+}
+
 export interface DaptiChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -37,7 +91,14 @@ export interface DaptiChatMessage {
   tools: DaptiTool[];
   status: DaptiMessageStatus;
   limitReason?: DaptiLimitReason;
+  /** The files of the turn, only when it made any. */
+  documents?: DaptiDocument[];
+  /** The reports of the turn, only when it saved any. */
+  artifacts?: DaptiArtifact[];
 }
+
+/** Why a person is never charged on dForms (contract C5): staff, a plan Dapti does not bill, or the Dapta team. */
+export type DaptiExempt = 'staff' | 'plan' | 'team';
 
 /** The `usage` event of a dForms turn: free messages used today, or credits. */
 export interface DaptiUsage {
@@ -45,6 +106,18 @@ export interface DaptiUsage {
   freeUsed: number;
   freeLimit: number;
   balance: number | null;
+  /**
+   * Whether this person is ever charged on dForms. Absent when the payload
+   * did not say, which reads as billed (`isBilled`), as before the key.
+   */
+  billed?: boolean;
+  /** Why `billed` is false, when the payload names a known reason. Never set on a billed person. */
+  exempt?: DaptiExempt;
+}
+
+/** Whether the person is charged on dForms: only an explicit `billed: false` says no. */
+export function isBilled(usage: DaptiUsage): boolean {
+  return usage.billed !== false;
 }
 
 export interface DaptiEventResult {
@@ -54,6 +127,14 @@ export interface DaptiEventResult {
   conversationId?: string;
   usage?: DaptiUsage;
 }
+
+/**
+ * The keys of a `final_response` the chat draws: the answer, its files (every
+ * one in `research_docs`, the last one alone in the older
+ * `research_doc_data`) and its saved reports. A check outside this repo
+ * compares it with what Dapti sends, to flag a new key nobody draws.
+ */
+export const DAPTI_FINAL_RESPONSE_KEYS = Object.freeze(['content', 'research_docs', 'research_doc_data', 'artifact_data'] as const);
 
 /** The prefix the engine gives every dForms tool (`dforms_create_form`). */
 const DFORMS_TOOL_PREFIX = 'dforms_';
@@ -65,60 +146,151 @@ export function toolLabel(name: string, displayName?: string): string {
   return bare.replace(/[_-]+/g, ' ').trim() || name;
 }
 
-function upsertTool(tools: DaptiTool[], event: DaptiStreamEvent, status: DaptiToolStatus): DaptiTool[] {
+/**
+ * The chip of one tool call. A call is announced by `tool_pending` (Dapti is
+ * still writing its input, and may repeat it), runs with `tool_started` and
+ * ends with `tool_result` (or `tool_error`, should the engine ever send one):
+ * every event of it lands on the one running chip of that tool, so the chip
+ * shows early and is never doubled. A call with no closing event is closed
+ * with its turn (`closeOpenTools`).
+ */
+function upsertTool(tools: DaptiTool[], event: DaptiStreamEvent, status: DaptiToolStatus, now: number): DaptiTool[] {
   const name = event.data?.tool ?? event.data?.tool_name;
   if (!name) return tools;
   const label = toolLabel(name, event.data?.display_name);
   const running = tools.findIndex((t) => t.name === name && t.status === 'running');
-  if (running === -1) return [...tools, { name, label, status }];
+  if (running === -1) return [...tools, { name, label, status, startedAt: now }];
   return tools.map((t, i) => (i === running ? { ...t, label: event.data?.display_name ? label : t.label, status } : t));
+}
+
+/**
+ * Close every chip still open when the turn closes, so none spins forever. A
+ * call can stop short of `tool_result` or `tool_error`. When the engine
+ * itself ended the turn (`final_response`, `done`, `error`, a limit) it
+ * dropped the call: `failed`. When the chat stopped listening (Stop, a cut
+ * stream) the call may still have run upstream: `unknown`, never `failed`,
+ * so nobody retries a write that went through. Returns the same array when
+ * nothing was open.
+ */
+export function closeOpenTools(tools: DaptiTool[], status: 'failed' | 'unknown' = 'failed'): DaptiTool[] {
+  if (!tools.some((t) => t.status === 'running')) return tools;
+  return tools.map((t) => (t.status === 'running' ? { ...t, status } : t));
 }
 
 function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-/** The `usage` payload, or null when it does not have the contract's shape. */
-export function readUsage(event: DaptiStreamEvent): DaptiUsage | null {
-  const mode = event.mode;
-  const freeUsed = num(event.free_used);
-  const freeLimit = num(event.free_limit);
-  if ((mode !== 'free' && mode !== 'credits') || freeUsed === null || freeLimit === null) return null;
-  return { mode, freeUsed, freeLimit, balance: num(event.balance) };
+function record(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-/** Apply one stream event to the assistant message it belongs to. Unknown types change nothing. */
-export function applyDaptiEvent(message: DaptiChatMessage, event: DaptiStreamEvent): DaptiEventResult {
+function text(v: unknown): string {
+  return typeof v === 'string' ? v.trim() : '';
+}
+
+/**
+ * The files of a `final_response` (`research_docs`, or the older single
+ * `research_doc_data`), or of a stored document message. An item without its
+ * file is dropped: there would be nothing to download.
+ */
+export function readDaptiDocuments(raw: unknown): DaptiDocument[] {
+  const items = Array.isArray(raw) ? raw : record(raw) ? [raw] : [];
+  const docs: DaptiDocument[] = [];
+  for (const item of items) {
+    const doc = record(item);
+    const fileBase64 = typeof doc?.file_base64 === 'string' ? doc.file_base64 : '';
+    if (!doc || !fileBase64) continue;
+    const fileName = text(doc.file_name) || 'download';
+    docs.push({
+      fileName,
+      fileBase64,
+      kind: /\.csv$/i.test(fileName) ? 'csv' : 'file',
+      title: text(doc.title),
+      rowCount: num(doc.row_count),
+      columnCount: num(doc.column_count),
+    });
+  }
+  return docs;
+}
+
+/** The reports of a `final_response` (`artifact_data`) that Dapti saved, by title. */
+export function readDaptiArtifacts(raw: unknown): DaptiArtifact[] {
+  if (!Array.isArray(raw)) return [];
+  const artifacts: DaptiArtifact[] = [];
+  for (const item of raw) {
+    const a = record(item);
+    const id = text(a?.artifact_id);
+    const title = text(a?.title);
+    if (a?.status === 'created' && id && title) artifacts.push({ id, title });
+  }
+  return artifacts;
+}
+
+/** The `usage` payload, or null when it does not have the contract's shape. */
+export function readUsage(event: DaptiStreamEvent): DaptiUsage | null {
+  return usageFromJson(event);
+}
+
+/**
+ * Apply one stream event to the assistant message it belongs to. Unknown
+ * types change nothing. `now` stamps the start of a new tool chip.
+ */
+export function applyDaptiEvent(message: DaptiChatMessage, event: DaptiStreamEvent, now: number = Date.now()): DaptiEventResult {
   const conversationId =
     typeof event.conversation_id === 'string' && event.conversation_id ? event.conversation_id : undefined;
   const base = { conversationId };
   switch (event.type) {
     case 'llm_token':
       return { ...base, message: { ...message, text: message.text + (event.data?.token ?? '') }, finished: false };
+    case 'tool_pending':
     case 'tool_started':
-      return { ...base, message: { ...message, tools: upsertTool(message.tools, event, 'running') }, finished: false };
+      return { ...base, message: { ...message, tools: upsertTool(message.tools, event, 'running', now) }, finished: false };
     case 'tool_result':
       return {
         ...base,
-        message: { ...message, tools: upsertTool(message.tools, event, event.data?.success === false ? 'failed' : 'done') },
+        message: { ...message, tools: upsertTool(message.tools, event, event.data?.success === false ? 'failed' : 'done', now) },
         finished: false,
       };
+    case 'tool_error':
+      return { ...base, message: { ...message, tools: upsertTool(message.tools, event, 'failed', now) }, finished: false };
     case 'final_response': {
       const content = typeof event.content === 'string' && event.content ? event.content : message.text;
-      return { ...base, message: { ...message, text: content, status: 'done' }, finished: true };
-    }
-    case 'error':
-      return { ...base, message: { ...message, status: 'error' }, finished: true };
-    case 'credits_optin_required':
-      return { ...base, message: { ...message, status: 'limit' }, finished: true };
-    case 'credits_exhausted':
-      return { ...base, message: { ...message, status: 'limit', limitReason: 'credits' }, finished: true };
-    case 'done':
+      const docs = Array.isArray(event.research_docs) && event.research_docs.length ? event.research_docs : event.research_doc_data;
+      const documents = readDaptiDocuments(docs);
+      const artifacts = readDaptiArtifacts(event.artifact_data);
       return {
         ...base,
-        message: message.status === 'streaming' ? { ...message, status: 'done' } : message,
+        message: {
+          ...message,
+          text: content,
+          status: 'done',
+          tools: closeOpenTools(message.tools),
+          ...(documents.length ? { documents } : {}),
+          ...(artifacts.length ? { artifacts } : {}),
+        },
         finished: true,
       };
+    }
+    case 'error':
+      return { ...base, message: { ...message, status: 'error', tools: closeOpenTools(message.tools) }, finished: true };
+    case 'credits_optin_required':
+      return { ...base, message: { ...message, status: 'limit', tools: closeOpenTools(message.tools) }, finished: true };
+    case 'credits_exhausted':
+      return {
+        ...base,
+        message: { ...message, status: 'limit', limitReason: 'credits', tools: closeOpenTools(message.tools) },
+        finished: true,
+      };
+    case 'done': {
+      const tools = closeOpenTools(message.tools);
+      const settled = tools === message.tools ? message : { ...message, tools };
+      return {
+        ...base,
+        message: settled.status === 'streaming' ? { ...settled, status: 'done' } : settled,
+        finished: true,
+      };
+    }
     case 'usage': {
       const usage = readUsage(event);
       return { ...base, message, finished: false, ...(usage ? { usage } : {}) };
@@ -140,10 +312,14 @@ export function daptiEventMeta(event: DaptiStreamEvent): Omit<DaptiEventResult, 
   };
 }
 
-/** Close a turn whose stream ended: one that never finished was cut off. */
+/**
+ * Close a turn whose stream ended (or that the person stopped): one that never
+ * finished was cut off. Its open tool chips close with it as `unknown`: the
+ * engine never said how they ended.
+ */
 export function settleMessage(message: DaptiChatMessage, finished: boolean): DaptiChatMessage {
   if (message.status !== 'streaming') return message;
-  return { ...message, status: finished ? 'done' : 'interrupted' };
+  return { ...message, status: finished ? 'done' : 'interrupted', tools: closeOpenTools(message.tools, 'unknown') };
 }
 
 /**
