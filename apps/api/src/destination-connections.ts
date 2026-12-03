@@ -273,6 +273,34 @@ function savedMessage(type: ConnectedDestinationType, url: string, unchanged: bo
   return `${name} is not connected in this workspace, so ${what} delivers nothing until someone connects ${name} at ${url} (in a browser).`;
 }
 
+const HUBSPOT_MAPS_NOTHING =
+  'This HubSpot destination is switched on but maps no answer to a contact property. Only an answer to a question whose key is email reaches HubSpot, as the contact\'s email. Map answers in fieldMappings, with property names from list_hubspot_properties.';
+
+const hasEntries = (v: unknown): boolean => !!v && typeof v === 'object' && Object.keys(v).length > 0;
+const hasText = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '';
+
+/**
+ * An enabled HubSpot entry that sends nothing but the raw `email` answer: no
+ * answer mapped, no UTM, no score, date or outcome property, no fixed value
+ * and no booking property. It still delivers (the adapter upserts the contact
+ * by a raw `email` answer), so it is a warning, never a refusal, and
+ * `destinationIsDeliverable` keeps saying yes.
+ */
+function hubspotMapsNothing(entry: Record<string, unknown>): boolean {
+  const booking = isEntry(entry.bookingSync) ? entry.bookingSync : {};
+  return (
+    !hasEntries(entry.fieldMappings) &&
+    !hasEntries(entry.utmMappings) &&
+    !hasText(entry.scoreProperty) &&
+    !hasText(entry.dateProperty) &&
+    !hasText(entry.outcomeProperty) &&
+    !hasEntries(entry.staticProperties) &&
+    !hasText(booking.stageProperty) &&
+    !hasText(booking.dateProperty) &&
+    !hasText(booking.hoursProperty)
+  );
+}
+
 /**
  * The verdict on a destination list about to be stored.
  *
@@ -320,6 +348,10 @@ export function connectionVerdict(input: {
         message: savedMessage(type, input.integrationsUrl, unchanged, unavailable),
         integrationsUrl: input.integrationsUrl,
       });
+      return;
+    }
+    if (type === 'hubspot' && hubspotMapsNothing(raw)) {
+      warnings.push({ code: DESTINATION_INCOMPLETE, index, type, message: HUBSPOT_MAPS_NOTHING });
       return;
     }
     if (!destinationIsDeliverable(raw as { type: string })) {

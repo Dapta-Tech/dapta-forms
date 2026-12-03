@@ -8,7 +8,7 @@ import { CONFIRM_FIRST, FORM_MISSING, attempt, formIdArg, plural } from './share
 const destination = z
   .record(z.string(), z.unknown())
   .describe(
-    'One destination. A webhook: { "type": "webhook", "id"?, "enabled": true, "events"?: ["partial", "complete"], "settings": { "url": "https://...", "secret"?, "signatureHeader"? } }. HubSpot: { "type": "hubspot", "enabled": true, "events"?: ["partial", "complete"], "settings": { ... } }, at most one per form. Google Sheets: { "type": "google-sheets", "enabled": true, "settings": { "spreadsheetId", "sheetTitle"? }, "columns": [{ "header", "source", "key"? }] }, one row per response; a column goes into the sheet once it has a header. Salesforce: { "type": "salesforce", "enabled": true, "fieldMappings": { "step_key": "LeadField" or ["LeadField", "OtherField"] }, "utmMappings"?: { "utm_source": "LeadField" }, "scoreField"?, "dateField"?, "dayTimezone"?, "staticFields"?: { "LeadSource": "Web" }, "events"?: ["complete"] }, at most one per form; it updates the Contact or open Lead with the same Email, else creates a Lead. HighLevel: { "type": "gohighlevel", "enabled": true, "events"?: ["complete"] or ["partial", "complete"], "fieldMappings": { "step_key": [target, ...] }, "utmMappings"?: { "utm_source": customTarget }, "scoreField"?: customTarget, "dateField"?: customTarget, "dayTimezone"?, "staticFields"?: [{ "target": target, "value": "text" }], "tags"?: ["tag"], "source"? }, at most one per form; it upserts the contact by email or phone (the sub-account\'s duplicate rules), then adds the tags, never removing one. A target is { "kind": "standard", "field": "email" } or { "kind": "custom", "id", "key", "dataType" }, copied from list_gohighlevel_fields. The score only goes to a NUMERICAL custom field, the submitted date to a DATE one, a UTM to a TEXT or LARGE_TEXT one. A fixed value only fills a field nothing else filled, and never targets email or phone (every response would update one contact). `events` picks the responses a webhook, HubSpot, Salesforce or HighLevel entry receives (the webhook triggers, and the "send partial responses too" switch on the HubSpot, Salesforce and HighLevel cards): ["partial", "complete"] sends partial responses too, ["complete"] only complete ones; HubSpot, Salesforce and HighLevel always get complete responses, so a list without "complete" is refused there. Left out, a webhook and HubSpot get both, Salesforce and HighLevel only complete ones. A partial that creates a new Salesforce Lead before the last name or company is answered gets "[not provided]" for the last name, and for the company unless a work email supplies one. Google Sheets only ever gets complete responses.',
+    'One destination. A webhook: { "type": "webhook", "id"?, "enabled": true, "events"?: ["partial", "complete"], "settings": { "url": "https://...", "secret"?, "signatureHeader"? } }. HubSpot: { "type": "hubspot", "enabled": true, "events"?: ["partial", "complete"], "fieldMappings": { "step_key": "property" or ["property", "other_property"] }, "utmMappings"?: { "utm_source": "property" }, "scoreProperty"?, "dateProperty"?, "dayTimezone"?, "staticProperties"?: { "property": "text" }, "settings"?: { "note"?, "formActivity"? } }, at most one per form; property names are the `name` of a property list_hubspot_properties returns, and a key that goes next to `settings` (fieldMappings, utmMappings, scoreProperty and the rest) sent inside it is refused with MISPLACED_FIELD. Google Sheets: { "type": "google-sheets", "enabled": true, "settings": { "spreadsheetId", "sheetTitle"? }, "columns": [{ "header", "source", "key"? }] }, one row per response; a column goes into the sheet once it has a header. Salesforce: { "type": "salesforce", "enabled": true, "fieldMappings": { "step_key": "LeadField" or ["LeadField", "OtherField"] }, "utmMappings"?: { "utm_source": "LeadField" }, "scoreField"?, "dateField"?, "dayTimezone"?, "staticFields"?: { "LeadSource": "Web" }, "events"?: ["complete"] }, at most one per form; it updates the Contact or open Lead with the same Email, else creates a Lead. HighLevel: { "type": "gohighlevel", "enabled": true, "events"?: ["complete"] or ["partial", "complete"], "fieldMappings": { "step_key": [target, ...] }, "utmMappings"?: { "utm_source": customTarget }, "scoreField"?: customTarget, "dateField"?: customTarget, "dayTimezone"?, "staticFields"?: [{ "target": target, "value": "text" }], "tags"?: ["tag"], "source"? }, at most one per form; it upserts the contact by email or phone (the sub-account\'s duplicate rules), then adds the tags, never removing one. A target is { "kind": "standard", "field": "email" } or { "kind": "custom", "id", "key", "dataType" }, copied from list_gohighlevel_fields. The score only goes to a NUMERICAL custom field, the submitted date to a DATE one, a UTM to a TEXT or LARGE_TEXT one. A fixed value only fills a field nothing else filled, and never targets email or phone (every response would update one contact). `events` picks the responses a webhook, HubSpot, Salesforce or HighLevel entry receives (the webhook triggers, and the "send partial responses too" switch on the HubSpot, Salesforce and HighLevel cards): ["partial", "complete"] sends partial responses too, ["complete"] only complete ones; HubSpot, Salesforce and HighLevel always get complete responses, so a list without "complete" is refused there. Left out, a webhook and HubSpot get both, Salesforce and HighLevel only complete ones. A partial that creates a new Salesforce Lead before the last name or company is answered gets "[not provided]" for the last name, and for the company unless a work email supplies one. Google Sheets only ever gets complete responses.',
   );
 
 /** What an agent can do about a destination whose provider is not connected. */
@@ -80,7 +80,7 @@ export const setDestinations: ToolDef = {
           code: z
             .enum(['INTEGRATION_NOT_CONNECTED', 'DESTINATION_INCOMPLETE'])
             .describe(
-              'INTEGRATION_NOT_CONNECTED: the entry was kept as it was stored, but its provider is not connected, so it delivers nothing until someone connects it. DESTINATION_INCOMPLETE: a spreadsheet entry with no spreadsheet or no column with a header yet, so no row is written.',
+              'INTEGRATION_NOT_CONNECTED: the entry was kept as it was stored, but its provider is not connected, so it delivers nothing until someone connects it. DESTINATION_INCOMPLETE: a spreadsheet entry with no spreadsheet or no column with a header yet, so no row is written; or an enabled HubSpot entry that maps no answer to a contact property, so only an answer to a question whose key is email reaches HubSpot, as the contact\'s email (map answers in fieldMappings).',
             ),
           index: z.number().describe('The position of the entry in the list that was sent.'),
           type: z.string(),
@@ -91,7 +91,9 @@ export const setDestinations: ToolDef = {
             .describe('Where the provider is connected (a browser page), for INTEGRATION_NOT_CONNECTED. Null otherwise.'),
         }),
       )
-      .describe('Enabled entries that were saved but deliver nothing yet. Empty when every enabled entry can deliver.'),
+      .describe(
+        'Enabled entries that were saved but deliver nothing yet (or, for HubSpot, nothing but the email). Empty when every enabled entry can deliver.',
+      ),
   }),
   async run(args: z.infer<typeof setDestinationsInput>, ctx) {
     const out = await attempt(ctx.backend.setDestinations(actingAs(ctx), args.form_id, args.destinations), FORM_MISSING, {
@@ -138,7 +140,14 @@ export const setDestinations: ToolDef = {
             : sheetRow?.outcome === 'stale'
               ? " The spreadsheet's header row is out of date; the next save brings it in line."
               : ''
-      }${warnings.map((w) => ` Destination ${w.index + 1} (${w.type}) delivers nothing yet: ${w.message}`).join('')}`,
+      }${warnings
+        .map((w) =>
+          // An empty HubSpot entry still sends the raw email answer: it maps nothing, it does not deliver nothing.
+          w.type === 'hubspot' && w.code === 'DESTINATION_INCOMPLETE'
+            ? ` Destination ${w.index + 1} (hubspot) maps nothing yet: ${w.message}`
+            : ` Destination ${w.index + 1} (${w.type}) delivers nothing yet: ${w.message}`,
+        )
+        .join('')}`,
       affected: [out.formId],
     };
   },
