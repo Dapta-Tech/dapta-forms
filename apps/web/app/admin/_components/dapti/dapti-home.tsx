@@ -4,14 +4,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
+import {
+  forgetConversation,
+  forgetOtherWorkspaces,
+  readInflight,
+  readStoredConversation,
+  storeConversation,
+  storeInflight,
+} from '@/lib/dapti/conversation-store';
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
+import { storedReplyFor, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
 import { resumedChatMessages, resumedFormIds, type DaptiResumedConversation } from '@/lib/dapti/resume';
 import type { DaptiStreamEvent } from '@/lib/dapti/sse';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
-import { DaptiChat, type DaptiChatCarry } from './dapti-chat';
+import { DaptiChat, type DaptiChatCarry, type DaptiTurnOutcome } from './dapti-chat';
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
@@ -32,10 +41,58 @@ export interface DaptiAnalyticsContext {
 }
 
 interface Resumed {
-  conversationId: string;
+  /** Null only for a first turn the page lost before Dapti named its conversation. */
+  conversationId: string | null;
   messages: DaptiChatMessage[];
   /** The forms the conversation touched, each once; the last one opens in the preview. */
   formIds: string[];
+  /** A turn a reload caught mid answer: the chat looks for its stored reply. */
+  recovery?: DaptiRecoveryTarget;
+}
+
+/** A stored conversation, or why there is none: `gone` when the history no longer has it. */
+async function fetchConversation(id: string): Promise<DaptiResumedConversation | 'gone' | null> {
+  try {
+    const res = await fetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
+    if (res.status === 404) return 'gone';
+    if (!res.ok) return null;
+    const body = (await res.json()) as DaptiResumedConversation;
+    return Array.isArray(body?.messages) ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A stored conversation as the chat resumes it. */
+function resumedFrom(body: DaptiResumedConversation): Resumed {
+  return {
+    conversationId: body.conversationId,
+    // The steps, files and reports of each answer, and the forms it showed.
+    messages: resumedChatMessages(body.messages),
+    formIds: resumedFormIds(body.messages),
+  };
+}
+
+/**
+ * What the page shows when it comes back to a turn it lost (a reload, a back
+ * navigation): the stored conversation up to the question, the question, and
+ * Dapti still working on it, or the stored answer when it already landed.
+ * `stored` is null when the conversation could not be read (or has no id).
+ */
+function resumedInFlight(flight: DaptiRecoveryTarget, stored: DaptiResumedConversation | null): Resumed {
+  const found = stored ? storedReplyFor(stored.messages, flight.question, flight.sentAt) : ({ kind: 'missing' } as const);
+  if (stored && found.kind === 'reply') return resumedFrom(stored);
+  const before = stored ? (found.kind === 'pending' ? stored.messages.slice(0, found.index) : stored.messages) : [];
+  return {
+    conversationId: stored?.conversationId ?? flight.conversationId,
+    messages: [
+      ...resumedChatMessages(before),
+      { id: 'flight-question', role: 'user', text: flight.question, tools: [], status: 'done' },
+      { id: 'flight-answer', role: 'assistant', text: '', tools: [], status: 'still_working', lostBy: 'reload' },
+    ],
+    formIds: resumedFormIds(before),
+    recovery: { ...flight, conversationId: stored?.conversationId ?? flight.conversationId },
+  };
 }
 
 function useNarrow(): boolean {
@@ -61,6 +118,9 @@ function useNarrow(): boolean {
  *  - "Open in the builder" on the form shown, and a switcher between the
  *    forms the conversation touched;
  *  - the history of the person's dForms conversations; opening one resumes it;
+ *  - the open conversation kept in the tab (`conversation-store.ts`): a
+ *    reload or a back navigation reopens it, and a turn the page lost mid
+ *    answer shows "still working" until its stored reply lands;
  *  - `chat_started`, `form_created_in_chat` and `dapta_action_in_chat`, with
  *    the device and the cohort.
  *
@@ -104,6 +164,10 @@ export function DaptiHome({
   const [tab, setTab] = useState<'chat' | 'preview'>('chat');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [resumeError, setResumeError] = useState(false);
+  /** The tab's key for this workspace's chat (`conversation-store.ts`). */
+  const workspace = accountCode;
+  /** The open conversation, for the in-flight marker written as a message goes out. */
+  const conversationRef = useRef<string | null>(null);
   /** A turn of this conversation changed a form: Preview takes over on a phone when it ends. */
   const changedThisTurn = useRef(false);
   const narrowRef = useRef(narrow);
@@ -137,17 +201,36 @@ export function DaptiHome({
     setVersion((n) => n + 1);
   }, []);
 
-  const onQuestion = useCallback(() => {
+  /** The conversation the chat is in, kept in the tab for a reload. */
+  const keepConversation = useCallback(
+    (id: string | null) => {
+      conversationRef.current = id;
+      setConversationId(id);
+      storeConversation(workspace, id);
+    },
+    [workspace],
+  );
+
+  const onQuestion = useCallback((question: string) => {
+    // Until the turn ends, a reload knows a turn was running and what it asked.
+    storeInflight(workspace, { conversationId: conversationRef.current, question, sentAt: Date.now() });
     setStarted(true);
     changedThisTurn.current = false;
     if (announced.current) return;
     announced.current = true;
     captureEvent('chat_started', props());
-  }, [props]);
+  }, [props, workspace]);
 
   const onStreamEvent = useCallback(
     (event: DaptiStreamEvent) => {
-      if (typeof event.conversation_id === 'string' && event.conversation_id) setConversationId(event.conversation_id);
+      const named = typeof event.conversation_id === 'string' ? event.conversation_id : '';
+      if (named && named !== conversationRef.current) {
+        keepConversation(named);
+        // A first turn now has a conversation: a reload looks for it there.
+        const flight = readInflight(workspace);
+        if (flight && !flight.conversationId) storeInflight(workspace, { ...flight, conversationId: named });
+      }
+      if (event.type === 'final_response' || event.type === 'done') storeInflight(workspace, null);
 
       const change = previewChangeFor(event);
       if (change?.kind === 'form') {
@@ -171,7 +254,29 @@ export function DaptiHome({
         if (narrowRef.current) setTab('preview');
       }
     },
-    [props, showForm],
+    [props, showForm, keepConversation, workspace],
+  );
+
+  // The turn's stream is over. A turn the chat still looks for (a dropped
+  // connection) or that it left mid answer (the page went away) keeps its
+  // marker; every other one is done with it.
+  const onTurnEnd = useCallback(
+    (outcome: DaptiTurnOutcome) => {
+      if (outcome !== 'dropped' && outcome !== 'detached') storeInflight(workspace, null);
+    },
+    [workspace],
+  );
+
+  // A lost turn was found again (or not in time): the marker goes, and the
+  // forms the stored answer touched show in the preview.
+  const onRecovery = useCallback(
+    (found: DaptiRecovered | null) => {
+      storeInflight(workspace, null);
+      if (!found) return;
+      if (found.conversationId !== conversationRef.current) keepConversation(found.conversationId);
+      found.reply.formIds.forEach(showForm);
+    },
+    [workspace, keepConversation, showForm],
   );
 
   // A deleted form leaves the last other one on screen, if there is one.
@@ -190,7 +295,9 @@ export function DaptiHome({
 
   const reset = (next: Resumed | null) => {
     setResumed(next);
-    setConversationId(next?.conversationId ?? null);
+    keepConversation(next?.conversationId ?? null);
+    // A turn caught mid answer keeps its marker until its reply is found.
+    if (!next?.recovery) storeInflight(workspace, null);
     setStarted(Boolean(next?.messages.length));
     // Each form once, where the conversation last showed it: the last one is shown.
     const ordered = next?.formIds ?? [];
@@ -213,17 +320,44 @@ export function DaptiHome({
     try {
       const res = await fetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as DaptiResumedConversation;
-      reset({
-        conversationId: body.conversationId,
-        // The steps, files and reports of each answer, and the forms it showed.
-        messages: resumedChatMessages(body.messages),
-        formIds: resumedFormIds(body.messages),
-      });
+      reset(resumedFrom((await res.json()) as DaptiResumedConversation));
     } catch {
       setResumeError(true);
     }
   };
+
+  // On mount: reopen the conversation this tab had open in this workspace,
+  // and a turn the page left mid answer. Coming from the onboarding wizard
+  // starts empty; what other workspaces left in the tab is dropped.
+  const resetRef = useRef(reset);
+  resetRef.current = reset;
+  useEffect(() => {
+    forgetOtherWorkspaces(workspace);
+    if (analytics.fromOnboarding) {
+      forgetConversation(workspace);
+      return;
+    }
+    const flight = readInflight(workspace);
+    const id = flight ? flight.conversationId : readStoredConversation(workspace);
+    if (!id && !flight) return;
+    let live = true;
+    void (async () => {
+      const stored = id ? await fetchConversation(id) : null;
+      if (!live) return;
+      if (!flight) {
+        if (stored === 'gone') forgetConversation(workspace);
+        else if (stored) resetRef.current(resumedFrom(stored));
+        return;
+      }
+      // A turn in flight is looked for even when its conversation is not
+      // listed yet: it may be too new for the history.
+      resetRef.current(resumedInFlight(flight, stored === 'gone' ? null : stored));
+    })();
+    return () => {
+      live = false;
+    };
+    // Once per mount: the home is keyed by workspace.
+  }, []);
 
   const hasPreview = activeFormId !== null;
   // Tall enough to work in once there is something in it; before that the chat
@@ -312,8 +446,11 @@ export function DaptiHome({
             formId={activeFormId}
             initialConversationId={resumed?.conversationId ?? null}
             initialMessages={resumed?.messages}
+            initialRecovery={resumed?.recovery ?? null}
             onQuestion={onQuestion}
             onStreamEvent={onStreamEvent}
+            onTurnEnd={onTurnEnd}
+            onRecovery={onRecovery}
             fill={tall}
             allowance={allowance}
             carry={carry}

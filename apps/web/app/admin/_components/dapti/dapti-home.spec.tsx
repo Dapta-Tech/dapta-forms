@@ -19,6 +19,7 @@ import { getMessages } from '@quill/shared';
 import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { DaptiHome, type DaptiAnalyticsContext } from './dapti-home';
+import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -105,6 +106,8 @@ const qa = (sel: string) => [...host!.querySelectorAll(sel)];
 beforeEach(() => {
   fetchMock.mockReset();
   capture.mockReset();
+  // The chat keeps its conversation in the tab: every case starts with a clean one.
+  sessionStorage.clear();
   streams = [];
   narrow = false;
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
@@ -359,5 +362,258 @@ describe('DaptiHome, a resumed conversation', () => {
     expect(answers[1]!.querySelectorAll('[data-testid="dapti-artifact"]')).toHaveLength(1);
     // The file is never drawn as text.
     expect(host!.textContent).not.toContain('ZW1haWwK');
+  });
+});
+
+describe('DaptiHome, a reload or a back navigation mid conversation', () => {
+  const timing = { ...DAPTI_RECOVERY_TIMING };
+  const QUESTION = 'Crea un form QA con 3 preguntas';
+  const stored = (withReply: boolean) => ({
+    conversationId: 'c-fly',
+    messages: [
+      { role: 'user', text: 'Hola', createdAt: Date.now() - 60_000 },
+      { role: 'assistant', text: 'Hola, ¿qué creamos?', createdAt: Date.now() - 59_000, tools: [], formIds: [], documents: [], artifacts: [] },
+      { role: 'user', text: QUESTION, createdAt: Date.now() },
+      ...(withReply
+        ? [
+            {
+              role: 'assistant',
+              text: 'Listo, creé **Leads Q1**.',
+              createdAt: Date.now(),
+              tools: [{ name: 'dforms_create_form', status: 'done' }],
+              formIds: ['frm_1'],
+              documents: [],
+              artifacts: [],
+            },
+          ]
+        : []),
+    ],
+  });
+
+  beforeEach(() => {
+    Object.assign(DAPTI_RECOVERY_TIMING, { pollMs: 5, dropWindowMs: 80, reloadWindowMs: 80 });
+  });
+  afterEach(() => {
+    Object.assign(DAPTI_RECOVERY_TIMING, timing);
+  });
+
+  async function mountIn(accountCode = 'acme', context: Partial<DaptiAnalyticsContext> = {}) {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <DaptiHome
+          m={messages.home.dapti}
+          home={messages.home.daptiHome}
+          previewM={messages.editor.preview}
+          builderHref="/admin/forms"
+          daptaUrl={null}
+          accountCode={accountCode}
+          locale="es"
+          timeZone="UTC"
+          showAttribution
+          analytics={{ ...analytics, ...context }}
+        />,
+      );
+    });
+    await settle();
+  }
+
+  /** The page goes away (a reload, a link followed in the same tab) and comes back. */
+  async function remount(accountCode = 'acme') {
+    await act(async () => root!.unmount());
+    host?.remove();
+    await mountIn(accountCode);
+  }
+
+  async function waitFor(check: () => boolean) {
+    for (let i = 0; i < 60 && !check(); i++) await act(async () => new Promise((r) => setTimeout(r, 5)));
+  }
+
+  const inflight = (conversationId: string | null, question = QUESTION) =>
+    sessionStorage.setItem('dapti:inflight:acme', JSON.stringify({ conversationId, question, sentAt: Date.now() }));
+  const streamPosts = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream');
+  const userTexts = () => qa('[data-testid="dapti-user-message"]').map((el) => el.textContent?.replace(messages.home.dapti.you, ''));
+  const lastAnswer = () => qa('[data-testid="dapti-assistant-message"]').at(-1);
+
+  /**
+   * The resume route answers the stored conversation, without then with the
+   * reply after `looksBeforeReply` looks, or once the test calls `land()`.
+   */
+  function serveFlight(looksBeforeReply: number) {
+    const base = fetchMock.getMockImplementation()!;
+    let looks = 0;
+    let landed = false;
+    fetchMock.mockImplementation(async (url: string, init?: unknown) => {
+      if (url === '/api/dapti/conversations/c-fly') return json(stored(landed || ++looks > looksBeforeReply));
+      return base(url, init);
+    });
+    return { land: () => (landed = true) };
+  }
+
+  it('keeps the conversation of the tab and reopens it after a reload', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } }, 'c-old')));
+    await mountIn();
+    await ask('Agrega una pregunta');
+    expect(sessionStorage.getItem('dapti:conv:acme')).toBe('c-old');
+    // The turn ended: no marker is left behind.
+    expect(sessionStorage.getItem('dapti:inflight:acme')).toBeNull();
+
+    await remount();
+    expect(fetchMock).toHaveBeenCalledWith('/api/dapti/conversations/c-old', expect.anything());
+    expect(userTexts()).toEqual(['Crea un form de leads']);
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+    // The id never goes into the address.
+    expect(window.location.href).not.toContain('c-old');
+  });
+
+  it('shows the question and "still working" after a reload mid answer, then the answer and its form', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-fly');
+    inflight('c-fly');
+    const flight = serveFlight(Number.POSITIVE_INFINITY);
+    await mountIn();
+
+    expect(userTexts()).toEqual(['Hola', QUESTION]);
+    const waiting = lastAnswer()!;
+    expect(waiting.getAttribute('data-status')).toBe('still_working');
+    expect(waiting.textContent).toContain(messages.home.dapti.recovery.stillWorking);
+
+    flight.land();
+    await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'done');
+    expect(lastAnswer()!.textContent).toContain('Listo, creé Leads Q1.');
+    expect(userTexts()).toEqual(['Hola', QUESTION]);
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+    expect(streamPosts()).toHaveLength(0);
+    expect(sessionStorage.getItem('dapti:inflight:acme')).toBeNull();
+  });
+
+  it('opens straight on the answer when it landed before the page came back', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-fly');
+    inflight('c-fly');
+    serveFlight(0);
+    await mountIn();
+    expect(lastAnswer()!.getAttribute('data-status')).toBe('done');
+    expect(lastAnswer()!.textContent).toContain('Listo, creé Leads Q1.');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+    expect(sessionStorage.getItem('dapti:inflight:acme')).toBeNull();
+  });
+
+  it('says the answer was lost on reload when nothing lands in time, and Check again never resends', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-fly');
+    inflight('c-fly');
+    serveFlight(Number.POSITIVE_INFINITY);
+    await mountIn();
+    await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'lost');
+    expect(q('[data-testid="dapti-lost"]')!.textContent).toContain(messages.home.dapti.recovery.lostReload);
+    await act(async () => (q('[data-testid="dapti-check-again"]') as HTMLButtonElement).click());
+    await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'lost');
+    expect(lastAnswer()!.getAttribute('data-status')).toBe('lost');
+    expect(streamPosts()).toHaveLength(0);
+  });
+
+  it('finds a first answer by its title when the page reloaded before the conversation had an id', async () => {
+    inflight(null);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: unknown) => {
+      if (url === '/api/dapti/conversations')
+        return json({ conversations: [{ conversationId: 'c-fly', title: QUESTION, updatedAt: Date.now() }] });
+      if (url === '/api/dapti/conversations/c-fly') return json(stored(true));
+      return base(url, init);
+    });
+    await mountIn();
+    await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'done');
+    expect(lastAnswer()!.textContent).toContain('Listo, creé Leads Q1.');
+    expect(sessionStorage.getItem('dapti:conv:acme')).toBe('c-fly');
+
+    // The next message continues that conversation.
+    streams.push(sse(writeTurn('dforms_list_forms', {}, 'c-fly')));
+    await ask('Gracias');
+    expect(JSON.parse(streamPosts().at(-1)![1].body).conversationId).toBe('c-fly');
+  });
+
+  it('brings the conversation back after leaving the page mid answer', async () => {
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    streams.push(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            ctrl = c;
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      ),
+    );
+    await mountIn();
+    await ask(QUESTION);
+    await act(async () =>
+      ctrl.enqueue(encoder.encode(sseText([USAGE_FREE, { data: { type: 'conversation_id', conversation_id: 'c-fly' } }]))),
+    );
+    await settle();
+    expect(JSON.parse(sessionStorage.getItem('dapti:inflight:acme')!)).toMatchObject({ conversationId: 'c-fly', question: QUESTION });
+
+    serveFlight(1);
+    await remount();
+    await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'done');
+    expect(lastAnswer()!.textContent).toContain('Listo, creé Leads Q1.');
+    expect(streamPosts()).toHaveLength(1);
+  });
+
+  it('keeps waiting for a conversation too new for the history', async () => {
+    inflight('c-fly');
+    const base = fetchMock.getMockImplementation()!;
+    let listed = false;
+    fetchMock.mockImplementation(async (url: string, init?: unknown) => {
+      if (url === '/api/dapti/conversations/c-fly') return listed ? json(stored(true)) : json({ error: 'NOT_FOUND' }, 404);
+      return base(url, init);
+    });
+    await mountIn();
+    expect(userTexts()).toEqual([QUESTION]);
+    expect(lastAnswer()!.getAttribute('data-status')).toBe('still_working');
+    listed = true;
+    await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'done');
+    expect(lastAnswer()!.textContent).toContain('Listo, creé Leads Q1.');
+    expect(sessionStorage.getItem('dapti:conv:acme')).toBe('c-fly');
+  });
+
+  it('starts "New conversation" empty, and it stays empty after a reload', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-old');
+    await mountIn();
+    expect(userTexts()).toEqual(['Crea un form de leads']);
+    await act(async () => (q('[data-testid="dapti-new-chat"]') as HTMLButtonElement).click());
+    await settle();
+    expect(userTexts()).toEqual([]);
+    expect(sessionStorage.getItem('dapti:conv:acme')).toBeNull();
+
+    await remount();
+    expect(userTexts()).toEqual([]);
+    expect(q('[data-testid="dapti-suggestions"]')).not.toBeNull();
+  });
+
+  it('never reopens a conversation of another workspace', async () => {
+    sessionStorage.setItem('dapti:conv:otra', 'c-old');
+    sessionStorage.setItem('dapti:inflight:otra', JSON.stringify({ conversationId: 'c-old', question: 'Hola', sentAt: Date.now() }));
+    await mountIn('acme');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/dapti/conversations'))).toBe(false);
+    expect(userTexts()).toEqual([]);
+    // Switching workspace leaves nothing of the other one in the tab.
+    expect(sessionStorage.getItem('dapti:conv:otra')).toBeNull();
+    expect(sessionStorage.getItem('dapti:inflight:otra')).toBeNull();
+  });
+
+  it('starts empty when the person comes from the onboarding wizard', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-old');
+    await mountIn('acme', { fromOnboarding: true });
+    expect(userTexts()).toEqual([]);
+    expect(sessionStorage.getItem('dapti:conv:acme')).toBeNull();
+  });
+
+  it('forgets a stored conversation the history no longer has', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-gone');
+    await mountIn();
+    expect(userTexts()).toEqual([]);
+    expect(q('[role="alert"]')).toBeNull();
+    expect(sessionStorage.getItem('dapti:conv:acme')).toBeNull();
   });
 });

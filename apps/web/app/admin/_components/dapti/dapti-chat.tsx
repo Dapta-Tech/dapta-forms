@@ -16,6 +16,8 @@ import {
   type DaptiUsage,
 } from '@/lib/dapti/chat-state';
 import { splitDaptiSegments } from '@/lib/dapti/dcb';
+import { DAPTI_RECOVERY_TIMING, pollStoredReply, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
+import { resumedChatMessages } from '@/lib/dapti/resume';
 import { readSseStream, type DaptiStreamEvent } from '@/lib/dapti/sse';
 import {
   canAskWhatIsDapta,
@@ -69,6 +71,22 @@ function browserTimezone(): string | null {
 }
 
 /**
+ * How a turn the person sent ended, for the home (`onTurnEnd`): `finished`
+ * (Dapti closed it, a limit included), `cut` (the stream ended or dropped
+ * with nothing left to look for), `stopped` (the person pressed Stop),
+ * `refused` (the route answered with an error, or sent the person to sign
+ * in), `dropped` (the connection dropped and the chat looks for the stored
+ * reply; `onRecovery` says how that ended) and `detached` (the chat went away
+ * mid answer: a reload, a link followed, another conversation opened).
+ */
+export type DaptiTurnOutcome = 'finished' | 'cut' | 'stopped' | 'refused' | 'dropped' | 'detached';
+
+/** A turn to look for: the assistant message it fills and what to look for. */
+interface Recovery extends DaptiRecoveryTarget {
+  assistantId: string;
+}
+
+/**
  * What the chat leaves behind for the next one in the same page load: "New
  * chat" and a resumed conversation mount a fresh chat, and the counter and the
  * once-per-person memory note must not go back to their first-paint values.
@@ -99,8 +117,11 @@ export function DaptiChat({
   formId = null,
   initialConversationId = null,
   initialMessages,
+  initialRecovery = null,
   onQuestion,
   onStreamEvent,
+  onTurnEnd,
+  onRecovery,
   fill = false,
   allowance = null,
   carry,
@@ -120,10 +141,19 @@ export function DaptiChat({
   /** A conversation resumed from the history: its id and its stored messages. */
   initialConversationId?: string | null;
   initialMessages?: DaptiChatMessage[];
+  /**
+   * A turn the page lost on a reload: the last of `initialMessages` is its
+   * `still_working` answer, and the chat looks for the stored reply.
+   */
+  initialRecovery?: DaptiRecoveryTarget | null;
   /** Each message the person sends, before it goes out. */
   onQuestion?: (question: string) => void;
   /** Each event of Dapti's stream, as it arrives (the live preview reads the tool results). */
   onStreamEvent?: (event: DaptiStreamEvent) => void;
+  /** Each turn the person sent, once its stream is over (`DaptiTurnOutcome`). */
+  onTurnEnd?: (outcome: DaptiTurnOutcome) => void;
+  /** A lost turn was found again (its stored reply), or not in time (null). */
+  onRecovery?: (found: DaptiRecovered | null) => void;
   /** Fill the parent's height, the composer pinned to the bottom (the home's chat beside its preview). */
   fill?: boolean;
   /**
@@ -154,6 +184,12 @@ export function DaptiChat({
   const conversationId = useRef<string | null>(initialConversationId);
   const liteAck = useRef(false);
   const abort = useRef<AbortController | null>(null);
+  /** The person pressed Stop: an abort is theirs, not the chat going away. */
+  const stopped = useRef(false);
+  /** The lost turns, by the id of their answer, to look for them again ("Check again"). */
+  const recoveries = useRef(new Map<string, Recovery>());
+  const recoveryAbort = useRef<AbortController | null>(null);
+  const [recovering, setRecovering] = useState(false);
   const scroller = useRef<HTMLDivElement | null>(null);
   const input = useRef<HTMLTextAreaElement | null>(null);
 
@@ -180,7 +216,13 @@ export function DaptiChat({
       live = false;
     };
   }, [allowance]);
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abort.current?.abort();
+      recoveryAbort.current?.abort();
+    },
+    [],
+  );
   useEffect(() => {
     if (carry && usage) carry.usage = usage;
   }, [carry, usage]);
@@ -195,10 +237,67 @@ export function DaptiChat({
     setMessages((list) => list.map((msg) => (msg.id === id ? change(msg) : msg)));
   }, []);
 
+  /**
+   * Look for the stored reply of a lost turn, for `windowMs` (0: once). Found,
+   * it takes the place of the turn's answer, steps and files included; not
+   * found, the turn says the request may still have run. Never sends the
+   * question again.
+   */
+  const recover = useCallback(
+    async (target: Recovery, windowMs: number) => {
+      recoveries.current.set(target.assistantId, target);
+      recoveryAbort.current?.abort();
+      const controller = new AbortController();
+      recoveryAbort.current = controller;
+      setRecovering(true);
+      const found = await pollStoredReply(target, { windowMs, pollMs: DAPTI_RECOVERY_TIMING.pollMs, signal: controller.signal });
+      if (recoveryAbort.current !== controller) return;
+      recoveryAbort.current = null;
+      setRecovering(false);
+      if (found) {
+        conversationId.current = found.conversationId;
+        recoveries.current.set(target.assistantId, { ...target, conversationId: found.conversationId });
+        const [stored] = resumedChatMessages([found.reply]);
+        patch(target.assistantId, (msg) => ({ ...stored!, id: msg.id, status: 'done' }));
+      } else {
+        patch(target.assistantId, (msg) => ({ ...msg, status: 'lost' }));
+      }
+      onRecovery?.(found);
+    },
+    [patch, onRecovery],
+  );
+
+  // A reload found a turn still running: look for its reply as soon as the
+  // chat is on screen, once. Taken down before it ended (a remount), it starts
+  // again with the next mount.
+  const startedRecovery = useRef(false);
+  useEffect(() => {
+    if (startedRecovery.current || !initialRecovery) return;
+    const last = initialMessages?.[initialMessages.length - 1];
+    if (last?.role !== 'assistant' || last.status !== 'still_working') return;
+    startedRecovery.current = true;
+    void recover({ ...initialRecovery, assistantId: last.id }, DAPTI_RECOVERY_TIMING.reloadWindowMs);
+    return () => {
+      const running = recoveryAbort.current;
+      if (!running) return;
+      recoveryAbort.current = null;
+      running.abort();
+      startedRecovery.current = false;
+    };
+  }, [initialRecovery, initialMessages, recover]);
+
+  /** "Check again" on a lost turn: one more look, never a resend. */
+  const checkAgain = (assistantId: string) => {
+    const target = recoveries.current.get(assistantId);
+    if (!target || recovering) return;
+    patch(assistantId, (msg) => ({ ...msg, status: msg.lostBy === 'reload' ? 'still_working' : 'recovering' }));
+    void recover(target, 0);
+  };
+
   const send = useCallback(
     async (text: string, opts: SendOptions = {}) => {
       const question = text.trim();
-      if (!question || abort.current) return;
+      if (!question || abort.current || recoveryAbort.current) return;
       if (opts.liteUpgradeAck) liteAck.current = true;
       onQuestion?.(question);
       setGate(null);
@@ -215,8 +314,12 @@ export function DaptiChat({
       setDraft('');
       const controller = new AbortController();
       abort.current = controller;
+      stopped.current = false;
       setStreaming(true);
+      const sentAt = Date.now();
       let finished = false;
+      let outcome: DaptiTurnOutcome = 'cut';
+      let lost: Recovery | null = null;
       try {
         const res = await fetch(DAPTI_STREAM_PATH, {
           method: 'POST',
@@ -234,10 +337,12 @@ export function DaptiChat({
         // The session ran out and could not be refreshed: the server sent the
         // browser to sign in again, as every other page does.
         if (res.redirected) {
+          outcome = 'refused';
           window.location.assign(res.url);
           return;
         }
         if (!res.ok || !res.body || !(res.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
+          outcome = 'refused';
           patch(assistantId, (msg) => ({ ...msg, status: 'unavailable' }));
           return;
         }
@@ -252,17 +357,35 @@ export function DaptiChat({
           finished = finished || meta.finished;
         }
         patch(assistantId, (msg) => settleMessage(msg, finished));
+        outcome = finished ? 'finished' : 'cut';
       } catch {
         if (controller.signal.aborted) {
+          outcome = stopped.current ? 'stopped' : 'detached';
           patch(assistantId, (msg) => settleMessage(msg, true));
+        } else if (finished) {
+          // Dapti already closed the turn: only the tail of the stream was lost.
+          outcome = 'finished';
+          patch(assistantId, (msg) => settleMessage(msg, true));
+        } else if (conversationId.current) {
+          // The connection dropped, not Dapti: it keeps running the turn and
+          // stores it. Look for the stored reply instead of offering to send
+          // the question again; a step still open may have run upstream.
+          outcome = 'dropped';
+          lost = { assistantId, conversationId: conversationId.current, question, sentAt };
+          patch(assistantId, (msg) =>
+            msg.status === 'streaming'
+              ? { ...msg, status: 'recovering', lostBy: 'drop', tools: closeOpenTools(msg.tools, 'unknown') }
+              : msg,
+          );
         } else {
-          // The connection dropped: a step still open may have run upstream,
-          // so its chip says so instead of failed.
+          // Dropped before Dapti named the conversation: nothing to look in.
+          // The retry stays, saying the request may have run.
           patch(assistantId, (msg) =>
             msg.status === 'streaming'
               ? {
                   ...msg,
                   status: msg.text || msg.tools.length ? 'interrupted' : 'unavailable',
+                  lostBy: 'drop',
                   tools: closeOpenTools(msg.tools, 'unknown'),
                 }
               : msg,
@@ -271,12 +394,18 @@ export function DaptiChat({
       } finally {
         if (abort.current === controller) abort.current = null;
         setStreaming(false);
+        // The one place a turn ends: the home clears or keeps its marker here.
+        onTurnEnd?.(outcome);
       }
+      if (lost) void recover(lost, DAPTI_RECOVERY_TIMING.dropWindowMs);
     },
-    [formId, patch, onQuestion, onStreamEvent],
+    [formId, patch, onQuestion, onStreamEvent, onTurnEnd, recover],
   );
 
-  const stop = () => abort.current?.abort();
+  const stop = () => {
+    stopped.current = true;
+    abort.current?.abort();
+  };
 
   // The screen that offers credits names the balance; when Dapti could not
   // read it, the server reads it from Dapta billing. Same for the counter.
@@ -447,9 +576,11 @@ export function DaptiChat({
                 m={m}
                 answer={answerAfter(messages, i)}
                 confirmStates={confirmStates[i] ?? []}
-                busy={streaming}
+                busy={streaming || recovering}
                 onSend={(text, opts) => void send(text, opts)}
                 onRetry={() => retry(i)}
+                onCheckAgain={() => checkAgain(msg.id)}
+                checking={recovering}
                 builderHref={builderHref}
                 daptaUrl={daptaUrl}
                 daptaHandoff={daptaHandoff}
@@ -492,7 +623,7 @@ export function DaptiChat({
         ) : (
           <button
             type="submit"
-            disabled={!draft.trim() || capped}
+            disabled={!draft.trim() || capped || recovering}
             aria-label={m.send}
             title={m.send}
             data-testid="dapti-send"
@@ -535,6 +666,8 @@ function AssistantMessage({
   busy,
   onSend,
   onRetry,
+  onCheckAgain,
+  checking,
   builderHref,
   daptaUrl,
   daptaHandoff,
@@ -549,6 +682,10 @@ function AssistantMessage({
   busy: boolean;
   onSend: (text: string, opts?: SendOptions) => void;
   onRetry: () => void;
+  /** "Check again" on a lost turn: looks for the stored reply, never resends. */
+  onCheckAgain: () => void;
+  /** The chat is looking for a lost turn right now. */
+  checking: boolean;
   builderHref: string;
   daptaUrl: string | null;
   daptaHandoff: boolean;
@@ -635,7 +772,7 @@ function AssistantMessage({
       <DaptiAttachments documents={message.documents} artifacts={message.artifacts} m={m} />
       {message.status === 'unavailable' ? (
         <div className="rounded-2xl border border-border bg-background p-4 text-sm text-foreground" data-testid="dapti-unavailable" role="alert">
-          <p>{m.unavailable}</p>
+          <p>{message.lostBy === 'drop' ? m.recovery.droppedMayHaveRun : m.unavailable}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link
               href={builderHref}
@@ -658,11 +795,44 @@ function AssistantMessage({
       {message.status === 'error' || message.status === 'interrupted' ? (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="alert" data-testid="dapti-error">
           <i aria-hidden className="pi pi-exclamation-circle" style={{ fontSize: 12 }} />
-          {message.status === 'error' ? m.error : m.interrupted}
+          {message.status === 'error' ? m.error : message.lostBy === 'drop' ? m.recovery.droppedMayHaveRun : m.interrupted}
           <button type="button" onClick={onRetry} disabled={busy} className="font-semibold text-foreground underline underline-offset-2 disabled:opacity-60">
             {m.retry}
           </button>
         </p>
+      ) : null}
+      {message.status === 'recovering' || message.status === 'still_working' ? (
+        <p
+          className="flex items-center gap-2 text-sm text-muted-foreground"
+          role="status"
+          data-testid={message.status === 'recovering' ? 'dapti-recovering' : 'dapti-still-working'}
+        >
+          <i aria-hidden className="pi pi-spinner pi-spin" style={{ fontSize: 12 }} />
+          {message.status === 'recovering' ? m.recovery.checking : m.recovery.stillWorking}
+        </p>
+      ) : null}
+      {message.status === 'lost' ? (
+        <div className="rounded-2xl border border-border bg-background p-4 text-sm text-foreground" data-testid="dapti-lost" role="alert">
+          <p>{message.lostBy === 'reload' ? m.recovery.lostReload : m.recovery.lostDrop}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onCheckAgain}
+              disabled={busy || checking}
+              data-testid="dapti-check-again"
+              className="inline-flex h-9 items-center rounded-full border border-border px-4 text-sm font-semibold hover:bg-accent disabled:opacity-60"
+            >
+              {m.recovery.checkAgain}
+            </button>
+            <Link
+              href={builderHref}
+              className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
+            >
+              {m.builderLink}
+              <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
+            </Link>
+          </div>
+        </div>
       ) : null}
       {message.status === 'limit' && limitScreen ? limitScreen : null}
       {message.status === 'limit' && !limitScreen ? (
