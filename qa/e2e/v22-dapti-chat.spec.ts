@@ -140,3 +140,56 @@ test('with Dapti down the chat sends the person to the builder', async ({ page }
   await expect(box).toContainText('Dapti is not available right now. Keep going in the builder.');
   await expect(box.getByRole('link', { name: 'Open the builder' })).toHaveAttribute('href', '/admin/forms');
 });
+
+/** The stand-in's modes for the cards drawn beside the text (files, reports, the Dapta handoff). */
+async function setCardMode(mode: 'csv' | 'artifact' | 'handoff') {
+  await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode }) });
+}
+
+test('a CSV comes as a file card whose Download saves the file, never as base64', async ({ page }) => {
+  await setCardMode('csv');
+  await openHome(page);
+  await page.getByTestId('dapti-input').fill('Export the responses as CSV');
+  await page.getByTestId('dapti-send').click();
+  const card = page.getByTestId('dapti-file');
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await expect(card).toContainText('leads-q1-responses.csv');
+  await expect(card).toContainText('CSV · 2 rows · 2 columns');
+  await expect(page.getByTestId('dapti-chat')).not.toContainText('bmFtZSxzY29yZQ');
+
+  // The button fits a 375 px phone: it is inside the card, at least 44 px tall.
+  const button = card.getByRole('button', { name: 'Download leads-q1-responses.csv' });
+  const [cardBox, buttonBox] = [await card.boundingBox(), await button.boundingBox()];
+  expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
+  expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 1);
+
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  expect(download.suggestedFilename()).toBe('leads-q1-responses.csv');
+  const chunks: Buffer[] = [];
+  for await (const chunk of (await download.createReadStream())!) chunks.push(chunk as Buffer);
+  expect(Buffer.concat(chunks).toString('utf8')).toBe('name,score\nA,10\nB,8\n');
+});
+
+test('a report saved in Dapta shows as a card that says it opens there', async ({ page }) => {
+  await setCardMode('artifact');
+  await openHome(page);
+  await page.getByTestId('dapti-input').fill('Summarize the responses');
+  await page.getByTestId('dapti-send').click();
+  const card = page.getByTestId('dapti-artifact');
+  await expect(card).toHaveCount(1, { timeout: 15_000 });
+  await expect(card).toContainText('Summary of Leads Q1');
+  await expect(card).toContainText('This report opens in Dapta.');
+});
+
+test('a dcb-dapta-handoff block shows as a card, never as raw text', async ({ page }) => {
+  await setCardMode('handoff');
+  await openHome(page);
+  await page.getByTestId('dapti-input').fill('I want a voice agent that calls my leads');
+  await page.getByTestId('dapti-send').click();
+  const card = page.locator('[data-dcb-type="dcb-dapta-handoff"]');
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await expect(card).toContainText('Llamar a quienes respondan Leads Q1');
+  await expect(page.getByTestId('dapti-raw-block')).toHaveCount(0);
+  // This boot names no Dapta app (no NEXT_PUBLIC_PLATFORM_URL): no button to a dead end.
+  await expect(card.getByRole('button')).toHaveCount(0);
+});
