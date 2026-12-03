@@ -5,10 +5,12 @@ import { daptiChatConfig, type DaptiChatConfig } from './config';
 import { daptiAccessToken } from './usage-server';
 
 /**
- * What the allowance routes under `/api/dapti/*` share: the JSON-only rule for
- * a write (a cross-site form post cannot send that type without a preflight
+ * What the chat's routes under `/api/dapti/*` share: the JSON-only rule for a
+ * write (a cross-site form post cannot send that type without a preflight
  * these routes never answer), and who and where the caller is, decided on the
- * server exactly as the stream route does.
+ * server exactly as the stream route does. One resolver for the allowance
+ * routes and the history ones, so they all answer the same when there is no
+ * caller.
  */
 
 export function daptiFail(status: number, error: string): Response {
@@ -26,21 +28,29 @@ export function requireJsonBody(req: Request): Response | null {
     : daptiFail(415, 'UNSUPPORTED_MEDIA_TYPE');
 }
 
+/** Who is asking and where, as Dapti needs it. */
 export interface DaptiCaller {
   config: DaptiChatConfig;
+  /** The person's IAM token; null for the local dev provider, which has none. */
   accessToken: string | null;
+  /** The identity service's workspace id (`/v1/me` `daptaWorkspaceId`), never the local account id. */
   workspaceId: string;
 }
 
-/** The caller, or the response to give when there is none (chat off, no Dapta workspace). */
+/**
+ * The caller, or the response to give when there is none: 404 with the chat
+ * off, 502 when the dForms API cannot be reached or fails, 503 for a
+ * workspace with no Dapta workspace.
+ */
 export async function resolveDaptiCaller(): Promise<DaptiCaller | Response> {
   const config = daptiChatConfig();
   if (!config) return daptiFail(404, 'NOT_FOUND');
-  const meRes = await hostFetch('/v1/me');
-  if (!meRes.ok) return daptiFail(502, 'DAPTI_UNAVAILABLE');
+  // `/v1/me` first: an expired session is refreshed here, so the token read
+  // after it is the fresh one.
+  const meRes = await hostFetch('/v1/me').catch(() => null);
+  if (!meRes?.ok) return daptiFail(502, 'DAPTI_UNAVAILABLE');
   const me = (await meRes.json().catch(() => null)) as Me | null;
   const workspaceId = me?.daptaWorkspaceId;
   if (!workspaceId) return daptiFail(503, 'DAPTI_UNAVAILABLE');
-  // Read after `/v1/me`: a session refreshed by that call carries the new token.
   return { config, accessToken: await daptiAccessToken(), workspaceId };
 }

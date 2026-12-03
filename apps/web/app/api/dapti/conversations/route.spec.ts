@@ -158,8 +158,16 @@ describe('GET /api/dapti/conversations/:id', () => {
     const body = await res.json();
     expect(body.conversationId).toBe('c-1');
     expect(body.messages).toEqual([
-      { role: 'user', text: 'Crea un form de leads' },
-      { role: 'assistant', text: 'Listo.\n\n```dcb-card\ntitle: Leads\nlink: /admin/forms/frm_1/edit\n```' },
+      { role: 'user', text: 'Crea un form de leads', createdAt: null },
+      {
+        role: 'assistant',
+        text: 'Listo.\n\n```dcb-card\ntitle: Leads\nlink: /admin/forms/frm_1/edit\n```',
+        createdAt: null,
+        tools: [],
+        formIds: ['frm_1'],
+        documents: [],
+        artifacts: [],
+      },
     ]);
     expect(upstream.mock.calls[1]![0]).toBe('https://dapti.example.com/dapti/workspaces/ws-iam-1/conversations/c-1');
   });
@@ -205,5 +213,170 @@ describe('GET /api/dapti/forms/:id', () => {
   it('refuses an id that is not one', async () => {
     expect((await form(new Request('https://forms.example.com/x'), params('a/b'))).status).toBe(400);
     expect(hostFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/dapti/conversations/:id, the resume payload', () => {
+  /** A conversation of three turns as Dapti stores it, with traces, a file and a report. */
+  const STORED = {
+    id: 'c-3',
+    messages: [
+      { id: 'u1', role: 'user', content: 'Crea un form de leads', created_at: '2026-12-02T15:00:00Z' },
+      {
+        id: 'a1',
+        role: 'assistant',
+        content: 'Listo, aquí está: [Abre el formulario público](https://forms.example.com/acme/f/leads)',
+        created_at: '2026-12-02T15:00:20Z',
+        metadata: null,
+        trace: {
+          total_cost: 0.0123,
+          reasoning_text: 'secret reasoning',
+          tool_calls: [
+            { tool: 'skill', status: 'completed', input: { name: 'dforms-support' } },
+            { tool: 'list_forms', mcp_server: 'dforms', status: 'completed', input: { workspace_id: 'ws' }, output: 'Leads Q1 (frm_1) respondent ana@example.com' },
+            {
+              tool: 'create_form',
+              mcp_server: 'dforms',
+              status: 'completed',
+              input: { name: 'Leads', steps: [{ question: 'private input' }] },
+              output: 'Created "Leads" (frm_new). Draft saved.',
+            },
+            { tool: 'update_form', mcp_server: 'dforms', status: 'completed', input: { form_id: 'frm_1' } },
+            { tool: 'update_form', mcp_server: 'dforms', status: 'error', input: { form_id: 'frm_failed' } },
+            { tool: 'search_voice_agent', mcp_server: 'voice-agents', status: 'completed', input: { q: 'x' } },
+          ],
+        },
+      },
+      { id: 'u2', role: 'user', content: 'Exporta las respuestas', created_at: '2026-12-02T15:01:00Z' },
+      {
+        id: 'a2',
+        role: 'assistant',
+        content: 'Tu CSV está listo.',
+        created_at: '2026-12-02T15:01:30Z',
+        metadata: { artifact_data: [{ artifact_ref: 'r', artifact_id: 'art-1', status: 'created', title: 'Resumen de leads' }] },
+        trace: {
+          tool_calls: [
+            { tool: 'export_responses_csv', mcp_server: 'dforms', status: 'completed', input: { form_id: 'frm_1' }, output: 'email,ana@example.com' },
+            { tool: 'generate_csv', mcp_server: 'pdf-generation', status: 'completed', input: { rows: [['ana@example.com']] } },
+          ],
+        },
+      },
+      {
+        id: 'd1',
+        role: 'assistant',
+        content: 'Aquí está tu archivo.',
+        content_type: 'document',
+        created_at: '2026-12-02T15:01:31Z',
+        attachments: { file_base64: 'ZW1haWwK', file_name: 'leads.csv', title: 'Leads', row_count: 3, column_count: 2, query: 'q' },
+      },
+      { id: 'u3', role: 'user', content: 'Borra el form de leads', created_at: '2026-12-02T15:02:00Z' },
+      {
+        id: 'a3',
+        role: 'assistant',
+        content: 'Borrado.',
+        created_at: 'not a date',
+        trace: { tool_calls: [{ tool: 'delete_form', mcp_server: 'dforms', status: 'completed', input: { form_id: 'frm_new' } }] },
+      },
+      { id: 'u4', role: 'user', content: 'Y el de encuestas', created_at: '2026-12-02T15:03:00Z' },
+      { id: 'a4', role: 'assistant', content: 'Míralo en el builder: /admin/forms/frm_2/edit', created_at: '2026-12-02T15:03:10Z', trace: null },
+    ],
+  };
+
+  beforeEach(() => {
+    upstream.mockImplementation(async (url: string) => {
+      if (url.endsWith('/conversations?surface=dforms'))
+        return json({ conversations: [{ ...CONVERSATIONS.conversations[0], conversation_id: 'c-3' }] });
+      if (url.endsWith('/conversations/c-3')) return json(STORED);
+      return json({ detail: 'Conversation not found' }, 404);
+    });
+  });
+
+  async function resume() {
+    const res = await one(new Request('https://forms.example.com/api/dapti/conversations/c-3'), params('c-3'));
+    expect(res.status).toBe(200);
+    return (await res.json()) as { conversationId: string; messages: Record<string, unknown>[] };
+  }
+
+  it('gives each answer its dForms tool steps by name and status, and the CSV step', async () => {
+    const { messages } = await resume();
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant']);
+    expect(messages[1]!.tools).toEqual([
+      { name: 'dforms_list_forms', status: 'done' },
+      { name: 'dforms_create_form', status: 'done' },
+      { name: 'dforms_update_form', status: 'done' },
+      { name: 'dforms_update_form', status: 'failed' },
+    ]);
+    expect(messages[3]!.tools).toEqual([
+      { name: 'dforms_export_responses_csv', status: 'done' },
+      { name: 'generate_csv', status: 'done' },
+    ]);
+    expect(messages[7]!.tools).toEqual([]);
+    // The person's own messages carry no steps.
+    expect(messages[0]).not.toHaveProperty('tools');
+  });
+
+  it('never forwards tool inputs, outputs, costs or reasoning to the browser', async () => {
+    const text = JSON.stringify(await resume());
+    for (const leak of ['private input', 'ana@example.com', 'secret reasoning', '0.0123', 'input', 'output', 'total_cost', 'trace', 'workspace_id']) {
+      expect(text).not.toContain(leak);
+    }
+  });
+
+  it('names the forms each answer touched as the live preview would, without the ones deleted later', async () => {
+    const { messages } = await resume();
+    // Created then deleted two turns later: gone. Updated: kept. A failed write shows nothing.
+    expect(messages[1]!.formIds).toEqual(['frm_1']);
+    expect(messages[3]!.formIds).toEqual([]);
+    expect(messages[5]!.formIds).toEqual([]);
+    // No trace stored: the builder links of the text still count, as before.
+    expect(messages[7]!.formIds).toEqual(['frm_2']);
+  });
+
+  it('puts a turn\'s files on its answer as file cards, never as a text bubble, and names its reports', async () => {
+    const { messages } = await resume();
+    expect(messages.some((m) => m.text === 'Aquí está tu archivo.')).toBe(false);
+    expect(messages[3]!.documents).toEqual([
+      { fileName: 'leads.csv', fileBase64: 'ZW1haWwK', kind: 'csv', title: 'Leads', rowCount: 3, columnCount: 2 },
+    ]);
+    expect(messages[3]!.artifacts).toEqual([{ id: 'art-1', title: 'Resumen de leads' }]);
+    expect(messages[1]!.documents).toEqual([]);
+    expect(messages[1]!.artifacts).toEqual([]);
+  });
+
+  it('dates every message for the recovery match, null when the date cannot be read', async () => {
+    const { messages } = await resume();
+    expect(messages[0]!.createdAt).toBe(Date.parse('2026-12-02T15:00:00Z'));
+    expect(messages[3]!.createdAt).toBe(Date.parse('2026-12-02T15:01:30Z'));
+    expect(messages[5]!.createdAt).toBeNull();
+  });
+
+  it('keeps a turn whose answer is only a file or a report, and drops a file with nothing to download', async () => {
+    upstream.mockImplementation(async (url: string) => {
+      if (url.endsWith('/conversations?surface=dforms'))
+        return json({ conversations: [{ ...CONVERSATIONS.conversations[0], conversation_id: 'c-3' }] });
+      return json({
+        id: 'c-3',
+        messages: [
+          { id: 'u1', role: 'user', content: 'Exporta', created_at: '2026-12-02T15:00:00Z' },
+          { id: 'd1', role: 'assistant', content: '', content_type: 'document', attachments: { file_base64: 'YQ==', file_name: 'a.csv' } },
+          { id: 'u2', role: 'user', content: 'Haz un informe' },
+          { id: 'a2', role: 'assistant', content: '', metadata: { artifact_data: [{ artifact_id: 'art-2', status: 'created', title: 'Informe' }] } },
+          { id: 'd2', role: 'assistant', content: 'nada', content_type: 'document', attachments: { file_name: 'empty.csv' } },
+        ],
+      });
+    });
+    const { messages } = await resume();
+    const empty = { createdAt: null, tools: [], formIds: [], documents: [], artifacts: [] };
+    expect(messages).toEqual([
+      { role: 'user', text: 'Exporta', createdAt: Date.parse('2026-12-02T15:00:00Z') },
+      {
+        role: 'assistant',
+        text: '',
+        ...empty,
+        documents: [{ fileName: 'a.csv', fileBase64: 'YQ==', kind: 'csv', title: '', rowCount: null, columnCount: null }],
+      },
+      { role: 'user', text: 'Haz un informe', createdAt: null },
+      { role: 'assistant', text: '', ...empty, artifacts: [{ id: 'art-2', title: 'Informe' }] },
+    ]);
   });
 });

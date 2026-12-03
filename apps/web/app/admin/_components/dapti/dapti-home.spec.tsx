@@ -283,3 +283,81 @@ describe('DaptiHome', () => {
     expect(capture.mock.calls.filter(([name]) => name === 'forms_chat_started')).toHaveLength(1);
   });
 });
+
+describe('DaptiHome, a resumed conversation', () => {
+  /** What the resume route answers for a conversation whose last answer only linked the public form. */
+  const RESUMED = {
+    conversationId: 'c-trace',
+    messages: [
+      { role: 'user', text: 'Crea un form de leads', createdAt: 1 },
+      {
+        role: 'assistant',
+        text: 'Listo.',
+        createdAt: 2,
+        tools: [
+          { name: 'dforms_list_forms', status: 'done' },
+          { name: 'dforms_update_form', status: 'done' },
+        ],
+        formIds: ['frm_1'],
+        documents: [],
+        artifacts: [],
+      },
+      { role: 'user', text: 'Ahora una encuesta y exporta las respuestas', createdAt: 3 },
+      {
+        role: 'assistant',
+        text: 'Lista: [Abre el formulario público](https://forms.example.com/acme/f/encuesta)',
+        createdAt: 4,
+        tools: [
+          { name: 'dforms_create_form', status: 'done' },
+          { name: 'generate_csv', status: 'failed' },
+        ],
+        formIds: ['frm_2'],
+        documents: [{ fileName: 'leads.csv', fileBase64: 'ZW1haWwK', kind: 'csv', title: 'Leads', rowCount: 3, columnCount: 2 }],
+        artifacts: [{ id: 'art-1', title: 'Resumen de leads' }],
+      },
+    ],
+  };
+
+  async function openResumed() {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: unknown) => {
+      if (url === '/api/dapti/conversations')
+        return json({ conversations: [{ conversationId: 'c-trace', title: 'Form de leads', updatedAt: Date.parse('2026-12-01T15:00:00Z') }] });
+      if (url === '/api/dapti/conversations/c-trace') return json(RESUMED);
+      return base(url, init);
+    });
+    await mount();
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    await act(async () => (qa('[data-testid="dapti-history-row"]')[0] as HTMLButtonElement).click());
+    await settle();
+  }
+
+  it('draws the tool steps of each answer, as they ended', async () => {
+    await openResumed();
+    const answers = qa('[data-testid="dapti-assistant-message"]');
+    expect(answers).toHaveLength(2);
+    const steps = (el: Element) => [...el.querySelectorAll('[data-testid="dapti-tool"]')].map((c) => c.getAttribute('data-tool-status'));
+    expect(steps(answers[0]!)).toEqual(['done', 'done']);
+    expect(steps(answers[1]!)).toEqual(['done', 'failed']);
+    expect(answers[0]!.querySelector('[data-testid="dapti-tool"]')!.textContent).toContain('list forms');
+  });
+
+  it('shows the last form the conversation touched, even when the answer only linked the public form', async () => {
+    await openResumed();
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+    // Both forms are in the switcher; a form not opened yet shows its id until it loads.
+    expect(qa('[data-testid="dapti-preview-forms"] button').map((b) => b.textContent)).toEqual(['frm_1', 'Encuesta']);
+  });
+
+  it('brings back the files and reports of the conversation as cards', async () => {
+    await openResumed();
+    const answers = qa('[data-testid="dapti-assistant-message"]');
+    expect(answers[0]!.querySelector('[data-testid="dapti-file"]')).toBeNull();
+    expect(answers[1]!.querySelectorAll('[data-testid="dapti-file"]')).toHaveLength(1);
+    expect(answers[1]!.querySelector('[data-testid="dapti-file"]')!.textContent).toContain('leads.csv');
+    expect(answers[1]!.querySelectorAll('[data-testid="dapti-artifact"]')).toHaveLength(1);
+    // The file is never drawn as text.
+    expect(host!.textContent).not.toContain('ZW1haWwK');
+  });
+});

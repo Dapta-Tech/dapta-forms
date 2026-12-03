@@ -2,8 +2,8 @@ import {
   conversationsUrl,
   daptiHeaders,
   readConversationList,
-  resolveDaptiCaller,
 } from '@/lib/dapti/history';
+import { resolveDaptiCaller } from '@/lib/dapti/usage-route';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +21,7 @@ function fail(status: number, error: string): Response {
  */
 export async function GET(): Promise<Response> {
   const caller = await resolveDaptiCaller();
-  if ('status' in caller) return fail(caller.status, caller.status === 404 ? 'NOT_FOUND' : 'DAPTI_UNAVAILABLE');
+  if (caller instanceof Response) return caller;
   let res: Response;
   try {
     res = await fetch(conversationsUrl(caller), {
