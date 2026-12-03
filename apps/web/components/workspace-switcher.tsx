@@ -21,6 +21,7 @@ import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { SearchClearButton } from '@/components/ui/search-clear-button';
 import { CreateWorkspaceDialog } from '@/components/create-workspace-dialog';
 import { callAction, isTransportError } from '@/lib/call-action';
+import { disambiguate, type WorkspaceNameDetail } from '@/lib/workspace-names';
 
 type Messages = FormsMessages['admin']['chrome']['workspaces'];
 
@@ -46,6 +47,9 @@ interface Row {
   estate: boolean;
   /** Why an estate row matched when its name did not (staff search). */
   hint?: { kind: 'email' | 'form'; value: string } | null;
+  /** The public link code; null for search rows, which do not carry one. */
+  code: string | null;
+  memberCount: number;
 }
 
 /**
@@ -194,6 +198,8 @@ export function WorkspaceSwitcher({
         status: w.status,
         staff: w.accessGrant === 'staff',
         estate: false,
+        code: w.accountCode,
+        memberCount: w.memberCount,
       });
     }
     const estateRows: Row[] = [];
@@ -211,6 +217,8 @@ export function WorkspaceSwitcher({
           status: r.status,
           staff: r.accessGrant === 'staff',
           estate: false,
+          code: null,
+          memberCount: r.memberCount,
         });
         continue;
       }
@@ -225,24 +233,33 @@ export function WorkspaceSwitcher({
         staff: true,
         estate: true,
         hint: r.hint ?? null,
+        code: null,
+        memberCount: r.memberCount,
       });
     }
     return { own: ownRows, estate: estateRows };
   }, [workspaces, needle, results]);
 
-  function choose(accountId: string) {
-    if (accountId === currentAccountId) {
-      setOpen(false);
-      return;
-    }
-    start(async () => {
-      await callAction(() => switchWorkspaceAction(accountId));
-    });
+  // Rows on screen that share a name (case and accents ignored) each get a
+  // second line that tells them apart; unique names get none.
+  const details = useMemo(() => disambiguate([...own, ...estate]), [own, estate]);
+
+  function detailText(d: WorkspaceNameDetail): string {
+    if (d.kind === 'code') return t(m.linkCode, { code: d.code });
+    return d.count === 1 ? m.membersOne : t(m.membersOther, { count: d.count });
   }
 
+  // Picking any row closes the menu first, so it never sits over the page
+  // while the switch runs; the trigger carries the busy state (spinner,
+  // disabled) until the server action redirects.
   function pick(row: Row) {
+    setOpen(false);
     if (row.accountId) {
-      choose(row.accountId);
+      const accountId = row.accountId;
+      if (accountId === currentAccountId) return;
+      start(async () => {
+        await callAction(() => switchWorkspaceAction(accountId));
+      });
       return;
     }
     const workspaceId = row.workspaceId;
@@ -294,6 +311,7 @@ export function WorkspaceSwitcher({
 
   function renderRow(row: Row) {
     const active = row.accountId !== null && row.accountId === currentAccountId;
+    const detail = details.get(row.key);
     return (
       <button
         key={row.key}
@@ -312,6 +330,12 @@ export function WorkspaceSwitcher({
         />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate">{row.name}</span>
+          {/* Another visible row has the same name: say which one this is. */}
+          {detail ? (
+            <span className="truncate text-2xs text-faint" data-testid="workspace-option-detail">
+              {detailText(detail)}
+            </span>
+          ) : null}
           {/* Matched by a member's email or a form's name, not by the workspace
               name: say so, or the row reads as a wrong answer. */}
           {row.hint ? (

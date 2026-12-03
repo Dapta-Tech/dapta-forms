@@ -181,6 +181,8 @@ export interface FormsMessages {
       choose: string;
       /** Sub-line under it: what is accepted and how big. `{types}` and `{max}`. */
       accepts: string;
+      /** The same sub-line when the step accepts any type: only `{max}`. */
+      acceptsAny: string;
       /** Progress label while the bytes are moving. `{percent}`. */
       uploading: string;
       /** Removes the uploaded file and returns the control to idle. */
@@ -607,6 +609,12 @@ export interface FormsMessages {
         estate: string;
         /** Staff search: why a row matched when its name did not. `{name}` is the form. */
         hintForm: string;
+        /** Second line of a row whose name another visible row shares. `{code}` is its public link code. */
+        linkCode: string;
+        /** The same, for a row with no link code: its member count. */
+        membersOne: string;
+        /** {count} */
+        membersOther: string;
       };
     };
     /** The dashboard home (/admin) — greeting, public link, stats, quick actions. */
@@ -3656,6 +3664,7 @@ export const en: FormsMessages = {
     upload: {
       choose: 'Choose a file',
       accepts: '{types}, up to {max} MB',
+      acceptsAny: 'Up to {max} MB',
       uploading: 'Uploading {percent}%',
       remove: 'Remove',
       failed: 'That upload did not finish.',
@@ -3956,6 +3965,9 @@ export const en: FormsMessages = {
         staff: 'Staff',
         estate: 'All workspaces',
         hintForm: 'Form: {name}',
+        linkCode: 'Link code: {code}',
+        membersOne: '1 member',
+        membersOther: '{count} members',
       },
     },
     home: {
@@ -6568,7 +6580,7 @@ export const en: FormsMessages = {
         linkPageSlug: 'The address after `/p/`: 3 to 30 lowercase letters, numbers or hyphens. Unique in the workspace.',
         linkPageIsDefault: '`true` makes this the page at `/{accountCode}`; the previous default keeps its `/p/` address. Only a published page can be the default (409 `PAGE_NOT_PUBLISHED`).',
         linkPageContent: 'The whole page content, the same shape `PUT /v1/link-page` takes.',
-        linkPageCopyName: 'The copy’s internal name. Absent keeps the original’s.',
+        linkPageCopyName: 'The copy’s internal name. Absent, the original’s followed by “ (copy)”, cut to 80 characters; a blank name stays blank.',
         linkPageCopySlug: 'The copy’s slug. Absent takes the original’s with `-2`, `-3` and so on.',
         notificationEnabled: 'Whether the email is sent.',
         notificationSubject: 'The subject, with `{{token}}` markers such as `{{formName}}`. `null` puts the default back.',
@@ -6924,6 +6936,7 @@ export const es: FormsMessages = {
     upload: {
       choose: 'Elige un archivo',
       accepts: '{types}, hasta {max} MB',
+      acceptsAny: 'Hasta {max} MB',
       uploading: 'Subiendo {percent}%',
       remove: 'Quitar',
       failed: 'La subida no terminó.',
@@ -7224,6 +7237,9 @@ export const es: FormsMessages = {
         staff: 'Staff',
         estate: 'Todos los workspaces',
         hintForm: 'Formulario: {name}',
+        linkCode: 'Código del link: {code}',
+        membersOne: '1 miembro',
+        membersOther: '{count} miembros',
       },
     },
     home: {
@@ -9848,7 +9864,7 @@ export const es: FormsMessages = {
         linkPageSlug: 'La dirección después de `/p/`: de 3 a 30 letras minúsculas, números o guiones. Única en el workspace.',
         linkPageIsDefault: '`true` la vuelve la página de `/{accountCode}`; la principal anterior conserva su dirección con `/p/`. Solo una página publicada puede ser la principal (409 `PAGE_NOT_PUBLISHED`).',
         linkPageContent: 'Todo el contenido de la página, con la misma forma que recibe `PUT /v1/link-page`.',
-        linkPageCopyName: 'El nombre interno de la copia. Si falta, conserva el del original.',
+        linkPageCopyName: 'El nombre interno de la copia. Si falta, es el del original seguido de “ (copy)”, cortado a 80 caracteres; uno en blanco sigue en blanco.',
         linkPageCopySlug: 'El slug de la copia. Si falta, se usa el del original con `-2`, `-3` y así sucesivamente.',
         notificationEnabled: 'Si el correo se manda.',
         notificationSubject: 'El asunto, con marcadores `{{token}}` como `{{formName}}`. `null` vuelve al texto por defecto.',

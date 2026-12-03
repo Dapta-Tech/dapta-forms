@@ -93,3 +93,27 @@ describe('file step', () => {
     expect(render({ locale: 'es' })).toContain('Elige un archivo');
   });
 });
+
+describe('file step help line', () => {
+  const accepts = (html: string) => /<span class="pf-upload-accepts">([^<]*)<\/span>/.exec(html)?.[1];
+  const anyType: FormStep = { ...step, allowedTypes: [] };
+
+  it('lists the types and the limit when the step limits types', () => {
+    expect(accepts(render())).toBe('PDF, DOCX, up to 10 MB');
+    expect(accepts(render({ locale: 'es' }))).toBe('PDF, DOCX, hasta 10 MB');
+  });
+
+  it('shows only the limit, with no leading comma, when any type is accepted', () => {
+    expect(accepts(render({}, anyType))).toBe('Up to 10 MB');
+    expect(accepts(render({ locale: 'es' }, anyType))).toBe('Hasta 10 MB');
+  });
+
+  it('treats a step with no allowedTypes at all like any type', () => {
+    const { allowedTypes: _omit, ...noTypes } = step;
+    expect(accepts(render({ locale: 'es' }, noTypes as FormStep))).toBe('Hasta 10 MB');
+  });
+
+  it('still caps the limit when any type is accepted', () => {
+    expect(accepts(render({}, { ...anyType, maxSizeMb: 2 }))).toBe('Up to 2 MB');
+  });
+});

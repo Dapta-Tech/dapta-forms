@@ -954,6 +954,43 @@ export async function listLiveStepCounts(db: Db, accountId: string): Promise<Map
   return new Map(rows.map((r) => [String(r.id), Number(r.steps) || 0]));
 }
 
+/** The member who created a form, as `listFormCreators` reads it. */
+export interface FormCreatorRow {
+  memberId: string;
+  name: string | null;
+  email: string | null;
+  /** True when the member row is a staff access grant (`access_grant = 'staff'`). */
+  staff: boolean;
+}
+
+/**
+ * Who created each form of the account, by form id: `form.created_by` joined
+ * to the member row it names IN THE SAME ACCOUNT, whatever that member's
+ * status. A form is missing from the map when dForms does not know its
+ * creator: no `created_by` (older than the column), or no such member in
+ * this account (the row is gone, or the form was moved from another
+ * account). Authorship only, never used to authorize anything.
+ */
+export async function listFormCreators(db: Db, accountId: string): Promise<Map<string, FormCreatorRow>> {
+  const rows = await db.all<Record<string, unknown>>(
+    sql`SELECT f.id AS form_id, m.id AS member_id, m.display_name, m.email, m.access_grant
+        FROM form f
+        JOIN member m ON m.id = f.created_by AND m.account_id = f.account_id
+        WHERE f.account_id = ${accountId}`,
+  );
+  return new Map(
+    rows.map((r) => [
+      String(r.form_id),
+      {
+        memberId: String(r.member_id),
+        name: r.display_name == null ? null : String(r.display_name),
+        email: r.email == null ? null : String(r.email),
+        staff: r.access_grant === 'staff',
+      },
+    ]),
+  );
+}
+
 /**
  * A duplicated config with each HubSpot destination's OWNED mirror state
  * stripped. `formGuid` points at the mirror form in the portal that produces

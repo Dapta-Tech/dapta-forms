@@ -4,6 +4,7 @@ import {
   findApiKeyPrincipal,
   getFormById,
   grantStaffAccess,
+  listFormCreators,
   listLiveStepCounts,
   membershipsBySubject,
   searchProjectedAccounts,
@@ -336,7 +337,7 @@ interface Person {
 function memberCaller(
   person: Person,
   label: string,
-  m: { accountId: string; accountName: string; memberId: string; role: string },
+  m: { accountId: string; accountName: string; memberId: string; role: string; workspaceAlias?: string },
   access: 'member' | 'staff' = 'member',
   channel?: 'dapti',
 ): McpCaller {
@@ -350,6 +351,7 @@ function memberCaller(
     label,
     personId: person.id,
     ...(access === 'staff' ? { access } : {}),
+    ...(m.workspaceAlias !== undefined ? { workspaceAlias: m.workspaceAlias } : {}),
     context: {
       req: inProcessRequest({ accountId: m.accountId, memberId: m.memberId, ...(channel ? { channel } : {}) }),
     } satisfies ApiCallerContext,
@@ -364,10 +366,16 @@ function memberCaller(
  * reach. Its calls are marked `channel: 'dapti'` (a form it creates records
  * `created_via = 'chat'`), and it takes the same write bucket as an MCP
  * connection of the same member.
+ *
+ * `m.workspaceAlias` is the identity service's id of the workspace, the one
+ * the caller verified and knows it by (`account.external_id`, read from this
+ * database, never from an argument): a `workspace_id` naming it reaches this
+ * member, and every result and workspace list shows it, so the assistant sees
+ * one workspace under one id.
  */
 export function internalRouteConnection(
   person: { id: string; email: string | null },
-  m: { accountId: string; accountName: string; memberId: string; role: string },
+  m: { accountId: string; accountName: string; memberId: string; role: string; workspaceAlias?: string },
 ): McpConnection {
   const label = `dapti:${person.id}`;
   return { personId: person.id, email: person.email, label, workspaces: [memberCaller(person, label, m, 'member', 'dapti')] };
@@ -409,10 +417,11 @@ export async function internalRouteStaffConnection(
   );
   if (held && held.access_grant === null) throw membershipNotActive();
   const label = `dapti:${person.id}`;
+  // Either id of the one pinned account, ignoring case: the tools lower-case
+  // every workspace_id they compare, and this can only ever match that account.
   const pinned = (id: string): boolean => {
-    const raw = id.trim();
-    const wanted = UUID_SHAPED.test(raw) ? raw.toLowerCase() : raw;
-    return wanted === account.id || wanted === account.workspaceId;
+    const wanted = id.trim().toLowerCase();
+    return wanted === account.id.toLowerCase() || wanted === account.workspaceId.toLowerCase();
   };
   const staff: McpStaffAccess = {
     // The only workspace these routes act in: listed when its name matches.
@@ -721,11 +730,12 @@ export class ApiFormsBackend implements CoreFormsBackend {
     return run(async () => {
       // In parallel: the counts are only used once the route has resolved the
       // caller (it throws otherwise), and they read the same workspace.
-      const [forms, live] = await Promise.all([
+      const [forms, live, creators] = await Promise.all([
         this.handlers().forms.listForms(reqOf(caller)),
         listLiveStepCounts(this.db, caller.accountId),
+        listFormCreators(this.db, caller.accountId),
       ]);
-      return forms.map((f) => ({ ...listItemOf(f), liveStepCount: live.get(f.id) ?? null }));
+      return forms.map((f) => ({ ...listItemOf(f), liveStepCount: live.get(f.id) ?? null, createdBy: creators.get(f.id) ?? null }));
     });
   }
 

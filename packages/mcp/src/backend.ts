@@ -54,6 +54,15 @@ export interface McpCaller {
    * as a member. Results and the audit line say so.
    */
   access?: 'member' | 'staff';
+  /**
+   * Another id the same workspace answers to, when the host's caller knows it
+   * by one (forms-api: the identity service's workspace id, set only on the
+   * in-app assistant's member connection). A `workspace_id` naming it reaches
+   * this caller, and the workspace lists are shown under it, so a caller that
+   * only knows that id sees one workspace under one id. Never taken from an
+   * argument. Absent: the workspace is known by `accountId` alone.
+   */
+  workspaceAlias?: string;
   /** Host-defined, opaque to this package: how the backend acts as this caller. */
   context: unknown;
 }
@@ -202,13 +211,30 @@ export interface FormListItem {
    * an empty form. Absent or null: unknown.
    */
   liveStepCount?: number | null;
+  /**
+   * Who created the form, when the host knows it: the member of this
+   * workspace that created it. Null when the host records authorship but not
+   * for this form (older than the record, or the member row is gone). Absent:
+   * the host does not record authorship.
+   */
+  createdBy?: FormCreator | null;
+}
+
+/** The member who created a form. */
+export interface FormCreator {
+  memberId: string;
+  name: string | null;
+  email: string | null;
+  /** True when the member is a staff access grant (staff of the deployment, not a member). */
+  staff: boolean;
 }
 
 /** One form in full. Secrets in the config (webhook signing secrets) arrive masked. */
 /**
  * An enabled destination that was saved but delivers nothing yet, as the REST
  * routes that store destinations report it (`warnings`): its provider is not
- * connected, or a spreadsheet entry has no sheet or no headed column.
+ * connected, a spreadsheet entry has no sheet or no headed column, or a
+ * HubSpot entry maps no answer to a contact property.
  */
 export interface DestinationWarning {
   code: 'INTEGRATION_NOT_CONNECTED' | 'DESTINATION_INCOMPLETE';

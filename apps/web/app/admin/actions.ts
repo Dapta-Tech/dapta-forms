@@ -208,6 +208,53 @@ export async function revertFormAction(id: string): Promise<RevertFormResult> {
 }
 
 /**
+ * The form as the editor page would open it right now, for an editor that
+ * puts the saved version on screen without reloading ("See saved version" on
+ * a save conflict). Same read as the page: `config` is the pending draft when
+ * there is one, else the live config; the option locks come from the LIVE
+ * config. `knownSlug` is the slug the editor's links point at: the account is
+ * read (for the public path) only when the slug moved.
+ *
+ * Answers `ok: false` on any failure, never an empty form: the caller keeps
+ * what is on screen rather than replacing it with nothing.
+ */
+export type FormVersionView = {
+  ok: true;
+  updatedAt: number;
+  saved: { name: string; config: unknown };
+  hasDraft: boolean;
+  previousPublishedAt: number | null;
+  locks: Record<string, string[]>;
+  /** Present only when the slug differs from `knownSlug`. */
+  publicPath?: string;
+};
+
+export async function loadFormVersionAction(
+  id: string,
+  knownSlug?: string,
+): Promise<FormVersionView | { ok: false }> {
+  try {
+    const form = await adminApi.getForm(id);
+    const view: FormVersionView = {
+      ok: true,
+      updatedAt: form.updatedAt,
+      saved: { name: form.name, config: form.draftConfig ?? form.config },
+      hasDraft: form.draftConfig != null,
+      previousPublishedAt: form.previousPublishedAt ?? null,
+      locks: lockedOptionValues(form.config),
+    };
+    if (knownSlug !== undefined && form.slug !== knownSlug) {
+      const me = await adminApi.me();
+      view.publicPath = publicFormPath(me.accountCode, form.slug);
+    }
+    return view;
+  } catch (e) {
+    unstable_rethrow(e);
+    return { ok: false };
+  }
+}
+
+/**
  * Rename the form's public URL.
  *
  * Its own action rather than a field on `saveFormAction`, mirroring the API

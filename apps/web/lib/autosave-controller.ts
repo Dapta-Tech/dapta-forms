@@ -82,6 +82,8 @@ export class AutosaveController<T> {
   private failureNotified = false;
   /** `flush()` callers waiting for the pending edits to settle. */
   private waiters: Array<(result: FlushResult) => void> = [];
+  /** The last save was refused as a conflict and nothing has moved since. */
+  private conflictMessage: string | null = null;
 
   constructor(private readonly opts: AutosaveOptions<T>) {
     this.backoffMs = opts.initialBackoffMs ?? DEFAULT_INITIAL_BACKOFF_MS;
@@ -95,10 +97,53 @@ export class AutosaveController<T> {
     return this.disposed;
   }
 
+  /**
+   * The last save was refused as a conflict, and no edit or `markClean()`
+   * came after it. Any save sent now carries the same stale stamp and is sure
+   * to be refused again, so nothing is sent until the person picks a version.
+   */
+  get inConflict(): boolean {
+    return this.conflictMessage !== null;
+  }
+
+  /**
+   * What the page owes a tab that is closing or reloading. `prompt`: ask
+   * before leaving, because edits are not on the server. `beacon`: fire the
+   * keepalive flush, except in a conflict, where it can only be refused (the
+   * crash backup still holds the edits).
+   */
+  unloadPlan(): { beacon: boolean; prompt: boolean } {
+    return { beacon: this.dirty && !this.inConflict, prompt: this.dirty };
+  }
+
+  /**
+   * The screen now matches what the server holds (the editor just loaded the
+   * saved version over its own edits). Drops any pending save or retry, takes
+   * the current generation as saved and reports `saved`. Not a write, so
+   * `onSaved` does not fire.
+   */
+  markClean(): void {
+    if (this.disposed) return;
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    this.clearRetry();
+    this.savedGeneration = this.generation;
+    this.conflictMessage = null;
+    this.failureNotified = false;
+    this.backoffMs = this.opts.initialBackoffMs ?? DEFAULT_INITIAL_BACKOFF_MS;
+    this.opts.onStatus('saved', null);
+    this.settle({ ok: true });
+  }
+
   /** An edit happened. Debounces a save; shows "saving" immediately. */
   markDirty(): void {
     if (this.disposed) return;
     this.generation++;
+    // A new edit (or "keep mine", which takes the newer stamp first) is a new
+    // attempt: the refused one no longer stands.
+    this.conflictMessage = null;
     // A fresh edit supersedes any scheduled retry — the debounce path owns it.
     this.clearRetry();
     this.opts.onStatus('saving', null);
@@ -122,6 +167,9 @@ export class AutosaveController<T> {
       return Promise.resolve({ ok: false, kind: 'transport', message: 'editor closed' });
     }
     if (!this.dirty) return Promise.resolve({ ok: true });
+    if (this.conflictMessage !== null) {
+      return Promise.resolve({ ok: false, kind: 'conflict', message: this.conflictMessage });
+    }
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
@@ -156,7 +204,8 @@ export class AutosaveController<T> {
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     this.clearRetry();
     this.settle({ ok: false, kind: 'transport', message: 'editor closed' });
-    if (!this.dirty) return;
+    // In a conflict the terminal save would only be refused; the backup holds the edits.
+    if (!this.dirty || this.inConflict) return;
     const snapshot = this.opts.getSnapshot();
     if (!this.opts.validate(snapshot).ok) return; // backup (hook cleanup) still holds it
     void Promise.resolve()
@@ -212,6 +261,7 @@ export class AutosaveController<T> {
     if (this.disposed) return; // dispose() already settled any waiters
 
     if (outcome.ok) {
+      this.conflictMessage = null;
       this.savedGeneration = attempted;
       this.backoffMs = this.opts.initialBackoffMs ?? DEFAULT_INITIAL_BACKOFF_MS;
       this.failureNotified = false;
@@ -234,6 +284,9 @@ export class AutosaveController<T> {
       // (or, worse, win): the editor shows the conflict and the person picks.
       // Dirty stays set so the edits are still here when they do.
       const message = outcome.message ?? 'saved elsewhere';
+      // Only when nothing was edited while it was in flight: a newer edit is
+      // its own attempt and has a debounce of its own running.
+      if (attempted === this.generation) this.conflictMessage = message;
       this.opts.onStatus('conflict', message);
       if (!this.failureNotified) {
         this.failureNotified = true;

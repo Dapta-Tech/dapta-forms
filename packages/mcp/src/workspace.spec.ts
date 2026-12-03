@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SEARCH_FOLD_FROM, SEARCH_FOLD_TO, foldSearchText, normalizeWorkspaceSearch, resolveWorkspace } from './workspace';
+import { SEARCH_FOLD_FROM, SEARCH_FOLD_TO, foldSearchText, normalizeWorkspaceSearch, resolveWorkspace, shownWorkspaceId } from './workspace';
 import type { McpCaller, McpConnection } from './backend';
 
 /** What a database does with the fold table: `translate(lower_ascii(x), FROM, TO)`, then marks and ASCII punctuation dropped. */
@@ -79,5 +79,24 @@ describe('resolveWorkspace', () => {
         hint: expect.stringContaining('open dForms once with this account (https://app.example)'),
       });
     await expect(resolveWorkspace(connection([caller('a')]), 'b', { required: true })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('a workspace alias', () => {
+  const caller = (accountId: string, workspaceAlias?: string): McpCaller =>
+    ({ accountId, workspaceName: accountId, memberId: `m-${accountId}`, role: 'admin', credentialId: `member:${accountId}`, label: 'dapti:p', ...(workspaceAlias ? { workspaceAlias } : {}) }) as McpCaller;
+  const connection = (workspaces: McpCaller[]): McpConnection => ({ personId: 'p', email: null, label: 'dapti:p', workspaces }) as McpConnection;
+  const UPSTREAM = 'AAAAAAAA-0000-4000-8000-000000000001';
+
+  it('reaches the caller by its own id or by its alias, in any case, and nothing else', async () => {
+    const c = connection([caller('local-a', UPSTREAM), caller('local-b')]);
+    for (const named of ['local-a', UPSTREAM, UPSTREAM.toLowerCase(), ` ${UPSTREAM} `])
+      expect((await resolveWorkspace(c, named, { required: true }))?.accountId, named).toBe('local-a');
+    await expect(resolveWorkspace(c, 'aaaaaaaa-0000-4000-8000-000000000002', { required: true })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('is shown in place of the own id, lower cased, only when the host set one', () => {
+    expect(shownWorkspaceId(caller('local-a', UPSTREAM))).toBe(UPSTREAM.toLowerCase());
+    expect(shownWorkspaceId(caller('local-b'))).toBe('local-b');
   });
 });

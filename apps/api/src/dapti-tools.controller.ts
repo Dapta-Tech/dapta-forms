@@ -140,15 +140,18 @@ export class DaptiToolsController {
     if (!parsed.success) throw badRequest();
     const { scope, trace_id: traceId } = parsed.data;
 
-    const { credential, staffIn } = await this.connectionFor(scope.iam_user_id, scope.iam_workspace_id, scope.iam_user_email);
+    const { credential, pinned } = await this.connectionFor(scope.iam_user_id, scope.iam_workspace_id, scope.iam_user_email);
 
     // The workspace is the pinned one. A `workspace_id` in the arguments is
-    // dropped before the tool sees it, whatever it names. Staff act there
-    // only through a staff grant, never used unless named (a customer's), so
-    // a staff call to a tool that acts in a workspace names the pinned one
-    // itself, by its local id; the grant is entered when that tool runs.
+    // dropped before the tool sees it, whatever it names. A call to a tool
+    // that acts in a workspace names the pinned one itself, by the identity
+    // service's id the caller knows it by, member and staff alike: every
+    // result (whoami included) echoes the id that was named, so the assistant
+    // never sees the same workspace under a second id. A member's connection
+    // answers to that id (its alias); staff act there only through a staff
+    // grant, never used unless named, entered when that tool runs.
     const { workspace_id: _ignored, ...rest } = parsed.data.args ?? {};
-    const named = staffIn && def.workspace !== 'none' ? { ...rest, workspace_id: staffIn } : rest;
+    const named = def.workspace !== 'none' ? { ...rest, workspace_id: pinned } : rest;
     const args = parseToolArgs(def, named);
     if (!args.ok) return { isError: true, content: [{ type: 'text' as const, text: args.failure.render() }] };
 
@@ -180,17 +183,18 @@ export class DaptiToolsController {
   /**
    * The person as an MCP connection reaching exactly one workspace, the
    * pinned one: as their active member there or, for staff, through a staff
-   * access grant entered when a tool acts there (`staffIn`: the pinned
-   * account's local id). Built from this database on every call: the
-   * workspace by its identity-service id (`external_id`, never a local-only
-   * account), the member by the person's id there. This route never projects
-   * an account.
+   * access grant entered when a tool acts there. `pinned` is the id a call
+   * names it by: the identity service's (`external_id`, lower cased when
+   * UUID shaped), which the member's connection answers to as its alias and
+   * the staff entry accepts. Built from this database on every call: the
+   * workspace by that id (never a local-only account), the member by the
+   * person's id there. This route never projects an account.
    */
   private async connectionFor(
     iamUserId: string,
     iamWorkspaceId: string,
     iamUserEmail: string | undefined,
-  ): Promise<{ credential: McpConnection; staffIn: string | null }> {
+  ): Promise<{ credential: McpConnection; pinned: string }> {
     const workspaceId = UUID_SHAPED.test(iamWorkspaceId) ? iamWorkspaceId.toLowerCase() : iamWorkspaceId;
     if (!upstreamWorkspaceIdOf(workspaceId)) throw notFound();
     const account = await getAccountByExternalId(this.db, workspaceId);
@@ -201,12 +205,12 @@ export class DaptiToolsController {
             AND status = 'active' AND access_grant IS NULL
           ORDER BY created_at ASC, id ASC LIMIT 1`,
     );
-    if (!member) return { credential: await this.staffConnectionFor(iamUserId, account.id, iamUserEmail), staffIn: account.id };
+    if (!member) return { credential: await this.staffConnectionFor(iamUserId, account.id, iamUserEmail), pinned: workspaceId };
     const credential = internalRouteConnection(
       { id: iamUserId, email: member.email ?? null },
-      { accountId: account.id, accountName: account.name, memberId: member.id, role: member.role },
+      { accountId: account.id, accountName: account.name, memberId: member.id, role: member.role, workspaceAlias: workspaceId },
     );
-    return { credential, staffIn: null };
+    return { credential, pinned: workspaceId };
   }
 
   /**

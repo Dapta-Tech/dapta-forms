@@ -119,14 +119,14 @@ owners and admins see such keys marked as created by Dapta staff.
 |---|---|---|
 | `whoami` | read | Who is connected (the key prefix, or the person signed in), every workspace it can act in with the role there, whether the person is `staff`, `next_step`, and, when a workspace applies, that workspace (with its `access`) and the member it acts as (every field `GET /v1/me` documents, `status` and `locale` included). |
 | `list_my_workspaces` | read | The workspaces this connection can act in: id, name, account name, role and access, plus what to do next. `search` filters them by name; for staff it searches every workspace dForms knows (see [Staff](#staff)). `limit` caps the list (default: all); `truncated` says when more applied. With a key, the key's one workspace. |
-| `list_forms` | read | Forms, most recently updated first, with id, `public_url`, whether edits are unpublished and `is_live` (false when the live version has no steps, so the link opens an empty form). Filter by name, ignoring case and accents; page with `limit`/`offset`. |
+| `list_forms` | read | Forms, most recently updated first, with id, `public_url`, whether edits are unpublished, `is_live` (false when the live version has no steps, so the link opens an empty form) and `created_by` (the member who created it, with `is_you` and `staff`; null when unknown). Filter by name, ignoring case and accents, and with `created_by: "me"` to the forms you created; page with `limit`/`offset`. |
 | `get_form` | read | One form: `public_url`, publish state, `is_live` and the config to edit (the pending draft when there is one). `destinations` are left out of the config and listed apart (the live form's, with their ids, secrets masked): the list `set_destinations` starts from. |
 | `create_form` | write | Creates a form from a full config. It is live at once; the result carries its `public_url`, and a warning when dForms filled `branding` in. Not idempotent. An enabled Google Sheets, Salesforce or HighLevel destination whose provider is not connected is refused with `INTEGRATION_NOT_CONNECTED`, as on `set_destinations`. |
 | `update_form` | write | Saves a new config as an unpublished draft (and can rename). Requires `expected_updated_at`; a form saved elsewhere since answers `STALE`. |
 | `publish_form` | **destructive** | Makes the draft live, replacing what respondents see. The replaced version is kept for `revert_form`. A retry after the publish went through answers `nothing_published`, not `STALE`. |
 | `revert_form` | **destructive** | Puts the previously published version back live; a second revert undoes the first. It rolls back a publish, never unpublished edits. |
 | `discard_draft` | **destructive** | Throws away the unpublished draft, so the form goes back to its live version. What respondents see does not change. |
-| `list_responses` | read | A page of responses: status, score, outcome, times, and the answers under `respondent_supplied`, each with its `step_key` and `type`. Answers to steps the form no longer has stay, marked `step_removed`. |
+| `list_responses` | read | A page of responses: status, score, outcome, times, and the answers under `respondent_supplied`, each with its `step_key` and `type`. Answers to steps the form no longer has stay, marked `step_removed`. Each row carries `admin_url`, the response in the dashboard's Submissions (the page opens it wherever it sits in the list). |
 | `get_form_analytics` | read | The funnel the Results screen shows (views, starts, submissions, completion rate, median time, partials, bookings, drop-off per question), each metric with its definition, and `warnings` when the numbers do not add up as a funnel (responses created through the API). |
 | `get_form_guide` | read | The rules, how to choose a workspace, step types, logic, the config JSON Schema and worked examples. |
 
@@ -147,8 +147,8 @@ its REST route, with the same role rule and the same masking.
 | Folders | `DELETE /v1/folders/:id` | `delete_folder` | **destructive** (forms are unfiled, never deleted) |
 | Destinations | `PUT /v1/forms/:id/destinations` | `set_destinations` | **destructive** (replaces the list; secrets come back masked; `sheet_header_row` carries the route's `sheetHeaders`: what the save did to row 1 of a Google Sheets destination; a new or changed enabled Google Sheets, Salesforce or HighLevel entry whose provider is not connected is refused with `INTEGRATION_NOT_CONNECTED` and the integrations page (HighLevel is connected there by pasting a Private Integration token, never by a tool; a HighLevel entry's targets come from `list_gohighlevel_fields`), or, when the deployment cannot connect the provider at all (`unavailable: true` on the refusal), with a hint that there is nothing to connect and no retry; an entry kept as stored comes back in `warnings`; `events` on a webhook, HubSpot, Salesforce or HighLevel entry picks partial and complete responses, as the webhook's triggers and the cards' "send partial responses too" switch do: left out, a webhook and HubSpot get both, Salesforce and HighLevel only complete ones; HubSpot, Salesforce and HighLevel always get complete ones, so a list without `complete` is refused there; Google Sheets only ever gets complete ones) |
 | Destinations | `POST /v1/forms/:id/destinations/webhook/ping` | `ping_webhook` | write, owners and admins (the endpoint's status; sample answers for input steps, in the phase the webhook listens to, `test: true` at the top) |
-| Responses | `GET /v1/forms/:id/submissions/:submissionId` | `get_response` | read |
-| Responses | `GET /v1/forms/:id/submissions/:submissionId/files/:stepKey` | `get_response_file` | read (a short-lived link, never the bytes) |
+| Responses | `GET /v1/forms/:id/submissions/:submissionId` | `get_response` | read (with `admin_url`, the dashboard's Submissions with the response open) |
+| Responses | `GET /v1/forms/:id/submissions/:submissionId/files/:stepKey` | `get_response_file` | read (a short-lived link, never the bytes, and the response's `admin_url`) |
 | Responses | `GET /v1/forms/:id/submissions.csv` | `export_responses_csv` | read (CSV text, at most `max_rows` rows and 100,000 characters counting the header, the first row always whole, with `truncated`; only those rows are read) |
 | Responses | `POST /v1/forms/:id/submissions/bulk-delete` | `delete_responses` | **destructive** |
 | Responses | `DELETE /v1/submissions/:id` | `delete_response` | **destructive** |
@@ -484,7 +484,12 @@ fork), both answer 404 as if they did not exist.
   runs the tool as the person's active member in that workspace, found by the
   identity service's ids (`account.external_id`, `member.external_id`), and
   answers the tool result exactly as the MCP endpoint would. A `workspace_id`
-  inside `args` is ignored: the workspace is always the one in `scope`.
+  inside `args` is ignored: the workspace is always the one in `scope`. Every
+  tool that acts in a workspace names it by `scope.iam_workspace_id` (lower
+  cased), so every result's `workspace.id`, `whoami` included, and the list of
+  `list_my_workspaces`, carry that id, never the local `account.id`: the
+  assistant sees one workspace under one id. Other MCP connections and API
+  keys keep the ids they had.
 
 Both take the key in `x-dapta-service-token` (401 without it). A call answers
 404 for an unknown tool or workspace, 400 for a malformed body and 403 when the

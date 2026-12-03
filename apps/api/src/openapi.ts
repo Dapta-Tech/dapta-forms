@@ -94,7 +94,7 @@ const destinationWarningSchema = {
       type: 'string',
       enum: ['INTEGRATION_NOT_CONNECTED', 'DESTINATION_INCOMPLETE'],
       description:
-        'INTEGRATION_NOT_CONNECTED: a Google Sheets, Salesforce or HighLevel entry whose provider is not connected (a browser session\u2019s save, or an entry an agent sent back exactly as stored). DESTINATION_INCOMPLETE: a Google Sheets entry with no spreadsheet or no column with a header yet, so no row is written.',
+        'INTEGRATION_NOT_CONNECTED: a Google Sheets, Salesforce or HighLevel entry whose provider is not connected (a browser session\u2019s save, or an entry an agent sent back exactly as stored). DESTINATION_INCOMPLETE: a Google Sheets entry with no spreadsheet or no column with a header yet, so no row is written; or an enabled HubSpot entry that maps no answer to a contact property (no fieldMappings, utmMappings, scoreProperty, dateProperty or staticProperties), so only an answer to a question whose key is email reaches HubSpot, as the contact\u2019s email.',
     },
     index: { type: 'integer', description: 'The position of the entry in the list that was sent.' },
     type: { type: 'string', description: 'The destination type of the entry.' },
@@ -455,7 +455,7 @@ export const openapiSpec = {
       get: {
         summary: 'List the workspace link pages',
         description:
-          'Body { accountCode, max, pages: [{ id, slug, name, isDefault, live, buttons, createdAt, updatedAt, publicUrl }] }, the default page first. A workspace keeps up to `max` (20) pages. Any member of the workspace may call it.',
+          'Body { accountCode, max, pages: [{ id, slug, name, title, isDefault, live, buttons, createdAt, updatedAt, publicUrl }] }, the default page first. `name` is the page\'s name in the dashboard list (visitors never see it); `title` is the heading visitors see (the page\'s `name`, trimmed), null when blank. A workspace keeps up to `max` (20) pages. Any member of the workspace may call it.',
         security: [{ hostSession: [] }],
         responses: { '200': { description: 'The pages' } },
       },
@@ -505,7 +505,7 @@ export const openapiSpec = {
       post: {
         summary: 'Duplicate a link page',
         description:
-          'Body { name?, slug? }. The copy has the same content, switched off, never the default, under the given slug or the original\'s with -2, -3 and so on. Answers the copy as GET /v1/link-pages/{id} does.',
+          'Body { name?, slug? }. The copy has the same content, switched off, never the default, under the given slug or the original\'s with -2, -3 and so on. Without `name`, the copy is named after the original followed by " (copy)", cut to 80 characters; a blank name stays blank. Answers the copy as GET /v1/link-pages/{id} does.',
         security: [{ hostSession: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         responses: { '201': { description: 'Created' }, '404': { description: 'Not found' }, '409': { description: 'SLUG_TAKEN or PAGE_LIMIT' } },

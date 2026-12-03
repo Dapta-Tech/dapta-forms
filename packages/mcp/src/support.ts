@@ -217,6 +217,7 @@ const OTHER_ISSUE_HINTS: Record<string, string> = {
 
 /** What to do about each issue code the validators report. */
 const ISSUE_HINTS: Record<string, string> = {
+  MISPLACED_FIELD: 'Move it out of settings to the top level of the same destination entry, keeping its value.',
   EMPTY_QUESTION: 'Write a question for it. Only message, reveal and scheduler steps may go without one.',
   STEPS_REQUIRED: "Start from get_form's config and send it back whole, steps included.",
   DUPLICATE_KEY: 'Give every step its own key: conditions, goto rules and [placeholders] name a step by its key.',

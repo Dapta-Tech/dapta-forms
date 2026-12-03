@@ -185,9 +185,10 @@ export function FileUploadInput({
           <i aria-hidden className="pi pi-paperclip" />
           <span className="pf-upload-cta">{step.placeholder || m.choose}</span>
           <span className="pf-upload-accepts">
-            {m.accepts
-              .replaceAll('{types}', allowed.map((e) => e.toUpperCase()).join(', '))
-              .replaceAll('{max}', String(limitMb))}
+            {(allowed.length > 0
+              ? m.accepts.replaceAll('{types}', allowed.map((e) => e.toUpperCase()).join(', '))
+              : m.acceptsAny
+            ).replaceAll('{max}', String(limitMb))}
           </span>
         </button>
       )}
