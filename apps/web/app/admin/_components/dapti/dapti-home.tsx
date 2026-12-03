@@ -935,7 +935,7 @@ export function DaptiHome({
           behind the docked composer or is scrolled to when the keyboard opens
           (the announcement keeps its pop-up and the rail its items, and the
           conversations are one tap away in Conversations). */}
-      {!started && !restoring && !narrow && (startCards || start) ? (
+      {!started && !resumed && !restoring && !narrow && (startCards || start) ? (
         <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-6')} data-testid="dapti-start">
           {startCards}
           {start ? (
@@ -949,6 +949,8 @@ export function DaptiHome({
                 // The panel opens under its button, at the top of the chat.
                 historyAnchor.current?.scrollIntoView({ block: 'nearest' });
                 setHistoryOpen(true);
+                // Keyboard and screen reader users land in the panel.
+                requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="dapti-history"]')?.focus());
               }}
             />
           ) : null}

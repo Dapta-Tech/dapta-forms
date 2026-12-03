@@ -115,7 +115,7 @@ export function DaptiStartCards({
     <section
       aria-label={m.cardsLabel}
       data-testid="dapti-home-cards"
-      className={cn('grid grid-cols-1 gap-3', visible.length > 1 && 'sm:grid-cols-2')}
+      className={cn('grid grid-cols-1 gap-3', visible.length > 1 && 'lg:grid-cols-2')}
     >
       {visible.map((card) => (
         <div
@@ -130,9 +130,10 @@ export function DaptiStartCards({
             href={card.href}
             onClick={card.onOpen}
             data-testid={`${card.testId}-link`}
-            className="min-w-0 flex-1 after:absolute after:inset-0 after:rounded-2xl after:content-['']"
+            className="min-w-0 flex-1 rounded-2xl outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring"
           >
             <span className="line-clamp-2 text-sm font-medium leading-5 text-foreground">{card.title}</span>
+            <span className="sr-only">. </span>
             <span className="line-clamp-2 text-xs text-muted-foreground">{card.body}</span>
           </Link>
           <button
@@ -140,7 +141,7 @@ export function DaptiStartCards({
             onClick={() => close(card.key)}
             aria-label={t(m.dismiss, { title: card.title })}
             data-testid={`${card.testId}-dismiss`}
-            className="absolute right-1.5 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground md:h-8 md:w-8"
+            className="absolute right-1.5 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground lg:h-8 lg:w-8"
           >
             <i aria-hidden className="pi pi-times" style={{ fontSize: 12 }} />
           </button>

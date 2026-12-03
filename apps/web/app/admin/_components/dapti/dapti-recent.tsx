@@ -68,7 +68,7 @@ export function DaptiRecent({
           type="button"
           onClick={onViewAll}
           data-testid="dapti-recent-all"
-          className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-foreground hover:bg-accent md:min-h-8"
+          className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-foreground hover:bg-accent lg:min-h-8"
         >
           {start.viewAll}
         </button>

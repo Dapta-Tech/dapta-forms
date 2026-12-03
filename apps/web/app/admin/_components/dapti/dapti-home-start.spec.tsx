@@ -250,13 +250,13 @@ describe('the home that is only the chat', () => {
 describe('DaptiStartCards', () => {
   it('shows both cards when nothing was stored, and a closed card stays closed in that workspace only', async () => {
     await render(<DaptiStartCards accountId="acme" m={start} announcement={ANNOUNCEMENT} />);
-    expect(q('[data-testid="dapti-home-cards"]')!.className).toContain('sm:grid-cols-2');
+    expect(q('[data-testid="dapti-home-cards"]')!.className).toContain('lg:grid-cols-2');
     const dismiss = q('[data-testid="dapti-card-agent-dismiss"]') as HTMLButtonElement;
     expect(dismiss.getAttribute('aria-label')).toBe(`Cerrar: ${start.agentTitle}`);
     await act(async () => dismiss.click());
     expect(q('[data-testid="dapti-card-agent"]')).toBeNull();
     // One card left: it takes the row.
-    expect(q('[data-testid="dapti-home-cards"]')!.className).not.toContain('sm:grid-cols-2');
+    expect(q('[data-testid="dapti-home-cards"]')!.className).not.toContain('lg:grid-cols-2');
     expect(localStorage.getItem(dismissedKey('acme', 'connect-agent'))).not.toBeNull();
 
     await act(async () => root!.unmount());

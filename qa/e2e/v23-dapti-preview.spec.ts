@@ -196,14 +196,12 @@ test('on a phone the composer is docked at the bottom of the screen, from the fi
     expect(input.y + input.height).toBeGreaterThan(viewport.height - 120);
     expect(input.y + input.height).toBeLessThanOrEqual(viewport.height);
   };
-  // The referral strip and the integrations banner are on, as in a real
-  // workspace; the composer is on screen anyway, before any message.
+  // The referral strip is on, as in a real workspace; the composer is on
+  // screen anyway, before any message.
   await expect(page.getByTestId('dapti-dock')).toBeVisible();
   await atBottom();
-  // Dapti comes first: the integrations banner sits under the chat.
-  const banner = page.getByTestId('home-announcement-banner');
-  await expect(banner).toBeAttached();
-  expect((await banner.boundingBox())!.y).toBeGreaterThan((await page.getByTestId('dapti-chat').boundingBox())!.y);
+  // On a phone the home is the chat alone: no start cards or recent list.
+  await expect(page.getByTestId('dapti-start')).toHaveCount(0);
 
   await send(page, 'Hola');
   await send(page, '¿Qué puedes hacer?');
@@ -578,8 +576,8 @@ test('on a 1280x800 desktop a reply with a 5 row table reads whole without scrol
   const table = ['Estas son las 5 respuestas más recientes:', '', '| Nombre | Correo | Puntaje |', '| --- | --- | --- |', ...rows].join('\n');
   await setTurns([{ answer: 'Hola, ¿qué revisamos?' }, { answer: table }]);
   await openHome(page);
-  // The referral strip and the integrations banner sit above the chat, as in a real workspace.
-  await expect(page.getByTestId('home-announcement-banner')).toBeAttached();
+  // The start cards sit under the empty chat, as in a real workspace.
+  await expect(page.getByTestId('dapti-card-announcement')).toBeAttached();
   await send(page, 'Hola');
   await send(page, 'Muéstrame las últimas 5 respuestas');
   const reply = page.getByTestId('dapti-assistant-message').last();
