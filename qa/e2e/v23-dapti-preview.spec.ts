@@ -100,10 +100,17 @@ test.beforeAll(async () => {
   const deadline = Date.now() + 60_000;
   for (;;) {
     const up = await fetch(`${API}/health`).then((r) => r.ok, () => false);
-    if (up) return;
+    if (up) break;
     if (Date.now() > deadline) throw new Error(`the API at ${API} did not come up`);
     await new Promise((r) => setTimeout(r, 500));
   }
+  // The integrations announcement stays on as a banner (qa/dev-dapti-preview.sh);
+  // its pop-up, closed once, does not cover the page in every test.
+  await fetch(`${API}/v1/me/announcements/integrations-2026-11`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ event: 'dismissed' }),
+  });
 });
 
 test.beforeEach(async () => {

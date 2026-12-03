@@ -46,6 +46,8 @@ const Database = createRequire(process.cwd() + '/packages/db/package.json')('bet
 const db = new Database('.data/qa-dapti-preview.db');
 const row = db.prepare('SELECT id FROM account ORDER BY created_at ASC LIMIT 1').get();
 db.prepare('UPDATE account SET external_id = ? WHERE id = ?').run('3b2c0000-0000-4000-8000-0000000e2e01', row.id);
+// A zone already set: the first admin's browser does not seed one, so no toast covers the composer.
+db.prepare('UPDATE account SET timezone = ? WHERE timezone IS NULL').run('UTC');
 db.close();
 "
 
