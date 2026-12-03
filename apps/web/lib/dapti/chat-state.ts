@@ -6,7 +6,14 @@ import { usageFromJson } from './usage';
  * so the whole conversation logic is tested without a browser.
  */
 
-export type DaptiToolStatus = 'running' | 'done' | 'failed';
+/**
+ * Where a tool chip stands. `failed`: the engine said the call failed
+ * (`tool_error`, `tool_result` with `success: false`) or closed its own turn
+ * with the call still open. `unknown`: the chat stopped listening first (the
+ * person pressed Stop, or the connection dropped), so it cannot know whether
+ * the call ran upstream; a write may well have.
+ */
+export type DaptiToolStatus = 'running' | 'done' | 'failed' | 'unknown';
 
 export interface DaptiTool {
   name: string;
@@ -157,15 +164,17 @@ function upsertTool(tools: DaptiTool[], event: DaptiStreamEvent, status: DaptiTo
 }
 
 /**
- * Close every chip still open when the turn closes. A call can stop short of
- * `tool_result` or `tool_error` (the person presses Stop while Dapti writes
- * its input, the stream is cut, or the engine drops a broken call without a
- * closing event): such a chip is drawn failed rather than spinning forever.
- * Returns the same array when nothing was open.
+ * Close every chip still open when the turn closes, so none spins forever. A
+ * call can stop short of `tool_result` or `tool_error`. When the engine
+ * itself ended the turn (`final_response`, `done`, `error`, a limit) it
+ * dropped the call: `failed`. When the chat stopped listening (Stop, a cut
+ * stream) the call may still have run upstream: `unknown`, never `failed`,
+ * so nobody retries a write that went through. Returns the same array when
+ * nothing was open.
  */
-export function closeOpenTools(tools: DaptiTool[]): DaptiTool[] {
+export function closeOpenTools(tools: DaptiTool[], status: 'failed' | 'unknown' = 'failed'): DaptiTool[] {
   if (!tools.some((t) => t.status === 'running')) return tools;
-  return tools.map((t) => (t.status === 'running' ? { ...t, status: 'failed' } : t));
+  return tools.map((t) => (t.status === 'running' ? { ...t, status } : t));
 }
 
 function num(v: unknown): number | null {
@@ -305,11 +314,12 @@ export function daptiEventMeta(event: DaptiStreamEvent): Omit<DaptiEventResult, 
 
 /**
  * Close a turn whose stream ended (or that the person stopped): one that never
- * finished was cut off. Its open tool chips close with it.
+ * finished was cut off. Its open tool chips close with it as `unknown`: the
+ * engine never said how they ended.
  */
 export function settleMessage(message: DaptiChatMessage, finished: boolean): DaptiChatMessage {
   if (message.status !== 'streaming') return message;
-  return { ...message, status: finished ? 'done' : 'interrupted', tools: closeOpenTools(message.tools) };
+  return { ...message, status: finished ? 'done' : 'interrupted', tools: closeOpenTools(message.tools, 'unknown') };
 }
 
 /**

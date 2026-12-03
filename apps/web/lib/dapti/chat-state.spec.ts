@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { answerAfter, applyDaptiEvent, daptiEventMeta, settleMessage, toolLabel, type DaptiChatMessage } from './chat-state';
+import {
+  answerAfter,
+  applyDaptiEvent,
+  closeOpenTools,
+  daptiEventMeta,
+  settleMessage,
+  toolLabel,
+  type DaptiChatMessage,
+} from './chat-state';
 import { parseSseChunk } from './sse';
 import { CREATE_FORM_ANSWER, CREDITS_EXHAUSTED_PAYWALL, CREDITS_OPTIN, USAGE_CREDITS, createFormTurn, gatedTurn, sseText } from './fixtures';
 import {
@@ -178,16 +186,25 @@ describe('applyDaptiEvent: tool states', () => {
     }
   });
 
-  it('closes a pending chip when the person presses Stop or the stream is cut', () => {
+  it('closes a pending chip as unknown, never failed, when the person presses Stop or the stream is cut', () => {
     // Stop: the fetch aborts mid input and the chat settles the turn as finished.
     const pending = applyDaptiEvent(blank(), event(toolPending('dforms_create_form')), 1).message;
     const stopped = settleMessage(pending, true);
     expect(stopped.status).toBe('done');
-    expect(stopped.tools.map((t) => t.status)).toEqual(['failed']);
+    expect(stopped.tools.map((t) => t.status)).toEqual(['unknown']);
     // The stream ended before Dapti said it was done.
     const cut = settleMessage(pending, false);
     expect(cut.status).toBe('interrupted');
-    expect(cut.tools.map((t) => t.status)).toEqual(['failed']);
+    expect(cut.tools.map((t) => t.status)).toEqual(['unknown']);
+  });
+
+  it('never calls a running write failed when the chat stops it: the write may have run', () => {
+    let m = applyDaptiEvent(blank(), event(toolPending('dforms_publish_form')), 1).message;
+    m = applyDaptiEvent(m, { type: 'tool_started', data: { tool: 'dforms_publish_form' } }, 2).message;
+    for (const finished of [true, false]) {
+      expect(settleMessage(m, finished).tools.map((t) => t.status)).toEqual(['unknown']);
+    }
+    expect(closeOpenTools(m.tools, 'unknown').map((t) => t.status)).toEqual(['unknown']);
   });
 
   it('keeps finished chips as they were when the turn closes', () => {

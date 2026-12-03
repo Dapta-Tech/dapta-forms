@@ -197,6 +197,66 @@ describe('DaptiChat', () => {
     expect(q('[data-testid="dapti-assistant-message"]')?.getAttribute('data-status')).toBe('done');
   });
 
+  /**
+   * A stream the test feeds by hand, that errors like a real fetch body when
+   * the request is aborted (Stop) or when the test cuts the connection.
+   */
+  function manualStream() {
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        ctrl = c;
+      },
+    });
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      init.signal?.addEventListener('abort', () => ctrl.error(new DOMException('The operation was aborted.', 'AbortError')));
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    });
+    return {
+      push: (frames: Parameters<typeof sseText>[0]) => ctrl.enqueue(encoder.encode(sseText(frames))),
+      cut: () => ctrl.error(new TypeError('network error')),
+    };
+  }
+
+  const runningPublish = [
+    USAGE_FREE,
+    toolPending('dforms_publish_form'),
+    { data: { type: 'tool_started', data: { tool: 'dforms_publish_form' } } },
+  ];
+
+  it('never says a running write failed when the person presses Stop', async () => {
+    const stream = manualStream();
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    await act(async () => stream.push(runningPublish));
+    await settle();
+    expect(qa('[data-testid="dapti-tool"]').map((t) => t.getAttribute('data-tool-status'))).toEqual(['running']);
+
+    await act(async () => (q(`button[aria-label="${es.stop}"]`) as HTMLButtonElement).click());
+    await settle();
+    const chip = q('[data-testid="dapti-tool"]')!;
+    expect(chip.getAttribute('data-tool-status')).toBe('unknown');
+    expect(chip.textContent).toBe(es.toolUnknown.replace('{tool}', 'publish form'));
+    expect(chip.textContent).not.toContain('Falló');
+  });
+
+  it('never says a running write failed when the connection drops', async () => {
+    const stream = manualStream();
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    await act(async () => stream.push(runningPublish));
+    await settle();
+    await act(async () => stream.cut());
+    await settle();
+    expect(q('[data-testid="dapti-assistant-message"]')?.getAttribute('data-status')).toBe('interrupted');
+    const chip = q('[data-testid="dapti-tool"]')!;
+    expect(chip.getAttribute('data-tool-status')).toBe('unknown');
+    expect(chip.textContent).not.toContain('Falló');
+  });
+
   it('never draws the base64 of a CSV the answer carries as text', async () => {
     fetchMock.mockResolvedValueOnce(sseResponse(sseText(csvExportTurn('conv-8'))));
     await mount();

@@ -709,6 +709,8 @@ export interface FormsMessages {
         toolRunning: string; // {tool}
         toolDone: string; // {tool}
         toolFailed: string; // {tool}
+        /** A step the chat stopped listening to (Stop, a cut connection): it may still have run. */
+        toolUnknown: string; // {tool}
         unavailable: string;
         builderLink: string;
         error: string;
@@ -3954,6 +3956,7 @@ export const en: FormsMessages = {
         toolRunning: 'Using {tool}',
         toolDone: 'Done: {tool}',
         toolFailed: 'Failed: {tool}',
+        toolUnknown: 'Not confirmed: {tool}',
         unavailable: 'Dapti is not available right now. Keep going in the builder.',
         builderLink: 'Open the builder',
         error: 'Dapti ran into a problem with this answer.',
@@ -7175,6 +7178,7 @@ export const es: FormsMessages = {
         toolRunning: 'Usando {tool}',
         toolDone: 'Listo: {tool}',
         toolFailed: 'Falló: {tool}',
+        toolUnknown: 'Sin confirmar: {tool}',
         unavailable: 'Dapti no está disponible, sigue en el builder.',
         builderLink: 'Ir al builder',
         error: 'Dapti tuvo un problema con esta respuesta.',

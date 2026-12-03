@@ -10,6 +10,7 @@ import {
   daptiEventMeta,
   settleMessage,
   type DaptiChatMessage,
+  type DaptiToolStatus,
   type DaptiUsage,
 } from '@/lib/dapti/chat-state';
 import { splitDaptiSegments } from '@/lib/dapti/dcb';
@@ -245,9 +246,15 @@ export function DaptiChat({
         if (controller.signal.aborted) {
           patch(assistantId, (msg) => settleMessage(msg, true));
         } else {
+          // The connection dropped: a step still open may have run upstream,
+          // so its chip says so instead of failed.
           patch(assistantId, (msg) =>
             msg.status === 'streaming'
-              ? { ...msg, status: msg.text || msg.tools.length ? 'interrupted' : 'unavailable', tools: closeOpenTools(msg.tools) }
+              ? {
+                  ...msg,
+                  status: msg.text || msg.tools.length ? 'interrupted' : 'unavailable',
+                  tools: closeOpenTools(msg.tools, 'unknown'),
+                }
               : msg,
           );
         }
@@ -490,6 +497,21 @@ export function DaptiChat({
   );
 }
 
+const TOOL_ICON: Record<DaptiToolStatus, string> = {
+  running: 'pi-spinner pi-spin',
+  done: 'pi-check',
+  failed: 'pi-exclamation-circle',
+  unknown: 'pi-question-circle',
+};
+
+/** The chip's words: `unknown` never says failed, the call may have run. */
+function toolCopy(m: DaptiMessages, status: DaptiToolStatus): string {
+  if (status === 'running') return m.toolRunning;
+  if (status === 'done') return m.toolDone;
+  if (status === 'unknown') return m.toolUnknown;
+  return m.toolFailed;
+}
+
 function AssistantMessage({
   message,
   m,
@@ -537,13 +559,11 @@ function AssistantMessage({
                 aria-hidden
                 className={cn(
                   'pi',
-                  tool.status === 'running' ? 'pi-spinner pi-spin' : tool.status === 'done' ? 'pi-check' : 'pi-exclamation-circle',
+                  TOOL_ICON[tool.status],
                 )}
                 style={{ fontSize: 11 }}
               />
-              {t(tool.status === 'running' ? m.toolRunning : tool.status === 'done' ? m.toolDone : m.toolFailed, {
-                tool: tool.label,
-              })}
+              {t(toolCopy(m, tool.status), { tool: tool.label })}
             </li>
           ))}
         </ul>
