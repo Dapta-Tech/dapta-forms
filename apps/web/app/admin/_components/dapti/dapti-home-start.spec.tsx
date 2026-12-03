@@ -303,6 +303,36 @@ describe('the home that is only the chat', () => {
     expect(document.documentElement.classList.contains('dapti-phone-lock')).toBe(false);
   });
 
+  it('measures the phone panel again when the docked composer grows, keeping the page locked', async () => {
+    narrow = true;
+    const observed = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private cb: () => void) {}
+        observe(el: Element) {
+          observed.set(el, this.cb);
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    const remove = vi.spyOn(document.documentElement.classList, 'remove');
+    await render(home());
+    await settle();
+    const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
+    const dock = q('[data-testid="dapti-dock"]') as HTMLElement;
+    const before = parseInt(panels.style.height, 10);
+    // The composer grows a line: the dock reports 40 px more.
+    vi.spyOn(dock, 'getBoundingClientRect').mockReturnValue({ height: 40 } as DOMRect);
+    await act(async () => observed.get(dock)!());
+    await settle();
+    expect(parseInt(panels.style.height, 10)).toBe(before - 40);
+    expect(remove).not.toHaveBeenCalledWith('dapti-phone-lock');
+    expect(document.documentElement.classList.contains('dapti-phone-lock')).toBe(true);
+    remove.mockRestore();
+  });
+
   it('shows the two cards and the last four conversations under the empty chat', async () => {
     await render(home());
     // The home's own banners: logos, copy and button, agents first.

@@ -223,7 +223,9 @@ function useDesktopFit(
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const el = target.current;
-        if (!el) return;
+        // The page learns it is a phone after its first paint: never size a
+        // phone's page from here in that first frame.
+        if (!el || window.matchMedia?.(DAPTI_TABS_QUERY).matches) return;
         const top = el.getBoundingClientRect().top + window.scrollY;
         setHeight(Math.max(minPx, Math.floor(window.innerHeight - top - bottomPx)));
       });

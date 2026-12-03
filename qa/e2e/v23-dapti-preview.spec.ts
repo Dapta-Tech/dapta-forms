@@ -309,6 +309,9 @@ test('on a phone every control of the Dapti home is at least 44x44', async ({ pa
     },
   ]);
   await openHome(page);
+  // The first paint is the wide layout until the page knows it is a phone;
+  // the suggestions move into the chat then. Measure the phone's.
+  await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-dapti-phone', 'true');
   const suggestions = page.locator('[data-testid="dapti-suggestions"] button');
   expect(await suggestions.count()).toBeGreaterThan(0);
   for (const chip of await suggestions.all()) expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
