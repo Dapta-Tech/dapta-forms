@@ -5,10 +5,10 @@ import { GUIDE_RULES } from '../guide/guide';
 /**
  * The link to a response in the dashboard: `admin_url` is its form's
  * Submissions with `?response=`. A file link from get_response_file dies
- * within minutes; this one is not signed, but the page opens the panel only
- * for a response on its first page (the 25 newest, unfiltered) and drops the
- * parameter for any other. So the text the model reads never promises that
- * the link opens the response for good.
+ * within minutes; this one is not signed, and the page opens that response
+ * wherever it sits in the list (one that is not on the first page is read by
+ * id). So the text the model reads gives it as the link to a response, with
+ * no limit to the newest ones.
  */
 
 const APP = 'https://forms.example.test';
@@ -95,7 +95,7 @@ describe('admin_url on a response', () => {
     expect(GUIDE_RULES.join(' ')).toMatch(/admin_url .*opens that response/);
   });
 
-  it('never promises the link opens the response for good: only while it is among the 25 newest', async () => {
+  it('gives the link as opening that response, with no limit to the newest ones', async () => {
     const c = await connect(APP);
     const { tools } = await c.listTools();
     const byName = new Map(tools.map((t) => [t.name, t]));
@@ -107,12 +107,12 @@ describe('admin_url on a response', () => {
       GUIDE_RULES.join(' '),
     ];
     for (const text of texts) {
-      expect(text).not.toMatch(/does not expire|keeps working|lasting|for good/i);
+      expect(text).not.toMatch(/25 newest|newest of the form|older one/i);
     }
-    // The field itself, and the guide, say where it stops opening the response.
+    // The field itself, and the guide, say it opens that response.
     for (const name of ['get_response', 'list_responses', 'get_response_file']) {
-      expect(JSON.stringify(byName.get(name)!.outputSchema), name).toMatch(/25 newest/);
+      expect(JSON.stringify(byName.get(name)!.outputSchema), name).toMatch(/opens with this response/);
     }
-    expect(GUIDE_RULES.join(' ')).toMatch(/admin_url[^.]*25 newest/);
+    expect(GUIDE_RULES.join(' ')).toMatch(/admin_url[^.]*opens that response/);
   });
 });
