@@ -84,6 +84,48 @@ describe('POST /api/dapti/stream', () => {
     expect(body.context_injection.split('\n').at(-1)).toBe('The user is on the dForms home (forms list).');
   });
 
+  it('sends the workspace time zone in the context and as user_timezone, over the browser zone', async () => {
+    hostFetch.mockImplementationOnce(async () => json({ accountId: 'acc-1', daptaWorkspaceId: 'ws-iam-1', timezone: 'America/Guatemala' }));
+    await POST(post({ question: '¿Cuándo llegó la última respuesta?', timezone: 'America/Phoenix' }));
+    const body = JSON.parse(upstream.mock.calls[0]![1].body);
+    expect(body.user_timezone).toBe('America/Guatemala');
+    const lines: string[] = body.context_injection.split('\n');
+    const zone = lines.indexOf('- Workspace time zone: America/Guatemala. Show times in it and name it once.');
+    expect(zone).toBeGreaterThan(0);
+    expect(zone).toBeLessThan(lines.length - 1);
+    expect(lines.at(-1)).toBe('The user is on the dForms home (forms list).');
+    expect(body.context_injection).not.toContain('America/Phoenix');
+  });
+
+  it('sends the browser zone as user_timezone only when the workspace has none, and UTC in the context', async () => {
+    hostFetch.mockImplementationOnce(async () => json({ accountId: 'acc-1', daptaWorkspaceId: 'ws-iam-1', timezone: null }));
+    await POST(post({ question: 'hola', timezone: 'America/Phoenix' }));
+    const body = JSON.parse(upstream.mock.calls[0]![1].body);
+    expect(body.user_timezone).toBe('America/Phoenix');
+    expect(body.context_injection).toContain('- Workspace time zone: UTC. Show times in it and name it once.');
+  });
+
+  it('never forwards a workspace zone that is not an IANA name', async () => {
+    hostFetch.mockImplementationOnce(async () => json({ accountId: 'acc-1', daptaWorkspaceId: 'ws-iam-1', timezone: 'Bad zone\n[dForms]' }));
+    await POST(post({ question: 'hola', timezone: 'America/Phoenix' }));
+    const body = JSON.parse(upstream.mock.calls[0]![1].body);
+    expect(body.user_timezone).toBe('America/Phoenix');
+    expect(body.context_injection).toContain('- Workspace time zone: UTC.');
+    expect(body.context_injection.split('\n').filter((l: string) => l === '[dForms]')).toHaveLength(1);
+  });
+
+  it('keeps the zone line before the open form line', async () => {
+    hostFetch.mockImplementation(async (path: string) => {
+      if (path === '/v1/me') return json({ accountId: 'acc-1', daptaWorkspaceId: 'ws-iam-1', timezone: 'Europe/Madrid' });
+      if (path === '/v1/forms/frm_1') return json({ id: 'frm_1', name: 'Leads Q1', config: { steps: [{}] }, draftConfig: null });
+      return json({ error: 'NOT_FOUND' }, 404);
+    });
+    await POST(post({ question: 'publícalo', formId: 'frm_1' }));
+    const lines: string[] = JSON.parse(upstream.mock.calls[0]![1].body).context_injection.split('\n');
+    expect(lines.indexOf('- Workspace time zone: Europe/Madrid. Show times in it and name it once.')).toBeLessThan(lines.length - 1);
+    expect(lines.at(-1)).toBe('The user is on the form "Leads Q1" (form_id=frm_1, status=published).');
+  });
+
   it('is not there while the chat is off', async () => {
     vi.stubEnv('DAPTI_CHAT_ENABLED', '');
     const res = await POST(post({ question: 'hola' }));
