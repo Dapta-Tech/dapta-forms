@@ -726,6 +726,26 @@ export interface FormsMessages {
         };
       };
       /**
+       * The home when it is only the chat with Dapti: the greeting in the empty
+       * chat, the two small cards under the composer and the recent
+       * conversations. The forms summary lives on the Forms page instead.
+       */
+      daptiStart: {
+        /** The empty chat's heading with the person's first name. // {name} */
+        greetingNamed: string;
+        /** Accessible name of the cards under the composer. */
+        cardsLabel: string;
+        /** Accessible name of a card's close button. // {title} */
+        dismiss: string;
+        /** The card that leads to connecting an AI agent. */
+        agentTitle: string;
+        agentBody: string;
+        /** The last conversations, under the cards. */
+        recentTitle: string;
+        /** Opens the whole Conversations panel. */
+        viewAll: string;
+      };
+      /**
        * The chat with Dapti that leads the home when the deployment turns it on
        * (`DAPTI_CHAT_ENABLED`). Dapti's own answers are not in the catalog.
        */
@@ -4163,6 +4183,15 @@ export const en: FormsMessages = {
           show: 'Show the form',
         },
       },
+      daptiStart: {
+        greetingNamed: 'Hi, {name}, what are we building today?',
+        cardsLabel: 'Get more out of dForms',
+        dismiss: 'Dismiss: {title}',
+        agentTitle: 'Connect your agent',
+        agentBody: 'Use dForms from Claude, ChatGPT or Cursor.',
+        recentTitle: 'Recent conversations',
+        viewAll: 'View all',
+      },
       dapti: {
         label: 'Chat with Dapti',
         title: 'What are we building today?',
@@ -7500,6 +7529,15 @@ export const es: FormsMessages = {
         aside: {
           show: 'Ver el form',
         },
+      },
+      daptiStart: {
+        greetingNamed: 'Hola, {name}, ¿qué armamos hoy?',
+        cardsLabel: 'Saca más de dForms',
+        dismiss: 'Cerrar: {title}',
+        agentTitle: 'Conecta tu agente',
+        agentBody: 'Usa dForms desde Claude, ChatGPT o Cursor.',
+        recentTitle: 'Conversaciones recientes',
+        viewAll: 'Ver todas',
       },
       dapti: {
         label: 'Chat con Dapti',

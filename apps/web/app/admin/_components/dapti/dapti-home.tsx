@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
@@ -37,8 +37,11 @@ import { DaptiChat, type DaptiChatCarry, type DaptiTurnEnd, type DaptiTurnOutcom
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
+import { DaptiRecent } from './dapti-recent';
+import { DAPTI_COLUMN } from './dapti-layout';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
+type StartMessages = FormsMessages['admin']['home']['daptiStart'];
 
 /**
  * Take the wizard's `?start=chat` out of the address once the home has read
@@ -281,9 +284,21 @@ export function DaptiHome({
   analytics,
   allowance = null,
   switchWorkspace,
+  start,
+  greeting,
+  startCards,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
+  /**
+   * The home that is only the chat: the recent conversations under the empty
+   * chat are drawn with this copy. Absent, they are not drawn.
+   */
+  start?: StartMessages;
+  /** The empty chat's heading with the person's name; absent, the generic one. */
+  greeting?: string;
+  /** Under the empty chat, above the recent conversations: the small cards. */
+  startCards?: ReactNode;
   previewM: EditorMessages['preview'];
   builderHref: string;
   daptaUrl: string | null;
@@ -371,6 +386,12 @@ export function DaptiHome({
    * replace it (and abort a turn they are waiting for).
    */
   const acted = useRef(false);
+  /**
+   * The mount is still looking for the conversation this tab had open: the
+   * cards and the recent conversations under the empty chat wait, so they do
+   * not flash before a restored conversation fills the chat.
+   */
+  const [restoring, setRestoring] = useState(true);
   /**
    * The counter and the memory note outlive "New chat" and a resumed
    * conversation (each mounts a fresh chat); a new allowance from the server
@@ -625,15 +646,20 @@ export function DaptiHome({
       dropOnboardingParam();
       if (claimOnboardingStart(workspace)) {
         forgetConversation(workspace);
+        setRestoring(false);
         return;
       }
     }
     const flight = readInflight(workspace);
     const id = flight ? flight.conversationId : readStoredConversation(workspace);
-    if (!id && !flight) return;
+    if (!id && !flight) {
+      setRestoring(false);
+      return;
+    }
     let live = true;
     void (async () => {
       const stored = id ? await fetchConversation(id) : null;
+      if (live) setRestoring(false);
       // The person moved on while it loaded: their turn or their pick stays.
       if (!live || acted.current) return;
       if (!flight) {
@@ -809,6 +835,7 @@ export function DaptiHome({
             daptaUrl={daptaUrl}
             // Aside, the person is not looking at a form: Dapti is not told one is open.
             formId={hasPreview ? activeFormId : null}
+            greeting={greeting}
             initialConversationId={resumed?.conversationId ?? null}
             initialMessages={resumed?.messages}
             initialRecovery={resumed?.recovery ?? null}
@@ -873,6 +900,23 @@ export function DaptiHome({
           </div>
         ) : null}
       </div>
+      {/* The empty chat only: once a conversation is on screen (sent, resumed
+          or being restored) the chat has the page to itself. */}
+      {!started && !restoring && (startCards || start) ? (
+        <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-6')} data-testid="dapti-start">
+          {startCards}
+          {start ? (
+            <DaptiRecent
+              m={home}
+              start={start}
+              locale={locale}
+              timeZone={timeZone}
+              onOpen={(id) => void openConversation(id)}
+              onViewAll={() => setHistoryOpen(true)}
+            />
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

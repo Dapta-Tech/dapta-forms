@@ -194,8 +194,16 @@ export function DaptiChat({
   workspace = null,
   onStayInWorkspace,
   onReloadWorkspace,
+  greeting,
 }: {
   m: DaptiMessages;
+  /**
+   * The home's heading for the empty chat ("Hi, Alex, what are we building
+   * today?"). Given, the empty chat reads like a start page: the greeting
+   * alone, centred, and the suggestions under the composer (above the docked
+   * one on a phone). Absent, the title, its subtitle and the suggestions.
+   */
+  greeting?: string;
   /** Where "keep going in the builder" leads. */
   builderHref: string;
   /** The Dapta app, for the blocks only it can complete. */
@@ -812,6 +820,27 @@ export function DaptiChat({
     ) : null;
 
   const side = dock ? SIDE.dock : SIDE.card;
+  // The home's start page: the greeting alone, the suggestions under the
+  // composer in the card (a phone keeps them above its docked composer).
+  const starting = greeting !== undefined;
+  const chipsBelow = starting && !dock && !collapsed;
+  const suggestions = (
+    <div
+      className={cn('flex flex-wrap gap-2', starting && cn(DAPTI_COLUMN, 'justify-center'))}
+      data-testid="dapti-suggestions"
+    >
+      {m.suggestions.map((s) => (
+        <button
+          key={s}
+          type="button"
+          onClick={() => void send(s)}
+          className="min-h-11 rounded-full border border-border bg-background px-4 py-2 text-left text-sm font-medium text-foreground transition-colors hover:border-signal-edge hover:bg-signal/10 md:min-h-10"
+        >
+          {s}
+        </button>
+      ))}
+    </div>
+  );
   const composer = (
     <>
       {workspaceCard && !lastRefused ? (
@@ -926,23 +955,14 @@ export function DaptiChat({
       >
         <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-6')} data-testid="dapti-column">
           {empty ? (
-            <div className="flex flex-col gap-4 py-2 sm:py-4">
+            <div className={cn('flex flex-col gap-4 py-2 sm:py-4', starting && 'items-center text-center')}>
               <div>
-                <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{m.title}</h2>
-                <p className="mt-1 text-base text-muted-foreground">{m.subtitle}</p>
+                <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl" data-testid="dapti-greeting">
+                  {greeting ?? m.title}
+                </h2>
+                {starting ? null : <p className="mt-1 text-base text-muted-foreground">{m.subtitle}</p>}
               </div>
-              <div className="flex flex-wrap gap-2" data-testid="dapti-suggestions">
-                {m.suggestions.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => void send(s)}
-                    className="min-h-11 rounded-full border border-border bg-background px-4 py-2 text-left text-sm font-medium text-foreground transition-colors hover:border-signal-edge hover:bg-signal/10 md:min-h-10"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
+              {chipsBelow ? null : suggestions}
             </div>
           ) : (
             messages.map((msg, i) =>
@@ -996,6 +1016,7 @@ export function DaptiChat({
       ) : (
         composer
       )}
+      {empty && chipsBelow ? <div className={cn('pb-4 sm:pb-5', side)}>{suggestions}</div> : null}
     </section>
   );
 }
