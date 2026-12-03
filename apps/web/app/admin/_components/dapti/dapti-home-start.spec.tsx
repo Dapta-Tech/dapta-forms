@@ -145,6 +145,8 @@ describe('the home that is only the chat', () => {
   it('greets by name, without the subtitle, and puts the suggestions under the composer', async () => {
     await render(home());
     expect(q('[data-testid="dapti-greeting"]')!.textContent).toBe('Hola, Alex, ¿qué armamos hoy?');
+    // The greeting is the page's heading.
+    expect(q('[data-testid="dapti-greeting"]')!.tagName).toBe('H1');
     expect(host!.textContent).not.toContain(messages.home.dapti.subtitle);
     const composer = q('[data-testid="dapti-composer"]')!;
     const chips = q('[data-testid="dapti-suggestions"]')!;
@@ -223,6 +225,19 @@ describe('the home that is only the chat', () => {
     fetchMock.mockImplementation(async () => json({ error: 'x' }, 502));
     await render(home());
     expect(q('[data-testid="dapti-recent"]')).toBeNull();
+  });
+
+  it('shows the start page anyway when the stored conversation hangs', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-3');
+    const plain = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      url === '/api/dapti/conversations/c-3' ? new Promise<Response>(() => {}) : plain(url, init),
+    );
+    await render(home());
+    expect(q('[data-testid="dapti-start"]')).toBeNull();
+    await act(async () => new Promise((r) => setTimeout(r, 3100)));
+    await settle();
+    expect(q('[data-testid="dapti-home-cards"]')).not.toBeNull();
   });
 
   it('never shows the start page while the stored conversation comes back', async () => {

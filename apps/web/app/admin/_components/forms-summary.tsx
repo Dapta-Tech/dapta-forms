@@ -115,7 +115,8 @@ export function FormsStatsBand({
         className,
       )}
     >
-      <Stat label={h.statForms} value={String(forms)} href="/admin/forms" dense={dense} />
+      {/* Dense, the band sits on the Forms page itself: that cell links nowhere. */}
+      <Stat label={h.statForms} value={String(forms)} href={dense ? undefined : '/admin/forms'} dense={dense} />
       <Stat label={h.statSubmissions} value={String(totalSubmissions)} href="/admin/submissions" dense={dense} />
       <Stat
         label={h.statCompletion}
@@ -139,18 +140,20 @@ function Stat({
   value: string;
   /** What the figure is a share of, set beside it in the quiet voice. */
   note?: string;
-  href: string;
+  /** Absent, the cell is not a link. */
+  href?: string;
   dense?: boolean;
 }): ReactNode {
-  return (
-    <Link
-      href={href}
-      className={cn(
-        'flex min-w-0 flex-col bg-card transition-colors hover:bg-sidebar',
-        dense ? 'gap-1 p-3 sm:gap-2 sm:p-6' : 'gap-2 p-6',
-      )}
-    >
-      <span className={cn(HOME_EYEBROW, dense && 'truncate')}>{label}</span>
+  const className = cn(
+    'flex min-w-0 flex-col bg-card',
+    href && 'transition-colors hover:bg-sidebar',
+    // Dense, labels may wrap: the figures still line up along the bottom.
+    dense ? 'justify-between gap-1 p-3 sm:gap-2 sm:p-6' : 'gap-2 p-6',
+  );
+  const body = (
+    <>
+      {/* Dense on a phone, a long label ("Tasa de finalización") wraps to a second line. */}
+      <span className={cn(HOME_EYEBROW, dense && 'leading-tight')}>{label}</span>
       {/* Set in the SANS, not the mono: a headline figure is something you glance
           at, and a monospaced one reads as a code sample. `tabular-nums` is what
           actually stops the number jittering as it updates. */}
@@ -162,6 +165,13 @@ function Stat({
           <span className={cn('text-sm text-muted-foreground', dense && 'hidden lg:inline')}>{note}</span>
         ) : null}
       </span>
+    </>
+  );
+  return href ? (
+    <Link href={href} className={className}>
+      {body}
     </Link>
+  ) : (
+    <div className={className}>{body}</div>
   );
 }

@@ -169,6 +169,9 @@ interface Resumed {
 }
 
 /** A stored conversation, or why there is none: `gone` when the history no longer has it. */
+/** How long the start page waits for a stored conversation before it shows anyway. */
+const RESTORE_WAIT_MS = 3000;
+
 async function fetchConversation(id: string): Promise<DaptiResumedConversation | 'gone' | null> {
   try {
     const res = await daptiFetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
@@ -669,8 +672,12 @@ export function DaptiHome({
       return;
     }
     let live = true;
+    // A read that hangs does not keep the start page away for the visit (the
+    // server gives up on Dapti after 10 s): past this, the empty chat shows it.
+    const cap = window.setTimeout(() => setRestoring(false), RESTORE_WAIT_MS);
     void (async () => {
       const stored = id ? await fetchConversation(id) : null;
+      window.clearTimeout(cap);
       if (live) setRestoring(false);
       // The person moved on while it loaded: their turn or their pick stays.
       if (!live || acted.current) return;
@@ -689,6 +696,7 @@ export function DaptiHome({
     })();
     return () => {
       live = false;
+      window.clearTimeout(cap);
     };
     // Once per mount: the home is keyed by workspace.
   }, []);
@@ -937,7 +945,11 @@ export function DaptiHome({
               locale={locale}
               timeZone={timeZone}
               onOpen={(id) => void openConversation(id)}
-              onViewAll={() => setHistoryOpen(true)}
+              onViewAll={() => {
+                // The panel opens under its button, at the top of the chat.
+                historyAnchor.current?.scrollIntoView({ block: 'nearest' });
+                setHistoryOpen(true);
+              }}
             />
           ) : null}
         </div>
