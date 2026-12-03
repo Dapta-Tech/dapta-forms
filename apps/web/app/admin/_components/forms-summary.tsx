@@ -91,24 +91,39 @@ export function FormsStatsBand({
   totalSubmissions,
   completionRate,
   className = 'mb-10',
+  dense = false,
 }: {
   h: HomeMessages;
   forms: number;
   totalSubmissions: number;
   completionRate: number;
   className?: string;
+  /**
+   * Three cells side by side at every width, smaller on a phone: the band sits
+   * above a list (the Forms page) and must not push it a screen down.
+   */
+  dense?: boolean;
 }): ReactNode {
   return (
     <div
       data-testid="forms-stats"
       className={cn(
-        'grid grid-cols-1 divide-y divide-border overflow-hidden rounded-2xl border border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0',
+        'grid overflow-hidden rounded-2xl border border-border',
+        dense
+          ? 'grid-cols-3 divide-x divide-border'
+          : 'grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0',
         className,
       )}
     >
-      <Stat label={h.statForms} value={String(forms)} href="/admin/forms" />
-      <Stat label={h.statSubmissions} value={String(totalSubmissions)} href="/admin/submissions" />
-      <Stat label={h.statCompletion} value={`${completionRate}%`} note={h.statCompletionNote} href="/admin/analytics" />
+      <Stat label={h.statForms} value={String(forms)} href="/admin/forms" dense={dense} />
+      <Stat label={h.statSubmissions} value={String(totalSubmissions)} href="/admin/submissions" dense={dense} />
+      <Stat
+        label={h.statCompletion}
+        value={`${completionRate}%`}
+        note={h.statCompletionNote}
+        href="/admin/analytics"
+        dense={dense}
+      />
     </div>
   );
 }
@@ -118,22 +133,34 @@ function Stat({
   value,
   note,
   href,
+  dense = false,
 }: {
   label: string;
   value: string;
   /** What the figure is a share of, set beside it in the quiet voice. */
   note?: string;
   href: string;
+  dense?: boolean;
 }): ReactNode {
   return (
-    <Link href={href} className="flex flex-col gap-2 bg-card p-6 transition-colors hover:bg-sidebar">
-      <span className={HOME_EYEBROW}>{label}</span>
+    <Link
+      href={href}
+      className={cn(
+        'flex min-w-0 flex-col bg-card transition-colors hover:bg-sidebar',
+        dense ? 'gap-1 p-3 sm:gap-2 sm:p-6' : 'gap-2 p-6',
+      )}
+    >
+      <span className={cn(HOME_EYEBROW, dense && 'truncate')}>{label}</span>
       {/* Set in the SANS, not the mono: a headline figure is something you glance
           at, and a monospaced one reads as a code sample. `tabular-nums` is what
           actually stops the number jittering as it updates. */}
       <span className="flex items-baseline gap-2">
-        <span className="text-3xl font-bold tracking-tight tabular-nums">{value}</span>
-        {note ? <span className="text-sm text-muted-foreground">{note}</span> : null}
+        <span className={cn('font-bold tracking-tight tabular-nums', dense ? 'text-2xl sm:text-3xl' : 'text-3xl')}>
+          {value}
+        </span>
+        {note ? (
+          <span className={cn('text-sm text-muted-foreground', dense && 'hidden lg:inline')}>{note}</span>
+        ) : null}
       </span>
     </Link>
   );

@@ -901,8 +901,12 @@ export function DaptiHome({
         ) : null}
       </div>
       {/* The empty chat only: once a conversation is on screen (sent, resumed
-          or being restored) the chat has the page to itself. */}
-      {!started && !restoring && (startCards || start) ? (
+          or being restored) the chat has the page to itself. Never on a
+          phone: there the home is the chat alone, so nothing of the page sits
+          behind the docked composer or is scrolled to when the keyboard opens
+          (the announcement keeps its pop-up and the rail its items, and the
+          conversations are one tap away in Conversations). */}
+      {!started && !restoring && !narrow && (startCards || start) ? (
         <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-6')} data-testid="dapti-start">
           {startCards}
           {start ? (

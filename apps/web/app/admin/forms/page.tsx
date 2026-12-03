@@ -96,6 +96,7 @@ export default async function FormsList() {
       totalSubmissions={totals.totalSubmissions}
       completionRate={totals.completionRate}
       className="mb-6"
+      dense
     />
   ) : null;
 

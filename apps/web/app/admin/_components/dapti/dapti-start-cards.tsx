@@ -133,7 +133,7 @@ export function DaptiStartCards({
             className="min-w-0 flex-1 after:absolute after:inset-0 after:rounded-2xl after:content-['']"
           >
             <span className="line-clamp-2 text-sm font-medium leading-5 text-foreground">{card.title}</span>
-            <span className="block truncate text-xs text-muted-foreground">{card.body}</span>
+            <span className="line-clamp-2 text-xs text-muted-foreground">{card.body}</span>
           </Link>
           <button
             type="button"

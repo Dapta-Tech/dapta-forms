@@ -4,6 +4,7 @@
  *
  *  - the empty chat greets the person by name, with the suggestions under the
  *    composer on a desktop and above the docked composer on a phone;
+ *  - on a phone the home is the chat alone: no cards, no list;
  *  - under it, two small cards that close and stay closed per workspace, and
  *    the last four conversations, a click on one resumes it;
  *  - the cards and the conversations show only while the chat is empty: not
@@ -151,12 +152,17 @@ describe('the home that is only the chat', () => {
     expect(qa('[data-testid="dapti-suggestions"]')).toHaveLength(1);
   });
 
-  it('on a phone keeps the suggestions in the page, above the docked composer', async () => {
+  it('on a phone is the chat alone: the suggestions above the docked composer, no cards and no list', async () => {
     narrow = true;
     await render(home());
     const chips = q('[data-testid="dapti-suggestions"]')!;
     expect(q('[data-testid="dapti-log"]')!.contains(chips)).toBe(true);
     expect(q('[data-testid="dapti-dock"]')!.contains(chips)).toBe(false);
+    expect(q('[data-testid="dapti-start"]')).toBeNull();
+    expect(q('[data-testid="dapti-home-cards"]')).toBeNull();
+    expect(q('[data-testid="dapti-recent"]')).toBeNull();
+    // The chat is the last thing the home draws.
+    expect(q('[data-testid="dapti-home"]')!.lastElementChild!.getAttribute('data-testid')).toBe('dapti-panels');
   });
 
   it('shows the two cards and the last four conversations under the empty chat', async () => {
