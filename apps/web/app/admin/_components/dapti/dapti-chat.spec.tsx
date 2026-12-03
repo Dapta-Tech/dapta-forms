@@ -918,6 +918,7 @@ describe('DaptiChat, a dropped connection', () => {
 describe('DaptiChat, the end of a turn', () => {
   const scrolled: { el: Element; opts: unknown }[] = [];
   let reduced = false;
+  const nativeScrollIntoView = Element.prototype.scrollIntoView;
 
   beforeEach(() => {
     scrolled.length = 0;
@@ -934,7 +935,7 @@ describe('DaptiChat, the end of a turn', () => {
     } as Element['scrollIntoView'];
   });
   afterEach(() => {
-    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    Element.prototype.scrollIntoView = nativeScrollIntoView;
   });
 
   async function mountWith(props: Partial<Parameters<typeof DaptiChat>[0]> = {}) {
