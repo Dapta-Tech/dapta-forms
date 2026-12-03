@@ -87,7 +87,7 @@ describe('DaptiChat', () => {
     expect(answer.querySelector('strong')?.textContent).toBe('Leads Q1');
     expect(qa('[data-testid="dapti-block"]').map((b) => b.getAttribute('data-dcb-type'))).toEqual(['dcb-card', 'dcb-select']);
     expect(answer.querySelector('a[href="/admin/forms/frm_01example/edit"]')?.textContent).toContain('Abrir en el builder');
-    expect(q('[data-testid="dapti-tool"]')?.textContent).toBe('Listo: create form');
+    expect(q('[data-testid="dapti-tool"]')?.textContent).toBe(es.steps.groups.createForm.done);
   });
 
   it('answers a select by sending its label in the same conversation, then shows it chosen', async () => {
@@ -241,7 +241,7 @@ describe('DaptiChat', () => {
     await settle();
     const chip = q('[data-testid="dapti-tool"]')!;
     expect(chip.getAttribute('data-tool-status')).toBe('unknown');
-    expect(chip.textContent).toBe(es.toolUnknown.replace('{tool}', 'publish form'));
+    expect(chip.textContent).toBe(es.toolUnknown.replace('{tool}', es.steps.groups.publishForm.running));
     expect(chip.textContent).not.toContain('Falló');
   });
 
@@ -1065,5 +1065,160 @@ describe('DaptiChat on a phone: docked and collapsed', () => {
     await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
     await settle();
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({ question: 'Cambia el título', conversationId: 'conv-3' });
+  });
+});
+
+describe('DaptiChat steps', () => {
+  /** A stream the test feeds by hand. */
+  function feed() {
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        ctrl = c;
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    return {
+      push: (frames: Parameters<typeof sseText>[0]) => ctrl.enqueue(encoder.encode(sseText(frames))),
+      close: () => ctrl.close(),
+    };
+  }
+
+  const started = (tool: string) => ({ data: { type: 'tool_started', data: { tool } } });
+  const result = (tool: string) => ({ data: { type: 'tool_result', data: { tool, success: true } } });
+  const call = (tool: string) => [toolPending(tool), started(tool), result(tool)];
+  const steps = () => qa('[data-testid="dapti-tool"]');
+  const words = () => steps().map((s) => s.textContent);
+
+  async function start() {
+    const stream = feed();
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    return stream;
+  }
+
+  it('names each step with a plain phrase, hides internal helpers and merges repeats', async () => {
+    const stream = await start();
+    await act(async () =>
+      stream.push([
+        USAGE_FREE,
+        ...call('load_skill'),
+        ...call('dforms_get_form_guide'),
+        ...call('dforms_list_forms'),
+        ...call('workbench_read_file_paginated'),
+        ...call('dforms_list_forms'),
+        ...call('artifacts_create_artifact'),
+        ...call('dforms_create_form'),
+      ]),
+    );
+    await settle();
+    expect(words()).toEqual([`${es.steps.groups.readForms.done}${es.steps.count.replace('{count}', '2')}`, es.steps.groups.createForm.done]);
+    expect(host!.textContent).not.toMatch(/Dforms|dforms_|Workbench|workbench|load_skill|Artifact/);
+    stream.close();
+    await settle();
+  });
+
+  it('says "Writing the answer" once every step is done and the text has not come yet', async () => {
+    const stream = await start();
+    await act(async () => stream.push([USAGE_FREE, toolPending('dforms_create_form'), started('dforms_create_form')]));
+    await settle();
+    expect(words()).toEqual([es.steps.groups.createForm.running]);
+    expect(q('[data-testid="dapti-thinking"]')).toBeNull();
+
+    await act(async () => stream.push([result('dforms_create_form')]));
+    await settle();
+    expect(q('[data-testid="dapti-thinking"]')?.textContent).toContain(es.steps.writing);
+    expect(q('[data-testid="dapti-thinking"]')?.textContent).not.toContain(es.thinking);
+
+    await act(async () => stream.push([{ data: { type: 'llm_token', data: { token: 'Listo.' } } }]));
+    await settle();
+    expect(q('[data-testid="dapti-thinking"]')).toBeNull();
+    stream.close();
+    await settle();
+  });
+
+  it('folds many steps into the latest one plus the count of the others, and opens them on tap', async () => {
+    const stream = await start();
+    await act(async () =>
+      stream.push([
+        USAGE_FREE,
+        ...call('dforms_list_forms'),
+        ...call('dforms_create_form'),
+        ...call('dforms_update_form'),
+        ...call('dforms_publish_form'),
+        { data: { type: 'final_response', content: 'Listo.' } },
+        { data: { type: 'done' } },
+      ]),
+    );
+    stream.close();
+    await settle();
+    expect(words()).toEqual([es.steps.groups.publishForm.done]);
+    const more = q('[data-testid="dapti-steps-toggle"]') as HTMLButtonElement;
+    expect(more.textContent).toBe(es.steps.moreOther.replace('{count}', '3'));
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+
+    await act(async () => more.click());
+    expect(words()).toEqual([
+      es.steps.groups.readForms.done,
+      es.steps.groups.createForm.done,
+      es.steps.groups.updateForm.done,
+      es.steps.groups.publishForm.done,
+    ]);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(more.textContent).toBe(es.steps.fewer);
+  });
+
+  it('keeps three steps or fewer unfolded', async () => {
+    fetchMock.mockResolvedValueOnce(
+      sseResponse(
+        sseText([
+          USAGE_FREE,
+          ...call('dforms_list_forms'),
+          ...call('dforms_create_form'),
+          ...call('dforms_publish_form'),
+          { data: { type: 'final_response', content: 'Listo.' } },
+          { data: { type: 'done' } },
+        ]),
+      ),
+    );
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(steps()).toHaveLength(3);
+    expect(q('[data-testid="dapti-steps-toggle"]')).toBeNull();
+  });
+
+  describe('a long step', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('shows its elapsed time and that big forms take longer after 10 seconds', async () => {
+      const stream = await start();
+      await act(async () => stream.push([USAGE_FREE, toolPending('dforms_create_form'), started('dforms_create_form')]));
+      await settle();
+      await act(async () => vi.advanceTimersByTime(9_000));
+      expect(q('[data-testid="dapti-step-elapsed"]')).toBeNull();
+      expect(q('[data-testid="dapti-step-slow"]')).toBeNull();
+
+      await act(async () => vi.advanceTimersByTime(3_000));
+      expect(q('[data-testid="dapti-step-elapsed"]')?.textContent).toBe(es.steps.elapsed.replace('{seconds}', '12'));
+      expect(q('[data-testid="dapti-step-slow"]')?.textContent).toBe(es.steps.slow);
+
+      await act(async () => vi.advanceTimersByTime(30_000));
+      expect(q('[data-testid="dapti-step-elapsed"]')?.textContent).toBe(es.steps.elapsed.replace('{seconds}', '42'));
+
+      await act(async () => stream.push([result('dforms_create_form')]));
+      await settle();
+      expect(q('[data-testid="dapti-step-elapsed"]')).toBeNull();
+      expect(q('[data-testid="dapti-step-slow"]')).toBeNull();
+      stream.close();
+      await settle();
+    });
   });
 });

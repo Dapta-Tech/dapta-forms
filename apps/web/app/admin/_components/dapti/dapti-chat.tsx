@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { t } from '@quill/shared';
 import {
   answerAfter,
   applyDaptiEvent,
@@ -12,7 +11,6 @@ import {
   settleMessage,
   type DaptiChatMessage,
   type DaptiConfirmState,
-  type DaptiToolStatus,
   type DaptiUsage,
 } from '@/lib/dapti/chat-state';
 import { splitDaptiSegments, waitingBlock } from '@/lib/dapti/dcb';
@@ -34,6 +32,7 @@ import { PLATFORM_URL } from '@/lib/suite';
 import { DaptiBlockView, DaptiPendingBlock, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
 import { DaptiAttachments } from './dapti-files';
 import { DaptiMarkdown } from './dapti-markdown';
+import { DaptiSteps } from './dapti-steps';
 import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter } from './dapti-usage';
 
 /** The same-origin route that talks to Dapti for the browser. */
@@ -747,21 +746,6 @@ function lastFenceIndex(segments: ReturnType<typeof splitDaptiSegments>): number
   return -1;
 }
 
-const TOOL_ICON: Record<DaptiToolStatus, string> = {
-  running: 'pi-spinner pi-spin',
-  done: 'pi-check',
-  failed: 'pi-exclamation-circle',
-  unknown: 'pi-question-circle',
-};
-
-/** The chip's words: `unknown` never says failed, the call may have run. */
-function toolCopy(m: DaptiMessages, status: DaptiToolStatus): string {
-  if (status === 'running') return m.toolRunning;
-  if (status === 'done') return m.toolDone;
-  if (status === 'unknown') return m.toolUnknown;
-  return m.toolFailed;
-}
-
 function AssistantMessage({
   message,
   m,
@@ -806,7 +790,6 @@ function AssistantMessage({
   // it into view at the end of the turn (`data-dapti-waiting`).
   const waitingAt =
     last && message.status === 'done' && waitingBlock(message.text) ? lastFenceIndex(segments) : -1;
-  const thinking = message.status === 'streaming' && !message.text.trim() && !message.tools.some((tool) => tool.status === 'running');
   return (
     <div className="flex max-w-full flex-col items-start gap-2" data-testid="dapti-assistant-message" data-status={message.status}>
       <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -815,38 +798,7 @@ function AssistantMessage({
         </span>
         Dapti
       </span>
-      {message.tools.length ? (
-        <ul className="flex flex-wrap gap-1.5" data-testid="dapti-tools">
-          {message.tools.map((tool, i) => (
-            <li
-              key={`${tool.name}-${i}`}
-              data-testid="dapti-tool"
-              data-tool-status={tool.status}
-              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs text-muted-foreground"
-            >
-              <i
-                aria-hidden
-                className={cn(
-                  'pi',
-                  TOOL_ICON[tool.status],
-                )}
-                style={{ fontSize: 11 }}
-              />
-              {t(toolCopy(m, tool.status), { tool: tool.label })}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {thinking ? (
-        <p className="flex items-center gap-1 text-sm text-muted-foreground" data-testid="dapti-thinking">
-          {m.thinking}
-          <span aria-hidden className="dapti-dots inline-flex gap-0.5">
-            <span className="h-1 w-1 animate-pulse rounded-full bg-current" />
-            <span className="h-1 w-1 animate-pulse rounded-full bg-current [animation-delay:150ms]" />
-            <span className="h-1 w-1 animate-pulse rounded-full bg-current [animation-delay:300ms]" />
-          </span>
-        </p>
-      ) : null}
+      <DaptiSteps message={message} m={m} />
       {segments.length ? (
         <div className="w-full max-w-[640px] min-w-0">
           {segments.map((seg, i) => {
