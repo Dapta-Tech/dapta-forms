@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import type { FormsMessages } from '@quill/shared';
+import { MOBILE_TOP_BAR_ACTIONS_ID } from '@/components/mobile-top-bar';
 import { cn } from '@/lib/cn';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
 import { waitingBlock } from '@/lib/dapti/dcb';
@@ -63,25 +65,24 @@ export const DAPTI_TABS_QUERY = '(max-width: 767px)';
 /**
  * What sits above the chat panel on a phone, in px, so the panel fills the
  * rest of the screen down to the docked composer: the dashboard's mobile top
- * bar (a 44 px button, 8 px of padding above and below, a 1 px border), the
- * row of icon buttons (Show the form, Conversations, New conversation: 44 px
- * and the 12 px gap), and the Chat and Preview tabs (44 px, 4 px of padding,
- * 1 px borders, the gap).
+ * bar (a 44 px button, 8 px of padding above and below, a 1 px border), which
+ * also carries the chat's icon buttons, and the Chat and Preview tabs (44 px,
+ * 4 px of padding, 1 px borders, the 12 px gap).
  */
 export const PHONE_TOP_BAR_PX = 61;
-const PHONE_ACTIONS_ROW_PX = 56;
 const PHONE_TABS_ROW_PX = 66;
 
 /**
- * The buttons in the row above the chat (Show the form, Conversations, New
- * conversation). Three labelled pills need about 420 px and a 375 px phone
- * leaves 343, so below `md` each is a 44x44 icon whose name stays in the
- * button for screen readers; from `md` up the label shows beside the icon.
- * One line of 44 px buttons is what PHONE_ACTIONS_ROW_PX reserves.
+ * The chat's buttons (Show the form, Conversations, New conversation). On a
+ * phone they sit in the dashboard's top bar, beside the title, as light 44x44
+ * icons like the menu button there, each with its name for screen readers;
+ * from `md` up they are labelled pills in a row above the chat.
  */
 const ACTION_BUTTON =
-  'inline-flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-full border border-border bg-background text-sm font-medium text-foreground hover:bg-accent md:h-9 md:w-auto md:px-3';
+  'inline-flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium text-foreground hover:bg-muted active:scale-[0.98] md:h-9 md:w-auto md:rounded-full md:border md:border-border md:bg-background md:px-3 md:hover:bg-accent md:active:scale-100';
 const ACTION_LABEL = 'sr-only whitespace-nowrap md:not-sr-only';
+/** The icons' size in the phone's top bar and in the desktop's pills. */
+const ACTION_ICON = 'text-[17px] md:text-[13px]';
 
 /**
  * What a desktop keeps around the chat panel once the chat is going, in px,
@@ -229,6 +230,15 @@ function narrowNow(rendered: boolean): boolean {
   } catch {
     return rendered;
   }
+}
+
+/**
+ * The phone top bar's slot for the chat's buttons, while the screen is a
+ * phone's. Read in the render: `narrow` is only true in the browser, after
+ * the first paint, and the shell's bar is on the page by then.
+ */
+function topBarSlot(narrow: boolean): HTMLElement | null {
+  return narrow ? document.getElementById(MOBILE_TOP_BAR_ACTIONS_ID) : null;
 }
 
 function useNarrow(): boolean {
@@ -675,10 +685,17 @@ export function DaptiHome({
 
   // A phone, once the chat is going: the panel fills the screen between the
   // rows above it and the docked composer.
+  // On a phone the buttons go up into the dashboard's top bar. Until the page
+  // knows it is a phone (and on a desktop) they stay in their row, hidden
+  // under `md` so nothing jumps on a phone's first paint; a phone page with no
+  // top bar keeps the row.
+  const actionsSlot = topBarSlot(narrow);
+  const placeActions = (row: ReactNode) => (actionsSlot ? createPortal(row, actionsSlot) : row);
+
   const phonePanel: CSSProperties | undefined =
     narrow && tall
       ? {
-          height: `calc(100dvh - ${PHONE_TOP_BAR_PX + PHONE_ACTIONS_ROW_PX + (showTabs ? PHONE_TABS_ROW_PX : 0)}px - var(--dapti-dock-h, 0px))`,
+          height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (showTabs ? PHONE_TABS_ROW_PX : 0)}px - var(--dapti-dock-h, 0px))`,
           minHeight: 200,
         }
       : undefined;
@@ -691,7 +708,8 @@ export function DaptiHome({
       className="mb-10 flex flex-col gap-3"
       style={{ scrollMarginTop: narrow ? PHONE_TOP_BAR_PX : DESKTOP_PAGE_TOP_PX }}
     >
-      <div className="flex items-center justify-end gap-2" data-testid="dapti-actions">
+      {placeActions(
+      <div className={cn('flex items-center justify-end', actionsSlot ? 'gap-1' : narrow ? 'gap-2' : 'hidden gap-2 md:flex')} data-testid="dapti-actions">
         {canShowPreview ? (
           <button
             type="button"
@@ -703,7 +721,7 @@ export function DaptiHome({
             data-testid="dapti-preview-show"
             className={ACTION_BUTTON}
           >
-            <i aria-hidden className="pi pi-eye" style={{ fontSize: 13 }} />
+            <i aria-hidden className={cn('pi pi-eye', ACTION_ICON)} />
             <span className={ACTION_LABEL}>{home.aside.show}</span>
           </button>
         ) : null}
@@ -718,7 +736,7 @@ export function DaptiHome({
             data-testid="dapti-history-toggle"
             className={ACTION_BUTTON}
           >
-            <i aria-hidden className="pi pi-history" style={{ fontSize: 13 }} />
+            <i aria-hidden className={cn('pi pi-history', ACTION_ICON)} />
             <span className={ACTION_LABEL}>{home.history}</span>
           </button>
           {historyOpen ? (
@@ -741,11 +759,12 @@ export function DaptiHome({
             data-testid="dapti-new-chat"
             className={ACTION_BUTTON}
           >
-            <i aria-hidden className="pi pi-plus" style={{ fontSize: 12 }} />
+            <i aria-hidden className={cn('pi pi-plus', ACTION_ICON)} />
             <span className={ACTION_LABEL}>{home.newChat}</span>
           </button>
         ) : null}
-      </div>
+      </div>,
+      )}
       {resumeError ? (
         <p className="text-sm text-muted-foreground" role="alert">
           {home.resumeError}

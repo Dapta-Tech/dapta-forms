@@ -8,7 +8,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DaptiMarkdown, numericColumns } from './dapti-markdown';
+import { DaptiMarkdown, numericColumns, scrollFade } from './dapti-markdown';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -100,7 +100,7 @@ describe('DaptiMarkdown', () => {
     expect(cells[2]!.className).toContain('tabular-nums');
   });
 
-  it('scrolls a wide table and a code block inside their own box', async () => {
+  it('scrolls a wide table inside its own box and wraps a code block', async () => {
     const view = await render(ANSWER);
     const table = view.querySelector('[data-testid="dapti-table"]')!;
     expect(table.className).toContain('overflow-x-auto');
@@ -108,9 +108,24 @@ describe('DaptiMarkdown', () => {
     // Both scroll from the keyboard too.
     expect(table.getAttribute('tabindex')).toBe('0');
     expect(code.getAttribute('tabindex')).toBe('0');
-    expect(code.className).toContain('overflow-x-auto');
-    expect(code.className).toContain('whitespace-pre');
-    expect(code.className).not.toContain('whitespace-pre-wrap');
+    // A long line wraps inside the column, keeping its indentation, instead
+    // of running out of the box where nothing says it was cut.
+    expect(code.className).toContain('whitespace-pre-wrap');
+    expect(code.className).toContain('[overflow-wrap:anywhere]');
+  });
+
+  it('keeps a header and a short cell on one line, and caps a long one', async () => {
+    const view = await render(
+      '| Grupo | Forms | Última respuesta |\n| --- | --- | --- |\n| Prueba (QA-S) | 31 | nunca |',
+    );
+    // The table is as wide as its content and scrolls when that is wider
+    // than the column, instead of squeezing every column to break mid word.
+    expect(view.querySelector('table')!.className).toContain('min-w-full');
+    for (const cell of view.querySelectorAll('th, td')) {
+      const box = cell.querySelector('[data-testid="dapti-cell"]')!;
+      expect(box.className).toContain('w-max');
+      expect(box.className).toMatch(/max-w-\[/);
+    }
   });
 
   it('keeps every cell of a row longer than its header', async () => {
@@ -122,6 +137,22 @@ describe('DaptiMarkdown', () => {
     const view = await render('Hola <img src=x onerror=alert(1)> **ya**');
     expect(view.querySelector('img')).toBeNull();
     expect(view.textContent).toContain('<img src=x onerror=alert(1)>');
+  });
+});
+
+describe('scrollFade', () => {
+  it('fades the side a table still has to scroll to, and nothing when it fits', () => {
+    expect(scrollFade(0, 343, 343)).toBe('none');
+    expect(scrollFade(0, 343, 420)).toBe('end');
+    expect(scrollFade(40, 343, 420)).toBe('both');
+    expect(scrollFade(77, 343, 420)).toBe('start');
+    // iOS rounds a scroll that reached the end to a fraction short of it.
+    expect(scrollFade(76.5, 343, 420)).toBe('start');
+  });
+
+  it('draws a table that fits with no fade', async () => {
+    const view = await render(ANSWER);
+    expect(view.querySelector('[data-testid="dapti-table"]')!.getAttribute('data-fade')).toBe('none');
   });
 });
 

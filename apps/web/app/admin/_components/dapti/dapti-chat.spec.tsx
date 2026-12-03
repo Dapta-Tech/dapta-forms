@@ -1048,6 +1048,27 @@ describe('DaptiChat on a phone: docked and collapsed', () => {
     expect(qa('[data-testid="dapti-input"]')).toHaveLength(1);
   });
 
+  it('docks an opaque bar that also covers the page under it', async () => {
+    await mountWith({ dock: true });
+    const dock = q('[data-testid="dapti-dock"]')!;
+    expect(dock.className).toContain('bg-muted');
+    // Its first row draws the line between the bar and the conversation.
+    expect(dock.querySelector('form')!.className).toContain('border-t');
+    // Whatever the keyboard math leaves between the bar and the screen's
+    // edge is the bar's color, never the page scrolling under it.
+    const cover = dock.querySelector('[data-testid="dapti-dock-cover"]')!;
+    expect(cover.className).toContain('top-full');
+    expect(cover.className).toContain('bg-muted');
+  });
+
+  it('sets the composer on its own surface on a desktop too', async () => {
+    await mountWith();
+    const form = q('[data-testid="dapti-input"]')!.closest('form')!;
+    expect(form.className).toContain('bg-muted');
+    expect(form.className).toContain('border-t');
+    expect(q('[data-testid="dapti-footer"]')!.className).toContain('bg-muted');
+  });
+
   it('draws no docked bar on a desktop', async () => {
     await mountWith();
     expect(q('[data-testid="dapti-dock"]')).toBeNull();

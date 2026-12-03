@@ -815,12 +815,12 @@ export function DaptiChat({
   const composer = (
     <>
       {workspaceCard && !lastRefused ? (
-        <div className={cn('border-t border-border py-3 sm:py-4', side)}>
+        <div className={cn('border-t border-border bg-muted py-3 sm:py-4', side)}>
           <div className={DAPTI_COLUMN}>{workspaceCard}</div>
         </div>
       ) : null}
       <form
-        className={cn('border-t border-border bg-background/60 py-3 sm:py-4', side)}
+        className={cn('border-t border-border bg-muted py-3 sm:py-4', side)}
         onSubmit={(e) => {
           e.preventDefault();
           void send(draft);
@@ -856,7 +856,7 @@ export function DaptiChat({
               aria-label={m.send}
               title={m.send}
               data-testid="dapti-send"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-signal text-signal-foreground disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-signal text-signal-foreground disabled:border disabled:border-border disabled:bg-background disabled:text-muted-foreground disabled:shadow-none"
             >
               <i aria-hidden className="pi pi-arrow-up" style={{ fontSize: 16 }} />
             </button>
@@ -864,7 +864,7 @@ export function DaptiChat({
         </div>
       </form>
       {showsCharCount(draftLength) ? (
-        <div className={cn('bg-background/60 pb-2 text-xs', side)}>
+        <div className={cn('bg-muted pb-2 text-xs', side)}>
           <div className={cn(DAPTI_COLUMN, 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1')}>
             {draftTooLong ? (
               <p role="alert" data-testid="dapti-too-long" className="font-medium text-destructive">
@@ -885,7 +885,7 @@ export function DaptiChat({
         </div>
       ) : null}
       {usage || showMemoryNotice ? (
-        <div className={cn('bg-background/60 pb-3', side)} data-testid="dapti-footer">
+        <div className={cn('bg-muted pb-3', side)} data-testid="dapti-footer">
           <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-1.5')}>
             {usage ? <DaptiUsageMeter usage={usage} m={m} locale={setup?.locale} /> : null}
             {showMemoryNotice ? <DaptiMemoryNotice m={m} href={setup?.links.memory ?? null} /> : null}
@@ -987,10 +987,14 @@ export function DaptiChat({
           data-testid="dapti-dock"
           // Fixed to the bottom of the screen: above the home indicator (safe
           // area) and, on iOS, above the keyboard (`--dapti-kb`, set by the
-          // home). Under the mobile top bar and the navigation drawer.
-          className="fixed inset-x-0 z-20 bg-background pb-[env(safe-area-inset-bottom)]"
+          // home). Under the mobile top bar and the navigation drawer. Opaque,
+          // on its own surface, and drawn on down past the screen's edge: the
+          // page under it never shows below the bar, whatever iOS reports
+          // while its keyboard or toolbars move.
+          className="fixed inset-x-0 z-20 bg-muted pb-[env(safe-area-inset-bottom)]"
           style={{ bottom: 'var(--dapti-kb, 0px)' }}
         >
+          <div aria-hidden data-testid="dapti-dock-cover" className="absolute inset-x-0 top-full h-[100dvh] bg-muted" />
           {composer}
         </div>
       ) : (
