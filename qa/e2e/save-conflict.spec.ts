@@ -18,11 +18,15 @@ import { randomUUID } from "node:crypto";
  *   (b) Real conflict: B saves a change, then A saves → A is refused, sees the
  *       conflict banner, and B's change is what the server keeps.
  *   (c) "Keep mine" from that banner → A's version overwrites, on purpose.
- *   (d) "See saved version" → reload, and A's unsaved edit comes back through
- *       the crash-recovery banner instead of being lost.
+ *   (d) "See saved version" → one click loads B's version in place (no
+ *       reload, no "Leave site?" dialog, no flush that can only be refused)
+ *       and sets A's edits aside: "Restore my edits" puts them back on top and
+ *       saves them, "Discard" keeps B's, and a reload still offers them.
  */
 
-const API = "http://localhost:4400";
+// The QA instance's API. Overridable so a second instance on other ports can
+// run this file without touching the default one.
+const API = process.env.QA_API_URL ?? "http://localhost:4400";
 const RUN = randomUUID().slice(0, 8);
 
 async function createForm(
@@ -143,12 +147,19 @@ test('(c) "Keep mine" takes the newer stamp and overwrites on purpose', async ({
   await expect.poll(() => serverName(request, id)).toBe("From A");
 });
 
-test('(d) "See saved version" reloads onto the other edit and offers mine back through recovery', async ({
-  page,
-  browser,
-  request,
-}) => {
-  const id = await createForm(request, `conflict-d-${RUN}`);
+const recoveryBanner = (page: Page) => page.getByTestId("draft-recovery-banner");
+
+/**
+ * A and B on one form; B's rename lands, then A's is refused. Returns A's
+ * page with the conflict banner up, and a log of what A's page does next.
+ */
+async function conflictOnA(
+  page: Page,
+  browser: Browser,
+  request: APIRequestContext,
+  label: string,
+) {
+  const id = await createForm(request, `conflict-${label}-${RUN}`);
   await page.goto(`/admin/forms/${id}/edit`);
   await expect(status(page)).toHaveAttribute("data-status", "saved");
   const other = await openEditor(browser, id);
@@ -158,9 +169,85 @@ test('(d) "See saved version" reloads onto the other edit and offers mine back t
 
   await rename(page, "From A");
   await expect(banner(page)).toBeVisible();
+  await expect(status(page)).toHaveAttribute("data-status", "conflict");
+
+  const seen = { navigations: 0, dialogs: 0, flushes: 0 };
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) seen.navigations += 1;
+  });
+  page.on("dialog", (dialog) => {
+    seen.dialogs += 1;
+    void dialog.dismiss();
+  });
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().includes(`/admin/forms/${id}/flush`)) seen.flushes += 1;
+  });
+  return { id, seen };
+}
+
+test('(d) "See saved version" shows the other version in place with one click', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const { id, seen } = await conflictOnA(page, browser, request, "d");
+
   await banner(page).getByRole("button").nth(0).click(); // See saved version
-  await page.waitForLoadState("load");
   await expect(nameInput(page)).toHaveValue("From B");
-  await expect(page.getByTestId("draft-recovery-banner")).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await expect(recoveryBanner(page)).toBeVisible();
+  await expect(recoveryBanner(page)).toHaveAttribute("data-kind", "conflict");
+  expect(seen).toEqual({ navigations: 0, dialogs: 0, flushes: 0 });
   expect(await serverName(request, id)).toBe("From B");
+
+  // "Restore my edits": A's edit comes back on top and is saved on purpose.
+  await recoveryBanner(page).getByRole("button").nth(0).click();
+  await expect(nameInput(page)).toHaveValue("From A");
+  await expect(recoveryBanner(page)).toHaveCount(0);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await expect.poll(() => serverName(request, id)).toBe("From A");
+  await expect(banner(page)).toHaveCount(0);
+});
+
+test('(d) "Discard" after "See saved version" keeps the other version', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const { id, seen } = await conflictOnA(page, browser, request, "d-discard");
+
+  await banner(page).getByRole("button").nth(0).click(); // See saved version
+  await expect(recoveryBanner(page)).toBeVisible();
+  await recoveryBanner(page).getByRole("button").nth(1).click(); // Discard
+  await expect(recoveryBanner(page)).toHaveCount(0);
+  await expect(nameInput(page)).toHaveValue("From B");
+  expect(seen).toEqual({ navigations: 0, dialogs: 0, flushes: 0 });
+
+  // Nothing pending: a reload leaves without asking and offers nothing back.
+  await page.reload();
+  await expect(nameInput(page)).toHaveValue("From B");
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await expect(recoveryBanner(page)).toHaveCount(0);
+  expect(seen.dialogs).toBe(0);
+  expect(await serverName(request, id)).toBe("From B");
+});
+
+test('(d) edits set aside by "See saved version" survive a reload', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const { id, seen } = await conflictOnA(page, browser, request, "d-reload");
+
+  await banner(page).getByRole("button").nth(0).click(); // See saved version
+  await expect(recoveryBanner(page)).toBeVisible();
+  await page.reload();
+  // The screen matched the server, so the reload asked nothing.
+  expect(seen.dialogs).toBe(0);
+  await expect(nameInput(page)).toHaveValue("From B");
+  await expect(recoveryBanner(page)).toBeVisible();
+  await recoveryBanner(page).getByRole("button").nth(0).click(); // Restore
+  await expect(nameInput(page)).toHaveValue("From A");
+  await expect.poll(() => serverName(request, id)).toBe("From A");
 });

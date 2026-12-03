@@ -37,6 +37,12 @@ export interface BuilderMessages {
     conflictBody: string;
     conflictReload: string;
     conflictOverwrite: string;
+    /** "See saved version" could not read the form; nothing on screen changed. */
+    conflictLoadFailed: string;
+    /** Recovery banner after "See saved version": this tab's edits were set aside. */
+    setAsideTitle: string;
+    setAsideBody: string;
+    setAsideRestore: string;
     preview: string;
     publish: string;
     publishing: string;
@@ -693,7 +699,11 @@ const en: BuilderMessages = {
     conflictBody:
       'Another person, or another tab, saved this form while you were editing. Your edits here are not saved yet.',
     conflictReload: 'See saved version',
-    conflictOverwrite: 'Keep mine',
+    conflictOverwrite: 'Keep mine (replaces the other version)',
+    conflictLoadFailed: 'Could not load the saved version. Try again.',
+    setAsideTitle: 'Your edits were set aside',
+    setAsideBody: 'You are seeing the saved version. Restore your edits to replace it, or discard them.',
+    setAsideRestore: 'Restore my edits',
     preview: 'Preview',
     publish: 'Publish',
     publishing: 'Publishing…',
@@ -1196,7 +1206,11 @@ const es: BuilderMessages = {
     conflictBody:
       'Otra persona, u otra pestaña, guardó este formulario mientras lo editabas. Tus cambios de aquí todavía no están guardados.',
     conflictReload: 'Ver la versión guardada',
-    conflictOverwrite: 'Quedarme con lo mío',
+    conflictOverwrite: 'Quedarme con lo mío (reemplaza la otra versión)',
+    conflictLoadFailed: 'No se pudo cargar la versión guardada. Inténtalo de nuevo.',
+    setAsideTitle: 'Tus cambios quedaron aparte',
+    setAsideBody: 'Estás viendo la versión guardada. Restaura tus cambios para reemplazarla, o descártalos.',
+    setAsideRestore: 'Restaurar mis cambios',
     preview: 'Vista previa',
     publish: 'Publicar',
     publishing: 'Publicando…',
