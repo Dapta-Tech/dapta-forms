@@ -30,6 +30,7 @@ import { useToast } from '@/components/toast';
 import { callAction, isTransportError } from '@/lib/call-action';
 import { useAutosave } from '@/lib/use-autosave';
 import { clearDraftBackup, readDraftBackup, writeDraftBackup } from '@/lib/draft-backup';
+import { createDaptiWriteMark, subscribeFormWrites } from '@/lib/form-write-signal';
 import { cn } from '@/lib/cn';
 import type { AttributionStatus } from '@/lib/admin-api';
 import type { ReferralLock } from '@/lib/referral-lock';
@@ -93,6 +94,9 @@ interface EditorSnapshot {
  * the saved version over them.
  */
 type Recovery = EditorSnapshot & { kind: 'crash' | 'conflict' };
+
+/** Who wrote the version a conflict or a refresh found, as far as this tab knows. */
+type WriterSource = 'dapti' | 'unknown';
 
 /**
  * A version of the form as the server holds it, ready to be put on screen.
@@ -378,8 +382,16 @@ export function FormEditor({
   // it stores, and a comparison against our pre-parse snapshot would read its
   // added defaults as someone else's edit.
   const lastSavedRef = useRef<SavedContent>({ name: initialName, config: initialConfig });
-  /** A refused save whose server content differs from ours: the person decides. */
-  const [conflict, setConflict] = useState<{ updatedAt: number | null } | null>(null);
+  /**
+   * A refused save whose server content differs from ours: the person decides.
+   * `source` is `dapti` when Dapti, in another tab of this browser, just wrote
+   * this form (`form-write-signal`); anything else is `unknown` and the copy
+   * stays generic.
+   */
+  const [conflict, setConflict] = useState<{ updatedAt: number | null; source: WriterSource } | null>(null);
+  /** Dapti's recent writes to this form, as the chat announced them. */
+  const daptiMark = useRef(createDaptiWriteMark());
+  const writer = (): WriterSource => (daptiMark.current.active(Date.now()) ? 'dapti' : 'unknown');
   /** "See saved version" is reading the form. */
   const [loadingSaved, setLoadingSaved] = useState(false);
 
@@ -404,7 +416,7 @@ export function FormEditor({
         stampRef.current = res.updatedAt;
         continue;
       }
-      setConflict({ updatedAt: res.updatedAt });
+      setConflict({ updatedAt: res.updatedAt, source: writer() });
       return res;
     }
     // Unreachable: the loop returns on every path; TypeScript wants a tail.
@@ -416,7 +428,7 @@ export function FormEditor({
       stampRef.current = res.updatedAt;
       return 'retry';
     }
-    setConflict({ updatedAt: res.updatedAt });
+    setConflict({ updatedAt: res.updatedAt, source: writer() });
     return 'stop';
   }
   /**
@@ -611,7 +623,7 @@ export function FormEditor({
   publishSeedRef.current = publishSeed;
   const publicPathRef = useRef(publicPath);
   publicPathRef.current = publicPath;
-  useFormFreshness({
+  const freshness = useFormFreshness({
     read: async () => {
       const res = await callAction(() => loadFormVersionAction(id, slugOfPath(publicPathRef.current)));
       return isTransportError(res) || !res.ok ? null : res;
@@ -627,12 +639,13 @@ export function FormEditor({
     },
     onDecision: (decision, view) => {
       if (decision === 'load') {
+        const dapti = writer() === 'dapti';
         adoptServerVersion(view, 'refresh');
-        toastRef.current.toast(bm.shell.freshLoaded, 'info');
+        toastRef.current.toast(dapti ? bm.shell.freshLoadedDapti : bm.shell.freshLoaded, 'info');
         return;
       }
       if (decision === 'conflict') {
-        setConflict({ updatedAt: view.updatedAt });
+        setConflict({ updatedAt: view.updatedAt, source: writer() });
         return;
       }
       // adopt-stamp: same content, so nothing on screen moves. The stamp,
@@ -650,6 +663,25 @@ export function FormEditor({
       }
     },
   });
+  // Dapti in another tab of this browser announces each write to this form:
+  // check at once, and call what the check finds Dapti's. A signal that
+  // reaches a hidden tab holds until the tab shows again (the check waits
+  // for that too). `checkNow` is stable.
+  const { checkNow } = freshness;
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'hidden') daptiMark.current.seen(Date.now());
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const stop = subscribeFormWrites(id, () => {
+      daptiMark.current.note(Date.now(), document.visibilityState !== 'hidden');
+      void checkNow();
+    });
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      stop();
+    };
+  }, [id, checkNow]);
   const shownSave = useCombinedSave(id);
   const status = shownSave.status;
   const statusDetailText = shownSave.detail;
@@ -1352,8 +1384,12 @@ export function FormEditor({
         >
           <i aria-hidden className="pi pi-exclamation-triangle shrink-0 text-destructive" style={{ fontSize: 14 }} />
           <p className="min-w-0 flex-1">
-            <span className="font-medium">{bm.shell.conflictTitle}</span>{' '}
-            <span className="text-muted-foreground">{bm.shell.conflictBody}</span>
+            <span className="font-medium">
+              {conflict.source === 'dapti' ? bm.shell.conflictTitleDapti : bm.shell.conflictTitle}
+            </span>{' '}
+            <span className="text-muted-foreground">
+              {conflict.source === 'dapti' ? bm.shell.conflictBodyDapti : bm.shell.conflictBody}
+            </span>
           </p>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <button
@@ -1363,7 +1399,7 @@ export function FormEditor({
               aria-busy={loadingSaved || undefined}
               className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
             >
-              {bm.shell.conflictReload}
+              {conflict.source === 'dapti' ? bm.shell.conflictReloadDapti : bm.shell.conflictReload}
             </button>
             <button
               type="button"
