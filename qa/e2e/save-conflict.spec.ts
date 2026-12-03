@@ -27,6 +27,9 @@ import { randomUUID } from "node:crypto";
  *       when the tab gets focus again or within 30 s while it is visible.
  *   (f) An editor with unsaved edits (stuck: the config is invalid) gets the
  *       conflict banner as soon as it learns of the outside change.
+ *   (g) Dapti in another tab of the same browser announces its write on a
+ *       same origin channel: the builder checks at once, and the toast (clean
+ *       editor) or the banner (unsaved edits) names Dapti.
  *   (h) This tab's own writes (a slug rename) and a write elsewhere with the
  *       same content only move the stamp: no toast, no banner, and the next
  *       edit saves.
@@ -402,4 +405,97 @@ test("(h) own slug rename and a same content write elsewhere: no toast, no banne
   await expect(status(page)).toHaveAttribute("data-status", "saved");
   await expect(banner(page)).toHaveCount(0);
   await expect.poll(() => serverName(request, id)).toBe(`fresh-h-${RUN} edited`);
+});
+
+/**
+ * What the Dapti home does after a dForms write: one message on the same
+ * origin channel, from another tab of the same browser.
+ */
+async function daptiAnnounces(page: Page, formId: string) {
+  const chat = await page.context().newPage();
+  // Any page of the app's origin will do; the channel is per origin.
+  await chat.goto("/admin/forms");
+  await chat.evaluate((id) => {
+    const channel = new BroadcastChannel("dforms:form-writes");
+    channel.postMessage({ v: 1, formId: id, via: "dapti", at: Date.now() });
+    channel.close();
+  }, formId);
+  await chat.close();
+}
+
+const daptiToast = (page: Page) =>
+  page.getByRole("status").filter({ hasText: /Dapti changed this form|Dapti cambi\u00f3 este formulario/ });
+
+test("(g) a clean editor names Dapti when the chat in another tab announced the write", async ({
+  page,
+  request,
+}) => {
+  const id = await createForm(request, `fresh-g-${RUN}`);
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await hydrated(page);
+
+  const write = await request.put(`${API}/v1/forms/${id}`, { data: { name: "Dapti title" } });
+  expect(write.ok()).toBeTruthy();
+  await daptiAnnounces(page, id);
+
+  // No focus event: the signal alone makes the builder check.
+  await expect(nameInput(page)).toHaveValue("Dapti title");
+  await expect(daptiToast(page)).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+});
+
+test("(g) an editor with unsaved edits names Dapti in the conflict banner", async ({
+  page,
+  request,
+}) => {
+  const res = await request.post(`${API}/v1/forms`, {
+    data: {
+      name: `fresh-g2-${RUN}`,
+      config: {
+        version: 1,
+        steps: [{ key: "agree", type: "checkbox", question: "I agree", required: false }],
+      },
+    },
+  });
+  expect(res.ok()).toBeTruthy();
+  const id = (await res.json()).id as string;
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await hydrated(page);
+
+  // Past the 500 character cap: the autosave refuses to send it and waits.
+  const text = page.locator("textarea.canvas-title").first();
+  await text.fill("x".repeat(501));
+  await expect(status(page)).toHaveAttribute("data-status", "error");
+
+  const write = await request.put(`${API}/v1/forms/${id}`, { data: { name: "Dapti title" } });
+  expect(write.ok()).toBeTruthy();
+  await daptiAnnounces(page, id);
+
+  await expect(banner(page)).toBeVisible();
+  await expect(banner(page)).toContainText(/Dapti changed this form while you were editing|Dapti cambi\u00f3 este formulario mientras lo editabas/);
+  await expect(banner(page).getByRole("button", { name: /See Dapti's version|Ver la versi\u00f3n de Dapti/ })).toBeVisible();
+  await expect(daptiToast(page)).toHaveCount(0);
+});
+
+test("(g) a change found with no signal keeps the generic copy, which lists Dapti", async ({
+  page,
+  browser,
+  request,
+}) => {
+  const id = await createForm(request, `fresh-g3-${RUN}`);
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  const other = await openEditor(browser, id);
+
+  await rename(other, "From B");
+  await expect(status(other)).toHaveAttribute("data-status", "saved");
+  await rename(page, "From A");
+  await expect(status(page)).toHaveAttribute("data-status", "conflict");
+  await expect(banner(page)).toContainText(/changed somewhere else|cambi\u00f3 en otro lugar/);
+  await expect(banner(page)).toContainText(/Dapti/);
+  await expect(banner(page)).not.toContainText(/Dapti changed|Dapti cambi\u00f3/);
+  await other.context().close();
 });

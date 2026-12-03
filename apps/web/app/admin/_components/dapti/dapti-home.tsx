@@ -30,6 +30,7 @@ import type { DaptiStreamEvent } from '@/lib/dapti/sse';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { bareDformsTool } from '@/lib/dapti/write-tools';
 import { daptiFetch, pinDaptiWorkspace } from '@/lib/dapti/workspace-pin';
+import { announceFormWrite } from '@/lib/form-write-signal';
 import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
 import { DaptiChat, type DaptiChatCarry, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
@@ -469,6 +470,11 @@ export function DaptiHome({
         if (flight) storeInflight(workspace, { ...flight, created: (flight.created ?? 0) + 1 });
       }
       if (tool?.event === 'dapta_action_in_chat') captureEvent('dapta_action_in_chat', { ...props(), tool: tool.tool });
+
+      // Every write that names a form (its content, its link, its removal):
+      // a builder of that form open in another tab checks it at once and
+      // names Dapti in what it shows. Same origin only, the form id only.
+      if (change && 'formId' in change && change.formId) announceFormWrite(change.formId);
     },
     [props, showForm, keepConversation, workspace],
   );
