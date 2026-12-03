@@ -5,7 +5,8 @@ import type { FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
-import { formIdsInText, previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
+import { previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
+import { resumedChatMessages, resumedFormIds, type DaptiResumedConversation } from '@/lib/dapti/resume';
 import type { DaptiStreamEvent } from '@/lib/dapti/sse';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { captureEvent } from '@/lib/product-analytics';
@@ -33,6 +34,8 @@ export interface DaptiAnalyticsContext {
 interface Resumed {
   conversationId: string;
   messages: DaptiChatMessage[];
+  /** The forms the conversation touched, each once; the last one opens in the preview. */
+  formIds: string[];
 }
 
 function useNarrow(): boolean {
@@ -189,9 +192,8 @@ export function DaptiHome({
     setResumed(next);
     setConversationId(next?.conversationId ?? null);
     setStarted(Boolean(next?.messages.length));
-    const ids = (next?.messages ?? []).filter((msg) => msg.role === 'assistant').flatMap((msg) => formIdsInText(msg.text));
-    // Each form once, where the conversation last pointed at it: the last one is shown.
-    const ordered = ids.filter((id, i) => ids.lastIndexOf(id) === i);
+    // Each form once, where the conversation last showed it: the last one is shown.
+    const ordered = next?.formIds ?? [];
     setTouched(ordered.map((id) => ({ id, name: null })));
     setActiveFormId(ordered[ordered.length - 1] ?? null);
     setVersion((n) => n + 1);
@@ -211,16 +213,12 @@ export function DaptiHome({
     try {
       const res = await fetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { conversationId: string; messages: { role: 'user' | 'assistant'; text: string }[] };
+      const body = (await res.json()) as DaptiResumedConversation;
       reset({
         conversationId: body.conversationId,
-        messages: body.messages.map((msg, i) => ({
-          id: `h${i}`,
-          role: msg.role,
-          text: msg.text,
-          tools: [],
-          status: 'done',
-        })),
+        // The steps, files and reports of each answer, and the forms it showed.
+        messages: resumedChatMessages(body.messages),
+        formIds: resumedFormIds(body.messages),
       });
     } catch {
       setResumeError(true);

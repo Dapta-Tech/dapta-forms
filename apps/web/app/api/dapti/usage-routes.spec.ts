@@ -21,6 +21,8 @@ import { POST as consentPOST } from './credits-consent/route';
 import { POST as whatIsDaptaPOST } from './what-is-dapta/route';
 import { POST as memoryPOST } from './memory-notice/route';
 import { POST as streamPOST } from './stream/route';
+import { GET as conversationsGET } from './conversations/route';
+import { GET as conversationGET } from './conversations/[id]/route';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 
 const TOKEN = 'eyJ.secret-iam-token.sig';
@@ -235,6 +237,44 @@ describe('loadDaptiUsageSetup (the home\'s first paint)', () => {
   it('is null when the chat is off', async () => {
     vi.stubEnv('DAPTI_CHAT_ENABLED', 'false');
     expect(await loadDaptiUsageSetup({ workspaceId: 'ws-iam-1', locale: 'en' })).toBeNull();
+    expect(upstream).not.toHaveBeenCalled();
+  });
+});
+
+describe('one caller resolver for every chat route', () => {
+  const routes: [string, () => Promise<Response>][] = [
+    ['usage', () => usageGET(new NextRequest('https://forms.example.com/api/dapti/usage'))],
+    ['credits-consent', () => consentPOST(post('/api/dapti/credits-consent'))],
+    ['what-is-dapta', () => whatIsDaptaPOST(post('/api/dapti/what-is-dapta'))],
+    ['memory-notice', () => memoryPOST(post('/api/dapti/memory-notice'))],
+    ['conversations', () => conversationsGET()],
+    [
+      'conversation',
+      () => conversationGET(new Request('https://forms.example.com/api/dapti/conversations/c-1'), { params: Promise.resolve({ id: 'c-1' }) }),
+    ],
+  ];
+
+  it.each(routes)('%s: 502 when the dForms API cannot be reached or fails, never a crash', async (_name, call) => {
+    hostFetch.mockRejectedValueOnce(new TypeError('fetch failed'));
+    let res = await call();
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+    hostFetch.mockResolvedValueOnce(json({ error: 'x' }, 500));
+    res = await call();
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each(routes)('%s: 503 without a Dapta workspace, 404 with the chat off', async (_name, call) => {
+    hostFetch.mockResolvedValueOnce(json({ accountId: 'acc-1', daptaWorkspaceId: null }));
+    let res = await call();
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+    vi.stubEnv('DAPTI_CHAT_ENABLED', 'false');
+    res = await call();
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'NOT_FOUND' });
     expect(upstream).not.toHaveBeenCalled();
   });
 });
