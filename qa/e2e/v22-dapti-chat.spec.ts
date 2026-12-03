@@ -13,7 +13,7 @@ import { test, expect, type Page, type Request, type Response } from '@playwrigh
  *  - with Dapti down (503) the chat sends the person to the builder.
  */
 
-const MOCK = process.env.QA_DAPTI_MOCK_URL ?? 'http://localhost:4499';
+const MOCK = process.env.QA_DAPTI_MOCK_URL ?? `http://localhost:${process.env.QA_DAPTI_MOCK_PORT ?? '4499'}`;
 const SURFACE_KEY = 'e2e-surface-key-never-in-the-browser';
 const SIGNAL_GREEN = 'rgb(61, 220, 132)';
 
@@ -112,7 +112,7 @@ test('asking for a form shows Dapti\'s answer and blocks in dForms style', async
   );
   expect(leaks.map((l) => l.where)).toEqual([]);
   expect(seen.some((s) => s.where.includes('/api/dapti/stream'))).toBe(true);
-  expect(seen.some((s) => s.where.startsWith('request http://localhost:4499'))).toBe(false);
+  expect(seen.some((s) => s.where.startsWith(`request ${MOCK}`))).toBe(false);
 
   // No sideways scroll on any width.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
