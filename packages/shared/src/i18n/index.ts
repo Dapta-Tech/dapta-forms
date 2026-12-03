@@ -607,6 +607,12 @@ export interface FormsMessages {
         estate: string;
         /** Staff search: why a row matched when its name did not. `{name}` is the form. */
         hintForm: string;
+        /** Second line of a row whose name another visible row shares. `{code}` is its public link code. */
+        linkCode: string;
+        /** The same, for a row with no link code: its member count. */
+        membersOne: string;
+        /** {count} */
+        membersOther: string;
       };
     };
     /** The dashboard home (/admin) — greeting, public link, stats, quick actions. */
@@ -3866,6 +3872,9 @@ export const en: FormsMessages = {
         staff: 'Staff',
         estate: 'All workspaces',
         hintForm: 'Form: {name}',
+        linkCode: 'Link code: {code}',
+        membersOne: '1 member',
+        membersOther: '{count} members',
       },
     },
     home: {
@@ -7087,6 +7096,9 @@ export const es: FormsMessages = {
         staff: 'Staff',
         estate: 'Todos los workspaces',
         hintForm: 'Formulario: {name}',
+        linkCode: 'Código del link: {code}',
+        membersOne: '1 miembro',
+        membersOther: '{count} miembros',
       },
     },
     home: {
