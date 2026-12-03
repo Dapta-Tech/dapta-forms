@@ -106,6 +106,27 @@ function toolStatus(raw: unknown): DaptiToolStatus {
   return 'unknown';
 }
 
+/**
+ * Whether a stored output says its call failed, the reading Dapti's backend
+ * gives the live stream's `success`: an MCP tool that fails still completes,
+ * and says so in its result (`isError`, `error`, `success: false`, or a text
+ * that starts with `Error:`). The output may be stored as a JSON string.
+ */
+function outputFailed(output: unknown): boolean {
+  if (typeof output === 'string') {
+    if (output.trimStart().startsWith('Error:')) return true;
+    try {
+      const parsed: unknown = JSON.parse(output);
+      return typeof parsed === 'object' && parsed !== null && outputFailed(parsed);
+    } catch {
+      return false;
+    }
+  }
+  const out = record(output);
+  if (!out) return false;
+  return Boolean(out.isError) || (out.error != null && out.error !== false && out.error !== '') || out.success === false;
+}
+
 interface ReadTurn {
   tools: DaptiStoredTool[];
   /** The forms the turn showed, in order; null when the message has no trace. */
@@ -125,7 +146,8 @@ function readTrace(trace: unknown): ReadTurn {
     if (!call) continue;
     const name = streamToolName(call);
     if (!name) continue;
-    const status = toolStatus(call.status);
+    const stored = toolStatus(call.status);
+    const status = stored === 'done' && outputFailed(call.output) ? 'failed' : stored;
     tools.push({ name, status });
     // The same reading as the live preview, on the stored call as the stream
     // would have sent its result. The input and output stay on the server.

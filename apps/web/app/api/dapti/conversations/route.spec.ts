@@ -350,6 +350,57 @@ describe('GET /api/dapti/conversations/:id, the resume payload', () => {
     expect(messages[5]!.createdAt).toBeNull();
   });
 
+  it('calls a completed write failed when its output says it failed, as the live chat does, and moves no preview', async () => {
+    upstream.mockImplementation(async (url: string) => {
+      if (url.endsWith('/conversations?surface=dforms'))
+        return json({ conversations: [{ ...CONVERSATIONS.conversations[0], conversation_id: 'c-3' }] });
+      const write = (tool: string, input: unknown, output: unknown) => ({ tool, mcp_server: 'dforms', status: 'completed', input, output });
+      return json({
+        id: 'c-3',
+        messages: [
+          { id: 'u1', role: 'user', content: 'Edita el form' },
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: 'Lo intenté.',
+            trace: {
+              tool_calls: [
+                write('update_form', { form_id: 'frm_1' }, { isError: true, content: [{ type: 'text', text: 'Form not found' }] }),
+                write('update_form', { form_id: 'frm_2' }, { error: 'FORBIDDEN' }),
+                write('create_form', { name: 'Leads' }, 'Error: the workspace has too many forms'),
+                write('duplicate_form', { form_id: 'frm_1' }, '{"success": false, "form": {"id": "frm_copy"}}'),
+                write('update_form', { form_id: 'frm_3' }, { isError: false, content: [{ type: 'text', text: 'Updated' }] }),
+              ],
+            },
+          },
+          { id: 'u2', role: 'user', content: 'Bórralo' },
+          {
+            id: 'a2',
+            role: 'assistant',
+            content: 'No pude borrarlo.',
+            trace: { tool_calls: [write('delete_form', { form_id: 'frm_3' }, '{"isError": true}')] },
+          },
+        ],
+      });
+    });
+    const { messages } = await resume();
+    expect(messages[1]!.tools).toEqual([
+      { name: 'dforms_update_form', status: 'failed' },
+      { name: 'dforms_update_form', status: 'failed' },
+      { name: 'dforms_create_form', status: 'failed' },
+      { name: 'dforms_duplicate_form', status: 'failed' },
+      { name: 'dforms_update_form', status: 'done' },
+    ]);
+    // Only the write that worked shows its form.
+    expect(messages[1]!.formIds).toEqual(['frm_3']);
+    // A delete that failed leaves the form where the live chat left it.
+    expect(messages[3]!.tools).toEqual([{ name: 'dforms_delete_form', status: 'failed' }]);
+    expect(messages[3]!.formIds).toEqual([]);
+    // The failure reasons stay on the server, as every output does.
+    const text = JSON.stringify(messages);
+    for (const leak of ['Form not found', 'FORBIDDEN', 'too many forms', 'isError']) expect(text).not.toContain(leak);
+  });
+
   it('keeps a turn whose answer is only a file or a report, and drops a file with nothing to download', async () => {
     upstream.mockImplementation(async (url: string) => {
       if (url.endsWith('/conversations?surface=dforms'))
