@@ -1507,6 +1507,14 @@ describe('DaptiHome, the chat height on a desktop', () => {
       await new Promise((r) => setTimeout(r, 40));
     });
     expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe('520px');
+    // What happens inside the chat (a streamed answer) cannot move it: no
+    // new measure.
+    const calls = rect.mock.calls.length;
+    await act(async () => {
+      panels.append(document.createElement('p'));
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(rect.mock.calls.length).toBe(calls);
     rect.mockRestore();
     strip.remove();
   });

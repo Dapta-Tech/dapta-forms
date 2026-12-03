@@ -364,7 +364,10 @@ export function PreviewFrame({
       {/* One row, three zones. The outer 1fr columns keep the device switch
           truly centred whatever the side clusters weigh; every control shares
           the same 32px height so nothing sits visually off the line. */}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+      {/* A container: beside the home's chat on a tablet the row is narrower
+          than the device switch and its numbers. The numbers give way first,
+          then the device names (the icons stay). */}
+      <div className="@container grid grid-cols-[1fr_auto_1fr] items-center gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {layout === 'vertical' || (total === 0 && !hasCover) ? (
             /* One page has no screens to step through, and an empty slides
@@ -446,7 +449,9 @@ export function PreviewFrame({
                 )}
               >
                 <i aria-hidden className={DEVICE_ICON[d]} style={{ fontSize: 12 }} />
-                {d === 'mobile' ? m.mobile : d === 'tablet' ? x.tablet : m.desktop}
+                {/* Under 24rem (beside the home's chat on a small tablet) the
+                    icons alone, their names kept for screen readers. */}
+                <span className="@max-[24rem]:sr-only">{d === 'mobile' ? m.mobile : d === 'tablet' ? x.tablet : m.desktop}</span>
               </button>
             ))}
           </div>
@@ -461,7 +466,7 @@ export function PreviewFrame({
               data-testid="preview-viewport"
               className={cn(
                 'h-8 shrink-0 items-center whitespace-nowrap text-2xs tabular-nums text-muted-foreground/70',
-                deviceSwitch ? 'inline-flex' : 'hidden',
+                deviceSwitch ? 'inline-flex @max-[28rem]:hidden' : 'hidden',
               )}
             >
               {width} × {height}

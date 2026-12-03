@@ -137,7 +137,7 @@ function AgentCompactBanner({ m, dismiss }: { m: StartMessages['agentCompact']; 
         <Link
           href={CONNECT_PATH}
           data-testid="home-agent-banner-cta"
-          className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'shrink-0 gap-1.5')}
+          className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'h-11 shrink-0 gap-1.5 md:h-8')}
         >
           {m.cta}
           <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 10 }} />
@@ -173,7 +173,7 @@ function AnnouncementCompactBanner({ announcement, dismiss }: { announcement: St
           href={cta}
           data-testid="home-announcement-banner-cta"
           onClick={() => markAnnouncementSurface('banner')}
-          className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'shrink-0 gap-1.5')}
+          className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'h-11 shrink-0 gap-1.5 md:h-8')}
         >
           {copy.cta}
           <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 10 }} />

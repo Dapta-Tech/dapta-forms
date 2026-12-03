@@ -842,7 +842,6 @@ export function DaptiChat({
       />
     ) : null;
 
-
   // The home's start page: the greeting alone, the suggestions under the
   // composer in the card (a phone keeps them above its docked composer).
   const starting = greeting !== undefined;

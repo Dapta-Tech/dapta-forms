@@ -593,3 +593,26 @@ test('on a 1280x800 desktop a reply with a 5 row table reads whole without scrol
   expect(panel.y).toBeGreaterThanOrEqual(0);
   expect(panel.y + panel.height).toBeLessThanOrEqual(800 + 1);
 });
+
+for (const width of [768, 900]) {
+test(`on a ${width} px tablet a conversation with the preview splits the screen beside the folded rail`, async ({ page }) => {
+  test.skip(isPhone(page), 'tablet layout');
+  await page.setViewportSize({ width, height: 1000 });
+  const formId = await createForm(`Tableta ${width} e2e`, 'Pregunta de tableta');
+  await setTurns([{ tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' }]);
+  await openHome(page);
+  await send(page, 'Arma el form');
+  await expect(page.getByTestId('dapti-preview')).toHaveAttribute('data-form-id', formId);
+  const rail = page.getByTestId('rail-toggle').locator('xpath=ancestor::aside');
+  await expect.poll(async () => (await rail.boundingBox())!.width).toBe(64);
+  const chat = (await page.getByTestId('dapti-chat').boundingBox())!;
+  const preview = (await page.getByTestId('dapti-preview').boundingBox())!;
+  expect(chat.width).toBeGreaterThan(300);
+  expect(preview.width).toBeGreaterThan(300);
+  expect(preview.x).toBeGreaterThanOrEqual(chat.x + chat.width);
+  expect(preview.x + preview.width).toBeLessThanOrEqual(width);
+  await expect
+    .poll(() => page.evaluate(() => ({ h: document.documentElement.scrollHeight, x: document.documentElement.scrollWidth })))
+    .toEqual({ h: 1000, x: width });
+});
+}

@@ -1207,12 +1207,13 @@ export function AdminShell({
   // Persist the desktop rail preference to a cookie so the SERVER renders the
   // correct width on the next load (no flash) — see AdminLayout.
   const toggleCollapse = () => {
-    // Resting collapsed on a page's behalf over an open preference: opening
-    // it is the person's answer, kept for the tab, and the preference (open
-    // already) is not written.
-    if (autoCollapsed && !collapsed) {
+    // Resting collapsed on a page's behalf: opening it is the person's
+    // answer, kept for the tab. Over an open preference that is all (the
+    // preference is not written); over a collapsed one the click also opens
+    // the preference, as it would anywhere else.
+    if (autoCollapsed) {
       declineRailAutoCollapse();
-      return;
+      if (!collapsed) return;
     }
     setCollapsed((c) => {
       const next = !c;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import type { FormsMessages } from '@quill/shared';
@@ -153,28 +153,65 @@ function useDockSpace(narrow: boolean): [number, (height: number) => void] {
 }
 
 /**
- * Watches, for a change of height, every element that can move `el` down the
- * page: its ancestors (up to the body) and everything before each of them.
+ * Calls `onChange` whenever `el` may have moved down or up the page: one of
+ * its ancestors (up to the body) or anything before one of them changes
+ * height, or the page adds or removes an element outside `el` (a strip comes
+ * in above it, then the list of watched elements is made again). What happens
+ * inside `el` (a streamed answer, a tool chip) is ignored: it cannot move it.
+ * Returns the cleanup.
  */
-function watchWhatIsAbove(observer: ResizeObserver | null, el: HTMLElement | null): void {
-  if (!observer) return;
-  observer.disconnect();
-  for (let node = el?.parentElement ?? null; node && node !== document.body; node = node.parentElement) {
-    observer.observe(node);
-    for (let before = node.previousElementSibling; before; before = before.previousElementSibling) observer.observe(before);
-  }
+function observeWhatIsAbove(target: RefObject<HTMLElement | null>, onChange: () => void): () => void {
+  const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onChange);
+  let frame = 0;
+  const watch = () => {
+    if (!resize) return;
+    resize.disconnect();
+    for (let node = target.current?.parentElement ?? null; node && node !== document.body; node = node.parentElement) {
+      resize.observe(node);
+      for (let before = node.previousElementSibling; before; before = before.previousElementSibling) resize.observe(before);
+    }
+  };
+  watch();
+  const mutations =
+    typeof MutationObserver === 'undefined'
+      ? null
+      : new MutationObserver((records) => {
+          const el = target.current;
+          if (el && records.every((r) => el.contains(r.target))) return;
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(() => {
+            watch();
+            onChange();
+          });
+        });
+  mutations?.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    cancelAnimationFrame(frame);
+    resize?.disconnect();
+    mutations?.disconnect();
+  };
 }
 
 /**
- * A conversation on a tablet or a desktop fills the window under whatever the
- * page shows above it (the referral strip, when it is open): the panel takes
- * the window's height less its own top on the page and the bottom padding, so
- * the document is one screen and never scrolls. Before it is measured (and
- * off a conversation) the CSS fallback, `DESKTOP_PANEL_HEIGHT`, holds.
+ * On a tablet or a desktop, the room from an element's top on the page to the
+ * bottom of the window, less `bottomPx`, measured, so whatever the page shows
+ * above it (the referral strip, when it is open) is counted:
+ *  - a conversation's panel takes that height, so the document is one screen
+ *    and never scrolls (the CSS fallback, `DESKTOP_PANEL_HEIGHT`, holds until
+ *    it is measured);
+ *  - the empty start page takes it as its least height, so the greeting and
+ *    the composer sit in the middle of what is visible.
  *
- * Returns the panel's height in px, or null.
+ * Returns the height in px, or null when off or not measured yet.
  */
-function useDesktopFit(on: boolean, panels: RefObject<HTMLElement | null>, layout: string): number | null {
+function useDesktopFit(
+  on: boolean,
+  target: RefObject<HTMLElement | null>,
+  bottomPx: number,
+  minPx: number,
+  /** Changes whenever what sits above the element may have changed. */
+  layout: string,
+): number | null {
   const [height, setHeight] = useState<number | null>(null);
   useEffect(() => {
     if (!on) {
@@ -182,44 +219,31 @@ function useDesktopFit(on: boolean, panels: RefObject<HTMLElement | null>, layou
       return;
     }
     let frame = 0;
-    let stale = false;
     const fit = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (stale) {
-          stale = false;
-          watchWhatIsAbove(observer, panels.current);
-        }
-        const el = panels.current;
+        const el = target.current;
         if (!el) return;
         const top = el.getBoundingClientRect().top + window.scrollY;
-        setHeight(Math.max(DESKTOP_MIN_PANEL_PX, Math.floor(window.innerHeight - top - DESKTOP_BOTTOM_PX)));
+        setHeight(Math.max(minPx, Math.floor(window.innerHeight - top - bottomPx)));
       });
     };
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
-    watchWhatIsAbove(observer, panels.current);
-    const mutations =
-      typeof MutationObserver === 'undefined'
-        ? null
-        : new MutationObserver(() => {
-            stale = true;
-            fit();
-          });
-    mutations?.observe(document.body, { childList: true, subtree: true });
+    const stop = observeWhatIsAbove(target, fit);
     window.addEventListener('resize', fit);
     fit();
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('resize', fit);
-      observer?.disconnect();
-      mutations?.disconnect();
+      stop();
     };
-  }, [on, panels, layout]);
+  }, [on, target, bottomPx, minPx, layout]);
   return on ? height : null;
 }
 
 /** The least a desktop's panel keeps (`md:min-h-[520px]`): a short window scrolls the page instead. */
 const DESKTOP_MIN_PANEL_PX = 520;
+/** The page's bottom padding under the empty start page (`md:py-10`, admin/page.tsx). */
+const DESKTOP_START_BOTTOM_PX = 40;
 
 /** The class that keeps the document still on a phone's home (globals.css). */
 export const PHONE_LOCK_CLASS = 'dapti-phone-lock';
@@ -234,7 +258,10 @@ export const PHONE_LOCK_CLASS = 'dapti-phone-lock';
  * bring the box into view, and the greeting and the top bar left the screen.
  * With the document locked and put back at the top whenever the visible
  * viewport moves, the panel is sized to `visualViewport.height` instead, so
- * the keyboard shortens the chat and nothing scrolls away.
+ * the keyboard shortens the chat and nothing scrolls away. With the document
+ * locked there is no floor: on a short screen with the keyboard up the panel
+ * shrinks to what is visible and its log scrolls inside, since anything taller
+ * would sit behind the composer, out of reach.
  *
  * Returns the panel's height in px, or null before it is measured (and off a
  * phone).
@@ -247,6 +274,10 @@ function usePhoneFit(
   layout: string,
 ): number | null {
   const [height, setHeight] = useState<number | null>(null);
+  // Read when measuring, so a composer growing a line re-measures without
+  // tearing the listeners and the lock down.
+  const dockRef = useRef(dockH);
+  const fitRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!narrow) {
       setHeight(null);
@@ -256,23 +287,18 @@ function usePhoneFit(
     html.classList.add(PHONE_LOCK_CLASS);
     const vv = window.visualViewport;
     let frame = 0;
-    // The page added or removed elements since the watch list was made.
-    let stale = false;
     const fit = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (window.scrollY !== 0) window.scrollTo(0, 0);
-        if (stale) {
-          stale = false;
-          watchAbove();
-        }
         const el = panels.current;
         if (!el) return;
         const visible = vv ? vv.height : window.innerHeight;
         const top = el.getBoundingClientRect().top;
-        setHeight(Math.max(PHONE_MIN_PANEL_PX, Math.floor(visible - top - dockH - PHONE_PANEL_GAP_PX)));
+        setHeight(Math.max(0, Math.floor(visible - top - dockRef.current - PHONE_PANEL_GAP_PX)));
       });
     };
+    fitRef.current = fit;
     fit();
     vv?.addEventListener('resize', fit);
     vv?.addEventListener('scroll', fit);
@@ -281,36 +307,26 @@ function usePhoneFit(
     // What sits above the panel can change height (the referral strip comes
     // in after the first paint or closes, the tabs come with the first form):
     // its top moves with it. The body is pinned to the screen by the lock, so
-    // it never resizes: the panel's ancestors and everything before each of
-    // them are watched instead, and collected again when the page adds or
-    // removes an element.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
-    const watchAbove = () => watchWhatIsAbove(observer, panels.current);
-    watchAbove();
-    const mutations =
-      typeof MutationObserver === 'undefined'
-        ? null
-        : new MutationObserver(() => {
-            stale = true;
-            fit();
-          });
-    mutations?.observe(document.body, { childList: true, subtree: true });
+    // it never resizes: what is above the panel is watched instead.
+    const stop = observeWhatIsAbove(panels, fit);
     return () => {
+      fitRef.current = null;
       cancelAnimationFrame(frame);
       vv?.removeEventListener('resize', fit);
       vv?.removeEventListener('scroll', fit);
       window.removeEventListener('resize', fit);
       window.removeEventListener('scroll', fit);
-      observer?.disconnect();
-      mutations?.disconnect();
+      stop();
       html.classList.remove(PHONE_LOCK_CLASS);
     };
-  }, [narrow, panels, dockH, layout]);
+  }, [narrow, panels, layout]);
+  useEffect(() => {
+    dockRef.current = dockH;
+    fitRef.current?.();
+  }, [dockH]);
   return narrow ? height : null;
 }
 
-/** The least a phone's panel keeps, a short screen with the keyboard up included: its log scrolls inside. */
-const PHONE_MIN_PANEL_PX = 120;
 /** Air between the panel and the docked composer. */
 const PHONE_PANEL_GAP_PX = 8;
 
@@ -895,6 +911,9 @@ export function DaptiHome({
   // The empty home: the greeting, the composer and the rest centred on the
   // screen (from `md`; a phone has its own start page).
   const startPage = !tall && !resumed && greeting !== undefined;
+  // The empty start page fills the window under whatever sits above it (the
+  // referral strip included), measured; the class below is its first paint.
+  const startH = useDesktopFit(startPage && !narrow, sectionRef, DESKTOP_START_BOTTOM_PX, 0, '');
   const showTabs = hasPreview && narrow;
   const collapsed = showTabs && tab !== 'chat';
   // Dapti waits for an answer and the person is looking at the form instead.
@@ -909,10 +928,13 @@ export function DaptiHome({
     if (bringUp && !narrowRef.current) sectionRef.current?.scrollIntoView({ block: 'start' });
   }, [bringUp]);
 
-  useEffect(() => {
+  // Layout effects: the rail folds and unfolds in the same frame as the
+  // layout that asks for it, and leaving the home never paints the next page
+  // with the rail still folded.
+  useLayoutEffect(() => {
     setRailAutoCollapse(desktopFull);
   }, [desktopFull]);
-  useEffect(() => () => setRailAutoCollapse(false), []);
+  useLayoutEffect(() => () => setRailAutoCollapse(false), []);
 
   // A phone, once the chat is going: the panel fills the screen between the
   // rows above it and the docked composer.
@@ -922,7 +944,7 @@ export function DaptiHome({
   // top bar keeps the row.
   const actionsSlot = topBarSlot(narrow);
   const placeActions = (row: ReactNode) => (actionsSlot ? createPortal(row, actionsSlot) : row);
-  const desktopH = useDesktopFit(desktopFull, panelsRef, `${hasPreview}:${resumeError}`);
+  const desktopH = useDesktopFit(desktopFull, panelsRef, DESKTOP_BOTTOM_PX, DESKTOP_MIN_PANEL_PX, `${hasPreview}:${resumeError}`);
   const phoneH = usePhoneFit(narrow, panelsRef, dockH, `${showTabs}:${tall}:${Boolean(actionsSlot)}:${resumeError}`);
 
   const phonePanel: CSSProperties | undefined =
@@ -963,7 +985,10 @@ export function DaptiHome({
         // Centred on the screen, under the page's padding (`md:py-10`).
         startPage && !narrow && 'md:mb-0 md:min-h-[calc(100dvh-5rem)]',
       )}
-      style={{ scrollMarginTop: narrow ? PHONE_TOP_BAR_PX : DESKTOP_PAGE_TOP_PX }}
+      style={{
+        scrollMarginTop: narrow ? PHONE_TOP_BAR_PX : DESKTOP_PAGE_TOP_PX,
+        ...(startH !== null ? { minHeight: startH } : null),
+      }}
     >
       {placeActions(
       <div className={cn('flex items-center justify-end', actionsSlot ? 'gap-1' : narrow ? 'gap-2' : 'hidden gap-2 md:flex')} data-testid="dapti-actions">

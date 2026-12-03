@@ -108,6 +108,17 @@ describe('the rail resting collapsed on a page’s behalf', () => {
     expect(cookieWrites.some((c) => c.startsWith('forms.nav.collapsed=1'))).toBe(true);
   });
 
+  it('opens a collapsed preference on the first click while resting collapsed', async () => {
+    await mount(true);
+    await act(async () => setRailAutoCollapse(true));
+    expect(narrowRail()).toBe(true);
+    await act(async () => toggle().click());
+    // One click: open, the request declined, and the preference now open.
+    expect(narrowRail()).toBe(false);
+    expect(railAutoCollapsed()).toBe(false);
+    expect(cookieWrites.some((c) => c.startsWith('forms.nav.collapsed=0'))).toBe(true);
+  });
+
   it('leaves the builder’s own resting rail alone', async () => {
     nav.pathname = '/admin/forms/f1/edit';
     await mount(false);

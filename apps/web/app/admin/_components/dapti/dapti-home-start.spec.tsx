@@ -203,12 +203,15 @@ describe('the home that is only the chat', () => {
     await render(home());
     const section = () => q('[data-testid="dapti-home"]') as HTMLElement;
     expect(section().className).toContain('md:min-h-[calc(100dvh-5rem)]');
+    // Measured from its own top, so a strip above it is counted (top 0 here).
+    expect(section().style.minHeight).toBe(`${window.innerHeight - 40}px`);
     expect(q('[data-testid="dapti-panels"]')!.className).toContain('md:mt-auto');
     expect(q('[data-testid="dapti-start"]')!.className).toContain('md:mb-auto');
     expect(section().hasAttribute('data-dapti-full')).toBe(false);
     expect(railAutoCollapsed()).toBe(false);
     await ask('Hola');
     expect(section().className).not.toContain('min-h-[calc');
+    expect(section().style.minHeight).toBe('');
     expect(section().getAttribute('data-dapti-full')).toBe('true');
     const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
     expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 12}px`);
@@ -284,8 +287,14 @@ describe('the home that is only the chat', () => {
     Object.defineProperty(window, 'scrollY', { value: 280, configurable: true });
     await act(async () => listeners.resize!());
     await settle();
-    expect(parseInt(panels.style.height, 10)).toBe(Math.max(120, before - 300));
+    expect(parseInt(panels.style.height, 10)).toBe(before - 300);
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    // A short screen with the keyboard up: no floor pushes the panel behind
+    // the composer, where the locked page could never reach it.
+    vv.height = 4;
+    await act(async () => listeners.resize!());
+    await settle();
+    expect(panels.style.height).toBe('0px');
     Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
     Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true });
     // Leaving the home lets the page scroll again.
