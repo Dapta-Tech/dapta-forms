@@ -2,6 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { answerAfter, applyDaptiEvent, daptiEventMeta, settleMessage, toolLabel, type DaptiChatMessage } from './chat-state';
 import { parseSseChunk } from './sse';
 import { CREATE_FORM_ANSWER, CREDITS_EXHAUSTED_PAYWALL, CREDITS_OPTIN, USAGE_CREDITS, createFormTurn, gatedTurn, sseText } from './fixtures';
+import {
+  DAPTI_FINAL_RESPONSE_KEYS,
+  isBilled,
+  readDaptiArtifacts,
+  readDaptiDocuments,
+  readUsage,
+} from './chat-state';
+import {
+  ARTIFACT_DATA,
+  CSV_ANSWER,
+  CSV_DOCUMENT,
+  CSV_FILE_BASE64,
+  USAGE_BILLED,
+  USAGE_FREE,
+  USAGE_PLAN,
+  USAGE_STAFF,
+  USAGE_TEAM_CREDITS,
+  artifactTurn,
+  csvExportTurn,
+  failedToolTurn,
+  toolError,
+  toolPending,
+} from './fixtures';
 
 const blank = (): DaptiChatMessage => ({ id: 'a', role: 'assistant', text: '', tools: [], status: 'streaming' });
 
@@ -25,13 +48,13 @@ describe('applyDaptiEvent', () => {
     expect(conversationId).toBe('conv-9');
     expect(message.status).toBe('done');
     expect(message.text).toBe(CREATE_FORM_ANSWER);
-    expect(message.tools).toEqual([{ name: 'dforms_create_form', label: 'create form', status: 'done' }]);
+    expect(message.tools).toEqual([{ name: 'dforms_create_form', label: 'create form', status: 'done', startedAt: expect.any(Number) }]);
   });
 
   it('marks a failed tool', () => {
     let m = applyDaptiEvent(blank(), { type: 'tool_started', data: { tool_name: 'dforms_publish_form', display_name: 'Publish' } }).message;
     m = applyDaptiEvent(m, { type: 'tool_result', data: { tool_name: 'dforms_publish_form', success: false } }).message;
-    expect(m.tools).toEqual([{ name: 'dforms_publish_form', label: 'Publish', status: 'failed' }]);
+    expect(m.tools).toEqual([{ name: 'dforms_publish_form', label: 'Publish', status: 'failed', startedAt: expect.any(Number) }]);
   });
 
   it('reads usage without touching the message', () => {
@@ -97,5 +120,157 @@ describe('answerAfter', () => {
     ];
     expect(answerAfter(list, 1)).toBe('Publicarlo');
     expect(answerAfter(list, 3)).toBeNull();
+  });
+});
+
+describe('applyDaptiEvent: tool states', () => {
+  const event = (frame: { data: unknown }) => frame.data as Parameters<typeof applyDaptiEvent>[1];
+
+  it('shows a tool as running from tool_pending, then keeps one chip and its start time through tool_started', () => {
+    let m = applyDaptiEvent(blank(), event(toolPending('dforms_list_forms')), 1_000).message;
+    expect(m.tools).toEqual([{ name: 'dforms_list_forms', label: 'list forms', status: 'running', startedAt: 1_000 }]);
+    // The backend repeats tool_pending while the input streams: still one chip.
+    m = applyDaptiEvent(m, event(toolPending('dforms_list_forms')), 1_200).message;
+    m = applyDaptiEvent(m, { type: 'tool_started', data: { tool: 'dforms_list_forms' } }, 1_500).message;
+    expect(m.tools).toEqual([{ name: 'dforms_list_forms', label: 'list forms', status: 'running', startedAt: 1_000 }]);
+    m = applyDaptiEvent(m, { type: 'tool_result', data: { tool: 'dforms_list_forms', success: true } }, 4_000).message;
+    expect(m.tools).toEqual([{ name: 'dforms_list_forms', label: 'list forms', status: 'done', startedAt: 1_000 }]);
+  });
+
+  it('marks the running chip failed on tool_error, so it never spins forever', () => {
+    const { message, finished } = play(sseText(failedToolTurn('conv-3')));
+    expect(finished).toBe(true);
+    expect(message.tools.map(({ name, status }) => ({ name, status }))).toEqual([{ name: 'dforms_list_forms', status: 'failed' }]);
+    expect(message.text).toBe('No pude leer tus forms ahora.');
+    expect(message.status).toBe('done');
+  });
+
+  it('draws a tool_error with no chip before it as a failed chip', () => {
+    const m = applyDaptiEvent(blank(), event(toolError('dforms_get_form')), 2_000).message;
+    expect(m.tools).toEqual([{ name: 'dforms_get_form', label: 'get form', status: 'failed', startedAt: 2_000 }]);
+  });
+
+  it('starts a new chip when the same tool runs again after it finished', () => {
+    let m = applyDaptiEvent(blank(), event(toolPending('dforms_get_form')), 1).message;
+    m = applyDaptiEvent(m, { type: 'tool_result', data: { tool: 'dforms_get_form', success: true } }, 2).message;
+    m = applyDaptiEvent(m, event(toolPending('dforms_get_form')), 3).message;
+    expect(m.tools.map((t) => [t.status, t.startedAt])).toEqual([
+      ['done', 1],
+      ['running', 3],
+    ]);
+  });
+});
+
+describe('applyDaptiEvent: files and reports of the final answer', () => {
+  it('keeps the CSV of research_docs as a file, never as text', () => {
+    const { message } = play(sseText(csvExportTurn('conv-5')));
+    expect(message.text).toBe(CSV_ANSWER);
+    expect(message.text).not.toContain(CSV_FILE_BASE64);
+    expect(message.documents).toEqual([
+      {
+        fileName: 'leads-q1-responses.csv',
+        fileBase64: CSV_FILE_BASE64,
+        kind: 'csv',
+        title: 'Responses of Leads Q1',
+        rowCount: 2,
+        columnCount: 2,
+      },
+    ]);
+    expect(message.tools.map(({ name, status }) => ({ name, status }))).toEqual([
+      { name: 'dforms_export_responses_csv', status: 'done' },
+      { name: 'generate_csv', status: 'done' },
+    ]);
+  });
+
+  it('reads the older single research_doc_data when research_docs is missing', () => {
+    const r = applyDaptiEvent(blank(), { type: 'final_response', content: 'Listo.', research_doc_data: CSV_DOCUMENT });
+    expect(r.message.documents?.map((d) => d.fileName)).toEqual(['leads-q1-responses.csv']);
+  });
+
+  it('drops a document without its file and reads a non CSV one as a file', () => {
+    const docs = readDaptiDocuments([
+      { ...CSV_DOCUMENT, file_base64: '' },
+      { file_name: 'report.docx', file_base64: 'UEsDBA==', title: 'Report', row_count: null },
+      'not a document',
+      { file_base64: 'eA==' },
+    ]);
+    expect(docs).toEqual([
+      { fileName: 'report.docx', fileBase64: 'UEsDBA==', kind: 'file', title: 'Report', rowCount: null, columnCount: null },
+      { fileName: 'download', fileBase64: 'eA==', kind: 'file', title: '', rowCount: null, columnCount: null },
+    ]);
+    expect(readDaptiDocuments(undefined)).toEqual([]);
+  });
+
+  it('keeps the reports Dapti saved, by title, and leaves out the ones it could not save', () => {
+    const { message } = play(sseText(artifactTurn()));
+    expect(message.artifacts).toEqual([{ id: 'art-1', title: 'Summary of Leads Q1' }]);
+    expect(readDaptiArtifacts(ARTIFACT_DATA)).toEqual([{ id: 'art-1', title: 'Summary of Leads Q1' }]);
+    expect(readDaptiArtifacts({ title: 'not a list' })).toEqual([]);
+  });
+
+  it('adds no files or reports to an answer that has none', () => {
+    const { message } = play(sseText(createFormTurn()));
+    expect(message).not.toHaveProperty('documents');
+    expect(message).not.toHaveProperty('artifacts');
+  });
+
+  it('names every final_response key the chat draws, in one frozen list', () => {
+    expect([...DAPTI_FINAL_RESPONSE_KEYS]).toEqual(['content', 'research_docs', 'research_doc_data', 'artifact_data']);
+    expect(Object.isFrozen(DAPTI_FINAL_RESPONSE_KEYS)).toBe(true);
+  });
+});
+
+describe('readUsage: billed and exempt', () => {
+  const usageOf = (frame: { event?: string; data: unknown }) => readUsage(parseSseChunk(sseText([frame])).events[0]!);
+
+  it('reads the contract examples', () => {
+    expect(usageOf(USAGE_BILLED)).toEqual({ mode: 'free', freeUsed: 12, freeLimit: 25, balance: null, billed: true });
+    expect(usageOf(USAGE_STAFF)).toEqual({ mode: 'free', freeUsed: 0, freeLimit: 25, balance: null, billed: false, exempt: 'staff' });
+    expect(usageOf(USAGE_PLAN)).toMatchObject({ billed: false, exempt: 'plan' });
+    expect(usageOf(USAGE_TEAM_CREDITS)).toEqual({
+      mode: 'credits',
+      freeUsed: 25,
+      freeLimit: 25,
+      balance: null,
+      billed: false,
+      exempt: 'team',
+    });
+  });
+
+  it('reads a payload without billed as billed, like before', () => {
+    const usage = usageOf(USAGE_FREE)!;
+    expect(usage).not.toHaveProperty('billed');
+    expect(isBilled(usage)).toBe(true);
+    expect(isBilled(usageOf(USAGE_BILLED)!)).toBe(true);
+    expect(isBilled(usageOf(USAGE_STAFF)!)).toBe(false);
+  });
+
+  it('keeps an unknown exempt reason out, and never an exempt reason on a billed person', () => {
+    expect(readUsage({ type: 'usage', mode: 'free', free_used: 0, free_limit: 25, billed: false, exempt: 'vip' })).toEqual({
+      mode: 'free',
+      freeUsed: 0,
+      freeLimit: 25,
+      balance: null,
+      billed: false,
+    });
+    expect(readUsage({ type: 'usage', mode: 'free', free_used: 0, free_limit: 25, billed: true, exempt: 'staff' })).toEqual({
+      mode: 'free',
+      freeUsed: 0,
+      freeLimit: 25,
+      balance: null,
+      billed: true,
+    });
+    // Anything but a boolean is not the contract's billed: read as before.
+    expect(readUsage({ type: 'usage', mode: 'free', free_used: 0, free_limit: 25, billed: 'no' })).not.toHaveProperty('billed');
+  });
+});
+
+describe('message statuses of the recovery and limit paths', () => {
+  it('are never touched when a stream settles', () => {
+    for (const status of ['recovering', 'still_working', 'lost', 'workspace_changed', 'too_long'] as const) {
+      const message: DaptiChatMessage = { ...blank(), status };
+      expect(settleMessage(message, false)).toBe(message);
+      expect(settleMessage(message, true)).toBe(message);
+    }
   });
 });

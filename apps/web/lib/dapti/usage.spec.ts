@@ -115,3 +115,37 @@ describe('whatIsDaptaRules', () => {
     for (const line of [...whatIsDaptaRules(1), ...whatIsDaptaRules(2)]) expect(line).not.toMatch(/\u2014|\u2013/);
   });
 });
+
+describe('billed and exempt in the usage payloads', () => {
+  it('reads them from the REST answer and from this app\'s own routes', () => {
+    expect(usageFromJson({ mode: 'credits', free_used: 25, free_limit: 25, balance: null, billed: false, exempt: 'team' })).toEqual({
+      mode: 'credits',
+      freeUsed: 25,
+      freeLimit: 25,
+      balance: null,
+      billed: false,
+      exempt: 'team',
+    });
+    expect(usageFromView({ mode: 'free', freeUsed: 0, freeLimit: 25, balance: null, billed: false, exempt: 'staff' })).toEqual({
+      mode: 'free',
+      freeUsed: 0,
+      freeLimit: 25,
+      balance: null,
+      billed: false,
+      exempt: 'staff',
+    });
+    expect(usageFromView({ mode: 'free', freeUsed: 3, freeLimit: 25, balance: null, billed: true, exempt: null })).toEqual({
+      mode: 'free',
+      freeUsed: 3,
+      freeLimit: 25,
+      balance: null,
+      billed: true,
+    });
+  });
+
+  it('reads the same usage from the stream event and from the REST answer', () => {
+    const payload = { mode: 'free', free_used: 0, free_limit: 25, balance: null, billed: false, exempt: 'plan' };
+    expect(daptiEventMeta({ type: 'usage', ...payload }).usage).toEqual(usageFromJson(payload));
+  });
+});
+

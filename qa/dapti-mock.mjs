@@ -13,7 +13,12 @@
  *                     what the next turns answer ("optin": the free messages are
  *                     used up until credits-consent; "nocredits": used up, balance 0;
  *                     "paywall": credits on, billing down; "nousage": the turn
-                     runs with no `usage` first, as with a wrong surface key)
+ *                     runs with no `usage` first, as with a wrong surface key;
+ *                     "csv": a CSV export, the file in the final answer;
+ *                     "artifact": a report saved in Dapta (`artifact_data`);
+ *                     "handoff": a `dcb-dapta-handoff` block; "toolerror": a
+ *                     tool that fails mid turn (`tool_error`); "staff" and
+ *                     "team": a person never billed, `billed: false` in usage)
  *   GET  /__requests  every stream request received (headers and body)
  *   GET  /__rest      every allowance request received (method, path, headers)
  *   POST /__reset     forget the requests and the allowance state, back to "ok"
@@ -34,6 +39,8 @@ let usageDelayMs = 0;
 
 const FREE = 25;
 function usageNow() {
+  if (mode === 'staff') return { mode: 'free', free_used: 0, free_limit: FREE, balance: null, billed: false, exempt: 'staff' };
+  if (mode === 'team') return { mode: 'credits', free_used: FREE, free_limit: FREE, balance: null, billed: false, exempt: 'team' };
   if (mode === 'credits' || (mode === 'optin' && consented)) return { mode: 'credits', free_used: FREE, free_limit: FREE, balance: 6840 };
   if (mode === 'optin' && bonusTaken) return { mode: 'free', free_used: FREE + 1, free_limit: FREE + 2, balance: null };
   if (mode === 'optin' || mode === 'nocredits' || mode === 'paywall') return { mode: 'free', free_used: FREE, free_limit: FREE, balance: null };
@@ -69,6 +76,46 @@ const ANSWER = [
 
 const HOLOGRAM = 'Te muestro algo nuevo:\n\n```dcb-hologram\ntitle: Un bloque que dForms no conoce\nsize: big\n```';
 
+// The frames of apps/web/lib/dapti/fixtures.ts (`csvExportTurn`, `artifactTurn`,
+// `handoffTurn`, `failedToolTurn`), built the same way.
+const CSV_ANSWER = 'Listo, aquí tienes las respuestas de **Leads Q1** en CSV.';
+const CSV_DOCUMENT = {
+  file_base64: 'bmFtZSxzY29yZQpBLDEwCkIsOAo=',
+  file_name: 'leads-q1-responses.csv',
+  query: 'Responses of Leads Q1',
+  answer: '',
+  source_count: 0,
+  sources_preview: [],
+  thinking_points: [],
+  docx_file_base64: '',
+  docx_file_name: '',
+  document_id: 'doc-1',
+  document_message_id: 'msg-doc-1',
+  title: 'Responses of Leads Q1',
+  row_count: 2,
+  column_count: 2,
+};
+const ARTIFACT_DATA = [
+  { artifact_ref: 'art-ref-1', status: 'created', artifact_id: 'art-1', lineage_id: 'lin-1', version: 1, title: 'Summary of Leads Q1' },
+  { artifact_ref: 'art-ref-2', status: 'failed', reason: 'disabled' },
+];
+const HANDOFF = [
+  'Eso lo hace Dapti en Dapta.',
+  '',
+  '```dcb-dapta-handoff',
+  'title: Llamar a quienes respondan Leads Q1',
+  'prompt: Crea un agente de voz que llame a quienes respondan el form Leads Q1',
+  '```',
+].join('\n');
+
+/** What each of these modes answers: its steps (`fail`: the tool errors), its text and the extra keys of its final answer. */
+const TURNS = {
+  csv: { steps: [{ tool: 'dforms_export_responses_csv' }, { tool: 'generate_csv' }], text: CSV_ANSWER, final: { research_docs: [CSV_DOCUMENT], research_doc_data: CSV_DOCUMENT } },
+  artifact: { steps: [], text: 'Preparé un resumen de las respuestas.', final: { artifact_data: ARTIFACT_DATA } },
+  handoff: { steps: [], text: HANDOFF, final: {} },
+  toolerror: { steps: [{ tool: 'dforms_list_forms', fail: true }], text: 'No pude leer tus forms ahora.', final: {} },
+};
+
 const frame = (data, event) => `${event ? `event: ${event}\n` : ''}data: ${JSON.stringify(data)}\n\n`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -93,6 +140,30 @@ async function stream(res, conversationId, text, withTool) {
     await sleep(15);
   }
   res.write(frame({ type: 'final_response', conversation_id: conversationId, content: text }));
+  res.write(frame({ type: 'done' }));
+  res.end();
+}
+
+/** A turn whose tools are announced early (`tool_pending`), as the backend does, then its answer. */
+async function streamTurn(res, conversationId, turn) {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+  res.write(frame(usageNow(), 'usage'));
+  for (const step of turn.steps) {
+    res.write(frame({ type: 'tool_pending', data: { tool: step.tool, tool_name: step.tool, status: 'pending' } }));
+    await sleep(150);
+    res.write(frame({ type: 'tool_started', conversation_id: conversationId, data: { tool: step.tool } }));
+    await sleep(250);
+    res.write(
+      step.fail
+        ? frame({ type: 'tool_error', data: { tool: step.tool, error: 'Dapti is not available right now.' } })
+        : frame({ type: 'tool_result', data: { tool: step.tool, success: true } }),
+    );
+  }
+  for (const token of turn.text.match(/[\s\S]{1,16}/g) ?? []) {
+    res.write(frame({ type: 'llm_token', data: { token } }));
+    await sleep(15);
+  }
+  res.write(frame({ type: 'final_response', conversation_id: conversationId, content: turn.text, ...turn.final }));
   res.write(frame({ type: 'done' }));
   res.end();
 }
@@ -166,6 +237,7 @@ createServer(async (req, res) => {
       return;
     }
     if (mode === 'hologram') await stream(res, conversationId, HOLOGRAM, false);
+    else if (TURNS[mode]) await streamTurn(res, conversationId, TURNS[mode]);
     else await stream(res, conversationId, ANSWER, true);
     return;
   }

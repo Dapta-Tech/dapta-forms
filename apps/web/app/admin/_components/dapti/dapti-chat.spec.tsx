@@ -12,6 +12,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
 import { CREDITS_EXHAUSTED_PAYWALL, createFormTurn, gatedTurn, sseText } from '@/lib/dapti/fixtures';
+import { CSV_FILE_BASE64, USAGE_FREE, csvExportTurn, failedToolTurn, toolPending } from '@/lib/dapti/fixtures';
 import { DaptiChat } from './dapti-chat';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -164,5 +165,46 @@ describe('DaptiChat', () => {
     const last = qa('[data-testid="dapti-assistant-message"]').at(-1)!;
     expect(last.getAttribute('data-status')).toBe('interrupted');
     expect(last.querySelector('[data-testid="dapti-error"]')?.textContent).toContain('La respuesta se cortó.');
+  });
+
+  it('shows a step as soon as Dapti picks the tool, and stops its spinner when the tool fails', async () => {
+    const encoder = new TextEncoder();
+    let push!: (frames: Parameters<typeof sseText>[0]) => void;
+    let close!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        push = (frames) => controller.enqueue(encoder.encode(sseText(frames)));
+        close = () => controller.close();
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+
+    await act(async () => push([USAGE_FREE, toolPending('dforms_list_forms')]));
+    await settle();
+    expect(qa('[data-testid="dapti-tool"]').map((t) => t.getAttribute('data-tool-status'))).toEqual(['running']);
+    expect(q('[data-testid="dapti-thinking"]')).toBeNull();
+
+    const [, ...rest] = failedToolTurn();
+    await act(async () => {
+      push(rest);
+      close();
+    });
+    await settle();
+    expect(qa('[data-testid="dapti-tool"]').map((t) => t.getAttribute('data-tool-status'))).toEqual(['failed']);
+    expect(q('[data-testid="dapti-assistant-message"]')?.getAttribute('data-status')).toBe('done');
+  });
+
+  it('never draws the base64 of a CSV the answer carries as text', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(csvExportTurn('conv-8'))));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    const answer = q('[data-testid="dapti-assistant-message"]')!;
+    expect(answer.getAttribute('data-status')).toBe('done');
+    expect(answer.textContent).toContain('Listo, aquí tienes las respuestas de Leads Q1 en CSV.');
+    expect(host!.textContent).not.toContain(CSV_FILE_BASE64);
   });
 });

@@ -1,4 +1,4 @@
-import type { DaptiUsage } from './chat-state';
+import type { DaptiExempt, DaptiUsage } from './chat-state';
 import type { DaptiStreamEvent } from './sse';
 
 /**
@@ -98,6 +98,20 @@ export function meterFraction(usage: DaptiUsage): number {
   return Math.min(1, Math.max(0, usage.freeUsed / usage.freeLimit));
 }
 
+const EXEMPT_REASONS: readonly DaptiExempt[] = ['staff', 'plan', 'team'];
+
+/**
+ * `billed` and `exempt` of a usage payload (contract C5), only as far as the
+ * payload says them: no `billed` (an older backend) adds nothing and reads
+ * as billed; `exempt` only with `billed: false` and a reason the chat knows.
+ */
+function billing(b: Record<string, unknown>): Pick<DaptiUsage, 'billed' | 'exempt'> {
+  if (b.billed === true) return { billed: true };
+  if (b.billed !== false) return {};
+  const exempt = EXEMPT_REASONS.find((reason) => reason === b.exempt);
+  return exempt ? { billed: false, exempt } : { billed: false };
+}
+
 /** The usage object of the REST route or the stream event, read as the counter's data. */
 export function usageFromJson(body: unknown): DaptiUsage | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
@@ -106,7 +120,7 @@ export function usageFromJson(body: unknown): DaptiUsage | null {
   const freeUsed = num(b.free_used);
   const freeLimit = num(b.free_limit);
   if ((mode !== 'free' && mode !== 'credits') || freeUsed === null || freeLimit === null) return null;
-  return { mode, freeUsed, freeLimit, balance: num(b.balance) };
+  return { mode, freeUsed, freeLimit, balance: num(b.balance), ...billing(b) };
 }
 
 /** The usage as the browser receives it from this app's own routes (camelCase). */
@@ -117,7 +131,7 @@ export function usageFromView(body: unknown): DaptiUsage | null {
   const freeUsed = num(b.freeUsed);
   const freeLimit = num(b.freeLimit);
   if ((mode !== 'free' && mode !== 'credits') || freeUsed === null || freeLimit === null) return null;
-  return { mode, freeUsed, freeLimit, balance: num(b.balance) };
+  return { mode, freeUsed, freeLimit, balance: num(b.balance), ...billing(b) };
 }
 
 /**
