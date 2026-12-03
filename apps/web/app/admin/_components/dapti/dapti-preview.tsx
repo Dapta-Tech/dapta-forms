@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { resolveFormLayout } from '@quill/engine';
 import { publicFormPath, type FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
+import { changedStepKey } from '@/lib/dapti/changed-step';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { PreviewFrame, type PreviewDevice } from '../../forms/[id]/edit/_components/preview-frame';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
@@ -16,6 +17,10 @@ export interface TouchedForm {
   name: string | null;
 }
 
+/** Copy link and Open in the phone header: a 44x44 hit area around a small icon. */
+const HEADER_ICON =
+  'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
 /** Where the builder opens a form: the editor loads its draft, read fresh on arrival. */
 export const builderPathFor = (id: string) => `/admin/forms/${encodeURIComponent(id)}/edit`;
 
@@ -26,6 +31,12 @@ export const builderPathFor = (id: string) => `/admin/forms/${encodeURIComponent
  * frame that is already there, so the form changes in place, without a reload.
  *
  * `version` goes up with every write Dapti makes: the same form id read again.
+ * A new read of a form already drawn opens the frame on the step that changed
+ * (`changedStepKey`); a first read starts where the preview always starts.
+ *
+ * On a phone (`narrow`) the frame takes the panel's own size (`fit="panel"`):
+ * the panel is already a phone screen, so the form shows at its real size with
+ * no address bar, and Copy link and Open sit in this header instead.
  */
 export function DaptiPreview({
   formId,
@@ -53,7 +64,7 @@ export function DaptiPreview({
   accountCode: string;
   locale: string;
   showAttribution: boolean;
-  /** On a phone: the phone width only, without the device switch. */
+  /** On a phone: the form at the panel's size, without the device switch or the address bar. */
   narrow?: boolean;
   m: HomeMessages;
   previewM: EditorMessages['preview'];
@@ -61,6 +72,10 @@ export function DaptiPreview({
   const [form, setForm] = useState<DaptiPreviewForm | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [device, setDevice] = useState<PreviewDevice>('mobile');
+  // The last config drawn per form id, to tell what a new read changed.
+  const drawn = useRef(new Map<string, DaptiPreviewForm['config']>());
+  const [focus, setFocus] = useState<{ key: string; tick: number } | undefined>(undefined);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -75,6 +90,10 @@ export function DaptiPreview({
         setState('error');
         return;
       }
+      const previous = drawn.current.get(result.id);
+      drawn.current.set(result.id, result.config);
+      const key = previous ? changedStepKey(previous, result.config) : null;
+      if (key !== null) setFocus((f) => ({ key, tick: (f?.tick ?? 0) + 1 }));
       setForm(result);
       setState('ready');
       onLoaded(result);
@@ -88,6 +107,18 @@ export function DaptiPreview({
   // the frame never blanks between two writes.
   const shown = form;
   const status = shown ? (shown.hasDraft || shown.config.steps.length === 0 ? m.draft : m.published) : null;
+  const publicPath = shown ? publicFormPath(accountCode, shown.slug) : null;
+
+  async function copyLink() {
+    if (!publicPath) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${publicPath}`);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard blocked: no-op */
+    }
+  }
 
   return (
     <section
@@ -109,14 +140,41 @@ export function DaptiPreview({
             <i aria-hidden className="pi pi-spinner pi-spin shrink-0 text-muted-foreground" style={{ fontSize: 12 }} />
           ) : null}
         </div>
-        <a
-          href={builderPathFor(formId)}
-          data-testid="dapti-open-builder"
-          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
-        >
-          {m.openInBuilder}
-          <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
-        </a>
+        <div className="flex shrink-0 items-center gap-1">
+          {narrow && publicPath ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void copyLink()}
+                title={copied ? previewM.copied : previewM.copyLink}
+                aria-label={copied ? previewM.copied : previewM.copyLink}
+                data-testid="dapti-preview-copy-link"
+                className={HEADER_ICON}
+              >
+                <i aria-hidden className={`pi ${copied ? 'pi-check' : 'pi-copy'}`} style={{ fontSize: 14 }} />
+              </button>
+              <a
+                href={publicPath}
+                target="_blank"
+                rel="noreferrer"
+                title={previewM.openForm}
+                aria-label={previewM.openForm}
+                data-testid="dapti-preview-open"
+                className={HEADER_ICON}
+              >
+                <i aria-hidden className="pi pi-external-link" style={{ fontSize: 14 }} />
+              </a>
+            </>
+          ) : null}
+          <a
+            href={builderPathFor(formId)}
+            data-testid="dapti-open-builder"
+            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground md:h-9"
+          >
+            {m.openInBuilder}
+            <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
+          </a>
+        </div>
       </div>
 
       {touched.length > 1 ? (
@@ -128,7 +186,7 @@ export function DaptiPreview({
               aria-pressed={f.id === formId}
               onClick={() => onSelect(f.id)}
               className={cn(
-                'max-w-[14rem] truncate rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                'min-h-11 max-w-[14rem] truncate rounded-full border px-3 py-1 text-xs font-medium transition-colors md:min-h-0',
                 f.id === formId
                   ? 'border-foreground bg-foreground text-background'
                   : 'border-border bg-background text-muted-foreground hover:text-foreground',
@@ -145,8 +203,11 @@ export function DaptiPreview({
           <PreviewFrame
             device={narrow ? 'mobile' : device}
             deviceSwitch={!narrow}
+            fit={narrow ? 'panel' : 'device'}
+            hideAddressBar={narrow}
+            focus={focus}
             onDeviceChange={setDevice}
-            publicPath={publicFormPath(accountCode, shown.slug)}
+            publicPath={publicPath ?? ''}
             config={shown.config}
             name={shown.name}
             locale={locale}
