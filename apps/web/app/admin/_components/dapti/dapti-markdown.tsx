@@ -54,7 +54,7 @@ function LinkChip({ link, setup }: { link: DaptiPublicLink; setup: DaptiLinkChip
     <span
       data-testid="dapti-link-chip"
       data-kind={link.kind}
-      className="my-1 inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-background py-0.5 pl-3 pr-1 align-middle"
+      className="my-1 inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-border bg-background py-0.5 pl-3 pr-1 align-middle"
     >
       <i aria-hidden className={link.kind === 'form' ? 'pi pi-file' : 'pi pi-globe'} style={{ fontSize: 12 }} />
       <span data-testid="dapti-link-chip-label" className="min-w-0 truncate text-sm font-medium text-foreground" title={link.url}>
@@ -72,12 +72,46 @@ function LinkChip({ link, setup }: { link: DaptiPublicLink; setup: DaptiLinkChip
   );
 }
 
+/** Opening brackets and quotes that belong to the chip right after them. */
+const CHIP_LEAD = /[(\[{«"'“‘¿¡]+$/;
+/** Closing brackets, quotes and punctuation that belong to the chip right before them. */
+const CHIP_TRAIL = /^[)\]}»"'”’.,;:!?…]+/;
+
+/**
+ * The chips of a run and the text around them: the brackets and punctuation
+ * touching a chip ("(", "),") go with it, so the line never breaks between
+ * them and a ")" never starts a line alone.
+ */
+function chipLayout(nodes: Inline[], chips: DaptiLinkChipSetup | null) {
+  const chipAt = nodes.map((n) => (chips && n.kind === 'link' ? publicLinkOf(n.href, chips.origin) : null));
+  const text = nodes.map((n) => (n.kind === 'text' ? n.text : null));
+  const lead: string[] = [];
+  const trail: string[] = [];
+  chipAt.forEach((chip, i) => {
+    if (!chip) return;
+    const before = text[i - 1];
+    const opening = before != null ? CHIP_LEAD.exec(before)?.[0] : undefined;
+    if (before != null && opening) {
+      lead[i] = opening;
+      text[i - 1] = before.slice(0, -opening.length);
+    }
+    const after = text[i + 1];
+    const closing = after != null ? CHIP_TRAIL.exec(after)?.[0] : undefined;
+    if (after != null && closing) {
+      trail[i] = closing;
+      text[i + 1] = after.slice(closing.length);
+    }
+  });
+  return { chipAt, text, lead, trail };
+}
+
 function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
   const chips = useContext(LinkChips);
+  const { chipAt, text, lead, trail } = chipLayout(nodes, chips);
   return nodes.map((n, i) => {
     switch (n.kind) {
       case 'text':
-        return n.text;
+        return text[i];
       case 'strong':
         return (
           <strong key={i} className="font-semibold text-foreground">
@@ -97,8 +131,16 @@ function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
           </code>
         );
       case 'link': {
-        const chip = chips ? publicLinkOf(n.href, chips.origin) : null;
-        if (chip && chips) return <LinkChip key={i} link={chip} setup={chips} />;
+        const chip = chipAt[i];
+        if (chip && chips) {
+          return (
+            <span key={i} data-testid="dapti-link-chip-group" className="inline-flex max-w-full items-center whitespace-nowrap align-middle">
+              {lead[i]}
+              <LinkChip link={chip} setup={chips} />
+              {trail[i]}
+            </span>
+          );
+        }
         const external = /^https?:/i.test(n.href);
         return (
           <a

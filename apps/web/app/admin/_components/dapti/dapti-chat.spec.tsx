@@ -178,7 +178,6 @@ describe('DaptiChat', () => {
     const last = qa('[data-testid="dapti-assistant-message"]').at(-1)!;
     expect(last.getAttribute('data-status')).toBe('interrupted');
     // The stream closed without Dapti's last event: its side ended the turn.
-    expect(last.getAttribute('data-lost-by')).toBe('server');
     expect(last.querySelector('[data-testid="dapti-error"]')?.textContent).toContain(es.recovery.endedMayHaveRun);
     expect(last.querySelector('[data-testid="dapti-error"]')?.textContent).not.toContain(es.recovery.droppedMayHaveRun);
   });
@@ -926,8 +925,6 @@ describe('DaptiChat, a dropped connection', () => {
   ])('says Dapti ended the turn, not the connection, when its side %s, and looks for the answer the same way', async (_name, extra) => {
     const onTurnEnd = vi.fn();
     await startAndEnd(extra, onTurnEnd);
-    const answer = () => q('[data-testid="dapti-assistant-message"]')!;
-    expect(answer().getAttribute('data-lost-by')).toBe('server');
     expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false });
     expect(status()).toBe('recovering');
     const checking = q('[data-testid="dapti-recovering"]')!.textContent;
@@ -950,7 +947,6 @@ describe('DaptiChat, a dropped connection', () => {
       return json({ error: 'NOT_FOUND' }, 404);
     });
     await startAndCut('conv-9');
-    expect(q('[data-testid="dapti-assistant-message"]')!.getAttribute('data-lost-by')).toBe('drop');
     expect(q('[data-testid="dapti-recovering"]')!.textContent).toContain(es.recovery.checking);
     await waitFor(() => status() === 'lost');
     expect(q('[data-testid="dapti-lost"]')!.textContent).toContain(es.recovery.lostDrop);
@@ -1587,6 +1583,33 @@ describe('DaptiChat, links in an answer', () => {
     await act(async () => viewRoot.render(<DaptiMarkdown text="https://forms.example.com/ab12cd/f/evento-demo" />));
     expect(view.querySelector('[data-testid="dapti-link-chip"]')).toBeNull();
     expect(view.querySelector('a')!.getAttribute('href')).toBe('https://forms.example.com/ab12cd/f/evento-demo');
+    await act(async () => viewRoot.unmount());
+    view.remove();
+  });
+
+  it('keeps a chip inside the sentence: the brackets and punctuation around it wrap with it, never alone', async () => {
+    const view = document.createElement('div');
+    document.body.appendChild(view);
+    const viewRoot = createRoot(view);
+    const links = { origin: 'https://forms.example.com', open: es.polish.linkOpen, copy: es.polish.linkCopy, copied: es.polish.linkCopied };
+    const text = 'Para verlo en el enlace público (https://forms.example.com/ab12cd/f/evento-demo), hay que publicarlo.';
+    await act(async () => viewRoot.render(<DaptiMarkdown text={text} links={links} />));
+    const group = view.querySelector('[data-testid="dapti-link-chip-group"]') as HTMLElement;
+    expect(group).not.toBeNull();
+    expect(group.className).toContain('whitespace-nowrap');
+    expect(group.querySelector('[data-testid="dapti-link-chip"]')).not.toBeNull();
+    expect(group.firstChild!.textContent).toBe('(');
+    expect(group.lastChild!.textContent).toBe('),');
+    const paragraph = group.parentElement!;
+    expect(paragraph.firstChild!.textContent).toBe('Para verlo en el enlace público ');
+    expect(paragraph.lastChild!.textContent).toBe(' hay que publicarlo.');
+
+    // A chip with nothing glued to it, and an ordinary link, stay as they were.
+    await act(async () => viewRoot.render(<DaptiMarkdown text="Enlace: https://forms.example.com/ab12cd/f/evento-demo y [guía](https://docs.example.com/x)." links={links} />));
+    const plain = view.querySelector('[data-testid="dapti-link-chip-group"]')!;
+    expect(plain.childNodes).toHaveLength(1);
+    expect(view.querySelector('a[href="https://docs.example.com/x"]')!.closest('[data-testid="dapti-link-chip-group"]')).toBeNull();
+    expect(view.textContent).toContain(' y guía.');
     await act(async () => viewRoot.unmount());
     view.remove();
   });

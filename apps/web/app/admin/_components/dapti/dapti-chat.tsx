@@ -1093,12 +1093,7 @@ function AssistantMessage({
   const waitingAt =
     last && message.status === 'done' && waitingBlock(message.text) ? lastFenceIndex(segments) : -1;
   return (
-    <div
-      className="flex max-w-full flex-col items-start gap-2"
-      data-testid="dapti-assistant-message"
-      data-status={message.status}
-      data-lost-by={message.lostBy}
-    >
+    <div className="flex max-w-full flex-col items-start gap-2" data-testid="dapti-assistant-message" data-status={message.status}>
       <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-signal text-signal-foreground">
           <i className="pi pi-sparkles" style={{ fontSize: 11 }} />
