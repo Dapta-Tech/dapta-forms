@@ -1065,3 +1065,20 @@ describe('identity', () => {
     expect(errorText(await c.callTool({ name: 'get_workspace_link_code', arguments: { workspace_id: h.other.accountId } }))).toMatch(/^WORKSPACE_MISMATCH/);
   });
 });
+
+describe('the lasting link to a response', () => {
+  it('get_response and list_responses carry admin_url: the Submissions page on PUBLIC_APP_URL with that response open', async () => {
+    const c = await owner();
+    const formId = await newForm(c, 'Response links');
+    const id = await respond(formId, { firstname: 'Ana', email: 'ana@example.com', interest: 'demo' });
+    const link = `${APP_URL}/admin/forms/${formId}/submissions?response=${id}`;
+    const one = structured<{ admin_url: string | null }>(
+      await member.callTool({ name: 'get_response', arguments: { form_id: formId, response_id: id } }),
+    );
+    expect(one.admin_url).toBe(link);
+    const rows = structured<{ responses: Array<{ id: string; admin_url: string | null }> }>(
+      await member.callTool({ name: 'list_responses', arguments: { form_id: formId } }),
+    ).responses;
+    expect(rows.find((r) => r.id === id)?.admin_url).toBe(link);
+  });
+});
