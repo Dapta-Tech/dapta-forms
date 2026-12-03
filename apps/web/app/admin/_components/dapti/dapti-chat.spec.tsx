@@ -16,6 +16,7 @@ import { CSV_FILE_BASE64, USAGE_FREE, csvExportTurn, failedToolTurn, toolPending
 import { artifactTurn, handoffTurn, shortTurn } from '@/lib/dapti/fixtures';
 import { ToastProvider } from '@/components/toast';
 import { DaptiChat } from './dapti-chat';
+import { DaptiMarkdown } from './dapti-markdown';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,9 +47,18 @@ async function settle() {
 const q = (sel: string) => host!.querySelector(sel);
 const qa = (sel: string) => [...host!.querySelectorAll(sel)];
 
+/**
+ * The counter's own re-reads (`/api/dapti/usage` with no query: on focus and
+ * after a turn) answer here, so they never take a response queued for the
+ * stream. Not found unless a case says otherwise: the counter stays.
+ */
+const usageMock = vi.fn();
+
 beforeEach(() => {
   fetchMock.mockReset();
-  vi.stubGlobal('fetch', fetchMock);
+  usageMock.mockReset();
+  usageMock.mockImplementation(async () => new Response('{"error":"NOT_FOUND"}', { status: 404 }));
+  vi.stubGlobal('fetch', (...args: unknown[]) => (args[0] === '/api/dapti/usage' ? usageMock(...args) : fetchMock(...args)));
 });
 
 afterEach(async () => {
@@ -1390,5 +1400,137 @@ describe('DaptiChat, the workspace the tab shows', () => {
     await act(async () => window.dispatchEvent(new Event('focus')));
     await settle();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('DaptiChat, long messages', () => {
+  const type = async (text: string) => {
+    const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const send = () => q('[data-testid="dapti-send"]') as HTMLButtonElement;
+
+  it('folds a long message of the person after 8 lines, with Show more and Show less', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE))));
+    await mount();
+    await type('a'.repeat(5000));
+    await act(async () => send().click());
+    await settle();
+    const bubble = q('[data-testid="dapti-user-text"]')!;
+    expect(bubble.getAttribute('data-folded')).toBe('true');
+    const toggle = q('[data-testid="dapti-user-fold"]') as HTMLButtonElement;
+    expect(toggle.textContent).toBe(es.polish.showMore);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => toggle.click());
+    expect(q('[data-testid="dapti-user-text"]')!.getAttribute('data-folded')).toBe('false');
+    expect(toggle.textContent).toBe(es.polish.showLess);
+    // The whole message is there either way: folding is only how it is drawn.
+    expect(q('[data-testid="dapti-user-text"]')!.textContent).toHaveLength(5000);
+  });
+
+  it('keeps a short message unfolded, with no toggle', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE))));
+    await mount();
+    await type('Crea un form de leads');
+    await act(async () => send().click());
+    await settle();
+    expect(q('[data-testid="dapti-user-text"]')!.hasAttribute('data-folded')).toBe(false);
+    expect(q('[data-testid="dapti-user-fold"]')).toBeNull();
+  });
+
+  it('counts from 2,000 characters and refuses to send past 8,000, saying why', async () => {
+    await mount();
+    await type('a'.repeat(1999));
+    expect(q('[data-testid="dapti-char-count"]')).toBeNull();
+    await type('a'.repeat(2340));
+    expect(q('[data-testid="dapti-char-count"]')!.textContent).toMatch(/^2[.,]340 \/ 8[.,]000$/);
+    expect(send().disabled).toBe(false);
+    expect(q('[data-testid="dapti-too-long"]')).toBeNull();
+
+    await type('a'.repeat(8001));
+    expect(send().disabled).toBe(true);
+    expect(q('[data-testid="dapti-too-long"]')!.textContent).toMatch(/^Los mensajes pueden tener hasta 8[.,]000 caracteres\.$/);
+    // Enter does not send it either.
+    const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('shows the length line, not "Dapti is not available", when the server refuses the length', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'TOO_LONG' }), { status: 413, headers: { 'content-type': 'application/json' } }));
+    await mount();
+    await type('Crea un form');
+    await act(async () => send().click());
+    await settle();
+    const answer = q('[data-testid="dapti-assistant-message"]')!;
+    expect(answer.getAttribute('data-status')).toBe('too_long');
+    expect(q('[data-testid="dapti-unavailable"]')).toBeNull();
+    expect(answer.querySelector('[data-testid="dapti-too-long-turn"]')!.textContent).toMatch(/hasta 8[.,]000 caracteres/);
+  });
+});
+
+describe('DaptiChat, links in an answer', () => {
+  const answerWith = async (content: string) => {
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText([{ data: { type: 'final_response', content } }, { data: { type: 'done' } }])));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+  };
+
+  it('makes a bare https address a link, without the period after it', async () => {
+    await answerWith('La guía está en https://docs.example.com/dapti.');
+    const link = q('[data-testid="dapti-markdown"] a') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('https://docs.example.com/dapti');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(q('[data-testid="dapti-markdown"]')!.textContent).toBe('La guía está en https://docs.example.com/dapti.');
+  });
+
+  it('draws a link to a public form of this app as a chip with Open and Copy', async () => {
+    const url = `${window.location.origin}/ab12cd/f/evento-demo`;
+    await answerWith(`Enlace público: [Abre el formulario](${url})`);
+    const chip = q('[data-testid="dapti-link-chip"]')!;
+    expect(chip.getAttribute('data-kind')).toBe('form');
+    expect(chip.querySelector('[data-testid="dapti-link-chip-label"]')!.textContent).toBe('evento-demo');
+    const open = chip.querySelector('[data-testid="dapti-link-chip-open"]') as HTMLAnchorElement;
+    expect(open.getAttribute('href')).toBe(url);
+    expect(open.getAttribute('target')).toBe('_blank');
+    expect(open.textContent).toContain(es.polish.linkOpen);
+
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const copy = chip.querySelector('[data-testid="dapti-link-chip-copy"]') as HTMLButtonElement;
+    expect(copy.textContent).toContain(es.polish.linkCopy);
+    await act(async () => copy.click());
+    await settle();
+    expect(writeText).toHaveBeenCalledWith(url);
+    expect(copy.textContent).toContain(es.polish.linkCopied);
+  });
+
+  it('draws a bare https address of a public form as the same chip', async () => {
+    const view = document.createElement('div');
+    document.body.appendChild(view);
+    const viewRoot = createRoot(view);
+    const links = { origin: 'https://forms.example.com', open: es.polish.linkOpen, copy: es.polish.linkCopy, copied: es.polish.linkCopied };
+    await act(async () => viewRoot.render(<DaptiMarkdown text="Enlace público: https://forms.example.com/ab12cd/f/evento-demo." links={links} />));
+    const chip = view.querySelector('[data-testid="dapti-link-chip"]')!;
+    expect(chip.querySelector('[data-testid="dapti-link-chip-open"]')!.getAttribute('href')).toBe('https://forms.example.com/ab12cd/f/evento-demo');
+    expect(view.textContent).toContain('evento-demo');
+    // Without the chip setup, the same address is a plain link.
+    await act(async () => viewRoot.render(<DaptiMarkdown text="https://forms.example.com/ab12cd/f/evento-demo" />));
+    expect(view.querySelector('[data-testid="dapti-link-chip"]')).toBeNull();
+    expect(view.querySelector('a')!.getAttribute('href')).toBe('https://forms.example.com/ab12cd/f/evento-demo');
+    await act(async () => viewRoot.unmount());
+    view.remove();
+  });
+
+  it('keeps a markdown link to a public page as a chip too, and every other link inline', async () => {
+    await answerWith(`[Abre la página](/acme/p/links) o [el builder](/admin/forms/frm_1/edit), y javascript:alert(1)`);
+    expect(qa('[data-testid="dapti-link-chip"]').map((c) => c.getAttribute('data-kind'))).toEqual(['page']);
+    expect(q('[data-testid="dapti-markdown"] a[href="/admin/forms/frm_1/edit"]')).not.toBeNull();
+    expect(q('a[href^="javascript"]')).toBeNull();
   });
 });

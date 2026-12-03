@@ -227,8 +227,40 @@ function closing(text: string, from: number, marker: string): number {
   return j;
 }
 
+/** What a caller may turn on in `parseInline`. */
+export interface InlineOptions {
+  /**
+   * Bare `https://` addresses become links too (through `safeHref`), with
+   * the punctuation that ends a sentence left out. Off by default: the
+   * playbooks render as they always did; Dapti's answers turn it on.
+   */
+  autolink?: boolean;
+}
+
+/** A bare https address, read from `lastIndex` on: up to a space, a quote or an angle bracket. */
+const BARE_URL = /https:\/\/[^\s<>"'`]+/iy;
+
+/**
+ * The bare address that starts at `at` in `text`, without the punctuation
+ * that ends the sentence around it (`.,;:!?`, emphasis marks, and a closing
+ * parenthesis the address did not open), or null.
+ */
+function bareUrlAt(text: string, at: number): string | null {
+  BARE_URL.lastIndex = at;
+  const m = BARE_URL.exec(text);
+  if (!m) return null;
+  let url = m[0];
+  for (;;) {
+    const last = url[url.length - 1]!;
+    if ('.,;:!?*_'.includes(last)) url = url.slice(0, -1);
+    else if (last === ')' && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) url = url.slice(0, -1);
+    else break;
+  }
+  return url.length > 'https://'.length ? url : null;
+}
+
 /** The inline marks of one paragraph, heading or cell. */
-export function parseInline(text: string): Inline[] {
+export function parseInline(text: string, options: InlineOptions = {}): Inline[] {
   const out: Inline[] = [];
   let buf = '';
   const flush = () => {
@@ -264,7 +296,7 @@ export function parseInline(text: string): Inline[] {
       const end = closing(text, i + 2, '**');
       if (end > i + 2) {
         flush();
-        out.push({ kind: 'strong', children: parseInline(text.slice(i + 2, end)) });
+        out.push({ kind: 'strong', children: parseInline(text.slice(i + 2, end), options) });
         i = end + 2;
         continue;
       }
@@ -275,7 +307,7 @@ export function parseInline(text: string): Inline[] {
       const end = opens ? closing(text, i + 1, c) : -1;
       if (end > i + 1 && !/\s/.test(text[end - 1]!) && (c === '*' || !/\w/.test(text[end + 1] ?? ''))) {
         flush();
-        out.push({ kind: 'em', children: parseInline(text.slice(i + 1, end)) });
+        out.push({ kind: 'em', children: parseInline(text.slice(i + 1, end), options) });
         i = end + 1;
         continue;
       }
@@ -299,6 +331,17 @@ export function parseInline(text: string): Inline[] {
         if (href) out.push({ kind: 'link', href, children });
         else out.push(...children);
         i += m[0].length;
+        continue;
+      }
+    }
+    // A bare address, only where a word starts: never the tail of a longer word.
+    if (options.autolink && (c === 'h' || c === 'H') && (i === 0 || !/[\w/:.@-]/.test(text[i - 1]!))) {
+      const url = bareUrlAt(text, i);
+      const href = url ? safeHref(url) : null;
+      if (url && href) {
+        flush();
+        out.push({ kind: 'link', href, children: [{ kind: 'text', text: url }] });
+        i += url.length;
         continue;
       }
     }

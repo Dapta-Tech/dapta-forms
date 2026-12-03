@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { t } from '@quill/shared';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   answerAfter,
   applyDaptiEvent,
@@ -15,6 +15,7 @@ import {
   type DaptiUsage,
 } from '@/lib/dapti/chat-state';
 import { splitDaptiSegments, waitingBlock } from '@/lib/dapti/dcb';
+import { DAPTI_MAX_QUESTION_CHARS, foldsUserMessage, isTooLong, questionLength, showsCharCount } from '@/lib/dapti/long-message';
 import { DAPTI_RECOVERY_TIMING, pollStoredReply, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
 import { resumedChatMessages } from '@/lib/dapti/resume';
 import { readSseStream, type DaptiStreamEvent } from '@/lib/dapti/sse';
@@ -23,6 +24,7 @@ import {
   isPendingAllowance,
   readGate,
   usageFromView,
+  wantsBalance,
   withBalance,
   type DaptiAllowance,
   type DaptiGate,
@@ -33,9 +35,9 @@ import { cn } from '@/lib/cn';
 import { PLATFORM_URL } from '@/lib/suite';
 import { DaptiBlockView, DaptiPendingBlock, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
 import { DaptiAttachments } from './dapti-files';
-import { DaptiMarkdown } from './dapti-markdown';
+import { DaptiMarkdown, type DaptiLinkChipSetup } from './dapti-markdown';
 import { DaptiSteps } from './dapti-steps';
-import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter } from './dapti-usage';
+import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter, formatCount } from './dapti-usage';
 import { DaptiWorkspaceChanged } from './dapti-workspace';
 
 /** The same-origin route that talks to Dapti for the browser. */
@@ -54,6 +56,21 @@ const CONNECT_GUIDE = '/admin/developers/connect';
 /** A JSON POST to one of the chat's own allowance routes; null when it did not answer. */
 async function postJson(path: string): Promise<Response | null> {
   return daptiFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+}
+
+/** The chat's own allowance route: the counter, read again when it may have moved. */
+export const DAPTI_USAGE_PATH = '/api/dapti/usage';
+
+/** The counter as the usage route answers it now, or null when it did not answer. */
+async function readUsageNow(): Promise<DaptiUsage | null> {
+  try {
+    const res = await daptiFetch(DAPTI_USAGE_PATH, { cache: 'no-store', headers: { accept: 'application/json' } });
+    if (!res?.ok) return null;
+    const body = (await res.json()) as { usage?: unknown } | null;
+    return usageFromView(body?.usage);
+  } catch {
+    return null;
+  }
 }
 
 /** The Dapta balance from the chat's usage route, or null. */
@@ -269,6 +286,15 @@ export function DaptiChat({
   movedRef.current = moved;
   /** The message refused for a switch, back on this tab's workspace: "send it again". */
   const [backOnTab, setBackOnTab] = useState<string | null>(null);
+  /**
+   * The counter as last drawn, and a stamp that goes up with every counter
+   * the chat takes: a read of the usage route that started before a newer
+   * counter (a turn's `usage` event) is dropped, never drawn over it.
+   */
+  const usageRef = useRef(usage);
+  usageRef.current = usage;
+  const usageStamp = useRef(0);
+  const usageReading = useRef(false);
 
   useEffect(() => setOrigin(window.location.origin), []);
 
@@ -339,6 +365,39 @@ export function DaptiChat({
     if (carry && usage) carry.usage = usage;
   }, [carry, usage]);
 
+  /**
+   * Read the counter again: the free messages are per person and per day,
+   * shared by every tab and every surface, so this tab's count goes stale
+   * while another tab sends. Only once a counter is on screen (before that,
+   * the allowance or the next turn brings it), never during a turn (its own
+   * `usage` event is the newer one), one read at a time.
+   */
+  const refreshUsage = useCallback(async () => {
+    if (!usageRef.current || usageReading.current || abort.current) return;
+    usageReading.current = true;
+    const stamp = usageStamp.current;
+    const next = await readUsageNow().finally(() => {
+      usageReading.current = false;
+    });
+    if (!next || stamp !== usageStamp.current || abort.current) return;
+    usageStamp.current += 1;
+    usageRef.current = next;
+    setUsage(next);
+  }, []);
+
+  // Coming back to the tab: the counter catches up with what other tabs spent.
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState !== 'hidden') void refreshUsage();
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [refreshUsage]);
+
   // Follow the answer as it streams in.
   useEffect(() => {
     const el = scroller.current;
@@ -397,12 +456,13 @@ export function DaptiChat({
         recoveries.current.set(target.assistantId, { ...target, conversationId: found.conversationId });
         const [stored] = resumedChatMessages([found.reply]);
         patch(target.assistantId, (msg) => ({ ...stored!, id: msg.id, status: 'done' }));
+        void refreshUsage();
       } else {
         patch(target.assistantId, (msg) => ({ ...msg, status: 'lost' }));
       }
       onRecovery?.(found);
     },
-    [patch, onRecovery],
+    [patch, onRecovery, refreshUsage],
   );
 
   // A reload found a turn still running: look for its reply as soon as the
@@ -437,7 +497,7 @@ export function DaptiChat({
       const question = text.trim();
       // Dapti never works in a workspace the person did not pick: until they
       // answer the card, nothing goes out.
-      if (!question || abort.current || recoveryAbort.current || movedRef.current) return;
+      if (!question || isTooLong(question.length) || abort.current || recoveryAbort.current || movedRef.current) return;
       setBackOnTab(null);
       if (opts.liteUpgradeAck) liteAck.current = true;
       onQuestion?.(question);
@@ -496,6 +556,14 @@ export function DaptiChat({
             return;
           }
         }
+        if (res.status === 413) {
+          // Refused for its length: nothing ran. Say why, and give the
+          // message back to the composer to shorten it.
+          outcome = 'refused';
+          patch(assistantId, (msg) => ({ ...msg, status: 'too_long' }));
+          setDraft((d) => (d.trim() ? d : question));
+          return;
+        }
         if (!res.ok || !res.body || !(res.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
           outcome = 'refused';
           patch(assistantId, (msg) => ({ ...msg, status: 'unavailable' }));
@@ -507,7 +575,11 @@ export function DaptiChat({
           onStreamEvent?.(event);
           const meta = daptiEventMeta(event);
           if (meta.conversationId) conversationId.current = meta.conversationId;
-          if (meta.usage) setUsage(meta.usage);
+          if (meta.usage) {
+            usageStamp.current += 1;
+            usageRef.current = meta.usage;
+            setUsage(meta.usage);
+          }
           const limitGate = readGate(event);
           if (limitGate) setGate(limitGate);
           finished = finished || meta.finished;
@@ -555,10 +627,13 @@ export function DaptiChat({
         // The one place a turn ends: the home clears or keeps its marker, and
         // decides the phone's tab, here.
         onTurnEnd?.(outcome, { waiting });
+        // The turn spent a message (or credits): the counter catches up with
+        // the server, which also knows what other tabs spent meanwhile.
+        if (outcome === 'finished' || outcome === 'cut' || outcome === 'stopped') void refreshUsage();
       }
       if (lost) void recover(lost, DAPTI_RECOVERY_TIMING.dropWindowMs);
     },
-    [formId, patch, onQuestion, onStreamEvent, onTurnEnd, recover, workspace],
+    [formId, patch, onQuestion, onStreamEvent, onTurnEnd, recover, refreshUsage, workspace],
   );
 
   /** "Stay on <tab>": dForms goes back to this tab's workspace; the refused message waits in the composer. */
@@ -591,7 +666,8 @@ export function DaptiChat({
   // The screen that offers credits names the balance; when Dapti could not
   // read it, the server reads it from Dapta billing. Same for the counter.
   const needsGateBalance = gate?.kind === 'optin' && gate.balance === null;
-  const needsUsageBalance = usage?.mode === 'credits' && usage.balance === null;
+  // Never for a person who is not billed (contract C5).
+  const needsUsageBalance = wantsBalance(usage);
   useEffect(() => {
     if (!needsGateBalance && !needsUsageBalance) return;
     let live = true;
@@ -599,7 +675,7 @@ export function DaptiChat({
       const balance = r?.usage?.balance ?? null;
       if (!live || balance === null) return;
       if (needsGateBalance) setGate((g) => (g ? withBalance(g, balance) : g));
-      if (needsUsageBalance) setUsage((u) => (u && u.mode === 'credits' && u.balance === null ? { ...u, balance } : u));
+      if (needsUsageBalance) setUsage((u) => (u && wantsBalance(u) ? { ...u, balance } : u));
     });
     return () => {
       live = false;
@@ -698,6 +774,15 @@ export function DaptiChat({
   }, [draft]);
 
   const empty = messages.length === 0;
+  // The composer counts like the server (trimmed): a counter from 2,000
+  // characters, and past the limit Send is off with a line that says why.
+  const draftLength = questionLength(draft);
+  const draftTooLong = isTooLong(draftLength);
+  const tooLongLine = t(m.polish.tooLong, { limit: formatCount(DAPTI_MAX_QUESTION_CHARS, setup?.locale) });
+  const linkChips = useMemo<DaptiLinkChipSetup>(
+    () => ({ origin, open: m.polish.linkOpen, copy: m.polish.linkCopy, copied: m.polish.linkCopied }),
+    [origin, m.polish],
+  );
   // A confirm card is answered by its own buttons only: typing something else
   // leaves it open until a newer card or a change made by Dapti replaces it.
   const confirmStates = useMemo(() => daptiConfirmStates(messages), [messages]);
@@ -753,7 +838,7 @@ export function DaptiChat({
         ) : (
           <button
             type="submit"
-            disabled={!draft.trim() || capped || recovering || moved !== null}
+            disabled={!draft.trim() || draftTooLong || capped || recovering || moved !== null}
             aria-label={m.send}
             title={m.send}
             data-testid="dapti-send"
@@ -763,6 +848,25 @@ export function DaptiChat({
           </button>
         )}
       </form>
+      {showsCharCount(draftLength) ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-background/60 px-3 pb-2 text-xs sm:px-4">
+          {draftTooLong ? (
+            <p role="alert" data-testid="dapti-too-long" className="font-medium text-destructive">
+              {tooLongLine}
+            </p>
+          ) : null}
+          <span
+            data-testid="dapti-char-count"
+            aria-live="polite"
+            className={cn('ml-auto tabular-nums', draftTooLong ? 'font-semibold text-destructive' : 'text-foreground/80')}
+          >
+            {t(m.polish.charCount, {
+              count: formatCount(draftLength, setup?.locale),
+              limit: formatCount(DAPTI_MAX_QUESTION_CHARS, setup?.locale),
+            })}
+          </span>
+        </div>
+      ) : null}
       {usage || showMemoryNotice ? (
         <div className="flex flex-col gap-1.5 bg-background/60 px-3 pb-3 sm:px-4" data-testid="dapti-footer">
           {usage ? <DaptiUsageMeter usage={usage} m={m} locale={setup?.locale} /> : null}
@@ -821,9 +925,7 @@ export function DaptiChat({
             msg.role === 'user' ? (
               <div key={msg.id} className="flex justify-end" data-testid="dapti-user-message">
                 <p className="sr-only">{m.you}</p>
-                <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-4 py-2 text-[15px] leading-6 text-foreground">
-                  {msg.text}
-                </p>
+                <UserBubble text={msg.text} m={m} />
               </div>
             ) : (
               <AssistantMessage
@@ -841,6 +943,8 @@ export function DaptiChat({
                 daptaUrl={daptaUrl}
                 daptaHandoff={daptaHandoff}
                 origin={origin}
+                linkChips={linkChips}
+                tooLongLine={tooLongLine}
                 limitScreen={i === lastIndex ? limitScreen : null}
                 last={i === lastIndex}
                 workspaceCard={i === lastIndex ? workspaceCard : null}
@@ -871,6 +975,44 @@ export function DaptiChat({
   );
 }
 
+/**
+ * A message of the person. Past 8 lines it folds, with "Show more" and "Show
+ * less": a pasted brief does not push the conversation off the screen. The
+ * whole text is always in the page; folding only clips how much shows.
+ */
+function UserBubble({ text, m }: { text: string; m: DaptiMessages }) {
+  const folds = foldsUserMessage(text);
+  const [open, setOpen] = useState(false);
+  const textId = useId();
+  return (
+    <div className="flex max-w-[85%] flex-col items-end gap-1">
+      <p
+        id={textId}
+        data-testid="dapti-user-text"
+        data-folded={folds ? String(!open) : undefined}
+        className={cn(
+          'max-w-full whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-4 py-2 text-[15px] leading-6 text-foreground',
+          folds && !open && 'line-clamp-8',
+        )}
+      >
+        {text}
+      </p>
+      {folds ? (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-controls={textId}
+          data-testid="dapti-user-fold"
+          className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-semibold text-foreground hover:bg-accent md:min-h-8"
+        >
+          {open ? m.polish.showLess : m.polish.showMore}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /** The index of the last segment that came from a fence (a block, raw or pending), or -1. */
 function lastFenceIndex(segments: ReturnType<typeof splitDaptiSegments>): number {
   for (let i = segments.length - 1; i >= 0; i--) if (segments[i]!.kind !== 'markdown') return i;
@@ -891,6 +1033,8 @@ function AssistantMessage({
   daptaUrl,
   daptaHandoff,
   origin,
+  linkChips,
+  tooLongLine,
   limitScreen,
   last = false,
   workspaceCard = null,
@@ -912,6 +1056,10 @@ function AssistantMessage({
   daptaUrl: string | null;
   daptaHandoff: boolean;
   origin?: string;
+  /** Public forms and pages of this app in the answer, drawn as chips. */
+  linkChips: DaptiLinkChipSetup;
+  /** What a turn refused for its length says. */
+  tooLongLine: string;
   /** The limit screen, drawn in place of the plain limit line on the turn that hit it. */
   limitScreen?: ReactNode;
   /** The last message of the conversation: its closing question is marked to scroll to. */
@@ -941,7 +1089,7 @@ function AssistantMessage({
           {segments.map((seg, i) => {
             switch (seg.kind) {
               case 'markdown':
-                return <DaptiMarkdown key={i} text={seg.text} />;
+                return <DaptiMarkdown key={i} text={seg.text} links={linkChips} />;
               case 'text':
                 return <DaptiRawBlock key={i} type={seg.type} text={seg.text} />;
               case 'pending':
@@ -1049,6 +1197,12 @@ function AssistantMessage({
             {workspaceNote ?? m.workspace.notSent}
           </p>
         )
+      ) : null}
+      {message.status === 'too_long' ? (
+        <p className="flex items-center gap-2 text-sm text-foreground" role="alert" data-testid="dapti-too-long-turn">
+          <i aria-hidden className="pi pi-exclamation-circle" style={{ fontSize: 12 }} />
+          {tooLongLine}
+        </p>
       ) : null}
       {message.status === 'limit' && limitScreen ? limitScreen : null}
       {message.status === 'limit' && !limitScreen ? (

@@ -16,8 +16,10 @@ import {
   canAskWhatIsDapta,
   meterFraction,
   readGate,
+  usageFooter,
   usageFromJson,
   usageFromView,
+  wantsBalance,
   whatIsDaptaRules,
   withBalance,
 } from './usage';
@@ -149,3 +151,27 @@ describe('billed and exempt in the usage payloads', () => {
   });
 });
 
+
+describe('usageFooter (what the chat\'s footer says)', () => {
+  const base = { freeUsed: 0, freeLimit: 25, balance: null };
+  it('keys the copy of a person who is never billed on exempt, never on billed alone', () => {
+    expect(usageFooter({ ...base, mode: 'free', billed: false, exempt: 'staff' })).toBe('not_billed');
+    expect(usageFooter({ ...base, mode: 'credits', billed: false, exempt: 'team' })).toBe('not_billed');
+    expect(usageFooter({ ...base, mode: 'free', billed: false, exempt: 'plan' })).toBe('included');
+    expect(usageFooter({ ...base, mode: 'free', billed: false })).toBe('none');
+  });
+
+  it('keeps the free counter and the credits line for a billed person, and for a payload without billed', () => {
+    expect(usageFooter({ ...base, mode: 'free', billed: true })).toBe('free');
+    expect(usageFooter({ ...base, mode: 'free' })).toBe('free');
+    expect(usageFooter({ ...base, mode: 'credits', balance: 6840 })).toBe('credits');
+  });
+
+  it('never asks for a balance of a person who is not billed', () => {
+    expect(wantsBalance({ ...base, mode: 'credits' })).toBe(true);
+    expect(wantsBalance({ ...base, mode: 'credits', billed: false, exempt: 'team' })).toBe(false);
+    expect(wantsBalance({ ...base, mode: 'credits', balance: 10 })).toBe(false);
+    expect(wantsBalance({ ...base, mode: 'free' })).toBe(false);
+    expect(wantsBalance(null)).toBe(false);
+  });
+});

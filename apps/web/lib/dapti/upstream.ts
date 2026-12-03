@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DaptiChatConfig } from './config';
+import { DAPTI_MAX_QUESTION_CHARS } from './long-message';
 
 /**
  * The request the dForms server sends to Dapti for one chat message, and the
@@ -23,8 +24,8 @@ export interface DaptiChatInput {
   workspaceId?: string;
 }
 
-/** Long enough for a pasted brief; past it a message is refused, not cut. */
-export const MAX_QUESTION_CHARS = 8000;
+/** Long enough for a pasted brief; past it a message is refused, not cut (the composer counts to the same number). */
+export const MAX_QUESTION_CHARS = DAPTI_MAX_QUESTION_CHARS;
 
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const TIMEZONE = /^[A-Za-z0-9_+\-/]{1,64}$/;
@@ -32,6 +33,17 @@ const TIMEZONE = /^[A-Za-z0-9_+\-/]{1,64}$/;
 function optionalId(v: unknown): string | null | undefined {
   if (v === undefined || v === null || v === '') return null;
   return typeof v === 'string' && ID.test(v) ? v : undefined;
+}
+
+/**
+ * Whether the browser's body carries a question past the limit, trimmed as
+ * `parseDaptiChatInput` reads it: the route answers 413 `TOO_LONG` for it,
+ * not 400, so the chat can say why.
+ */
+export function isTooLongQuestion(body: unknown): boolean {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const question = (body as Record<string, unknown>).question;
+  return typeof question === 'string' && question.trim().length > MAX_QUESTION_CHARS;
 }
 
 /** The browser's body as a chat input, or null when it is not one. */

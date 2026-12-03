@@ -1,5 +1,8 @@
-import type { ReactNode } from 'react';
+'use client';
+
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { parseInline, parseMarkdown, type Block, type Inline } from '@/lib/markdown';
+import { publicLinkOf, type DaptiPublicLink } from '@/lib/dapti/public-link';
 
 /**
  * Dapti's markdown in the chat's size. The text is parsed into plain data
@@ -7,9 +10,70 @@ import { parseInline, parseMarkdown, type Block, type Inline } from '@/lib/markd
  * never interpreted and a link only becomes one when it points at `https:`,
  * `http:` or a path of this app. Hanken Grotesk throughout, code included:
  * the design system has no monospaced face.
+ *
+ * Bare `https://` addresses are links too (`autolink`), and a link to a public
+ * form or page of this app (`lib/dapti/public-link.ts`) is drawn as a chip
+ * with Open and Copy, each a 44 px target on a phone, so it can be tapped and
+ * shared instead of breaking mid slug.
  */
 
+/** What a link chip needs: this app's origin and the chip's words. */
+export interface DaptiLinkChipSetup {
+  origin: string | null | undefined;
+  open: string;
+  copy: string;
+  copied: string;
+}
+
+const LinkChips = createContext<DaptiLinkChipSetup | null>(null);
+
+const CHIP_BUTTON =
+  'inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-foreground hover:bg-accent md:min-h-8';
+
+/** A public form or page: its slug, Open in a new tab, Copy its address. */
+function LinkChip({ link, setup }: { link: DaptiPublicLink; setup: DaptiLinkChipSetup }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link.url);
+      setCopied(true);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // The clipboard is blocked: Open still works.
+    }
+  };
+  return (
+    <span
+      data-testid="dapti-link-chip"
+      data-kind={link.kind}
+      className="my-1 inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-background py-0.5 pl-3 pr-1 align-middle"
+    >
+      <i aria-hidden className={link.kind === 'form' ? 'pi pi-file' : 'pi pi-globe'} style={{ fontSize: 12 }} />
+      <span data-testid="dapti-link-chip-label" className="min-w-0 truncate text-sm font-medium text-foreground" title={link.url}>
+        {link.slug}
+      </span>
+      <a href={link.url} target="_blank" rel="noopener noreferrer" data-testid="dapti-link-chip-open" className={CHIP_BUTTON}>
+        <i aria-hidden className="pi pi-external-link" style={{ fontSize: 11 }} />
+        {setup.open}
+      </a>
+      <button type="button" onClick={() => void copy()} data-testid="dapti-link-chip-copy" className={CHIP_BUTTON} aria-live="polite">
+        <i aria-hidden className={copied ? 'pi pi-check' : 'pi pi-copy'} style={{ fontSize: 11 }} />
+        {copied ? setup.copied : setup.copy}
+      </button>
+    </span>
+  );
+}
+
 function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
+  const chips = useContext(LinkChips);
   return nodes.map((n, i) => {
     switch (n.kind) {
       case 'text':
@@ -33,6 +97,8 @@ function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
           </code>
         );
       case 'link': {
+        const chip = chips ? publicLinkOf(n.href, chips.origin) : null;
+        if (chip && chips) return <LinkChip key={i} link={chip} setup={chips} />;
         const external = /^https?:/i.test(n.href);
         return (
           <a
@@ -50,7 +116,7 @@ function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
 }
 
 function Text({ text }: { text: string }) {
-  return <InlineRun nodes={parseInline(text)} />;
+  return <InlineRun nodes={parseInline(text, { autolink: true })} />;
 }
 
 function BlockView({ block }: { block: Block }): ReactNode {
@@ -131,13 +197,16 @@ function BlockView({ block }: { block: Block }): ReactNode {
   }
 }
 
-export function DaptiMarkdown({ text }: { text: string }) {
+/** `links`: draw public forms and pages of this app as chips; without it every link is inline. */
+export function DaptiMarkdown({ text, links = null }: { text: string; links?: DaptiLinkChipSetup | null }) {
   const blocks = parseMarkdown(text);
   return (
-    <div className="text-[15px] leading-6 text-foreground/90" data-testid="dapti-markdown">
-      {blocks.map((b, i) => (
-        <BlockView key={i} block={b} />
-      ))}
-    </div>
+    <LinkChips.Provider value={links}>
+      <div className="text-[15px] leading-6 text-foreground/90" data-testid="dapti-markdown">
+        {blocks.map((b, i) => (
+          <BlockView key={i} block={b} />
+        ))}
+      </div>
+    </LinkChips.Provider>
   );
 }

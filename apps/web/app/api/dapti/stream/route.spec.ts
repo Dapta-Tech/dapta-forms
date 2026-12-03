@@ -139,6 +139,16 @@ describe('POST /api/dapti/stream', () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
+  it('answers 413 TOO_LONG for a question past 8,000 characters, before anything is read or sent', async () => {
+    const res = await POST(post({ question: 'x'.repeat(8001) }));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 'TOO_LONG' });
+    expect(hostFetch).not.toHaveBeenCalled();
+    expect(upstream).not.toHaveBeenCalled();
+    // Exactly the limit still goes, spaces around it trimmed as before.
+    expect((await POST(post({ question: ` ${'x'.repeat(8000)} ` }))).status).toBe(200);
+  });
+
   it('answers unavailable when the workspace has no identity-service id', async () => {
     hostFetch.mockResolvedValueOnce(json({ accountId: 'acc-1', daptaWorkspaceId: null }));
     const res = await POST(post({ question: 'hola' }));

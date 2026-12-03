@@ -102,6 +102,22 @@ describe('GET /api/dapti/usage', () => {
     expect((await asked.json()).usage.balance).toBe(50);
   });
 
+  it('passes billed and exempt through, and never reads a balance for a person who is not billed', async () => {
+    vi.stubEnv('IAM_BASE_URL', 'https://iam.example.com');
+    vi.stubEnv('DAPTA_BACKEND_URL', 'https://backend.example.com');
+    upstream.mockImplementation(async (url: string) =>
+      url.includes('/usage?surface=dforms')
+        ? json({ mode: 'credits', free_used: 25, free_limit: 25, balance: null, billed: false, exempt: 'team' })
+        : json({ data: { available_credits_ledger: 8500 } }),
+    );
+    for (const path of ['/api/dapti/usage', '/api/dapti/usage?balance=1']) {
+      const res = await usageGET(new NextRequest(`https://forms.example.com${path}`));
+      expect((await res.json()).usage).toEqual({ mode: 'credits', freeUsed: 25, freeLimit: 25, balance: null, billed: false, exempt: 'team' });
+    }
+    expect(upstream).toHaveBeenCalledTimes(2);
+    expect(upstream.mock.calls.every(([url]) => String(url).includes('/usage?surface=dforms'))).toBe(true);
+  });
+
   it('is off without the chat, 503 without a Dapta workspace, 502 when Dapti does not answer', async () => {
     vi.stubEnv('DAPTI_CHAT_ENABLED', 'false');
     expect((await usageGET(new NextRequest('https://forms.example.com/api/dapti/usage'))).status).toBe(404);

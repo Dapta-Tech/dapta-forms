@@ -13,6 +13,7 @@ import { AgentCard } from './_components/agent-card';
 import { HomeTopRow } from './_components/home-banner';
 import { IntegrationsBanner } from './_components/integrations-banner';
 import { DaptiHome } from './_components/dapti/dapti-home';
+import { HOME_EYEBROW } from './_components/home-eyebrow';
 import { switchWorkspaceAction } from './workspace-actions';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
@@ -293,8 +294,8 @@ function signupCohort(completedAt: number | null): string | null {
 /** How many forms the recent list shows before "View all" takes over. */
 const RECENT_LIMIT = 6;
 
-/** A section label: small, tracked, quiet. Sans, like every label in the app. */
-const EYEBROW = 'text-xs font-medium uppercase tracking-wider text-faint';
+/** A section label (`home-eyebrow.ts`): small, quiet, sentence case. Sans, like every label in the app. */
+const EYEBROW = HOME_EYEBROW;
 
 function Stat({
   label,

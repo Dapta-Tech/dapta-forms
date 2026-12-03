@@ -98,6 +98,32 @@ export function meterFraction(usage: DaptiUsage): number {
   return Math.min(1, Math.max(0, usage.freeUsed / usage.freeLimit));
 }
 
+/**
+ * What the chat's footer says of the allowance (contract C5):
+ *  - `free`: the free messages of the day, with the ring;
+ *  - `credits`: Dapta credits, with a credits icon and no ring (the ring only
+ *    measures free messages, so on credits it would always sit empty);
+ *  - `not_billed`: staff or the Dapta team, never charged ("Dapta team: not
+ *    billed"), no balance and no word about credits;
+ *  - `included`: a plan Dapti does not bill ("Included in your plan");
+ *  - `none`: `billed: false` with no reason the chat knows: nothing at all,
+ *    never the Dapta team copy and never a counter that suggests charges.
+ */
+export type DaptiUsageFooter = 'free' | 'credits' | 'not_billed' | 'included' | 'none';
+
+export function usageFooter(usage: DaptiUsage): DaptiUsageFooter {
+  if (usage.billed === false) {
+    if (usage.exempt === 'staff' || usage.exempt === 'team') return 'not_billed';
+    return usage.exempt === 'plan' ? 'included' : 'none';
+  }
+  return usage.mode === 'credits' ? 'credits' : 'free';
+}
+
+/** Whether the chat may read a Dapta balance for this person: never for one who is not billed. */
+export function wantsBalance(usage: DaptiUsage | null | undefined): boolean {
+  return Boolean(usage && usage.billed !== false && usage.mode === 'credits' && usage.balance === null);
+}
+
 const EXEMPT_REASONS: readonly DaptiExempt[] = ['staff', 'plan', 'team'];
 
 /**

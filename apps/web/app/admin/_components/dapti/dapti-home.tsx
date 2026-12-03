@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useRouter } from 'next/navigation';
 import type { FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
@@ -14,6 +15,7 @@ import {
   storeConversation,
   storeInflight,
 } from '@/lib/dapti/conversation-store';
+import { isDformsWriteResult, replyWroteDforms } from '@/lib/dapti/home-refresh';
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
 import { storedReplyFor, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
@@ -214,7 +216,10 @@ function useNarrow(): boolean {
  *    the bottom, and a jump to Preview when a turn changed a form;
  *  - "Open in the builder" on the form shown, and a switcher between the
  *    forms the conversation touched;
- *  - the history of the person's dForms conversations; opening one resumes it;
+ *  - the history of the person's dForms conversations, floating over the
+ *    chat; opening one resumes it, and it reads again while open;
+ *  - the page's own figures (forms, submissions, Recent activity) read again
+ *    (`router.refresh()`) at the end of a turn in which Dapti wrote;
  *  - the open conversation kept in the tab (`conversation-store.ts`): a
  *    reload or a back navigation reopens it, and a turn the page lost mid
  *    answer shows "still working" until its stored reply lands;
@@ -290,6 +295,12 @@ export function DaptiHome({
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState<'chat' | 'preview'>('chat');
   const [historyOpen, setHistoryOpen] = useState(false);
+  /** Goes up at the end of each turn: the open Conversations panel reads again. */
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const historyAnchor = useRef<HTMLDivElement | null>(null);
+  const router = useRouter();
+  /** A dForms write of the turn went through: the page's figures are read again when it ends. */
+  const wroteThisTurn = useRef(false);
   const [resumeError, setResumeError] = useState(false);
   /** Dapti ended its last turn on a question and the person has not answered yet. */
   const [waiting, setWaiting] = useState(false);
@@ -358,6 +369,7 @@ export function DaptiHome({
     startedRef.current = true;
     setStarted(true);
     changedThisTurn.current = false;
+    wroteThisTurn.current = false;
     // Any message answers the question Dapti waited on; one sent from Preview
     // shows Dapti working on Chat (the turn's end decides where it lands).
     setWaiting(false);
@@ -377,6 +389,8 @@ export function DaptiHome({
         if (flight && !flight.conversationId) storeInflight(workspace, { ...flight, conversationId: named });
       }
       if (event.type === 'final_response' || event.type === 'done') storeInflight(workspace, null);
+
+      if (isDformsWriteResult(event)) wroteThisTurn.current = true;
 
       const change = previewChangeFor(event);
       if (change?.kind === 'form') {
@@ -414,6 +428,11 @@ export function DaptiHome({
     (outcome: DaptiTurnOutcome, turn: DaptiTurnEnd) => {
       if (outcome === 'dropped' || outcome === 'detached') return;
       storeInflight(workspace, null);
+      // The page's figures follow what Dapti wrote; the open history lists
+      // the conversation it may have just started.
+      if (wroteThisTurn.current) router.refresh();
+      wroteThisTurn.current = false;
+      setHistoryVersion((n) => n + 1);
       const changed = changedThisTurn.current;
       changedThisTurn.current = false;
       setWaiting(turn.waiting);
@@ -421,7 +440,7 @@ export function DaptiHome({
       if (turn.waiting) setTab('chat');
       else if (changed && outcome === 'finished') setTab('preview');
     },
-    [workspace],
+    [workspace, router],
   );
 
   // A stored answer stands in for a turn whose stream was lost: what the
@@ -435,6 +454,11 @@ export function DaptiHome({
       const formId = reply.formIds.length === 1 ? reply.formIds[0]! : null;
       for (let i = reported; i < created; i++) captureEvent('form_created_in_chat', { ...props(), form_id: formId, recovered: true });
       changedThisTurn.current = false;
+      // What the live stream would have done at its end: the page's figures
+      // follow a write, and the open history reads again.
+      if (wroteThisTurn.current || replyWroteDforms(reply)) router.refresh();
+      wroteThisTurn.current = false;
+      setHistoryVersion((n) => n + 1);
       // The same rule as a turn that ended live (`onTurnEnd`).
       const asks = waitingBlock(reply.text) !== null;
       setWaiting(asks);
@@ -442,7 +466,7 @@ export function DaptiHome({
       if (asks) setTab('chat');
       else if (reply.formIds.length) setTab('preview');
     },
-    [props],
+    [props, router],
   );
 
   // A lost turn was found again (or not in time): the marker goes, and the
@@ -451,12 +475,17 @@ export function DaptiHome({
     (found: DaptiRecovered | null) => {
       const reported = readInflight(workspace)?.created ?? 0;
       storeInflight(workspace, null);
-      if (!found) return;
+      if (!found) {
+        // Nothing found in time; a write the stream already reported did run.
+        if (wroteThisTurn.current) router.refresh();
+        wroteThisTurn.current = false;
+        return;
+      }
       if (found.conversationId !== conversationRef.current) keepConversation(found.conversationId);
       found.reply.formIds.forEach(showForm);
       endRecoveredTurn(found.reply, reported);
     },
-    [workspace, keepConversation, showForm, endRecoveredTurn],
+    [workspace, keepConversation, showForm, endRecoveredTurn, router],
   );
 
   // A deleted form leaves the last other one on screen, if there is one.
@@ -492,6 +521,7 @@ export function DaptiHome({
     setHistoryOpen(false);
     setResumeError(false);
     changedThisTurn.current = false;
+    wroteThisTurn.current = false;
     announced.current = Boolean(next);
     setChatKey((n) => n + 1);
   };
@@ -591,16 +621,33 @@ export function DaptiHome({
       style={narrow ? { scrollMarginTop: PHONE_TOP_BAR_PX } : undefined}
     >
       <div className="flex items-center justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => setHistoryOpen((open) => !open)}
-          aria-expanded={historyOpen}
-          data-testid="dapti-history-toggle"
-          className="inline-flex h-11 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent md:h-9"
-        >
-          <i aria-hidden className="pi pi-history" style={{ fontSize: 13 }} />
-          {home.history}
-        </button>
+        {/* The panel floats over the chat, anchored to its button: opening it
+            never pushes the chat down. */}
+        <div ref={historyAnchor} className="relative" data-testid="dapti-history-anchor">
+          <button
+            type="button"
+            onClick={() => setHistoryOpen((open) => !open)}
+            aria-expanded={historyOpen}
+            aria-haspopup="dialog"
+            data-testid="dapti-history-toggle"
+            className="inline-flex h-11 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent md:h-9"
+          >
+            <i aria-hidden className="pi pi-history" style={{ fontSize: 13 }} />
+            {home.history}
+          </button>
+          {historyOpen ? (
+            <DaptiHistory
+              m={home}
+              locale={locale}
+              timeZone={timeZone}
+              currentId={conversationId}
+              refreshKey={historyVersion}
+              anchor={historyAnchor}
+              onClose={() => setHistoryOpen(false)}
+              onOpen={(id) => void openConversation(id)}
+            />
+          ) : null}
+        </div>
         {started || resumed ? (
           <button
             type="button"
@@ -613,9 +660,6 @@ export function DaptiHome({
           </button>
         ) : null}
       </div>
-      {historyOpen ? (
-        <DaptiHistory m={home} locale={locale} timeZone={timeZone} currentId={conversationId} onOpen={(id) => void openConversation(id)} />
-      ) : null}
       {resumeError ? (
         <p className="text-sm text-muted-foreground" role="alert">
           {home.resumeError}

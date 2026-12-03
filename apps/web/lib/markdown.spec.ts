@@ -168,3 +168,40 @@ describe('parseInline', () => {
     expect(safeHref('JaVaScRiPt:alert(1)')).toBeNull();
   });
 });
+
+describe('parseInline with autolink (Dapti answers)', () => {
+  it('turns a bare https address into a link, without the punctuation that ends the sentence', () => {
+    expect(parseInline('Live at https://forms.example.com/acme/p/links.', { autolink: true })).toEqual([
+      { kind: 'text', text: 'Live at ' },
+      { kind: 'link', href: 'https://forms.example.com/acme/p/links', children: [{ kind: 'text', text: 'https://forms.example.com/acme/p/links' }] },
+      { kind: 'text', text: '.' },
+    ]);
+    expect(parseInline('(see https://example.com/a), then go!', { autolink: true })[1]).toEqual({
+      kind: 'link',
+      href: 'https://example.com/a',
+      children: [{ kind: 'text', text: 'https://example.com/a' }],
+    });
+    // A parenthesis the address opened stays in it.
+    expect(parseInline('https://example.com/wiki/A_(b)', { autolink: true })[0]).toMatchObject({ href: 'https://example.com/wiki/A_(b)' });
+  });
+
+  it('autolinks inside bold, and never inside a markdown link or inline code', () => {
+    expect(parseInline('**https://example.com/x**', { autolink: true })).toEqual([
+      { kind: 'strong', children: [{ kind: 'link', href: 'https://example.com/x', children: [{ kind: 'text', text: 'https://example.com/x' }] }] },
+    ]);
+    expect(parseInline('[https://example.com/x](https://example.com/y)', { autolink: true })).toEqual([
+      { kind: 'link', href: 'https://example.com/y', children: [{ kind: 'text', text: 'https://example.com/x' }] },
+    ]);
+    expect(parseInline('`https://example.com/x`', { autolink: true })).toEqual([{ kind: 'code', text: 'https://example.com/x' }]);
+  });
+
+  it('keeps other schemes and the tail of a longer word as text', () => {
+    for (const text of ['javascript:alert(1)', 'http://example.com/a', 'xhttps://example.com', 'data:text/html,hi', 'https://']) {
+      expect(parseInline(text, { autolink: true }).every((n) => n.kind === 'text')).toBe(true);
+    }
+  });
+
+  it('is off by default, so the playbooks render as before', () => {
+    expect(parseInline('Live at https://example.com/a.')).toEqual([{ kind: 'text', text: 'Live at https://example.com/a.' }]);
+  });
+});

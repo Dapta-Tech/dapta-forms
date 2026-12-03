@@ -4,7 +4,7 @@ import type { FormDetail, Me } from '@/lib/admin-api';
 import { daptiChatConfig } from '@/lib/dapti/config';
 import { daptiContextFor, safeTimeZone, type DaptiPage } from '@/lib/dapti/context';
 import { guardDformsTurn } from '@/lib/dapti/surface-guard';
-import { buildDaptiStreamRequest, parseDaptiChatInput } from '@/lib/dapti/upstream';
+import { buildDaptiStreamRequest, isTooLongQuestion, parseDaptiChatInput } from '@/lib/dapti/upstream';
 import { requestWorkspacePin, workspaceChanged } from '@/lib/dapti/usage-route';
 import { whatIsDaptaRules } from '@/lib/dapti/usage';
 
@@ -23,6 +23,8 @@ export const dynamic = 'force-dynamic';
  * The browser names the workspace its tab shows (`workspaceId`): when another
  * tab switched dForms since, the turn is refused with 409 `WORKSPACE_CHANGED`
  * and the workspace dForms is on now (`lib/dapti/workspace-pin.ts`).
+ *
+ * A question past `MAX_QUESTION_CHARS` answers 413 `TOO_LONG`.
  *
  * Off (404) unless the deployment turned the chat on (`lib/dapti/config.ts`).
  * Every failure to reach Dapti answers a JSON error, which the chat shows as
@@ -59,7 +61,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) {
     return fail(415, 'UNSUPPORTED_MEDIA_TYPE');
   }
-  const input = parseDaptiChatInput(await req.json().catch(() => null));
+  const raw: unknown = await req.json().catch(() => null);
+  // A question past the limit is refused for its length, not as a bad
+  // request: the chat says why instead of "Dapti is not available".
+  if (isTooLongQuestion(raw)) return fail(413, 'TOO_LONG');
+  const input = parseDaptiChatInput(raw);
   if (!input) return fail(400, 'BAD_REQUEST');
 
   // Who and where, from the API with the person's own session (an expired one
