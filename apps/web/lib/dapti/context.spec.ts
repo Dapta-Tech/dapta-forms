@@ -39,6 +39,14 @@ describe('daptiContextFor', () => {
     );
   });
 
+  it('offers Dapta as one dcb-dapta-handoff card instead of plain text, with no response data in it', () => {
+    const text = daptiContextFor({ kind: 'home' });
+    expect(text).toContain('at most once per conversation');
+    expect(text).toContain('one dcb-dapta-handoff block (title, prompt)');
+    expect(text).toContain('never response data');
+    expect(text).not.toContain('do it in this chat');
+  });
+
   it('names the workspace time zone before the page line', () => {
     const lines = daptiContextFor({ kind: 'form', id: 'f1', name: 'A', status: 'draft' }, [], 'America/Guatemala').split('\n');
     const zone = lines.indexOf('- Workspace time zone: America/Guatemala. Show times in it and name it once.');

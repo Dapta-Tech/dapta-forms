@@ -779,6 +779,45 @@ export interface FormsMessages {
         handoffTitleNamed: string; // {name}
         handoffBody: string;
         handoffOpen: string;
+        /**
+         * What the chat draws beside Dapti's text: the files a turn made (a CSV
+         * export), the reports only Dapta opens, and "Do it with Dapti", which
+         * opens Dapta with the person's request already sent.
+         */
+        cards: {
+          fileDownload: string;
+          /** Accessible name of the Download button. */
+          fileDownloadLabel: string; // {name}
+          fileKindCsv: string;
+          fileKindFile: string;
+          fileRows: string; // {count}
+          fileRowsOne: string;
+          fileColumns: string; // {count}
+          fileColumnsOne: string;
+          /** The file in the answer could not be turned into a download. */
+          fileFailed: string;
+          artifactLabel: string;
+          artifactBody: string;
+          handoffAction: string;
+          handoffOpening: string;
+          /** Dapta opened without the request: the card shows it with a Copy button. */
+          handoffNoRequest: string;
+          /** Dapta could not be opened: the card shows the request with a Copy button. */
+          handoffFailed: string;
+          /** The button that copies the request shown in the card. */
+          handoffCopy: string;
+          /** The request was copied after a click on Copy. */
+          handoffCopied: string;
+          /** The browser did not let the request be copied: it stays on screen to select. */
+          handoffNotCopied: string;
+          /** The agent a Dapta-only block names, inside the request sent to Dapti in Dapta. */
+          handoffAgentNamed: string; // {name}
+          handoffAgent: string;
+          /** The request a Dapta-only block hands over, written as the person would ask Dapti. */
+          handoffPromptWebCall: string; // {agent}
+          handoffPromptPhoneCall: string; // {agent}
+          handoffPromptSequence: string; // {agent}
+        };
       };
     };
     /**
@@ -4017,6 +4056,31 @@ export const en: FormsMessages = {
         handoffTitleNamed: '{name} lives in Dapta',
         handoffBody: 'Open the Dapta app to finish this step.',
         handoffOpen: 'Open Dapta',
+        cards: {
+          fileDownload: 'Download',
+          fileDownloadLabel: 'Download {name}',
+          fileKindCsv: 'CSV',
+          fileKindFile: 'File',
+          fileRows: '{count} rows',
+          fileRowsOne: '1 row',
+          fileColumns: '{count} columns',
+          fileColumnsOne: '1 column',
+          fileFailed: "We couldn't download this file. Ask Dapti to make it again.",
+          artifactLabel: 'Report',
+          artifactBody: 'This report opens in Dapta.',
+          handoffAction: 'Do it with Dapti',
+          handoffOpening: 'Opening Dapta',
+          handoffNoRequest: 'Dapta opened without your request. Copy it from the card and paste it in Dapti.',
+          handoffFailed: "We couldn't open Dapta. Copy your request from the card, or try again in a minute.",
+          handoffCopy: 'Copy request',
+          handoffCopied: 'Copied. Paste it in Dapti to continue.',
+          handoffNotCopied: "Your browser didn't let us copy it. Select the request in the card and copy it.",
+          handoffAgentNamed: 'my agent {name}',
+          handoffAgent: 'my agent',
+          handoffPromptWebCall: 'I want to test {agent} with a web call.',
+          handoffPromptPhoneCall: 'I want {agent} to give me a test call.',
+          handoffPromptSequence: 'Help me finish setting up the call campaign of {agent}.',
+        },
       },
     },
     announcements: {
@@ -7243,6 +7307,31 @@ export const es: FormsMessages = {
         handoffTitleNamed: '{name} vive en Dapta',
         handoffBody: 'Abre la app de Dapta para terminar este paso.',
         handoffOpen: 'Abrir Dapta',
+        cards: {
+          fileDownload: 'Descargar',
+          fileDownloadLabel: 'Descargar {name}',
+          fileKindCsv: 'CSV',
+          fileKindFile: 'Archivo',
+          fileRows: '{count} filas',
+          fileRowsOne: '1 fila',
+          fileColumns: '{count} columnas',
+          fileColumnsOne: '1 columna',
+          fileFailed: 'No pudimos descargar este archivo. Pídele a Dapti que lo genere de nuevo.',
+          artifactLabel: 'Reporte',
+          artifactBody: 'Este reporte se abre en Dapta.',
+          handoffAction: 'Hazlo con Dapti',
+          handoffOpening: 'Abriendo Dapta',
+          handoffNoRequest: 'Dapta se abrió sin tu pedido. Cópialo de la tarjeta y pégalo en Dapti.',
+          handoffFailed: 'No pudimos abrir Dapta. Copia tu pedido de la tarjeta o inténtalo de nuevo en un minuto.',
+          handoffCopy: 'Copiar pedido',
+          handoffCopied: 'Copiado. Pégalo en Dapti para seguir.',
+          handoffNotCopied: 'Tu navegador no nos dejó copiarlo. Selecciona el pedido en la tarjeta y cópialo.',
+          handoffAgentNamed: 'mi agente {name}',
+          handoffAgent: 'mi agente',
+          handoffPromptWebCall: 'Quiero probar {agent} con una llamada web.',
+          handoffPromptPhoneCall: 'Quiero que {agent} me haga una llamada de prueba.',
+          handoffPromptSequence: 'Ayúdame a terminar de configurar la campaña de llamadas de {agent}.',
+        },
       },
     },
     announcements: {

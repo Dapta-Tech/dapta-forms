@@ -45,7 +45,9 @@ export type DaptiBlock =
   | { type: 'dcb-phone-input'; label: string; allowedCountries: string[] }
   | { type: 'dcb-context-panel'; label: string; route: string; loading: boolean }
   | { type: 'dcb-upgrade'; lang: 'es' | 'en' | null; continueMessage: string }
-  | { type: 'dapta-handoff'; source: DcbType; name: string };
+  | { type: 'dapta-handoff'; source: DcbType; name: string }
+  /** Something only Dapta does, with the request Dapti in Dapta starts from (dForms only). */
+  | { type: 'dcb-dapta-handoff'; title: string; prompt: string };
 
 export type DaptiSegment =
   | { kind: 'markdown'; text: string }
@@ -232,6 +234,13 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
     case 'dcb-upgrade': {
       const lang = str(data.lang);
       return { type, lang: lang === 'es' || lang === 'en' ? lang : null, continueMessage: str(data.continue_message) };
+    }
+    case 'dcb-dapta-handoff': {
+      // Both are required: a card with no request would open an empty Dapti.
+      const title = str(data.title);
+      const prompt = str(data.prompt);
+      if (!title || !prompt) return null;
+      return { type, title, prompt };
     }
     default:
       if (DAPTA_HANDOFF_DCB_TYPES.includes(type)) {
