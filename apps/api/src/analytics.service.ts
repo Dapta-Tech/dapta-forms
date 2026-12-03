@@ -265,11 +265,18 @@ export class AnalyticsService {
       rowViews.push(stepViews.byKey.get(steps[i]!.key) ?? stepViews.byIndex.get(i) ?? 0);
     }
 
+    // Sessions that went on past row r: the largest count of any LATER row or
+    // the completed submissions. Not just the next row: an optional question
+    // most people skip (one page forms) or a step that logic hides for some
+    // people (slides) would otherwise read as everyone who skipped it leaving
+    // at the row before, even when they all completed the form.
+    const continuingPast = (r: number): number => Math.max(submissions, ...rowViews.slice(r + 1));
+
     const dropoff: DropoffRow[] = [];
 
-    // Cover/landing row: drop between the landing and the first step.
+    // Cover/landing row: drop between the landing and the rest of the form.
     const coverViews = rowViews[0] ?? 0;
-    const coverDrop = Math.max(0, coverViews - (rowViews[1] ?? 0));
+    const coverDrop = Math.max(0, coverViews - continuingPast(0));
     dropoff.push({
       stepIndex: -1,
       key: null,
@@ -287,12 +294,11 @@ export class AnalyticsService {
       dropoffPercent: pct1(coverDrop, coverViews),
     });
 
-    // One row per configured step. The "next" for the last step is completed
+    // One row per configured step. For the last step, continuing is completed
     // submissions (the true bottom of the funnel), matching the pilot semantics.
     for (let i = 0; i < steps.length; i++) {
       const viewsAtStep = rowViews[i + 1] ?? 0;
-      const viewsAtNext = i < steps.length - 1 ? (rowViews[i + 2] ?? 0) : submissions;
-      const drop = Math.max(0, viewsAtStep - viewsAtNext);
+      const drop = Math.max(0, viewsAtStep - continuingPast(i + 1));
       dropoff.push({
         stepIndex: i,
         key: steps[i]!.key,

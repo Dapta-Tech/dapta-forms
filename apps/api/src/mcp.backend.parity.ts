@@ -439,6 +439,7 @@ export class ApiMcpBackend extends ApiFormsBackend implements FormsBackend {
           id: p.id,
           slug: p.slug,
           name: p.name,
+          title: p.title,
           isDefault: p.isDefault,
           live: p.live,
           buttons: p.buttons,

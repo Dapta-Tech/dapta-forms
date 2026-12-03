@@ -23,7 +23,7 @@ export const GUIDE_RULES: readonly string[] = [
   'Only fields in config_schema are accepted. Fields the dForms editor cannot show are refused with UNSUPPORTED_FIELD, so a person can always open and edit what was saved. The defaults the editor writes itself (the flowGroup derived from the step type, buttonText "Continue" on a message step, reveal.enabled and scheduler.prefill true) are accepted: they can be left out on new steps and sent back as read.',
   'Every step needs a non-empty `question` (EMPTY_QUESTION), except message, reveal and scheduler steps.',
   'A name is asked with a `name` step, an email with an `email` step and a phone with a `phone` step, not with `text`: dForms names each response after them.',
-  'The public_url a tool returns is the exact form link to give the user; form links are not built by hand. editor_url opens the form in the dForms editor.',
+  "The public_url a tool returns is the exact form link to give the user; form links are not built by hand. editor_url opens the form in the dForms editor. admin_url on a response (get_response, list_responses, get_response_file) is the form's Submissions in the dForms dashboard: it opens that response for a person signed in to the workspace, so it is the link to give for a response. The file links of get_response_file expire within minutes.",
   'A VALIDATION_FAILED error lists every problem with its path inside the arguments (config.steps.2.question is the question of the third step), so one retry can fix them all.',
   "A STALE error means someone saved the form after it was read. The fix is to call get_form, apply the change again on what it returns and retry with its updated_at, which keeps the other person's changes.",
   'Destinations are not part of the config: get_form leaves them out of `config` and update_form ignores them (with a warning). Webhooks, the HubSpot destination, the Google Sheets destination, the Salesforce destination and the HighLevel destination are set with set_destinations, which replaces the whole list; ping_webhook sends a test. Google Sheets, Salesforce and HighLevel deliver through the connection of the workspace (list_integrations): a new or changed enabled entry for a provider that is not connected (in set_destinations, or in the config of create_form) is refused with INTEGRATION_NOT_CONNECTED and the integrations page, which the user opens in a browser to connect it (a provider the deployment cannot connect at all, listed in `unavailable`, gets no page: it stays out of the list or switched off until whoever runs the deployment sets it up), and an entry kept as stored while its provider is disconnected comes back in `warnings`. When the list holds a Google Sheets destination, set_destinations also reports `sheet_header_row`: whether row 1 of the spreadsheet was brought in line with the columns, or left untouched because it holds something dForms did not write (`foreign`), is out of date (`stale`) or Google could not be reached (`failed`). A row 1 left untouched is worth telling the user about, since responses then land under headings that may not match the columns.',
@@ -69,8 +69,11 @@ export const GUIDE_STEP_TYPES: ReadonlyArray<{ type: string; use_for: string }> 
     use_for:
       'One box to tick, such as consent to a privacy policy. `question` is the text beside the box and can carry links as [text](https://url). Checked is stored as true; unchecked stores nothing. `required: true` blocks submit until it is checked.',
   },
-  { type: 'multiple_choice', use_for: 'Pick from a few options shown at once. Options score with `points`.' },
-  { type: 'dropdown', use_for: 'Pick from a long list. Options score with `points`.' },
+  { type: 'multiple_choice', use_for: 'Pick from options shown at once: up to 8 options (sizes, plans, ratings). Options score with `points`.' },
+  {
+    type: 'dropdown',
+    use_for: 'Pick from a long list: 9 options or more, or a list the person will search (countries, cities). Options score with `points`.',
+  },
   { type: 'slider', use_for: 'A number on a range. Scores with `sliderScoring` ranges.' },
   { type: 'text', use_for: 'A short written answer.' },
   { type: 'textarea', use_for: 'A long written answer.' },

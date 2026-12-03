@@ -476,7 +476,26 @@ export const LINK_PAGE_DEFAULT_SLUG = 'main';
 export const LINK_PAGE_SEGMENT = 'p';
 
 /** Internal label of a page ("Expo 2026"). Blank is allowed: the admin shows a default. */
-export const linkPageNameSchema = z.string().trim().max(80);
+/** The longest name a page takes in the dForms list (`linkPageNameSchema`). */
+export const LINK_PAGE_NAME_MAX = 80;
+
+export const linkPageNameSchema = z.string().trim().max(LINK_PAGE_NAME_MAX);
+
+/**
+ * The name of a copy of a page: `template` with `{name}` filled with the
+ * original's name ("Expo (copy)"), the original's name cut so the whole fits
+ * the characters a name takes. A long name would otherwise make the copy fail
+ * on a name the person never typed. A blank name stays blank, so the copy
+ * shows the same default label the original does.
+ */
+export function linkPageCopyName(name: string, template = '{name} (copy)', max: number = LINK_PAGE_NAME_MAX): string {
+  const base = name.trim();
+  if (!base) return '';
+  const fill = (value: string) => template.replace(/\{(\w+)\}/g, (_, key: string) => (key === 'name' ? value : ''));
+  const room = max - fill('').length;
+  const kept = base.length > room ? base.slice(0, Math.max(0, room)).trimEnd() : base;
+  return fill(kept);
+}
 
 export const LINK_PAGE_SLUG_MESSAGES = {
   invalid: 'Use 3 to 30 lowercase letters, numbers or single hyphens, starting and ending with a letter or number.',
@@ -532,8 +551,10 @@ export function uniqueLinkPageSlug(base: string, taken: ReadonlySet<string>): st
 export interface LinkPageSummary {
   id: string;
   slug: string;
-  /** The internal label; blank when nobody named it (the admin shows a default). */
+  /** The page's name in the dForms list; blank when nobody named it (the admin shows a default). Visitors never see it. */
   name: string;
+  /** The title visitors see at the top of the page (the stored `page.name`, trimmed); null when blank. */
+  title: string | null;
   isDefault: boolean;
   /** Saved with `enabled: true`: its address serves it. */
   live: boolean;

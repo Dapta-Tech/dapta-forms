@@ -302,3 +302,29 @@ describe('several pages per workspace', () => {
     expect(linkPagePath('acme', { slug: 'expo', isDefault: false })).toBe('/acme/p/expo');
   });
 });
+
+describe('the name of a copy', () => {
+  it('adds " (copy)" to the original name, or the suffix of a given template', async () => {
+    const { linkPageCopyName } = await import('./link-page');
+    expect(linkPageCopyName('Expo 2026')).toBe('Expo 2026 (copy)');
+    expect(linkPageCopyName(' Expo ', '{name} (copia)')).toBe('Expo (copia)');
+  });
+
+  it('keeps a blank name blank, so the copy shows the default label as the original does', async () => {
+    const { linkPageCopyName } = await import('./link-page');
+    expect(linkPageCopyName('')).toBe('');
+    expect(linkPageCopyName('   ')).toBe('');
+  });
+
+  it('cuts a long name so the copy fits the 80 characters a name takes, never ending the cut on a space', async () => {
+    const { LINK_PAGE_NAME_MAX, linkPageCopyName } = await import('./link-page');
+    expect(LINK_PAGE_NAME_MAX).toBe(80);
+    for (let n = 70; n <= 80; n += 1) {
+      const out = linkPageCopyName('x'.repeat(n));
+      expect(out.length, String(n)).toBeLessThanOrEqual(80);
+      expect(out.endsWith(' (copy)')).toBe(true);
+    }
+    expect(linkPageCopyName('x'.repeat(80))).toBe(`${'x'.repeat(73)} (copy)`);
+    expect(linkPageCopyName(`${'a'.repeat(72)} bcdefgh`)).toBe(`${'a'.repeat(72)} (copy)`);
+  });
+});

@@ -16,7 +16,7 @@ export const getMyProfile: ToolDef = {
   name: 'get_my_profile',
   title: 'Get my public page',
   description:
-    "The public page of the member this call acts as in this workspace: its handle and the page (null when they have none). Changing it is done in the dForms dashboard.",
+    "The public page of the member this call acts as in this workspace: its handle and the page (null when they have none). This is the member's public page, not who they are: whoami answers that. Changing it is done in the dForms dashboard.",
   write: false,
   workspace: 'required',
   annotations: READ,

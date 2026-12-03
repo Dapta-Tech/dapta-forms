@@ -88,8 +88,8 @@ Pick the \`type\` that matches what the step asks. \`name\`, \`email\` and \`pho
 | \`email\` | An email address. |
 | \`phone\` | A phone number. Its placeholder replaces the automatic number mask; leave it out to keep the mask. |
 | \`checkbox\` | One box to tick, such as consent to a privacy policy. \`question\` is the text beside the box and can carry links as \`[text](https://url)\`. Checked is stored as \`true\`; unchecked stores nothing. \`required: true\` blocks submit until it is checked. |
-| \`multiple_choice\` | Pick from a few options shown at once. Options score with \`points\`. |
-| \`dropdown\` | Pick from a long list. Options score with \`points\`. |
+| \`multiple_choice\` | Pick from options shown at once: up to 8 options (sizes, plans, ratings). Options score with \`points\`. |
+| \`dropdown\` | Pick from a long list: 9 options or more, or a list the person will search (countries, cities). Options score with \`points\`. |
 | \`slider\` | A number on a range. Scores with \`sliderScoring\`. |
 | \`text\`, \`textarea\` | Any other written answer, short or long. |
 | \`url\`, \`file\` | A web address, an upload. |

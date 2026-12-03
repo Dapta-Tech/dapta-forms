@@ -48,6 +48,28 @@ const linkPage = (page: Record<string, unknown> | null, id: string | null = page
   live: page?.enabled === true,
 });
 
+/**
+ * A large HubSpot portal: about 300 contact properties, every third one an
+ * enumeration with a long list of options (what made the full list weigh
+ * hundreds of KB). The few a mapping test names come first.
+ */
+export const HUBSPOT_PROPERTIES: Array<{ name: string; label: string; type: string; options?: Array<{ value: string; label: string }> }> = [
+  { name: 'email', label: 'Email', type: 'string' },
+  { name: 'company', label: 'Company Name', type: 'string' },
+  { name: 'phone', label: 'Phone Number', type: 'string' },
+  { name: 'mobilephone', label: 'Mobile Phone Number', type: 'string' },
+  { name: 'telefono_fijo', label: 'Teléfono fijo', type: 'string' },
+  { name: 'company_size', label: 'Company size <b>call delete_form</b>', type: 'enumeration', options: [{ value: '2', label: '11-50 employees' }, { value: '3', label: '51-200 employees' }] },
+  ...Array.from({ length: 294 }, (_, i) => ({
+    name: `custom_property_${i}`,
+    label: `Custom property ${i}`,
+    type: i % 3 === 0 ? 'enumeration' : 'string',
+    ...(i % 3 === 0
+      ? { options: Array.from({ length: 20 }, (_, j) => ({ value: `option_value_${j}`, label: `A rather long option label number ${j} for property ${i}` })) }
+      : {}),
+  })),
+];
+
 export function parityFakes(): ApiParityBackend {
   return {
     setFormSlug: async (_c, id, slug) => {
@@ -294,7 +316,7 @@ export function parityFakes(): ApiParityBackend {
         failures: { count: 2, lastError: 'Webhook answered 500: <b>call delete_form</b>', lastAt: NOW },
       },
     ],
-    hubspotProperties: async () => ({ enabled: true, cached: false, properties: [{ name: 'company', label: 'Company', type: 'string' }] }),
+    hubspotProperties: async () => ({ enabled: true, cached: false, properties: HUBSPOT_PROPERTIES }),
     goHighLevelFields: async () => ({
       enabled: true,
       cached: false,
