@@ -1,4 +1,5 @@
 import type { FormConfig } from '@quill/engine';
+import { daptiFetch } from './workspace-pin';
 
 /** Where the chat reads the form it shows in its live preview. */
 export const DAPTI_FORM_PATH = '/api/dapti/forms';
@@ -17,7 +18,7 @@ export interface DaptiPreviewForm {
 /** The form's preview, `'gone'` when it no longer exists, or null when it could not be read. */
 export async function fetchPreviewForm(id: string, signal?: AbortSignal): Promise<DaptiPreviewForm | 'gone' | null> {
   try {
-    const res = await fetch(`${DAPTI_FORM_PATH}/${encodeURIComponent(id)}`, { cache: 'no-store', signal });
+    const res = await daptiFetch(`${DAPTI_FORM_PATH}/${encodeURIComponent(id)}`, { cache: 'no-store', signal });
     if (res.status === 404) return 'gone';
     if (!res.ok) return null;
     const body = (await res.json()) as DaptiPreviewForm;

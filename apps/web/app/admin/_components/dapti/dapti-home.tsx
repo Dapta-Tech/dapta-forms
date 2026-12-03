@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
@@ -21,6 +21,7 @@ import { resumedChatMessages, resumedFormIds, type DaptiResumedConversation, typ
 import type { DaptiStreamEvent } from '@/lib/dapti/sse';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { bareDformsTool } from '@/lib/dapti/write-tools';
+import { daptiFetch, pinDaptiWorkspace } from '@/lib/dapti/workspace-pin';
 import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
 import { DaptiChat, type DaptiChatCarry, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
@@ -127,7 +128,7 @@ interface Resumed {
 /** A stored conversation, or why there is none: `gone` when the history no longer has it. */
 async function fetchConversation(id: string): Promise<DaptiResumedConversation | 'gone' | null> {
   try {
-    const res = await fetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
+    const res = await daptiFetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
     if (res.status === 404) return 'gone';
     if (!res.ok) return null;
     const body = (await res.json()) as DaptiResumedConversation;
@@ -167,6 +168,15 @@ function resumedInFlight(flight: DaptiRecoveryTarget, stored: DaptiResumedConver
     formIds: resumedFormIds(before),
     recovery: { ...flight, conversationId: stored?.conversationId ?? flight.conversationId },
   };
+}
+
+/** What `switchWorkspaceAction` answers when it does not redirect. */
+type SwitchResult = { error?: string } | void | undefined;
+
+/** A server action that went through and redirected (Next rejects the call with this). */
+function isRedirect(e: unknown): boolean {
+  const digest = (e as { digest?: unknown } | null)?.digest;
+  return typeof digest === 'string' && digest.startsWith('NEXT_REDIRECT');
 }
 
 /**
@@ -221,20 +231,28 @@ export function DaptiHome({
   builderHref,
   daptaUrl,
   accountId,
+  accountName,
   accountCode,
   locale,
   timeZone,
   showAttribution,
   analytics,
   allowance = null,
+  switchWorkspace,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
   previewM: EditorMessages['preview'];
   builderHref: string;
   daptaUrl: string | null;
-  /** The workspace's id: the tab keeps its chat under it (its code can change). */
+  /**
+   * The workspace's id: the tab keeps its chat under it (its code can change),
+   * and pins it on every chat call, so a switch in another tab is refused and
+   * named instead of followed (`lib/dapti/workspace-pin.ts`).
+   */
   accountId: string;
+  /** The workspace's name, for the card that names both workspaces after a switch elsewhere. */
+  accountName?: string;
   accountCode: string;
   locale: string;
   timeZone: string;
@@ -242,7 +260,24 @@ export function DaptiHome({
   analytics: DaptiAnalyticsContext;
   /** The counter, the links and the memory note, or their promise (`lib/dapti/usage-server.ts`). */
   allowance?: DaptiAllowance;
+  /** Moves dForms to a workspace (`switchWorkspaceAction`): "Stay on" after a switch in another tab. */
+  switchWorkspace?: (accountId: string) => Promise<SwitchResult>;
 }) {
+  // Every chat call of this tab names its workspace. Pinned while rendering,
+  // so the first calls of the chat, the history and the preview carry it too;
+  // let go when the home leaves (another workspace's home pins its own).
+  useState(() => pinDaptiWorkspace(accountId));
+  useEffect(() => pinDaptiWorkspace(accountId), [accountId]);
+  const tabWorkspace = useMemo(() => ({ accountId, name: accountName || accountCode }), [accountId, accountName, accountCode]);
+  const stayInWorkspace = useCallback(async (): Promise<boolean> => {
+    if (!switchWorkspace) return false;
+    try {
+      const res = await switchWorkspace(accountId);
+      return !res?.error;
+    } catch (e) {
+      return isRedirect(e);
+    }
+  }, [switchWorkspace, accountId]);
   const narrow = useNarrow();
   const [chatKey, setChatKey] = useState(0);
   const [resumed, setResumed] = useState<Resumed | null>(null);
@@ -468,7 +503,7 @@ export function DaptiHome({
     }
     acted.current = true;
     try {
-      const res = await fetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
+      const res = await daptiFetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       reset(resumedFrom((await res.json()) as DaptiResumedConversation));
     } catch {
@@ -654,6 +689,8 @@ export function DaptiHome({
             onDockResize={onDockResize}
             allowance={allowance}
             carry={carry}
+            workspace={tabWorkspace}
+            onStayInWorkspace={switchWorkspace ? stayInWorkspace : undefined}
           />
         </div>
         {hasPreview ? (

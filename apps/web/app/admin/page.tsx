@@ -13,6 +13,7 @@ import { AgentCard } from './_components/agent-card';
 import { HomeTopRow } from './_components/home-banner';
 import { IntegrationsBanner } from './_components/integrations-banner';
 import { DaptiHome } from './_components/dapti/dapti-home';
+import { switchWorkspaceAction } from './workspace-actions';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
@@ -134,7 +135,9 @@ export default async function AdminHome({
               builderHref="/admin/forms"
               daptaUrl={daptaAiUrl()}
               accountId={me.accountId}
+              accountName={me.accountName}
               accountCode={me.accountCode}
+              switchWorkspace={switchWorkspaceAction}
               locale={locale}
               timeZone={zone}
               showAttribution={me.attributionBadge?.showing !== false}

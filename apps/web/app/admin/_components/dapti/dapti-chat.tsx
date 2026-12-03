@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { t } from '@quill/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   answerAfter,
@@ -27,6 +28,7 @@ import {
   type DaptiGate,
   type DaptiUsageSetup,
 } from '@/lib/dapti/usage';
+import { daptiFetch, readCurrentWorkspace, readWorkspaceChanged, type DaptiWorkspace } from '@/lib/dapti/workspace-pin';
 import { cn } from '@/lib/cn';
 import { PLATFORM_URL } from '@/lib/suite';
 import { DaptiBlockView, DaptiPendingBlock, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
@@ -34,9 +36,13 @@ import { DaptiAttachments } from './dapti-files';
 import { DaptiMarkdown } from './dapti-markdown';
 import { DaptiSteps } from './dapti-steps';
 import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter } from './dapti-usage';
+import { DaptiWorkspaceChanged } from './dapti-workspace';
 
 /** The same-origin route that talks to Dapti for the browser. */
 export const DAPTI_STREAM_PATH = '/api/dapti/stream';
+
+/** The workspace dForms is on now, read when the tab comes back into view. */
+export const DAPTI_CURRENT_WORKSPACE_PATH = '/api/workspace/current';
 
 interface SendOptions {
   liteUpgradeAck?: boolean;
@@ -47,12 +53,12 @@ const CONNECT_GUIDE = '/admin/developers/connect';
 
 /** A JSON POST to one of the chat's own allowance routes; null when it did not answer. */
 async function postJson(path: string): Promise<Response | null> {
-  return fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+  return daptiFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
 }
 
 /** The Dapta balance from the chat's usage route, or null. */
 async function readBalance(): Promise<{ usage: ReturnType<typeof usageFromView> } | null> {
-  const res = await fetch('/api/dapti/usage?balance=1', { headers: { accept: 'application/json' } }).catch(() => null);
+  const res = await daptiFetch('/api/dapti/usage?balance=1', { headers: { accept: 'application/json' } }).catch(() => null);
   if (!res?.ok) return null;
   const body = (await res.json().catch(() => null)) as { usage?: unknown } | null;
   return { usage: usageFromView(body?.usage) };
@@ -97,6 +103,20 @@ function reducedMotion(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Another tab moved dForms to `current` while this tab shows another
+ * workspace: the card that names both, and what the person did with it.
+ */
+interface WorkspaceMove {
+  current: DaptiWorkspace;
+  /** The message the route refused for it, put back in the composer on "Stay". */
+  question: string | null;
+  /** The switch back is running. */
+  busy: boolean;
+  /** The switch back did not go through. */
+  failed: boolean;
 }
 
 /** A turn to look for: the assistant message it fills and what to look for. */
@@ -146,6 +166,9 @@ export function DaptiChat({
   onDockResize,
   allowance = null,
   carry,
+  workspace = null,
+  onStayInWorkspace,
+  onReloadWorkspace,
 }: {
   m: DaptiMessages;
   /** Where "keep going in the builder" leads. */
@@ -197,6 +220,17 @@ export function DaptiChat({
   allowance?: DaptiAllowance;
   /** The counter and the memory note across remounts (`DaptiChatCarry`). */
   carry?: DaptiChatCarry;
+  /**
+   * The dForms workspace this tab shows. Every message names it, and the chat
+   * checks it again when the tab comes back into view: when another tab
+   * switched dForms, the chat names both workspaces and sends nothing until
+   * the person picks one. Null: no check (the chat on its own, in tests).
+   */
+  workspace?: DaptiWorkspace | null;
+  /** "Stay on <this tab's workspace>": moves dForms back to it; true once done. */
+  onStayInWorkspace?: () => Promise<boolean>;
+  /** "Reload in <the other workspace>"; a page reload unless told otherwise. */
+  onReloadWorkspace?: () => void;
 }) {
   const [messages, setMessages] = useState<DaptiChatMessage[]>(() => initialMessages ?? []);
   const [streaming, setStreaming] = useState(false);
@@ -229,8 +263,49 @@ export function DaptiChat({
   const dockRef = useRef<HTMLDivElement | null>(null);
   /** Goes up when a turn ends on a question that waits: it scrolls into view. */
   const [waitingScroll, setWaitingScroll] = useState(0);
+  /** Another tab switched dForms away from this tab's workspace; nothing is sent until the person picks. */
+  const [moved, setMoved] = useState<WorkspaceMove | null>(null);
+  const movedRef = useRef(moved);
+  movedRef.current = moved;
+  /** The message refused for a switch, back on this tab's workspace: "send it again". */
+  const [backOnTab, setBackOnTab] = useState<string | null>(null);
 
   useEffect(() => setOrigin(window.location.origin), []);
+
+  // Coming back to the tab: is dForms still on this tab's workspace? Another
+  // tab may have switched it. The card shows before the next send, not after
+  // it; a switch back in the other tab takes it away again.
+  const tabWorkspaceId = workspace?.accountId ?? null;
+  useEffect(() => {
+    if (!tabWorkspaceId) return;
+    let checking: AbortController | null = null;
+    const check = () => {
+      if (document.visibilityState === 'hidden') return;
+      checking?.abort();
+      const controller = new AbortController();
+      checking = controller;
+      void fetch(DAPTI_CURRENT_WORKSPACE_PATH, { cache: 'no-store', headers: { accept: 'application/json' }, signal: controller.signal })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((body) => {
+          if (controller.signal.aborted) return;
+          const now = readCurrentWorkspace(body);
+          if (!now) return;
+          if (now.accountId === tabWorkspaceId) {
+            setMoved((m) => (m && !m.busy ? null : m));
+            return;
+          }
+          setMoved((m) => (m?.current.accountId === now.accountId ? m : { current: now, question: m?.question ?? null, busy: false, failed: false }));
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      checking?.abort();
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [tabWorkspaceId]);
 
   // The home does not wait for Dapti: the allowance may still be on its way.
   // When it lands, the counter takes its figure unless a turn already sent a
@@ -360,7 +435,10 @@ export function DaptiChat({
   const send = useCallback(
     async (text: string, opts: SendOptions = {}) => {
       const question = text.trim();
-      if (!question || abort.current || recoveryAbort.current) return;
+      // Dapti never works in a workspace the person did not pick: until they
+      // answer the card, nothing goes out.
+      if (!question || abort.current || recoveryAbort.current || movedRef.current) return;
+      setBackOnTab(null);
       if (opts.liteUpgradeAck) liteAck.current = true;
       onQuestion?.(question);
       setGate(null);
@@ -396,6 +474,7 @@ export function DaptiChat({
             timezone: browserTimezone(),
             liteUpgradeAck: liteAck.current,
             ...(whatIsDapta ? { whatIsDapta } : {}),
+            ...(workspace ? { workspaceId: workspace.accountId } : {}),
           }),
           signal: controller.signal,
         });
@@ -405,6 +484,17 @@ export function DaptiChat({
           outcome = 'refused';
           window.location.assign(res.url);
           return;
+        }
+        if (res.status === 409) {
+          // Another tab switched dForms since this page loaded: nothing ran.
+          // The card names both workspaces in place of the answer.
+          const current = readWorkspaceChanged(await res.json().catch(() => null));
+          if (current) {
+            outcome = 'refused';
+            setMoved({ current, question, busy: false, failed: false });
+            patch(assistantId, (msg) => ({ ...msg, status: 'workspace_changed' }));
+            return;
+          }
         }
         if (!res.ok || !res.body || !(res.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
           outcome = 'refused';
@@ -468,8 +558,30 @@ export function DaptiChat({
       }
       if (lost) void recover(lost, DAPTI_RECOVERY_TIMING.dropWindowMs);
     },
-    [formId, patch, onQuestion, onStreamEvent, onTurnEnd, recover],
+    [formId, patch, onQuestion, onStreamEvent, onTurnEnd, recover, workspace],
   );
+
+  /** "Stay on <tab>": dForms goes back to this tab's workspace; the refused message waits in the composer. */
+  const stayInWorkspace = async () => {
+    const move = movedRef.current;
+    if (!move || move.busy || !onStayInWorkspace) return;
+    setMoved({ ...move, busy: true, failed: false });
+    const ok = await onStayInWorkspace().catch(() => false);
+    if (!ok) {
+      setMoved({ ...move, busy: false, failed: true });
+      return;
+    }
+    setMoved(null);
+    if (move.question) {
+      setBackOnTab(move.question);
+      setDraft((d) => (d.trim() ? d : move.question!));
+    }
+  };
+
+  const reloadInWorkspace = () => {
+    if (onReloadWorkspace) onReloadWorkspace();
+    else window.location.reload();
+  };
 
   const stop = () => {
     stopped.current = true;
@@ -592,8 +704,23 @@ export function DaptiChat({
 
   // The composer and the counter: in the chat's card, or in the bar docked
   // to the bottom of a phone's screen. One of them only, never both.
+  const lastRefused = messages[lastIndex]?.status === 'workspace_changed';
+  const workspaceCard =
+    moved && workspace ? (
+      <DaptiWorkspaceChanged
+        m={m}
+        tab={workspace}
+        current={moved.current}
+        busy={moved.busy}
+        failed={moved.failed}
+        onReload={reloadInWorkspace}
+        onStay={onStayInWorkspace ? () => void stayInWorkspace() : null}
+      />
+    ) : null;
+
   const composer = (
     <>
+      {workspaceCard && !lastRefused ? <div className="border-t border-border p-3 sm:p-4">{workspaceCard}</div> : null}
       <form
         className="flex items-end gap-2 border-t border-border bg-background/60 p-3 sm:p-4"
         onSubmit={(e) => {
@@ -626,7 +753,7 @@ export function DaptiChat({
         ) : (
           <button
             type="submit"
-            disabled={!draft.trim() || capped || recovering}
+            disabled={!draft.trim() || capped || recovering || moved !== null}
             aria-label={m.send}
             title={m.send}
             data-testid="dapti-send"
@@ -716,6 +843,10 @@ export function DaptiChat({
                 origin={origin}
                 limitScreen={i === lastIndex ? limitScreen : null}
                 last={i === lastIndex}
+                workspaceCard={i === lastIndex ? workspaceCard : null}
+                workspaceNote={
+                  i === lastIndex && backOnTab !== null && workspace ? t(m.workspace.sendAgain, { tab: workspace.name }) : null
+                }
               />
             ),
           )
@@ -762,6 +893,8 @@ function AssistantMessage({
   origin,
   limitScreen,
   last = false,
+  workspaceCard = null,
+  workspaceNote = null,
 }: {
   message: DaptiChatMessage;
   m: DaptiMessages;
@@ -783,6 +916,10 @@ function AssistantMessage({
   limitScreen?: ReactNode;
   /** The last message of the conversation: its closing question is marked to scroll to. */
   last?: boolean;
+  /** The card naming both workspaces, drawn in place of a turn refused for a switch while it is open. */
+  workspaceCard?: ReactNode;
+  /** What a refused turn says once the person stayed on this tab's workspace. */
+  workspaceNote?: string | null;
 }) {
   const segments = splitDaptiSegments(message.text);
   let confirmIndex = 0;
@@ -905,6 +1042,13 @@ function AssistantMessage({
             </Link>
           </div>
         </div>
+      ) : null}
+      {message.status === 'workspace_changed' ? (
+        workspaceCard ?? (
+          <p className="text-sm text-muted-foreground" data-testid="dapti-workspace-not-sent">
+            {workspaceNote ?? m.workspace.notSent}
+          </p>
+        )
       ) : null}
       {message.status === 'limit' && limitScreen ? limitScreen : null}
       {message.status === 'limit' && !limitScreen ? (

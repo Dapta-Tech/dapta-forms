@@ -1022,3 +1022,86 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     expect(sessionStorage.getItem('dapti:conv:acme')).toBeNull();
   });
 });
+
+describe('DaptiHome, the workspace the tab shows', () => {
+  const pinOf = (init: RequestInit | undefined) => new Headers(init?.headers).get('x-dapti-workspace');
+  let switchWorkspace: ReturnType<typeof vi.fn>;
+
+  async function mountNamed() {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <DaptiHome
+          m={messages.home.dapti}
+          home={messages.home.daptiHome}
+          previewM={messages.editor.preview}
+          builderHref="/admin/forms"
+          daptaUrl={null}
+          accountId="acme"
+          accountName="Acme"
+          accountCode="acme-code"
+          locale="es"
+          timeZone="UTC"
+          showAttribution
+          analytics={analytics}
+          switchWorkspace={switchWorkspace}
+        />,
+      );
+    });
+  }
+
+  beforeEach(() => {
+    switchWorkspace = vi.fn(async () => {
+      // A switch that went through redirects, as the server action does.
+      throw Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;replace;/admin;307;' });
+    });
+  });
+
+  it('pins the tab\'s workspace on the message, the preview, the history and a resumed conversation', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mountNamed();
+    await ask('Agrega una pregunta');
+    const stream = fetchMock.mock.calls.find(([url]) => url === '/api/dapti/stream')!;
+    expect(JSON.parse(stream[1].body).workspaceId).toBe('acme');
+    const formCall = fetchMock.mock.calls.find(([url]) => url === '/api/dapti/forms/frm_1')!;
+    expect(pinOf(formCall[1])).toBe('acme');
+
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    const list = fetchMock.mock.calls.find(([url]) => url === '/api/dapti/conversations')!;
+    expect(pinOf(list[1])).toBe('acme');
+    await act(async () => (qa('[data-testid="dapti-history-row"]')[0] as HTMLButtonElement).click());
+    await settle();
+    const one = fetchMock.mock.calls.find(([url]) => url === '/api/dapti/conversations/c-old')!;
+    expect(pinOf(one[1])).toBe('acme');
+  });
+
+  it('names both workspaces when another tab switched dForms, and "Stay" switches back to this tab\'s one', async () => {
+    streams.push(json({ error: 'WORKSPACE_CHANGED', current: { accountId: 'other', name: 'Otra' } }, 409));
+    await mountNamed();
+    await ask('Crea un form');
+    const card = q('[data-testid="dapti-workspace-changed"]')!;
+    expect(card.textContent).toContain(messages.home.dapti.workspace.changed.replace('{tab}', 'Acme').replace('{current}', 'Otra'));
+    await act(async () => (q('[data-testid="dapti-workspace-stay"]') as HTMLButtonElement).click());
+    await settle();
+    expect(switchWorkspace).toHaveBeenCalledWith('acme');
+    expect(q('[data-testid="dapti-workspace-changed"]')).toBeNull();
+    expect((q('[data-testid="dapti-input"]') as HTMLTextAreaElement).value).toBe('Crea un form');
+    // Nothing was sent again.
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream')).toHaveLength(1);
+  });
+
+  it('keeps the card when the switch back is refused', async () => {
+    switchWorkspace.mockResolvedValueOnce({ error: 'forbidden' });
+    streams.push(json({ error: 'WORKSPACE_CHANGED', current: { accountId: 'other', name: 'Otra' } }, 409));
+    await mountNamed();
+    await ask('Crea un form');
+    await act(async () => (q('[data-testid="dapti-workspace-stay"]') as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-workspace-changed"]')?.textContent).toContain(
+      messages.home.dapti.workspace.stayFailed.replace('{tab}', 'Acme'),
+    );
+  });
+});

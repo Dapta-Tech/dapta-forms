@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { formatDate, type FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
+import { daptiFetch } from '@/lib/dapti/workspace-pin';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 
@@ -41,7 +42,7 @@ export function DaptiHistory({
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(DAPTI_CONVERSATIONS_PATH, { cache: 'no-store', signal: controller.signal })
+    daptiFetch(DAPTI_CONVERSATIONS_PATH, { cache: 'no-store', signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(String(res.status));
         const body = (await res.json()) as { conversations?: DaptiHistoryRow[] };

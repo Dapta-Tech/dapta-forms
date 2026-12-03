@@ -913,6 +913,26 @@ export interface FormsMessages {
           /** The connection dropped before the conversation had an id: only a retry is left. */
           droppedMayHaveRun: string;
         };
+        /**
+         * Another tab switched dForms to another workspace after this tab
+         * loaded: the chat names both and lets the person pick, never acting
+         * in the other one. `{tab}` is this tab's workspace, `{current}` the
+         * one dForms is on now.
+         */
+        workspace: {
+          /** The card's line. */
+          changed: string;
+          /** Reloads the page, in the workspace dForms is on now. */
+          reload: string;
+          /** Moves dForms back to this tab's workspace; nothing is sent again. */
+          stay: string;
+          /** The switch back did not go through. */
+          stayFailed: string;
+          /** After "Stay": the message that was refused is in the composer again. */
+          sendAgain: string;
+          /** A message refused for the switch, once the card is gone. */
+          notSent: string;
+        };
       };
     };
     /**
@@ -4233,6 +4253,14 @@ export const en: FormsMessages = {
           checkAgain: 'Check again',
           droppedMayHaveRun: 'The connection dropped before Dapti answered. Your request may have run: check the form before trying again.',
         },
+        workspace: {
+          changed: 'This tab is on {tab}. Another tab switched dForms to {current}.',
+          reload: 'Reload in {current}',
+          stay: 'Stay on {tab}',
+          stayFailed: 'We could not switch back to {tab}. Reload the page and try again.',
+          sendAgain: 'Back on {tab}. Your message was not sent: send it again when you are ready.',
+          notSent: 'Not sent: this tab and dForms were on different workspaces.',
+        },
       },
     },
     announcements: {
@@ -7540,6 +7568,14 @@ export const es: FormsMessages = {
           lostReload: 'Perdimos esta respuesta al recargar. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
           checkAgain: 'Revisar de nuevo',
           droppedMayHaveRun: 'La conexión se cayó antes de que Dapti respondiera. Tu pedido pudo haberse ejecutado: revisa el form antes de intentarlo de nuevo.',
+        },
+        workspace: {
+          changed: 'Esta pestaña está en {tab}. Otra pestaña cambió dForms a {current}.',
+          reload: 'Recargar en {current}',
+          stay: 'Seguir en {tab}',
+          stayFailed: 'No pudimos volver a {tab}. Recarga la página e inténtalo de nuevo.',
+          sendAgain: 'De vuelta en {tab}. Tu mensaje no se envió: envíalo de nuevo cuando quieras.',
+          notSent: 'No se envió: esta pestaña y dForms estaban en espacios de trabajo distintos.',
         },
       },
     },
