@@ -208,7 +208,8 @@ export interface FormListItem {
 /**
  * An enabled destination that was saved but delivers nothing yet, as the REST
  * routes that store destinations report it (`warnings`): its provider is not
- * connected, or a spreadsheet entry has no sheet or no headed column.
+ * connected, a spreadsheet entry has no sheet or no headed column, or a
+ * HubSpot entry maps no answer to a contact property.
  */
 export interface DestinationWarning {
   code: 'INTEGRATION_NOT_CONNECTED' | 'DESTINATION_INCOMPLETE';

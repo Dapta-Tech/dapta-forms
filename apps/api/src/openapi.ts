@@ -94,7 +94,7 @@ const destinationWarningSchema = {
       type: 'string',
       enum: ['INTEGRATION_NOT_CONNECTED', 'DESTINATION_INCOMPLETE'],
       description:
-        'INTEGRATION_NOT_CONNECTED: a Google Sheets, Salesforce or HighLevel entry whose provider is not connected (a browser session\u2019s save, or an entry an agent sent back exactly as stored). DESTINATION_INCOMPLETE: a Google Sheets entry with no spreadsheet or no column with a header yet, so no row is written.',
+        'INTEGRATION_NOT_CONNECTED: a Google Sheets, Salesforce or HighLevel entry whose provider is not connected (a browser session\u2019s save, or an entry an agent sent back exactly as stored). DESTINATION_INCOMPLETE: a Google Sheets entry with no spreadsheet or no column with a header yet, so no row is written; or an enabled HubSpot entry that maps no answer to a contact property (no fieldMappings, utmMappings, scoreProperty, dateProperty or staticProperties), so only an answer to a question whose key is email reaches HubSpot, as the contact\u2019s email.',
     },
     index: { type: 'integer', description: 'The position of the entry in the list that was sent.' },
     type: { type: 'string', description: 'The destination type of the entry.' },

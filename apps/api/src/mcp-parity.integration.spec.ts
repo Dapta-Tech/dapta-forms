@@ -208,6 +208,122 @@ describe('destinations', () => {
   });
 });
 
+describe('HubSpot destinations, where each key goes', () => {
+  const hubspotOf = (destinations: Array<Record<string, unknown>>) => destinations.find((d) => d.type === 'hubspot');
+
+  it('refuses fieldMappings sent inside settings with MISPLACED_FIELD and its path, and stores nothing', async () => {
+    const c = await owner();
+    const id = await newForm(c);
+    const text = errorText(
+      await c.callTool({
+        name: 'set_destinations',
+        arguments: {
+          form_id: id,
+          destinations: [{ type: 'hubspot', enabled: true, settings: { fieldMappings: { email: 'email', notes: 'company' } } }],
+        },
+      }),
+    );
+    expect(text).toMatch(/^VALIDATION_FAILED: 1 problem/);
+    expect(text).toContain(
+      '- destinations.0.settings.fieldMappings [MISPLACED_FIELD]: fieldMappings goes at the top level of the hubspot destination, next to settings, not inside it.',
+    );
+    const read = structured<{ destinations: unknown[] }>(await c.callTool({ name: 'get_form', arguments: { form_id: id } }));
+    expect(read.destinations).toEqual([]);
+  });
+
+  it('names every misplaced key, a webhook one too, in one answer', async () => {
+    const c = await owner();
+    const id = await newForm(c);
+    const text = errorText(
+      await c.callTool({
+        name: 'set_destinations',
+        arguments: {
+          form_id: id,
+          destinations: [
+            { type: 'hubspot', enabled: true, fieldMappings: { email: 'email' }, settings: { note: true, scoreProperty: 'score', utmMappings: { utm_source: 'source' } } },
+            { type: 'webhook', enabled: true, settings: { url: 'https://example.com/hook', events: ['complete'] } },
+          ],
+        },
+      }),
+    );
+    expect(text).toMatch(/^VALIDATION_FAILED: 3 problems/);
+    expect(text).toContain('- destinations.0.settings.scoreProperty [MISPLACED_FIELD]');
+    expect(text).toContain('- destinations.0.settings.utmMappings [MISPLACED_FIELD]');
+    expect(text).toContain('- destinations.1.settings.events [MISPLACED_FIELD]: events goes at the top level of the webhook destination');
+    expect(text).not.toContain('settings.note');
+  });
+
+  it('saves the mapping at the top level with no warning, and get_form shows it', async () => {
+    const c = await owner();
+    const id = await newForm(c);
+    const out = structured<{ warnings: unknown[] }>(
+      await c.callTool({
+        name: 'set_destinations',
+        arguments: {
+          form_id: id,
+          destinations: [{ type: 'hubspot', enabled: true, fieldMappings: { email: 'email', notes: 'company' }, settings: { note: true } }],
+        },
+      }),
+    );
+    expect(out.warnings).toEqual([]);
+    const read = structured<{ destinations: Array<Record<string, unknown>> }>(await c.callTool({ name: 'get_form', arguments: { form_id: id } }));
+    expect(hubspotOf(read.destinations)).toMatchObject({ enabled: true, fieldMappings: { email: 'email', notes: 'company' } });
+  });
+
+  it('saves an enabled HubSpot entry that maps nothing, with a DESTINATION_INCOMPLETE warning that says what still reaches HubSpot', async () => {
+    const c = await owner();
+    const id = await newForm(c);
+    const res = await c.callTool({
+      name: 'set_destinations',
+      arguments: { form_id: id, destinations: [{ type: 'hubspot', enabled: true, fieldMappings: {} }] },
+    });
+    const out = structured<{ warnings: Array<{ code: string; index: number; type: string; message: string; integrations_url: string | null }> }>(res);
+    expect(out.warnings).toEqual([
+      {
+        code: 'DESTINATION_INCOMPLETE',
+        index: 0,
+        type: 'hubspot',
+        message: expect.stringMatching(/^This HubSpot destination is switched on but maps no answer to a contact property\. Only an answer to a question whose key is email reaches HubSpot/),
+        integrations_url: null,
+      },
+    ]);
+    expect(JSON.stringify(res)).toContain('Destination 1 (hubspot) maps nothing yet');
+    const read = structured<{ destinations: Array<Record<string, unknown>> }>(await c.callTool({ name: 'get_form', arguments: { form_id: id } }));
+    expect(hubspotOf(read.destinations)).toMatchObject({ enabled: true });
+    // Switched off, or mapping only a score, it is not warned about.
+    for (const entry of [
+      { type: 'hubspot', enabled: false },
+      { type: 'hubspot', enabled: true, scoreProperty: 'lead_score' },
+    ]) {
+      const quiet = structured<{ warnings: unknown[] }>(
+        await c.callTool({ name: 'set_destinations', arguments: { form_id: id, destinations: [entry] } }),
+      );
+      expect(quiet.warnings).toEqual([]);
+    }
+  });
+
+  it('refuses create_form with a misplaced HubSpot key, and creates nothing', async () => {
+    const c = await owner();
+    const name = `HubSpot form ${randomUUID().slice(0, 8)}`;
+    const text = errorText(
+      await c.callTool({
+        name: 'create_form',
+        arguments: {
+          name,
+          config: { ...CONFIG, destinations: [{ type: 'hubspot', enabled: true, settings: { fieldMappings: { email: 'email' } } }] },
+        },
+      }),
+    );
+    expect(text).toMatch(/^VALIDATION_FAILED: 1 problem/);
+    expect(text).toContain(
+      '- config.destinations.0.settings.fieldMappings [MISPLACED_FIELD]: fieldMappings goes at the top level of the hubspot destination, next to settings, not inside it. Move it out of settings',
+    );
+    expect(text).not.toMatch(/Remove it/);
+    const listed = structured<{ forms: Array<{ name: string }> }>(await c.callTool({ name: 'list_forms', arguments: {} }));
+    expect(listed.forms.map((f) => f.name)).not.toContain(name);
+  });
+});
+
 describe('responses', () => {
   let c: Client;
   let formId: string;
