@@ -22,6 +22,14 @@ import { randomUUID } from "node:crypto";
  *       reload, no "Leave site?" dialog, no flush that can only be refused)
  *       and sets A's edits aside: "Restore my edits" puts them back on top and
  *       saves them, "Discard" keeps B's, and a reload still offers them.
+ *   (e) The builder keeps itself current: a clean editor whose form changed
+ *       elsewhere shows the new version in place, with a toast and no banner,
+ *       when the tab gets focus again or within 30 s while it is visible.
+ *   (f) An editor with unsaved edits (stuck: the config is invalid) gets the
+ *       conflict banner as soon as it learns of the outside change.
+ *   (h) This tab's own writes (a slug rename) and a write elsewhere with the
+ *       same content only move the stamp: no toast, no banner, and the next
+ *       edit saves.
  */
 
 // The QA instance's API. Overridable so a second instance on other ports can
@@ -250,4 +258,148 @@ test('(d) edits set aside by "See saved version" survive a reload', async ({
   await recoveryBanner(page).getByRole("button").nth(0).click(); // Restore
   await expect(nameInput(page)).toHaveValue("From A");
   await expect.poll(() => serverName(request, id)).toBe("From A");
+});
+
+/**
+ * The editor's status is in the server HTML, so "saved" shows before React
+ * has wired anything. Wait until the status element belongs to a hydrated
+ * tree, or a focus event sent now reaches no listener.
+ */
+async function hydrated(page: Page) {
+  await page.waitForFunction(() => {
+    const el = document.querySelector('[data-testid="editor-save-status"]');
+    return !!el && Object.keys(el).some((k) => k.startsWith("__reactFiber"));
+  });
+}
+
+/** Tell the page the person came back to it (what switching tabs does). */
+async function comeBack(page: Page) {
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+}
+
+const freshToast = (page: Page) =>
+  page.getByRole("status").filter({ hasText: /changed somewhere else|cambi\u00f3 en otro lugar/ });
+
+test("(e) a clean editor shows a change made elsewhere when it gets focus", async ({
+  page,
+  request,
+}) => {
+  const id = await createForm(request, `fresh-e-${RUN}`);
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await hydrated(page);
+  const flushes: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().includes(`/admin/forms/${id}/flush`)) flushes.push(req.url());
+  });
+
+  const write = await request.put(`${API}/v1/forms/${id}`, { data: { name: "From Dapti" } });
+  expect(write.ok()).toBeTruthy();
+
+  await comeBack(page);
+  await expect(nameInput(page)).toHaveValue("From Dapti");
+  await expect(freshToast(page)).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+
+  // The adopted version is the one this editor now saves on top of.
+  await rename(page, "From Dapti, edited here");
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await expect(banner(page)).toHaveCount(0);
+  await expect.poll(() => serverName(request, id)).toBe("From Dapti, edited here");
+  expect(flushes).toEqual([]);
+});
+
+test("(e) a clean editor shows a change made elsewhere within 30 seconds", async ({
+  page,
+  request,
+}) => {
+  await page.clock.install();
+  const id = await createForm(request, `fresh-e30-${RUN}`);
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await hydrated(page);
+
+  const write = await request.put(`${API}/v1/forms/${id}`, { data: { name: "From Dapti" } });
+  expect(write.ok()).toBeTruthy();
+
+  await page.clock.runFor(29_000);
+  await expect(nameInput(page)).toHaveValue(`fresh-e30-${RUN}`);
+  await page.clock.runFor(1_500);
+  await expect(nameInput(page)).toHaveValue("From Dapti");
+  await expect(banner(page)).toHaveCount(0);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+});
+
+test("(f) an editor with unsaved edits gets the conflict banner as soon as it learns of the change", async ({
+  page,
+  request,
+}) => {
+  const res = await request.post(`${API}/v1/forms`, {
+    data: {
+      name: `fresh-f-${RUN}`,
+      config: {
+        version: 1,
+        steps: [{ key: "agree", type: "checkbox", question: "I agree", required: false }],
+      },
+    },
+  });
+  expect(res.ok()).toBeTruthy();
+  const id = (await res.json()).id as string;
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await hydrated(page);
+
+  // Past the 500 character cap: the autosave refuses to send it and waits.
+  const text = page.locator("textarea.canvas-title").first();
+  await text.fill("x".repeat(501));
+  await expect(status(page)).toHaveAttribute("data-status", "error");
+  const mine = await text.inputValue();
+  expect(mine.length).toBeGreaterThan(500);
+
+  const write = await request.put(`${API}/v1/forms/${id}`, { data: { name: "From Dapti" } });
+  expect(write.ok()).toBeTruthy();
+
+  await comeBack(page);
+  await expect(banner(page)).toBeVisible();
+  // Nothing on screen was replaced: this tab's edit is still there.
+  await expect(text).toHaveValue(mine);
+  await expect(nameInput(page)).toHaveValue(`fresh-f-${RUN}`);
+  await expect(freshToast(page)).toHaveCount(0);
+  expect(await serverName(request, id)).toBe("From Dapti");
+});
+
+test("(h) own slug rename and a same content write elsewhere: no toast, no banner", async ({
+  page,
+  request,
+}) => {
+  const id = await createForm(request, `fresh-h-${RUN}`);
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await hydrated(page);
+
+  // This tab renames the public link (moves the row's stamp).
+  const slug = `fresh-h-${RUN}-new`;
+  await page.getByTestId("editor-rename-link").click();
+  await page.getByTestId("form-slug-input").fill(slug);
+  await page.getByTestId("form-slug-save").click();
+  await expect(page.getByTestId("editor-open-form")).toHaveAttribute("href", new RegExp(`${slug}$`));
+  await page.keyboard.press("Escape");
+
+  // A write elsewhere with the same content (what a mapping save does to the row).
+  const bump = await request.put(`${API}/v1/forms/${id}`, { data: { name: `fresh-h-${RUN}` } });
+  expect(bump.ok()).toBeTruthy();
+
+  await comeBack(page);
+  // Give the read time to land, then check nothing showed.
+  await page.waitForTimeout(1_000);
+  await expect(freshToast(page)).toHaveCount(0);
+  await expect(banner(page)).toHaveCount(0);
+  await expect(nameInput(page)).toHaveValue(`fresh-h-${RUN}`);
+
+  // The stamp was taken quietly: the next edit saves with no conflict.
+  await rename(page, `fresh-h-${RUN} edited`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await expect(banner(page)).toHaveCount(0);
+  await expect.poll(() => serverName(request, id)).toBe(`fresh-h-${RUN} edited`);
 });

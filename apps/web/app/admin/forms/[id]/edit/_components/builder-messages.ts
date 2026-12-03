@@ -43,6 +43,8 @@ export interface BuilderMessages {
     setAsideTitle: string;
     setAsideBody: string;
     setAsideRestore: string;
+    /** A clean builder found a newer version somewhere else and now shows it. */
+    freshLoaded: string;
     preview: string;
     publish: string;
     publishing: string;
@@ -704,6 +706,7 @@ const en: BuilderMessages = {
     setAsideTitle: 'Your edits were set aside',
     setAsideBody: 'You are seeing the saved version. Restore your edits to replace it, or discard them.',
     setAsideRestore: 'Restore my edits',
+    freshLoaded: 'This form changed somewhere else. Showing the latest version.',
     preview: 'Preview',
     publish: 'Publish',
     publishing: 'Publishing…',
@@ -1211,6 +1214,7 @@ const es: BuilderMessages = {
     setAsideTitle: 'Tus cambios quedaron aparte',
     setAsideBody: 'Estás viendo la versión guardada. Restaura tus cambios para reemplazarla, o descártalos.',
     setAsideRestore: 'Restaurar mis cambios',
+    freshLoaded: 'Este formulario cambió en otro lugar. Te mostramos la última versión.',
     preview: 'Vista previa',
     publish: 'Publicar',
     publishing: 'Publicando…',
