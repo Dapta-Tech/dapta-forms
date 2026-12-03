@@ -19,7 +19,13 @@ import { isDformsWriteResult, replyWroteDforms } from '@/lib/dapti/home-refresh'
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
 import { storedReplyFor, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
-import { resumedChatMessages, resumedFormIds, type DaptiResumedConversation, type DaptiStoredAssistantMessage } from '@/lib/dapti/resume';
+import {
+  resumedChatMessages,
+  resumedFormIds,
+  resumedPreviewAside,
+  type DaptiResumedConversation,
+  type DaptiStoredAssistantMessage,
+} from '@/lib/dapti/resume';
 import type { DaptiStreamEvent } from '@/lib/dapti/sse';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { bareDformsTool } from '@/lib/dapti/write-tools';
@@ -63,6 +69,20 @@ export const DAPTI_TABS_QUERY = '(max-width: 767px)';
 export const PHONE_TOP_BAR_PX = 61;
 const PHONE_ACTIONS_ROW_PX = 56;
 const PHONE_TABS_ROW_PX = 66;
+
+/**
+ * What a desktop keeps around the chat panel once the chat is going, in px,
+ * so the composer stays on screen and a reply reads without scrolling the
+ * page: the page's top padding (`sm:py-10`, also where the first message
+ * brings the chat up to), the row with Conversations and New conversation
+ * (36 px and the 12 px gap), and a little air under the panel. The dashboard
+ * stays below, a scroll away.
+ */
+const DESKTOP_PAGE_TOP_PX = 40;
+const DESKTOP_ACTIONS_ROW_PX = 48;
+const DESKTOP_BOTTOM_PX = 16;
+/** The panel's height on a desktop (`md` and up), set as `--dapti-desktop-h`. */
+export const DESKTOP_PANEL_HEIGHT = `calc(100dvh - ${DESKTOP_PAGE_TOP_PX + DESKTOP_ACTIONS_ROW_PX + DESKTOP_BOTTOM_PX}px)`;
 
 /** Whether a conversation ends on a question Dapti waits for (`waitingBlock`). */
 function endsWaiting(messages: DaptiChatMessage[] | undefined): boolean {
@@ -123,6 +143,8 @@ interface Resumed {
   messages: DaptiChatMessage[];
   /** The forms the conversation touched, each once; the last one opens in the preview. */
   formIds: string[];
+  /** Its last turn worked on a folder or a link page: the preview opens aside. */
+  previewAside?: boolean;
   /** A turn a reload caught mid answer: the chat looks for its stored reply. */
   recovery?: DaptiRecoveryTarget;
 }
@@ -147,6 +169,7 @@ function resumedFrom(body: DaptiResumedConversation): Resumed {
     // The steps, files and reports of each answer, and the forms it showed.
     messages: resumedChatMessages(body.messages),
     formIds: resumedFormIds(body.messages),
+    previewAside: resumedPreviewAside(body.messages),
   };
 }
 
@@ -168,6 +191,7 @@ function resumedInFlight(flight: DaptiRecoveryTarget, stored: DaptiResumedConver
       { id: 'flight-answer', role: 'assistant', text: '', tools: [], status: 'still_working', lostBy: 'reload' },
     ],
     formIds: resumedFormIds(before),
+    previewAside: resumedPreviewAside(before),
     recovery: { ...flight, conversationId: stored?.conversationId ?? flight.conversationId },
   };
 }
@@ -292,6 +316,16 @@ export function DaptiHome({
   startedRef.current = started;
   const [touched, setTouched] = useState<TouchedForm[]>([]);
   const [activeFormId, setActiveFormId] = useState<string | null>(null);
+  const activeFormRef = useRef(activeFormId);
+  activeFormRef.current = activeFormId;
+  /**
+   * The turn worked on a folder or a link page, not on a form: the preview
+   * steps aside (its forms stay in the switcher) until a form write or the
+   * person brings it back.
+   */
+  const [previewAside, setPreviewAside] = useState(false);
+  /** A write of this turn showed or refreshed a form: a folder write later in it keeps the preview. */
+  const shownThisTurn = useRef(false);
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState<'chat' | 'preview'>('chat');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -348,6 +382,7 @@ export function DaptiHome({
   const showForm = useCallback((id: string) => {
     setTouched((list) => (list.some((f) => f.id === id) ? list : [...list, { id, name: null }]));
     setActiveFormId(id);
+    setPreviewAside(false);
     setVersion((n) => n + 1);
   }, []);
 
@@ -365,11 +400,12 @@ export function DaptiHome({
     acted.current = true;
     // Until the turn ends, a reload knows a turn was running and what it asked.
     storeInflight(workspace, { conversationId: conversationRef.current, question, sentAt: Date.now() });
-    if (!startedRef.current && narrowNow(narrowRef.current)) setBringUp((n) => n + 1);
+    if (!startedRef.current) setBringUp((n) => n + 1);
     startedRef.current = true;
     setStarted(true);
     changedThisTurn.current = false;
     wroteThisTurn.current = false;
+    shownThisTurn.current = false;
     // Any message answers the question Dapti waited on; one sent from Preview
     // shows Dapti working on Chat (the turn's end decides where it lands).
     setWaiting(false);
@@ -396,9 +432,18 @@ export function DaptiHome({
       if (change?.kind === 'form') {
         showForm(change.formId);
         changedThisTurn.current = true;
+        shownThisTurn.current = true;
       } else if (change?.kind === 'refresh') {
         setVersion((n) => n + 1);
         changedThisTurn.current = true;
+        shownThisTurn.current = true;
+      } else if (change?.kind === 'quiet') {
+        // Nothing to show for it: the form on screen is read again only when
+        // the write was about it (its slug, its published state), in place.
+        if (change.formId === null || change.formId === activeFormRef.current) setVersion((n) => n + 1);
+      } else if (change?.kind === 'elsewhere') {
+        // A folder or a link page: the form on screen is not what the turn is about.
+        if (!shownThisTurn.current) setPreviewAside(true);
       } else if (change?.kind === 'deleted') {
         setTouched((list) => list.filter((f) => f.id !== change.formId));
         setActiveFormId((current) => (current === change.formId ? null : current));
@@ -483,6 +528,7 @@ export function DaptiHome({
       }
       if (found.conversationId !== conversationRef.current) keepConversation(found.conversationId);
       found.reply.formIds.forEach(showForm);
+      if (found.reply.previewAside && !found.reply.formIds.length) setPreviewAside(true);
       endRecoveredTurn(found.reply, reported);
     },
     [workspace, keepConversation, showForm, endRecoveredTurn, router],
@@ -514,6 +560,7 @@ export function DaptiHome({
     const ordered = next?.formIds ?? [];
     setTouched(ordered.map((id) => ({ id, name: null })));
     setActiveFormId(ordered[ordered.length - 1] ?? null);
+    setPreviewAside(Boolean(next?.previewAside));
     setVersion((n) => n + 1);
     setTab('chat');
     // A resumed conversation that ended on a question still waits for it.
@@ -522,6 +569,7 @@ export function DaptiHome({
     setResumeError(false);
     changedThisTurn.current = false;
     wroteThisTurn.current = false;
+    shownThisTurn.current = false;
     announced.current = Boolean(next);
     setChatKey((n) => n + 1);
   };
@@ -536,6 +584,8 @@ export function DaptiHome({
       const res = await daptiFetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       reset(resumedFrom((await res.json()) as DaptiResumedConversation));
+      // The conversation the person picked comes up to fill the window.
+      setBringUp((n) => n + 1);
     } catch {
       setResumeError(true);
     }
@@ -587,7 +637,9 @@ export function DaptiHome({
     // Once per mount: the home is keyed by workspace.
   }, []);
 
-  const hasPreview = activeFormId !== null;
+  const hasPreview = activeFormId !== null && !previewAside;
+  /** The preview stepped aside and has a form to show again. */
+  const canShowPreview = activeFormId !== null && previewAside;
   // Tall enough to work in once there is something in it; before that the chat
   // keeps its compact first look.
   const tall = started || hasPreview;
@@ -596,8 +648,9 @@ export function DaptiHome({
   // Dapti waits for an answer and the person is looking at the form instead.
   const waitingAside = waiting && showTabs && tab === 'preview';
 
-  // The first message on a phone brings the chat up under the top bar, so it
-  // fills the screen; the dashboard below stays a scroll away.
+  // The first message (and a conversation opened from the history) brings
+  // the chat up under the top bar on a phone, and to the top of the page on a
+  // desktop, so it fills the screen; the dashboard below stays a scroll away.
   useEffect(() => {
     if (bringUp) sectionRef.current?.scrollIntoView({ block: 'start' });
   }, [bringUp]);
@@ -618,9 +671,24 @@ export function DaptiHome({
       data-testid="dapti-home"
       data-tab={showTabs ? tab : undefined}
       className="mb-10 flex flex-col gap-3"
-      style={narrow ? { scrollMarginTop: PHONE_TOP_BAR_PX } : undefined}
+      style={{ scrollMarginTop: narrow ? PHONE_TOP_BAR_PX : DESKTOP_PAGE_TOP_PX }}
     >
       <div className="flex items-center justify-end gap-2">
+        {canShowPreview ? (
+          <button
+            type="button"
+            onClick={() => {
+              setPreviewAside(false);
+              setVersion((n) => n + 1);
+              if (narrowNow(narrowRef.current)) setTab('preview');
+            }}
+            data-testid="dapti-preview-show"
+            className="inline-flex h-11 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent md:h-9"
+          >
+            <i aria-hidden className="pi pi-eye" style={{ fontSize: 13 }} />
+            {home.aside.show}
+          </button>
+        ) : null}
         {/* The panel floats over the chat, anchored to its button: opening it
             never pushes the chat down. */}
         <div ref={historyAnchor} className="relative" data-testid="dapti-history-anchor">
@@ -698,13 +766,15 @@ export function DaptiHome({
       ) : null}
 
       <div
+        data-testid="dapti-panels"
         className={cn(
           hasPreview && 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-4',
-          // A desktop: a fixed share of the window. A phone takes its height
-          // from `phonePanel` instead.
-          tall && 'md:h-[min(780px,calc(100dvh-11rem))] md:min-h-[520px]',
+          // A desktop: the window under the top of the page, so the composer
+          // and a whole reply stay on screen. A phone takes its height from
+          // `phonePanel` instead.
+          tall && 'md:h-[var(--dapti-desktop-h)] md:min-h-[520px]',
         )}
-        style={phonePanel}
+        style={tall ? ({ '--dapti-desktop-h': DESKTOP_PANEL_HEIGHT, ...phonePanel } as CSSProperties) : undefined}
       >
         <div
           id="dapti-panel-chat"
@@ -719,7 +789,8 @@ export function DaptiHome({
             m={m}
             builderHref={builderHref}
             daptaUrl={daptaUrl}
-            formId={activeFormId}
+            // Aside, the person is not looking at a form: Dapti is not told one is open.
+            formId={hasPreview ? activeFormId : null}
             initialConversationId={resumed?.conversationId ?? null}
             initialMessages={resumed?.messages}
             initialRecovery={resumed?.recovery ?? null}

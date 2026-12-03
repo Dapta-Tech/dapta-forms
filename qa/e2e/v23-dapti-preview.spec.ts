@@ -20,7 +20,11 @@ import { test, expect, type Page } from '@playwright/test';
  *  - a write that adds a step opens the preview on it, phone and desktop;
  *  - "Open in the builder" opens the editor on the fresh draft;
  *  - the history lists only conversations born in dForms, and opening one
- *    resumes it.
+ *    resumes it;
+ *  - a notification change opens no preview, and a turn about a folder or a
+ *    link page puts the preview aside until the person brings it back;
+ *  - on a 1280x800 desktop a reply with a table reads whole, with the
+ *    composer on screen, without scrolling the page.
  */
 
 const MOCK = process.env.QA_DAPTI_PREVIEW_MOCK_URL ?? `http://localhost:${process.env.QA_DAPTI_PREVIEW_MOCK_PORT ?? '4498'}`;
@@ -449,4 +453,69 @@ test('the history lists only dForms conversations and opening one resumes it', a
   expect(seen.some((r) => r.path.endsWith('/conversations') && r.query !== '?surface=dforms')).toBe(false);
   const web = await page.request.get('/api/dapti/conversations/c-web');
   expect(web.status()).toBe(404);
+});
+
+test('a notification change leaves the layout as it was: no preview opens', async ({ page }) => {
+  const formId = await createForm('Avisos e2e', 'Pregunta');
+  await setTurns([
+    { tool: 'dforms_update_form_notification', input: { form_id: formId, enabled: false }, answer: 'Listo, apagué el correo de nuevas respuestas.' },
+  ]);
+  await openHome(page);
+  const before = (await page.getByTestId('dapti-chat').boundingBox())!;
+  await send(page, 'Apaga su correo de nuevas respuestas');
+  await expect(page.getByTestId('dapti-preview')).toHaveCount(0);
+  await expect(page.getByTestId('dapti-tabs')).toHaveCount(0);
+  await expect(page.getByTestId('dapti-home')).not.toHaveAttribute('data-tab', /./);
+  // The chat keeps its width.
+  const after = (await page.getByTestId('dapti-chat').boundingBox())!;
+  expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1);
+});
+
+test('a turn about a folder or a link page puts the preview aside, and "Show the form" brings it back', async ({ page }) => {
+  const formId = await createForm('Carpetas e2e', 'Pregunta de carpetas');
+  await setTurns([
+    { tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' },
+    { tool: 'dforms_delete_folder', input: { folder_id: 'fld_e2e' }, answer: 'Borré la carpeta.' },
+  ]);
+  await openHome(page);
+  await send(page, 'Arma el form');
+  if (isPhone(page)) await page.getByTestId('dapti-tab-chat').click();
+  else await expect(page.getByTestId('dapti-preview')).toHaveAttribute('data-form-id', formId);
+
+  await send(page, 'Borra la carpeta vieja');
+  await expect(page.getByTestId('dapti-preview')).toHaveCount(0);
+  await expect(page.getByTestId('dapti-tabs')).toHaveCount(0);
+  const show = page.getByTestId('dapti-preview-show');
+  await expect(show).toBeVisible();
+  if (isPhone(page)) expect((await show.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  await show.click();
+  await expect(page.getByTestId('dapti-preview')).toHaveAttribute('data-form-id', formId);
+  await expect(page.frameLocator('[data-testid="preview-iframe"]').getByText('Pregunta de carpetas')).toBeVisible();
+  if (isPhone(page)) await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'preview');
+});
+
+test('on a 1280x800 desktop a reply with a 5 row table reads whole without scrolling the page', async ({ page }) => {
+  test.skip(isPhone(page), 'desktop layout');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const rows = ['Ana', 'Beto', 'Carla', 'Dani', 'Eva'].map((name, i) => `| ${name} | ${name.toLowerCase()}@example.com | ${i + 6} |`);
+  const table = ['Estas son las 5 respuestas más recientes:', '', '| Nombre | Correo | Puntaje |', '| --- | --- | --- |', ...rows].join('\n');
+  await setTurns([{ answer: 'Hola, ¿qué revisamos?' }, { answer: table }]);
+  await openHome(page);
+  // The referral strip and the integrations banner sit above the chat, as in a real workspace.
+  await expect(page.getByTestId('home-announcement-banner')).toBeAttached();
+  await send(page, 'Hola');
+  await send(page, 'Muéstrame las últimas 5 respuestas');
+  const reply = page.getByTestId('dapti-assistant-message').last();
+  await expect(reply.locator('table')).toBeVisible();
+  await expect(reply.locator('tr')).toHaveCount(6);
+  // The whole table and the composer are on screen as the turn ends.
+  await expect(reply.locator('table')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('dapti-input')).toBeInViewport({ ratio: 1 });
+  // The chat is the window's height, not a short box inside a scrolling page.
+  const log = (await page.getByTestId('dapti-log').boundingBox())!;
+  expect(log.height).toBeGreaterThan(400);
+  const panel = (await page.getByTestId('dapti-panels').boundingBox())!;
+  expect(panel.y).toBeGreaterThanOrEqual(0);
+  expect(panel.y + panel.height).toBeLessThanOrEqual(800 + 1);
 });

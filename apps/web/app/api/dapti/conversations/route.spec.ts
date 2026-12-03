@@ -401,6 +401,46 @@ describe('GET /api/dapti/conversations/:id, the resume payload', () => {
     for (const leak of ['Form not found', 'FORBIDDEN', 'too many forms', 'isError']) expect(text).not.toContain(leak);
   });
 
+  it('opens no form for a turn that only changed notifications, and puts the preview aside after a folder or link page turn', async () => {
+    upstream.mockImplementation(async (url: string) => {
+      if (url.endsWith('/conversations?surface=dforms'))
+        return json({ conversations: [{ ...CONVERSATIONS.conversations[0], conversation_id: 'c-3' }] });
+      const call = (tool: string, input: Record<string, unknown>) => ({ tool, mcp_server: 'dforms', status: 'completed', input });
+      return json({
+        id: 'c-3',
+        messages: [
+          { id: 'u1', role: 'user', content: 'Cambia el título' },
+          { id: 'a1', role: 'assistant', content: 'Listo.', trace: { tool_calls: [call('update_form', { form_id: 'frm_1' })] } },
+          { id: 'u2', role: 'user', content: 'Apaga su correo de respuestas' },
+          { id: 'a2', role: 'assistant', content: 'Apagado.', trace: { tool_calls: [call('update_form_notification', { form_id: 'frm_1' })] } },
+          { id: 'u3', role: 'user', content: 'Borra la carpeta y la página' },
+          {
+            id: 'a3',
+            role: 'assistant',
+            content: 'Borradas.',
+            trace: { tool_calls: [call('delete_folder', { folder_id: 'fld_1' }), call('delete_link_page', { link_page_id: 'lp_1' })] },
+          },
+          { id: 'u4', role: 'user', content: 'Mueve el form y crea una carpeta' },
+          {
+            id: 'a4',
+            role: 'assistant',
+            content: 'Hecho.',
+            trace: { tool_calls: [call('update_form', { form_id: 'frm_2' }), call('create_folder', { name: 'Q1' })] },
+          },
+        ],
+      });
+    });
+    const { messages } = await resume();
+    expect(messages[1]!.formIds).toEqual(['frm_1']);
+    expect(messages[3]!.formIds).toEqual([]);
+    expect(messages[3]).not.toHaveProperty('previewAside');
+    expect(messages[5]!.formIds).toEqual([]);
+    expect(messages[5]!.previewAside).toBe(true);
+    // The turn also showed a form: the form stays.
+    expect(messages[7]!.formIds).toEqual(['frm_2']);
+    expect(messages[7]).not.toHaveProperty('previewAside');
+  });
+
   it('keeps a turn whose answer is only a file or a report, and drops a file with nothing to download', async () => {
     upstream.mockImplementation(async (url: string) => {
       if (url.endsWith('/conversations?surface=dforms'))

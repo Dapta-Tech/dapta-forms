@@ -708,6 +708,14 @@ export interface FormsMessages {
           /** Accessible name of the button that closes the panel. */
           close: string;
         };
+        /**
+         * A turn worked on a folder or a link page, not on a form: the
+         * preview steps aside and the chat takes the width.
+         */
+        aside: {
+          /** The button that shows the form again. */
+          show: string;
+        };
       };
       /**
        * The chat with Dapti that leads the home when the deployment turns it on
@@ -4139,6 +4147,9 @@ export const en: FormsMessages = {
           yesterday: 'Yesterday, {time}',
           close: 'Close conversations',
         },
+        aside: {
+          show: 'Show the form',
+        },
       },
       dapti: {
         label: 'Chat with Dapti',
@@ -7469,6 +7480,9 @@ export const es: FormsMessages = {
         rows: {
           yesterday: 'Ayer, {time}',
           close: 'Cerrar conversaciones',
+        },
+        aside: {
+          show: 'Ver el form',
         },
       },
       dapti: {

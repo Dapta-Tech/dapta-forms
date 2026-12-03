@@ -1228,3 +1228,189 @@ describe('DaptiHome, the Conversations panel', () => {
     expect(q('[data-testid="dapti-history"]')).toBeNull();
   });
 });
+
+describe('DaptiHome, what the preview follows', () => {
+  /** One turn that makes several writes, in order. */
+  function writesTurn(writes: [tool: string, input: Record<string, unknown>][], conversationId = 'conv-1'): SseFrame[] {
+    return [
+      USAGE_FREE,
+      ...writes.map(([tool, input]) => ({ data: { type: 'tool_result', conversation_id: conversationId, data: { tool, success: true, input } } })),
+      { data: { type: 'final_response', conversation_id: conversationId, content: 'Listo.' } },
+      { data: { type: 'done' } },
+    ];
+  }
+
+  const formReads = (id: string) => fetchMock.mock.calls.filter(([url]) => url === `/api/dapti/forms/${id}`).length;
+
+  it.each(['dforms_update_form_notification', 'dforms_set_destinations', 'dforms_set_form_slug', 'dforms_move_form', 'dforms_delete_responses'])(
+    'leaves the layout as it was after %s: no preview opens beside the chat',
+    async (tool) => {
+      streams.push(sse(writeTurn(tool, { input: { form_id: 'frm_1' } })));
+      await mount();
+      await ask('Apaga su correo de nuevas respuestas');
+      expect(q('[data-testid="dapti-preview"]')).toBeNull();
+      expect(q('[data-testid="dapti-tabs"]')).toBeNull();
+      expect(formReads('frm_1')).toBe(0);
+    },
+  );
+
+  it('on a phone, a notification change neither opens the preview nor leaves Chat', async () => {
+    narrow = true;
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_update_form_notification', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    await act(async () => (q('[data-testid="dapti-tab-chat"]') as HTMLButtonElement).click());
+    const reads = formReads('frm_1');
+    await ask('Apaga su correo de nuevas respuestas');
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+    // The form on screen is the one it changed: read again, in place.
+    expect(formReads('frm_1')).toBe(reads + 1);
+  });
+
+  it('reads the form on screen again only when the quiet write is about it', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_set_form_slug', { input: { form_id: 'frm_2' } })));
+    await mount();
+    await ask('Uno');
+    const reads = formReads('frm_1');
+    await ask('Cambia el link de la encuesta');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+    expect(formReads('frm_1')).toBe(reads);
+    expect(formReads('frm_2')).toBe(0);
+  });
+
+  it('puts the preview aside when a turn works on a folder or a link page, and brings it back on request', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_delete_responses', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writesTurn([['dforms_delete_folder', { folder_id: 'fld_1' }], ['dforms_delete_link_page', { link_page_id: 'lp_1' }]])));
+    await mount();
+    await ask('Agrega una pregunta');
+    await ask('Borra sus respuestas');
+    // Deleting responses changes nothing the form draws: it stays as it was.
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+
+    await ask('Borra la carpeta y la página de links');
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    const show = q('[data-testid="dapti-preview-show"]') as HTMLButtonElement;
+    expect(show).not.toBeNull();
+    expect(show.textContent).toContain(messages.home.daptiHome.aside.show);
+
+    // The form is kept: one click shows it again, with the switcher as it was.
+    await act(async () => show.click());
+    await settle();
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+    expect(q('[data-testid="dapti-preview-show"]')).toBeNull();
+  });
+
+  it('keeps the preview when the same turn also changed a form, and a later form write brings it back', async () => {
+    streams.push(sse(writesTurn([['dforms_update_form', { form_id: 'frm_1' }], ['dforms_create_folder', { name: 'Q1' }]])));
+    streams.push(sse(writesTurn([['dforms_rename_folder', { folder_id: 'fld_1' }]])));
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_2' } })));
+    await mount();
+    await ask('Cambia el título y crea una carpeta');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+
+    await ask('Renombra la carpeta');
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+
+    await ask('Ahora cambia la encuesta');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+    expect(q('[data-testid="dapti-preview-show"]')).toBeNull();
+  });
+
+  it('on a phone, a folder turn ends on Chat with no tabs, and "Show the form" opens Preview', async () => {
+    narrow = true;
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_create_link_page', { input: { title: 'Links' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    await act(async () => (q('[data-testid="dapti-tab-chat"]') as HTMLButtonElement).click());
+    await ask('Crea una página de links');
+    expect(q('[data-testid="dapti-tabs"]')).toBeNull();
+    expect(q('[data-testid="dapti-log"]')!.hasAttribute('hidden')).toBe(false);
+
+    await act(async () => (q('[data-testid="dapti-preview-show"]') as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
+  });
+
+  it('resumes a conversation whose last turn worked on a folder with its preview aside', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: unknown) => {
+      if (url === '/api/dapti/conversations')
+        return json({ conversations: [{ conversationId: 'c-aside', title: 'Carpetas', updatedAt: Date.parse('2026-12-01T15:00:00Z') }] });
+      if (url === '/api/dapti/conversations/c-aside')
+        return json({
+          conversationId: 'c-aside',
+          messages: [
+            { role: 'user', text: 'Cambia el título', createdAt: 1 },
+            { role: 'assistant', text: 'Listo.', createdAt: 2, tools: [], formIds: ['frm_1'], documents: [], artifacts: [] },
+            { role: 'user', text: 'Borra la carpeta', createdAt: 3 },
+            { role: 'assistant', text: 'Borrada.', createdAt: 4, tools: [], formIds: [], previewAside: true, documents: [], artifacts: [] },
+          ],
+        });
+      return base(url, init);
+    });
+    await mount();
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    await act(async () => (qa('[data-testid="dapti-history-row"]')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    await act(async () => (q('[data-testid="dapti-preview-show"]') as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+  });
+});
+
+describe('DaptiHome, the chat height on a desktop', () => {
+  const nativeScrollIntoView = Element.prototype.scrollIntoView;
+  let scrolled: Element[] = [];
+  beforeEach(() => {
+    scrolled = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    } as Element['scrollIntoView'];
+  });
+  afterEach(() => {
+    Element.prototype.scrollIntoView = nativeScrollIntoView;
+  });
+
+  it('keeps its compact first look before the first message', async () => {
+    await mount();
+    const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
+    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe('');
+    expect(panels.className).not.toContain('md:h-');
+  });
+
+  it('fills the window under the top of the page once the chat is going, and brings the chat up on the first message', async () => {
+    streams.push(sse(writeTurn('dforms_list_forms', {})));
+    streams.push(sse(writeTurn('dforms_list_forms', {})));
+    await mount();
+    await ask('¿Qué forms tengo?');
+    const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
+    // The window minus the page's top padding, the Conversations row and a little air.
+    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe('calc(100dvh - 104px)');
+    expect(panels.className).toContain('md:h-[var(--dapti-desktop-h)]');
+    // No inline height: a phone's comes from its own rule.
+    expect(panels.style.height).toBe('');
+    const home = q('[data-testid="dapti-home"]') as HTMLElement;
+    expect(home.style.scrollMarginTop).toBe('40px');
+    expect(scrolled.filter((el) => el === home)).toHaveLength(1);
+    // Only the first message brings it up: the person may scroll away after.
+    await ask('¿Y cuál tiene más respuestas?');
+    expect(scrolled.filter((el) => el === home)).toHaveLength(1);
+  });
+
+  it('brings the chat up when a conversation opens from the history', async () => {
+    await mount();
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    await act(async () => (qa('[data-testid="dapti-history-row"]')[0] as HTMLButtonElement).click());
+    await settle();
+    const home = q('[data-testid="dapti-home"]') as HTMLElement;
+    expect(scrolled.filter((el) => el === home)).toHaveLength(1);
+    expect((q('[data-testid="dapti-panels"]') as HTMLElement).style.getPropertyValue('--dapti-desktop-h')).toBe('calc(100dvh - 104px)');
+  });
+});
