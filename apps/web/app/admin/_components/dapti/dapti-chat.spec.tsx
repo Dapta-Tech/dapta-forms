@@ -16,6 +16,7 @@ import { CSV_FILE_BASE64, USAGE_FREE, csvExportTurn, failedToolTurn, toolPending
 import { artifactTurn, handoffTurn, shortTurn } from '@/lib/dapti/fixtures';
 import { ToastProvider } from '@/components/toast';
 import { DaptiChat } from './dapti-chat';
+import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -717,5 +718,199 @@ describe('DaptiChat confirm cards', () => {
 
     await act(async () => close());
     await settle();
+  });
+});
+
+describe('DaptiChat, a dropped connection', () => {
+  const QUESTION = es.suggestions[0]!;
+  const timing = { ...DAPTI_RECOVERY_TIMING };
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  /** What the resume route answers: the question alone, then with its stored answer. */
+  const pending = () => ({ conversationId: 'conv-9', messages: [{ role: 'user', text: QUESTION, createdAt: Date.now() }] });
+  const answered = () => ({
+    conversationId: 'conv-9',
+    messages: [
+      { role: 'user', text: QUESTION, createdAt: Date.now() },
+      {
+        role: 'assistant',
+        text: 'Listo, publiqué **Leads Q1**.',
+        createdAt: Date.now(),
+        tools: [{ name: 'dforms_publish_form', status: 'done' }],
+        formIds: ['frm_1'],
+        documents: [],
+        artifacts: [],
+      },
+    ],
+  });
+
+  beforeEach(() => {
+    Object.assign(DAPTI_RECOVERY_TIMING, { pollMs: 5, dropWindowMs: 80, reloadWindowMs: 80 });
+  });
+  afterEach(() => {
+    Object.assign(DAPTI_RECOVERY_TIMING, timing);
+  });
+
+  async function waitFor(check: () => boolean) {
+    for (let i = 0; i < 60 && !check(); i++) await act(async () => new Promise((r) => setTimeout(r, 5)));
+  }
+
+  /** A stream the test cuts like a dropped network, after Dapti named the conversation. */
+  function droppingStream(conversationId: string | null) {
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        ctrl = c;
+      },
+    });
+    fetchMock.mockImplementationOnce(async () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    const frames = [
+      USAGE_FREE,
+      ...(conversationId ? [{ data: { type: 'conversation_id', conversation_id: conversationId } }] : []),
+      toolPending('dforms_publish_form'),
+      { data: { type: 'tool_started', data: { tool: 'dforms_publish_form' } } },
+    ];
+    return {
+      start: () => ctrl.enqueue(encoder.encode(sseText(frames))),
+      cut: () => ctrl.error(new TypeError('network error')),
+    };
+  }
+
+  const streamPosts = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream');
+  const status = () => q('[data-testid="dapti-assistant-message"]')?.getAttribute('data-status');
+
+  async function startAndCut(conversationId: string | null, onRecovery?: (found: unknown) => void) {
+    const stream = droppingStream(conversationId);
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} onRecovery={onRecovery} />);
+    });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    await act(async () => stream.start());
+    await settle();
+    await act(async () => stream.cut());
+    await settle();
+  }
+
+  it('checks what happened instead of saying Dapti is down, then shows the stored answer with its steps', async () => {
+    let landed = false;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/dapti/conversations/conv-9') return json(landed ? answered() : pending());
+      return json({ error: 'NOT_FOUND' }, 404);
+    });
+    const onRecovery = vi.fn();
+    await startAndCut('conv-9', onRecovery);
+
+    expect(q('[data-testid="dapti-unavailable"]')).toBeNull();
+    expect(status()).toBe('recovering');
+    expect(q('[data-testid="dapti-recovering"]')!.textContent).toContain(es.recovery.checking);
+    // While it looks, nothing can be sent in its place.
+    const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(input, 'Hazlo otra vez');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect((q('[data-testid="dapti-send"]') as HTMLButtonElement).disabled).toBe(true);
+    landed = true;
+    await waitFor(() => status() === 'done');
+
+    const answer = q('[data-testid="dapti-assistant-message"]')!;
+    expect(answer.getAttribute('data-status')).toBe('done');
+    expect(answer.querySelector('[data-testid="dapti-markdown"]')!.textContent).toContain('Listo, publiqué Leads Q1.');
+    expect(qa('[data-testid="dapti-tool"]').map((t) => t.getAttribute('data-tool-status'))).toEqual(['done']);
+    expect(q('[data-testid="dapti-recovering"]')).toBeNull();
+    // Found by looking, never by sending the question again.
+    expect(streamPosts()).toHaveLength(1);
+    expect(onRecovery).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-9', reply: expect.objectContaining({ formIds: ['frm_1'] }) }));
+  });
+
+  it('says the request may have run when nothing turns up, and Check again never resends', async () => {
+    let stored = pending();
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/dapti/conversations/conv-9') return json(stored);
+      return json({ error: 'NOT_FOUND' }, 404);
+    });
+    const onRecovery = vi.fn();
+    await startAndCut('conv-9', onRecovery);
+    await waitFor(() => status() === 'lost');
+
+    const lost = q('[data-testid="dapti-lost"]')!;
+    expect(lost.textContent).toContain(es.recovery.lostDrop);
+    expect(onRecovery).toHaveBeenCalledWith(null);
+    // No "Try again" here: it would run the write a second time.
+    expect(q('[data-testid="dapti-unavailable"]')).toBeNull();
+    expect(lost.textContent).not.toContain(es.retry);
+    const chip = q('[data-testid="dapti-tool"]')!;
+    expect(chip.getAttribute('data-tool-status')).toBe('unknown');
+
+    // Still nothing: it stays lost.
+    await act(async () => (q('[data-testid="dapti-check-again"]') as HTMLButtonElement).click());
+    await waitFor(() => status() === 'lost');
+    expect(status()).toBe('lost');
+
+    // Now the answer is stored: Check again shows it.
+    stored = answered();
+    await act(async () => (q('[data-testid="dapti-check-again"]') as HTMLButtonElement).click());
+    await waitFor(() => status() === 'done');
+    expect(status()).toBe('done');
+    expect(streamPosts()).toHaveLength(1);
+  });
+
+  it('keeps the retry, saying the request may have run, when the drop came before the conversation had an id', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    const box = q('[data-testid="dapti-unavailable"]')!;
+    expect(box.textContent).toContain(es.recovery.droppedMayHaveRun);
+    expect(box.textContent).not.toContain(es.unavailable);
+    expect(box.textContent).toContain(es.retry);
+    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/dapti/stream')).toHaveLength(0);
+  });
+
+  it('still says Dapti is not available when the route answered with an error', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'DAPTI_UNAVAILABLE' }, 502));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-unavailable"]')!.textContent).toContain(es.unavailable);
+    expect(q('[data-testid="dapti-recovering"]')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports how each turn ended, and leaves a cut one open while it looks', async () => {
+    fetchMock.mockImplementation(async () => json(answered()));
+    const onTurnEnd = vi.fn();
+    const stream = droppingStream('conv-9');
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} onTurnEnd={onTurnEnd} />);
+    });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    await act(async () => stream.start());
+    await settle();
+    await act(async () => stream.cut());
+    await settle();
+    expect(onTurnEnd).toHaveBeenCalledWith('dropped');
+
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Listo.', 'conv-9'))));
+    await waitFor(() => status() === 'done');
+    const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(input, 'Gracias');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
+    await settle();
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished');
   });
 });

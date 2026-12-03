@@ -836,6 +836,25 @@ export interface FormsMessages {
           /** Any other block still streaming in. */
           preparing: string;
         };
+        /**
+         * A turn the chat lost sight of (the connection dropped, or the page
+         * reloaded mid answer). Dapti keeps running it, so the chat looks for
+         * the stored reply and never sends the question again by itself.
+         */
+        recovery: {
+          /** The connection dropped mid answer and the chat looks for the stored reply. */
+          checking: string;
+          /** A reload found the turn still running. */
+          stillWorking: string;
+          /** No reply turned up after a dropped connection. */
+          lostDrop: string;
+          /** No reply turned up after a reload. */
+          lostReload: string;
+          /** Looks for the stored reply once more; never sends the question. */
+          checkAgain: string;
+          /** The connection dropped before the conversation had an id: only a retry is left. */
+          droppedMayHaveRun: string;
+        };
       };
     };
     /**
@@ -4107,6 +4126,14 @@ export const en: FormsMessages = {
           preparingOptions: 'Preparing options',
           preparing: 'Preparing',
         },
+        recovery: {
+          checking: 'Connection lost. Checking what happened…',
+          stillWorking: 'Dapti is still working on this',
+          lostDrop: 'We lost the connection. Your request may still have run. Check the form before trying again.',
+          lostReload: 'We lost this answer on reload. Your request may still have run. Check the form before trying again.',
+          checkAgain: 'Check again',
+          droppedMayHaveRun: 'The connection dropped before Dapti answered. Your request may have run: check the form before trying again.',
+        },
       },
     },
     announcements: {
@@ -7365,6 +7392,14 @@ export const es: FormsMessages = {
           preparingConfirm: 'Preparando la confirmación',
           preparingOptions: 'Preparando las opciones',
           preparing: 'Preparando',
+        },
+        recovery: {
+          checking: 'Se perdió la conexión. Revisando qué pasó…',
+          stillWorking: 'Dapti sigue trabajando en esto',
+          lostDrop: 'Perdimos la conexión. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
+          lostReload: 'Perdimos esta respuesta al recargar. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
+          checkAgain: 'Revisar de nuevo',
+          droppedMayHaveRun: 'La conexión se cayó antes de que Dapti respondiera. Tu pedido pudo haberse ejecutado: revisa el form antes de intentarlo de nuevo.',
         },
       },
     },
