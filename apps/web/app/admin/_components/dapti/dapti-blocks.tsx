@@ -272,7 +272,7 @@ function LinkButton({ href, children, external }: { href: string; children: Reac
     <a
       href={href}
       {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-      className="mt-3 inline-flex h-10 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent"
+      className="mt-3 inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent sm:h-10"
     >
       {children}
       <i aria-hidden className={`pi ${external ? 'pi-arrow-up-right' : 'pi-arrow-right'}`} style={{ fontSize: 12 }} />
@@ -396,7 +396,7 @@ function UpgradeBlock({ block, m, onSend, answer, disabled, daptaUrl }: BlockPro
             href={daptaUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-10 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
+            className="inline-flex h-11 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground sm:h-10"
           >
             {m.upgradeMax}
           </a>
@@ -406,7 +406,7 @@ function UpgradeBlock({ block, m, onSend, answer, disabled, daptaUrl }: BlockPro
           disabled={disabled}
           onClick={() => onSend(block.continueMessage || m.upgradeLiteMessage, { liteUpgradeAck: true })}
           className={cn(
-            'inline-flex h-10 items-center rounded-full border px-4 text-sm font-semibold',
+            'inline-flex h-11 items-center rounded-full border px-4 text-sm font-semibold sm:h-10',
             answer !== null ? 'border-foreground text-foreground' : 'border-border text-foreground enabled:hover:bg-accent disabled:opacity-60',
           )}
         >

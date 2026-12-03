@@ -8,8 +8,10 @@ import { publicLinkOf, type DaptiPublicLink } from '@/lib/dapti/public-link';
  * Dapti's markdown in the chat's size. The text is parsed into plain data
  * (`lib/markdown.ts`) and drawn as React elements, so raw HTML in an answer is
  * never interpreted and a link only becomes one when it points at `https:`,
- * `http:` or a path of this app. Hanken Grotesk throughout; a fenced code
- * block alone takes the system's monospaced face, so its columns line up.
+ * `http:` or a path of this app. Hanken Grotesk throughout, inline code
+ * included; a fenced code block alone takes the system's monospaced face, so
+ * its columns line up. A table or a code block that scrolls takes the focus,
+ * so it scrolls from the keyboard too.
  *
  * Laid out for reading in the chat's column: 16 px text with room between
  * paragraphs, lists indented with a quiet marker, small headings (never page
@@ -97,7 +99,7 @@ function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
         );
       case 'code':
         return (
-          <code key={i} className="rounded-md bg-muted px-1.5 py-0.5 text-[0.9em] font-medium text-foreground">
+          <code key={i} className="rounded-md bg-muted px-1.5 py-0.5 font-sans text-[0.9em] font-medium text-foreground">
             {n.text}
           </code>
         );
@@ -124,8 +126,14 @@ function Text({ text }: { text: string }) {
   return <InlineRun nodes={parseInline(text, { autolink: true })} />;
 }
 
-/** A plain number, amount or percentage: "31", "1.214", "$ 2,500.50", "-3", "12 %". */
-const NUMBER = /^[-+]?[$€£]?\s?\d[\d.,\s]*\s?%?$/;
+/**
+ * A plain number, amount or percentage: "31", "1.214", "$ 2,500.50", "-3",
+ * "$-3", "12 %", "2.500 €", "1.214 USD". A date or a year is not one.
+ */
+const NUMBER = /^[-+\u2212]?[$€£]?\s?[-+\u2212]?\d[\d.,\s]*(\s?(%|[$€£]|[A-Z]{3}))?$/;
+const DATE = /^\d{1,4}[./-]\d{1,2}[./-]\d{1,4}$/;
+/** A cell that stands for "no value": it neither makes nor breaks a number column. */
+const BLANK = /^(-|\u2013|\u2014|n\/a|n\/d)$/i;
 
 /**
  * The columns of a table that hold numbers only, to be aligned to the right:
@@ -137,8 +145,8 @@ export function numericColumns(header: string[], rows: string[][]): boolean[] {
     let seen = false;
     for (const row of rows) {
       const cell = (row[col] ?? '').replace(/[*_`]/g, '').trim();
-      if (!cell) continue;
-      if (!NUMBER.test(cell)) return false;
+      if (!cell || BLANK.test(cell)) continue;
+      if (!NUMBER.test(cell) || DATE.test(cell)) return false;
       seen = true;
     }
     return seen;
@@ -146,12 +154,18 @@ export function numericColumns(header: string[], rows: string[][]): boolean[] {
 }
 
 /** Markdown levels 1 to 4 under the page's own headings: small, never page sized. */
-const HEADING: Record<1 | 2 | 3 | 4, { tag: 'h3' | 'h4' | 'h5' | 'h6'; className: string }> = {
+const HEADING: Record<1 | 2 | 3 | 4, { tag: 'h3' | 'h4'; className: string }> = {
   1: { tag: 'h3', className: 'text-lg' },
-  2: { tag: 'h4', className: 'text-[17px]' },
-  3: { tag: 'h5', className: 'text-base' },
-  4: { tag: 'h6', className: 'text-base' },
+  2: { tag: 'h3', className: 'text-[17px]' },
+  3: { tag: 'h4', className: 'text-base' },
+  4: { tag: 'h4', className: 'text-base' },
 };
+
+/**
+ * A scrolling table or code block keeps the app's focus ring, drawn inside its
+ * edge so the chat's scroller does not clip it.
+ */
+const SCROLL_FOCUS = 'focus-visible:outline-offset-[-2px]';
 
 function BlockView({ block }: { block: Block }): ReactNode {
   switch (block.kind) {
@@ -200,17 +214,18 @@ function BlockView({ block }: { block: Block }): ReactNode {
       return (
         <pre
           data-testid="dapti-code"
-          className="mt-3 max-w-full overflow-x-auto whitespace-pre rounded-xl border border-border bg-muted/60 px-4 py-3 font-mono text-[13px] leading-6 text-foreground first:mt-0"
+          tabIndex={0}
+          className={`mt-3 max-w-full overflow-x-auto whitespace-pre rounded-xl border border-border bg-muted/60 px-4 py-3 font-mono text-sm leading-6 text-foreground first:mt-0 sm:text-[13px] ${SCROLL_FOCUS}`}
         >
           <code>{block.text}</code>
         </pre>
       );
     case 'table': {
       const numeric = numericColumns(block.header, block.rows);
-      const align = (col: number) => (numeric[col] ? 'text-right tabular-nums whitespace-nowrap' : 'text-left');
+      const align = (col: number) => (numeric[col] ? 'text-right tabular-nums' : 'text-left');
       return (
-        <div data-testid="dapti-table" className="mt-3 max-w-full overflow-x-auto first:mt-0">
-          <table className="w-full border-collapse text-[15px] leading-6 sm:text-sm">
+        <div data-testid="dapti-table" tabIndex={0} className={`mt-3 max-w-full overflow-x-auto first:mt-0 ${SCROLL_FOCUS}`}>
+          <table className="w-full border-collapse text-base leading-6 sm:text-sm">
             <thead>
               <tr>
                 {block.header.map((h, i) => (
@@ -226,9 +241,9 @@ function BlockView({ block }: { block: Block }): ReactNode {
             </thead>
             <tbody>
               {block.rows.map((row, i) => (
-                <tr key={i} className="border-b border-border/60 last:border-b-0">
+                <tr key={i} className="border-b border-border last:border-b-0">
                   {row.map((cell, j) => (
-                    <td key={j} className={`px-3 py-2 align-top first:pl-0 last:pr-0 ${align(j)}`}>
+                    <td key={j} className={`px-3 py-2 align-top first:pl-0 last:pr-0 ${align(j)} ${numeric[j] ? 'whitespace-nowrap' : ''}`}>
                       <Text text={cell} />
                     </td>
                   ))}

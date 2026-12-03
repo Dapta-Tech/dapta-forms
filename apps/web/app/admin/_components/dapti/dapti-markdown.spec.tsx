@@ -71,16 +71,16 @@ describe('DaptiMarkdown', () => {
     expect(md.querySelectorAll('tbody tr').length).toBe(2);
   });
 
-  it('keeps headings small: a markdown h1 is an h3 at 18 px, an h2 an h4 at 17 px', async () => {
+  it('keeps headings small and under the page: h1 and h2 are h3s at 18 and 17 px, h3 an h4', async () => {
     const view = await render('# Título\n\n## Sección\n\n### Parte');
-    const h3 = view.querySelector('h3')!;
-    const h4 = view.querySelector('h4')!;
-    const h5 = view.querySelector('h5')!;
-    expect(h3.textContent).toBe('Título');
-    expect(h3.className).toContain('text-lg');
-    expect(h4.className).toContain('text-[17px]');
-    expect(h5.className).toContain('text-base');
-    for (const h of [h3, h4, h5]) expect(h.className).not.toMatch(/text-(xl|2xl|3xl)/);
+    const [h1, h2] = [...view.querySelectorAll('h3')];
+    const h3 = view.querySelector('h4')!;
+    expect(h1!.textContent).toBe('Título');
+    expect(h1!.className).toContain('text-lg');
+    expect(h2!.className).toContain('text-[17px]');
+    expect(h3.className).toContain('text-base');
+    expect(view.querySelector('h1, h2, h5, h6')).toBeNull();
+    for (const h of [h1!, h2!, h3]) expect(h.className).not.toMatch(/text-(xl|2xl|3xl)/);
   });
 
   it('draws links in the signal ink, opening outside links in a new tab', async () => {
@@ -102,8 +102,12 @@ describe('DaptiMarkdown', () => {
 
   it('scrolls a wide table and a code block inside their own box', async () => {
     const view = await render(ANSWER);
-    expect(view.querySelector('[data-testid="dapti-table"]')!.className).toContain('overflow-x-auto');
+    const table = view.querySelector('[data-testid="dapti-table"]')!;
+    expect(table.className).toContain('overflow-x-auto');
     const code = view.querySelector('[data-testid="dapti-code"]')!;
+    // Both scroll from the keyboard too.
+    expect(table.getAttribute('tabindex')).toBe('0');
+    expect(code.getAttribute('tabindex')).toBe('0');
     expect(code.className).toContain('overflow-x-auto');
     expect(code.className).toContain('whitespace-pre');
     expect(code.className).not.toContain('whitespace-pre-wrap');
@@ -138,5 +142,17 @@ describe('numericColumns', () => {
     expect(numericColumns(['Fecha', 'N'], [['2 dic 2026', '4'], ['nunca', '']])).toEqual([false, true]);
     expect(numericColumns(['N'], [])).toEqual([false]);
     expect(numericColumns(['Versión'], [['v2']])).toEqual([false]);
+  });
+
+  it('reads a currency after the number, a minus sign and a dash for no value, and never a date', () => {
+    expect(
+      numericColumns(
+        ['Euros', 'Dólares', 'Delta', 'Fecha', 'Año'],
+        [
+          ['2.500 €', '1.214 USD', '\u22123', '12.03.2026', '2026'],
+          ['-', 'N/A', '$-3', '2026-03-12', '2025'],
+        ],
+      ),
+    ).toEqual([true, true, true, false, true]);
   });
 });
