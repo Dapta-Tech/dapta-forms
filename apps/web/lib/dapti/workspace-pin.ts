@@ -1,0 +1,77 @@
+/**
+ * The workspace a tab's chat works in. The chosen workspace lives in one
+ * cookie that every tab shares, so a switch in another tab moves it under a
+ * chat that is already open. The tab pins the workspace its page was drawn
+ * for on every call to `/api/dapti/*`, and the routes refuse a call whose pin
+ * is not the workspace dForms is on now (409 `WORKSPACE_CHANGED`), naming
+ * that one, instead of acting there. Nothing here authorizes anything: the
+ * routes still read who and where from the person's own session.
+ *
+ * Shared by the browser and the routes, so it imports nothing of either.
+ */
+
+/** The header the tab's id travels in, on every chat call but the stream (its body carries it). */
+export const DAPTI_WORKSPACE_HEADER = 'x-dapti-workspace';
+
+/** The error of a call made from a tab whose workspace is no longer the one dForms is on. */
+export const WORKSPACE_CHANGED = 'WORKSPACE_CHANGED';
+
+/** A dForms workspace as the person reads it. */
+export interface DaptiWorkspace {
+  accountId: string;
+  name: string;
+}
+
+const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+/** A pin as the routes accept it: an id, or null for none (and for anything that is not one). */
+export function readWorkspacePin(value: unknown): string | null {
+  return typeof value === 'string' && ACCOUNT_ID.test(value) ? value : null;
+}
+
+/** The workspace a 409 names, or null when the body is not one. */
+export function readWorkspaceChanged(body: unknown): DaptiWorkspace | null {
+  if (!body || typeof body !== 'object') return null;
+  const b = body as { error?: unknown; current?: { accountId?: unknown; name?: unknown } | null };
+  if (b.error !== WORKSPACE_CHANGED) return null;
+  const accountId = readWorkspacePin(b.current?.accountId);
+  if (!accountId) return null;
+  return { accountId, name: typeof b.current?.name === 'string' ? b.current.name : '' };
+}
+
+/** The workspace dForms is on, as `GET /api/workspace/current` answers it, or null. */
+export function readCurrentWorkspace(body: unknown): DaptiWorkspace | null {
+  const b = body as { accountId?: unknown; name?: unknown } | null;
+  const accountId = readWorkspacePin(b?.accountId);
+  if (!accountId) return null;
+  return { accountId, name: typeof b?.name === 'string' ? b.name : '' };
+}
+
+/**
+ * The workspace this tab's page was drawn for. One page holds one home, keyed
+ * by workspace: the home pins it as it mounts and lets it go as it leaves.
+ */
+let tabWorkspace: string | null = null;
+
+/** Pin the tab to a workspace; the returned function lets it go (only if it is still that one). */
+export function pinDaptiWorkspace(accountId: string): () => void {
+  tabWorkspace = readWorkspacePin(accountId);
+  const pinned = tabWorkspace;
+  return () => {
+    if (tabWorkspace === pinned) tabWorkspace = null;
+  };
+}
+
+/** The tab's workspace, or null when no home pinned one. */
+export function daptiTabWorkspace(): string | null {
+  return tabWorkspace;
+}
+
+/** `fetch` for the chat's own routes: the same call, with the tab's workspace pinned. */
+export function daptiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const pin = tabWorkspace;
+  if (!pin) return fetch(input, init);
+  const headers = new Headers(init.headers);
+  headers.set(DAPTI_WORKSPACE_HEADER, pin);
+  return fetch(input, { ...init, headers });
+}

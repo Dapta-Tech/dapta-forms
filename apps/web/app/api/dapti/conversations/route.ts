@@ -19,8 +19,8 @@ function fail(status: number, error: string): Response {
  * workspace, for the history of the chat on the home. Off (404) unless the
  * deployment turned the chat on.
  */
-export async function GET(): Promise<Response> {
-  const caller = await resolveDaptiCaller();
+export async function GET(req?: Request): Promise<Response> {
+  const caller = await resolveDaptiCaller(req);
   if (caller instanceof Response) return caller;
   let res: Response;
   try {

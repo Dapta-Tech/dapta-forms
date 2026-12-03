@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: Request): Promise<Response> {
   const notJson = requireJsonBody(req);
   if (notJson) return notJson;
-  const caller = await resolveDaptiCaller();
+  const caller = await resolveDaptiCaller(req);
   if (caller instanceof Response) return caller;
   const res = await callDaptiUsage({ ...caller, call: 'credits-consent' });
   await res?.body?.cancel().catch(() => undefined);

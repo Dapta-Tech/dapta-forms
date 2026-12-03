@@ -195,3 +195,41 @@ describe('POST /api/dapti/stream', () => {
     expect(upstream.mock.calls[0]![1].headers).not.toHaveProperty('authorization');
   });
 });
+
+describe('POST /api/dapti/stream, the workspace the tab shows', () => {
+  it('runs the turn when the tab and dForms are on the same workspace', async () => {
+    const res = await POST(post({ question: 'hola', workspaceId: 'acc-1' }));
+    expect(res.status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 409 with the workspace dForms is on now when another tab switched it, and never runs the turn', async () => {
+    hostFetch.mockImplementation(async (path: string) =>
+      path === '/v1/me' ? json({ accountId: 'acc-2', accountName: 'Acme', daptaWorkspaceId: 'ws-iam-2' }) : json({ error: 'NOT_FOUND' }, 404),
+    );
+    const res = await POST(post({ question: 'Crea un form', workspaceId: 'acc-1', formId: 'frm_1' }));
+    expect(res.status).toBe(409);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({ error: 'WORKSPACE_CHANGED', current: { accountId: 'acc-2', name: 'Acme' } });
+    expect(upstream).not.toHaveBeenCalled();
+    // Nothing of the other workspace is read either.
+    expect(hostFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the pin from the header when the body has none', async () => {
+    hostFetch.mockImplementation(async () => json({ accountId: 'acc-2', accountName: 'Acme', daptaWorkspaceId: 'ws-iam-2' }));
+    const req = new NextRequest('https://forms.example.com/api/dapti/stream', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dapti-workspace': 'acc-1' },
+      body: JSON.stringify({ question: 'hola' }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(409);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('keeps working for a caller that pins nothing, and refuses a pin that is not an id', async () => {
+    expect((await POST(post({ question: 'hola' }))).status).toBe(200);
+    expect((await POST(post({ question: 'hola', workspaceId: 'a b' }))).status).toBe(400);
+  });
+});
