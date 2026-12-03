@@ -430,6 +430,28 @@ describe('DaptiHome', () => {
     expect(q('[data-testid="preview-position"]')!.textContent).toBe(`${messages.editor.preview.step} 1 ${messages.editor.preview.of} 3`);
   });
 
+  it('starts a conversation opened from the history on step 1, and only the turn that edits a form opens it on its change', async () => {
+    // The history's conversation shows frm_2, whose pending draft changed its third step.
+    FORMS.frm_2!.liveConfig = { version: 1, steps: stepsOf('a', 'b', 'c') };
+    FORMS.frm_2!.config = { version: 1, steps: [...stepsOf('a', 'b'), { key: 'c', type: 'text', question: 'Cambiada' }] };
+    FORMS.frm_2!.hasDraft = true;
+    // A turn edits frm_1 (focus on its third step), then a later turn only reads.
+    FORMS.frm_1!.liveConfig = { version: 1, steps: stepsOf('a', 'b', 'c') };
+    FORMS.frm_1!.config = { version: 1, steps: [...stepsOf('a', 'b'), { key: 'c', type: 'text', question: 'Otra' }] };
+    await mount();
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    await act(async () => (qa('[data-testid="dapti-history-row"]')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+    expect(q('[data-testid="preview-position"]')!.textContent).toBe(`${messages.editor.preview.step} 1 ${messages.editor.preview.of} 3`);
+
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } }, 'c-old')));
+    await ask('Cambia la tercera de Leads');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+    expect(q('[data-testid="preview-position"]')!.textContent).toBe(`${messages.editor.preview.step} 3 ${messages.editor.preview.of} 3`);
+  });
+
   it('drops a deleted form from the preview', async () => {
     streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
     streams.push(sse(writeTurn('dforms_delete_form', { input: { form_id: 'frm_1' } })));
@@ -941,6 +963,34 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     await mountIn('acme', { fromOnboarding: true });
     expect(userTexts()).toEqual([]);
     expect(sessionStorage.getItem('dapti:conv:acme')).toBeNull();
+  });
+
+  it('brings the chat up once after a reload mid answer, and never when the person comes from the onboarding', async () => {
+    const native = Element.prototype.scrollIntoView;
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    } as Element['scrollIntoView'];
+    try {
+      sessionStorage.setItem('dapti:conv:acme', 'c-fly');
+      inflight('c-fly');
+      serveFlight(Number.POSITIVE_INFINITY);
+      await mountIn();
+      expect(userTexts()).toEqual(['Hola', QUESTION]);
+      const home = () => q('[data-testid="dapti-home"]');
+      expect(scrolled.filter((el) => el === home())).toHaveLength(1);
+
+      await act(async () => root!.unmount());
+      host?.remove();
+      scrolled.length = 0;
+      sessionStorage.clear();
+      sessionStorage.setItem('dapti:conv:acme', 'c-old');
+      await mountIn('acme', { fromOnboarding: true });
+      expect(userTexts()).toEqual([]);
+      expect(scrolled.filter((el) => el === home())).toHaveLength(0);
+    } finally {
+      Element.prototype.scrollIntoView = native;
+    }
   });
 
   const createdEvents = () => capture.mock.calls.filter(([name]) => name === 'forms_form_created_in_chat');

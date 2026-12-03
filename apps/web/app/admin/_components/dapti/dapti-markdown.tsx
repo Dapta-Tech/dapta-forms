@@ -96,7 +96,10 @@ function chipLayout(nodes: Inline[], chips: DaptiLinkChipSetup | null) {
       text[i - 1] = before.slice(0, -opening.length);
     }
     const after = text[i + 1];
-    const closing = after != null ? CHIP_TRAIL.exec(after)?.[0] : undefined;
+    let closing = after != null ? CHIP_TRAIL.exec(after)?.[0] : undefined;
+    // Text that is only punctuation between two chips: an opening quote at
+    // its end belongs to the next chip, not this one.
+    if (closing && closing === after && chipAt[i + 2]) closing = closing.replace(/["'“‘]+$/, '') || undefined;
     if (after != null && closing) {
       trail[i] = closing;
       text[i + 1] = after.slice(closing.length);

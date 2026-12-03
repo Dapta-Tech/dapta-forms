@@ -329,7 +329,7 @@ export function DaptiHome({
   startedRef.current = started;
   const [touched, setTouched] = useState<TouchedForm[]>([]);
   const [activeFormId, setActiveFormId] = useState<string | null>(null);
-  /** The form Dapti last edited (not created) in this conversation: its first read opens on what the draft changed. */
+  /** The form Dapti edited (not created) in the running turn: its first read opens on what the draft changed. */
   const [editedFormId, setEditedFormId] = useState<string | null>(null);
   const activeFormRef = useRef(activeFormId);
   activeFormRef.current = activeFormId;
@@ -421,6 +421,8 @@ export function DaptiHome({
     changedThisTurn.current = false;
     wroteThisTurn.current = false;
     shownThisTurn.current = false;
+    // Only a form this turn edits opens on what its draft changed.
+    setEditedFormId(null);
     // Any message answers the question Dapti waited on; one sent from Preview
     // shows Dapti working on Chat (the turn's end decides where it lands).
     setWaiting(false);

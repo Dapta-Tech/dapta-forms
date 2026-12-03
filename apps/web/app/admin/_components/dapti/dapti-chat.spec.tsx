@@ -933,6 +933,8 @@ describe('DaptiChat, a dropped connection', () => {
     await waitFor(() => status() === 'lost');
     const lost = q('[data-testid="dapti-lost"]')!;
     expect(lost.textContent).toContain(es.recovery.lostEnded);
+    // The turn may have spent a message: the counter is read again.
+    expect(usageMock).toHaveBeenCalled();
     expect(lost.textContent).not.toContain(es.recovery.lostDrop);
     expect(lost.textContent).not.toContain(es.retry);
     expect(q('[data-testid="dapti-check-again"]')).not.toBeNull();
@@ -1610,6 +1612,23 @@ describe('DaptiChat, links in an answer', () => {
     expect(plain.childNodes).toHaveLength(1);
     expect(view.querySelector('a[href="https://docs.example.com/x"]')!.closest('[data-testid="dapti-link-chip-group"]')).toBeNull();
     expect(view.textContent).toContain(' y guía.');
+    await act(async () => viewRoot.unmount());
+    view.remove();
+  });
+
+  it('gives an opening quote between two chips to the second one', async () => {
+    const view = document.createElement('div');
+    document.body.appendChild(view);
+    const viewRoot = createRoot(view);
+    const links = { origin: 'https://forms.example.com', open: es.polish.linkOpen, copy: es.polish.linkCopy, copied: es.polish.linkCopied };
+    const text = 'Los dos: "https://forms.example.com/ab12cd/f/uno","https://forms.example.com/ab12cd/f/dos".';
+    await act(async () => viewRoot.render(<DaptiMarkdown text={text} links={links} />));
+    const groups = [...view.querySelectorAll('[data-testid="dapti-link-chip-group"]')];
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.firstChild!.textContent).toBe('"');
+    expect(groups[0]!.lastChild!.textContent).toBe('",');
+    expect(groups[1]!.firstChild!.textContent).toBe('"');
+    expect(groups[1]!.lastChild!.textContent).toBe('".');
     await act(async () => viewRoot.unmount());
     view.remove();
   });

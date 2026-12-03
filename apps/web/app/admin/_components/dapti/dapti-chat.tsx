@@ -460,6 +460,8 @@ export function DaptiChat({
         void refreshUsage();
       } else {
         patch(target.assistantId, (msg) => ({ ...msg, status: 'lost' }));
+        // The turn may still have spent a message: the counter catches up.
+        void refreshUsage();
       }
       onRecovery?.(found);
     },
@@ -616,6 +618,10 @@ export function DaptiChat({
         if (finished) {
           patch(assistantId, (msg) => settleMessage(msg, true));
           outcome = 'finished';
+        } else if (controller.signal.aborted) {
+          // Stop (or the chat going away) won the race with the stream's end.
+          outcome = stopped.current ? 'stopped' : 'detached';
+          patch(assistantId, (msg) => settleMessage(msg, true));
         } else {
           // The stream closed without Dapti's last event (or with this app's
           // `dforms_turn_cut`): Dapti's side ended the turn, not this
