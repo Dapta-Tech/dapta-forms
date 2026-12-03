@@ -142,8 +142,10 @@ export function toolLabel(name: string, displayName?: string): string {
 /**
  * The chip of one tool call. A call is announced by `tool_pending` (Dapti is
  * still writing its input, and may repeat it), runs with `tool_started` and
- * ends with `tool_result` or `tool_error`: every event of it lands on the one
- * running chip of that tool, so the chip shows early and is never doubled.
+ * ends with `tool_result` (or `tool_error`, should the engine ever send one):
+ * every event of it lands on the one running chip of that tool, so the chip
+ * shows early and is never doubled. A call with no closing event is closed
+ * with its turn (`closeOpenTools`).
  */
 function upsertTool(tools: DaptiTool[], event: DaptiStreamEvent, status: DaptiToolStatus, now: number): DaptiTool[] {
   const name = event.data?.tool ?? event.data?.tool_name;
@@ -152,6 +154,18 @@ function upsertTool(tools: DaptiTool[], event: DaptiStreamEvent, status: DaptiTo
   const running = tools.findIndex((t) => t.name === name && t.status === 'running');
   if (running === -1) return [...tools, { name, label, status, startedAt: now }];
   return tools.map((t, i) => (i === running ? { ...t, label: event.data?.display_name ? label : t.label, status } : t));
+}
+
+/**
+ * Close every chip still open when the turn closes. A call can stop short of
+ * `tool_result` or `tool_error` (the person presses Stop while Dapti writes
+ * its input, the stream is cut, or the engine drops a broken call without a
+ * closing event): such a chip is drawn failed rather than spinning forever.
+ * Returns the same array when nothing was open.
+ */
+export function closeOpenTools(tools: DaptiTool[]): DaptiTool[] {
+  if (!tools.some((t) => t.status === 'running')) return tools;
+  return tools.map((t) => (t.status === 'running' ? { ...t, status: 'failed' } : t));
 }
 
 function num(v: unknown): number | null {
@@ -242,6 +256,7 @@ export function applyDaptiEvent(message: DaptiChatMessage, event: DaptiStreamEve
           ...message,
           text: content,
           status: 'done',
+          tools: closeOpenTools(message.tools),
           ...(documents.length ? { documents } : {}),
           ...(artifacts.length ? { artifacts } : {}),
         },
@@ -249,17 +264,24 @@ export function applyDaptiEvent(message: DaptiChatMessage, event: DaptiStreamEve
       };
     }
     case 'error':
-      return { ...base, message: { ...message, status: 'error' }, finished: true };
+      return { ...base, message: { ...message, status: 'error', tools: closeOpenTools(message.tools) }, finished: true };
     case 'credits_optin_required':
-      return { ...base, message: { ...message, status: 'limit' }, finished: true };
+      return { ...base, message: { ...message, status: 'limit', tools: closeOpenTools(message.tools) }, finished: true };
     case 'credits_exhausted':
-      return { ...base, message: { ...message, status: 'limit', limitReason: 'credits' }, finished: true };
-    case 'done':
       return {
         ...base,
-        message: message.status === 'streaming' ? { ...message, status: 'done' } : message,
+        message: { ...message, status: 'limit', limitReason: 'credits', tools: closeOpenTools(message.tools) },
         finished: true,
       };
+    case 'done': {
+      const tools = closeOpenTools(message.tools);
+      const settled = tools === message.tools ? message : { ...message, tools };
+      return {
+        ...base,
+        message: settled.status === 'streaming' ? { ...settled, status: 'done' } : settled,
+        finished: true,
+      };
+    }
     case 'usage': {
       const usage = readUsage(event);
       return { ...base, message, finished: false, ...(usage ? { usage } : {}) };
@@ -281,10 +303,13 @@ export function daptiEventMeta(event: DaptiStreamEvent): Omit<DaptiEventResult, 
   };
 }
 
-/** Close a turn whose stream ended: one that never finished was cut off. */
+/**
+ * Close a turn whose stream ended (or that the person stopped): one that never
+ * finished was cut off. Its open tool chips close with it.
+ */
 export function settleMessage(message: DaptiChatMessage, finished: boolean): DaptiChatMessage {
   if (message.status !== 'streaming') return message;
-  return { ...message, status: finished ? 'done' : 'interrupted' };
+  return { ...message, status: finished ? 'done' : 'interrupted', tools: closeOpenTools(message.tools) };
 }
 
 /**

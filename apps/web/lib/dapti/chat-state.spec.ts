@@ -150,6 +150,56 @@ describe('applyDaptiEvent: tool states', () => {
     expect(m.tools).toEqual([{ name: 'dforms_get_form', label: 'get form', status: 'failed', startedAt: 2_000 }]);
   });
 
+  it('closes a chip still open when the final answer arrives, so it never spins forever', () => {
+    let m = applyDaptiEvent(blank(), event(toolPending('dforms_create_form')), 1).message;
+    m = applyDaptiEvent(m, { type: 'tool_pending', data: { tool: 'dforms_get_form' } }, 2).message;
+    m = applyDaptiEvent(m, { type: 'tool_started', data: { tool: 'dforms_get_form' } }, 3).message;
+    m = applyDaptiEvent(m, { type: 'tool_result', data: { tool: 'dforms_get_form', success: true } }, 4).message;
+    const r = applyDaptiEvent(m, { type: 'final_response', content: 'Listo.' }, 5);
+    expect(r.finished).toBe(true);
+    expect(r.message.tools.map((t) => [t.name, t.status])).toEqual([
+      ['dforms_create_form', 'failed'],
+      ['dforms_get_form', 'done'],
+    ]);
+  });
+
+  it('closes a chip still open when the turn ends with done alone', () => {
+    let m = applyDaptiEvent(blank(), event(toolPending('dforms_list_forms')), 1).message;
+    m = applyDaptiEvent(m, { type: 'tool_started', data: { tool: 'dforms_list_forms' } }, 2).message;
+    m = applyDaptiEvent(m, { type: 'done' }, 3).message;
+    expect(m.status).toBe('done');
+    expect(m.tools.map((t) => t.status)).toEqual(['failed']);
+  });
+
+  it('closes a chip still open when the turn ends in an error or a limit', () => {
+    for (const type of ['error', 'credits_optin_required', 'credits_exhausted'] as const) {
+      const m = applyDaptiEvent(blank(), event(toolPending('dforms_list_forms')), 1).message;
+      expect(applyDaptiEvent(m, { type }, 2).message.tools.map((t) => t.status)).toEqual(['failed']);
+    }
+  });
+
+  it('closes a pending chip when the person presses Stop or the stream is cut', () => {
+    // Stop: the fetch aborts mid input and the chat settles the turn as finished.
+    const pending = applyDaptiEvent(blank(), event(toolPending('dforms_create_form')), 1).message;
+    const stopped = settleMessage(pending, true);
+    expect(stopped.status).toBe('done');
+    expect(stopped.tools.map((t) => t.status)).toEqual(['failed']);
+    // The stream ended before Dapti said it was done.
+    const cut = settleMessage(pending, false);
+    expect(cut.status).toBe('interrupted');
+    expect(cut.tools.map((t) => t.status)).toEqual(['failed']);
+  });
+
+  it('keeps finished chips as they were when the turn closes', () => {
+    let m = applyDaptiEvent(blank(), event(toolPending('dforms_list_forms')), 1).message;
+    m = applyDaptiEvent(m, { type: 'tool_result', data: { tool: 'dforms_list_forms', success: true } }, 2).message;
+    m = applyDaptiEvent(m, event(toolError('dforms_get_form')), 3).message;
+    const before = m.tools;
+    const settled = settleMessage(m, true);
+    expect(settled.tools).toBe(before);
+    expect(settled.tools.map((t) => t.status)).toEqual(['done', 'failed']);
+  });
+
   it('starts a new chip when the same tool runs again after it finished', () => {
     let m = applyDaptiEvent(blank(), event(toolPending('dforms_get_form')), 1).message;
     m = applyDaptiEvent(m, { type: 'tool_result', data: { tool: 'dforms_get_form', success: true } }, 2).message;

@@ -6,6 +6,7 @@ import { t } from '@quill/shared';
 import {
   answerAfter,
   applyDaptiEvent,
+  closeOpenTools,
   daptiEventMeta,
   settleMessage,
   type DaptiChatMessage,
@@ -245,7 +246,9 @@ export function DaptiChat({
           patch(assistantId, (msg) => settleMessage(msg, true));
         } else {
           patch(assistantId, (msg) =>
-            msg.status === 'streaming' ? { ...msg, status: msg.text || msg.tools.length ? 'interrupted' : 'unavailable' } : msg,
+            msg.status === 'streaming'
+              ? { ...msg, status: msg.text || msg.tools.length ? 'interrupted' : 'unavailable', tools: closeOpenTools(msg.tools) }
+              : msg,
           );
         }
       } finally {
