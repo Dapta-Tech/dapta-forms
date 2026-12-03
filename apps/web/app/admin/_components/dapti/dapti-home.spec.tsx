@@ -43,15 +43,23 @@ function sse(frames: SseFrame[]): Response {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-function writeTurn(tool: string, data: Record<string, unknown>, conversationId = 'conv-1'): SseFrame[] {
+function writeTurn(tool: string, data: Record<string, unknown>, conversationId = 'conv-1', content = 'Listo.'): SseFrame[] {
   return [
     USAGE_FREE,
     { data: { type: 'tool_started', conversation_id: conversationId, data: { tool } } },
     { data: { type: 'tool_result', data: { tool, success: true, ...data } } },
-    { data: { type: 'final_response', conversation_id: conversationId, content: 'Listo.' } },
+    { data: { type: 'final_response', conversation_id: conversationId, content } },
     { data: { type: 'done' } },
   ];
 }
+
+/** The three questions Dapti ends a turn on and waits for the person. */
+const WAITING_ANSWERS = {
+  'dcb-select':
+    'Agregué la pregunta de talla.\n\n```dcb-select\nquestion: ¿Publicamos el cambio?\noptions:\n  - label: Publicar ahora\n  - label: Dejar en borrador\n```',
+  'dcb-confirm': 'Listo el borrador.\n\n```dcb-confirm\ntitle: Publicar Leads Q1\nconfirm: Publicar\ncancel: Cancelar\n```',
+  'dcb-template-select': '```dcb-template-select\nquestion: ¿Con qué plantilla seguimos?\noptions:\n  - label: Contacto\n  - label: Evento\n```',
+} as const;
 
 const FORMS: Record<string, { id: string; name: string; slug: string; config: unknown; hasDraft: boolean; updatedAt: number }> = {
   frm_1: { id: 'frm_1', name: 'Leads Q1', slug: 'leads-q1', config: { version: 1, steps: [{ key: 'a', type: 'text', question: 'Uno' }] }, hasDraft: true, updatedAt: 1 },
@@ -229,12 +237,98 @@ describe('DaptiHome', () => {
     await ask('Agrega una pregunta');
     expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
     expect(q('[data-testid="dapti-tab-preview"]')!.getAttribute('aria-selected')).toBe('true');
-    expect(q('#dapti-panel-chat')!.className).toContain('hidden');
+    // The conversation is out of sight; the composer is not.
+    expect(q('[data-testid="dapti-log"]')!.hasAttribute('hidden')).toBe(true);
+    expect(q('[data-testid="dapti-input"]')).not.toBeNull();
+    // It asked nothing: nothing waits.
+    expect(q('[data-testid="dapti-waiting-dot"]')).toBeNull();
+    expect(q('[data-testid="dapti-waiting-bar"]')).toBeNull();
 
     // Back to the chat; a turn that only reads stays there.
     await act(async () => (q('[data-testid="dapti-tab-chat"]') as HTMLButtonElement).click());
     await ask('¿Cuántos forms tengo?');
     expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+  });
+
+  it.each(Object.keys(WAITING_ANSWERS) as (keyof typeof WAITING_ANSWERS)[])(
+    'on a phone, a turn that changed a form and ends on a %s stays on Chat, and Preview says Dapti is waiting',
+    async (type) => {
+      narrow = true;
+      streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } }, 'conv-1', WAITING_ANSWERS[type])));
+      streams.push(sse(writeTurn('dforms_publish_form', { input: { form_id: 'frm_1' } })));
+      await mount();
+      await ask('agrega una pregunta de talla de camiseta');
+      expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+      expect(q(`[data-dcb-type="${type}"]`)).not.toBeNull();
+      expect(q('[data-testid="dapti-log"]')!.hasAttribute('hidden')).toBe(false);
+      // On Chat the question is in view: no dot, no bar.
+      expect(q('[data-testid="dapti-waiting-dot"]')).toBeNull();
+
+      // The person opens Preview before answering.
+      await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+      const dot = q('[data-testid="dapti-waiting-dot"]')!;
+      expect(dot).not.toBeNull();
+      expect(q('[data-testid="dapti-tab-chat"]')!.contains(dot)).toBe(true);
+      expect(dot.getAttribute('aria-label')).toBe(messages.home.daptiHome.waiting.dot);
+      const bar = q('[data-testid="dapti-waiting-bar"]')!;
+      expect(bar.textContent).toContain(messages.home.daptiHome.waiting.bar);
+
+      // "Go to chat" goes back to the question.
+      await act(async () => (q('[data-testid="dapti-waiting-go"]') as HTMLButtonElement).click());
+      expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+      expect(q('[data-testid="dapti-waiting-bar"]')).toBeNull();
+
+      // Answered (typed here): nothing waits any more, and that answer asked nothing.
+      await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+      await ask('Publicar ahora');
+      expect(q('[data-testid="dapti-waiting-dot"]')).toBeNull();
+      expect(q('[data-testid="dapti-waiting-bar"]')).toBeNull();
+      expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
+    },
+  );
+
+  it('on a phone, keeps the composer on the Preview tab: it sends to the same conversation and goes back to Chat', async () => {
+    narrow = true;
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } }, 'conv-9')));
+    await mount();
+    await ask('Crea el form');
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
+    const dock = q('[data-testid="dapti-dock"]')!;
+    expect(dock).not.toBeNull();
+    const input = dock.querySelector('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    expect(input.disabled).toBe(false);
+
+    // A slow answer: the person sees Dapti work on the Chat tab.
+    let release!: (r: Response) => void;
+    streams.push(new Promise<Response>((r) => (release = r)) as unknown as Response);
+    fetchMock.mockImplementationOnce(async () => streams.shift() as unknown as Promise<Response>);
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(input, 'Cambia el título');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+    const posted = fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream');
+    expect(JSON.parse(posted.at(-1)![1].body)).toMatchObject({ question: 'Cambia el título', conversationId: 'conv-9' });
+    await act(async () => release(sse(writeTurn('dforms_list_forms', {}, 'conv-9'))));
+    await settle();
+  });
+
+  it('on a desktop, docks nothing and never shows the waiting dot or bar', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } }, 'conv-1', WAITING_ANSWERS['dcb-select'])));
+    await mount();
+    await ask('agrega una pregunta');
+    expect(q('[data-testid="dapti-dock"]')).toBeNull();
+    expect(q('[data-testid="dapti-tabs"]')).toBeNull();
+    expect(q('[data-testid="dapti-waiting-dot"]')).toBeNull();
+    expect(q('[data-testid="dapti-waiting-bar"]')).toBeNull();
+  });
+
+  it('on a phone, docks the composer before the first message', async () => {
+    narrow = true;
+    await mount();
+    expect(q('[data-testid="dapti-dock"] [data-testid="dapti-input"]')).not.toBeNull();
   });
 
   it('on a phone, draws the form at the panel size, with Copy link and Open in the preview header', async () => {
@@ -248,7 +342,7 @@ describe('DaptiHome', () => {
     expect(q('[data-testid="preview-device-mobile"]')).toBeNull();
     expect(q('[data-testid="dapti-preview-copy-link"]')!.getAttribute('aria-label')).toBe(messages.editor.preview.copyLink);
     const open = q('[data-testid="dapti-preview-open"]')!;
-    expect(open.getAttribute('href')).toBe('/acme/f/leads-q1');
+    expect(open.getAttribute('href')).toBe('/acme-code/f/leads-q1');
     expect(open.getAttribute('target')).toBe('_blank');
     expect(q('[data-testid="dapti-open-builder"]')!.getAttribute('href')).toBe('/admin/forms/frm_1/edit');
     // The form at its real size, and the short position.
@@ -425,6 +519,46 @@ describe('DaptiHome, a resumed conversation', () => {
     await act(async () => (qa('[data-testid="dapti-history-row"]')[0] as HTMLButtonElement).click());
     await settle();
   }
+
+  it('on a phone, a resumed conversation that ended on a question says Dapti is waiting from Preview', async () => {
+    narrow = true;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: unknown) => {
+      if (url === '/api/dapti/conversations')
+        return json({ conversations: [{ conversationId: 'c-wait', title: 'Talla', updatedAt: Date.parse('2026-12-01T15:00:00Z') }] });
+      if (url === '/api/dapti/conversations/c-wait')
+        return json({
+          conversationId: 'c-wait',
+          messages: [
+            { role: 'user', text: 'agrega una pregunta de talla', createdAt: 1 },
+            {
+              role: 'assistant',
+              text: WAITING_ANSWERS['dcb-select'],
+              createdAt: 2,
+              tools: [{ name: 'dforms_update_form', status: 'done' }],
+              formIds: ['frm_1'],
+              documents: [],
+              artifacts: [],
+            },
+          ],
+        });
+      return base(url, init);
+    });
+    await mount();
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    await act(async () => (qa('[data-testid="dapti-history-row"]')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+    expect(q('[data-testid="dapti-waiting-dot"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-waiting-bar"]')).not.toBeNull();
+
+    // "New conversation" starts with nothing waiting.
+    await act(async () => (q('[data-testid="dapti-new-chat"]') as HTMLButtonElement).click());
+    expect(q('[data-testid="dapti-waiting-dot"]')).toBeNull();
+    expect(q('[data-testid="dapti-waiting-bar"]')).toBeNull();
+  });
 
   it('draws the tool steps of each answer, as they ended', async () => {
     await openResumed();

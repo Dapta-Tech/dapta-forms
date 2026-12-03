@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { formatDate, getMessages, t } from '@quill/shared';
 import { adminApi } from '@/lib/admin-api';
@@ -17,6 +18,19 @@ import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 
 export const dynamic = 'force-dynamic';
+
+/**
+ * The home only: on a phone the chat with Dapti docks its composer to the
+ * bottom of the screen. Android Chrome then shrinks the page with the
+ * keyboard (`resizes-content`) so the composer stays above it, and the page
+ * reaches the screen's edges so the composer can sit above the home
+ * indicator (`env(safe-area-inset-bottom)`). iOS Safari ignores
+ * `interactive-widget`: the chat reads the keyboard from `visualViewport`.
+ */
+export const viewport: Viewport = {
+  interactiveWidget: 'resizes-content',
+  viewportFit: 'cover',
+};
 
 export default async function AdminHome({
   searchParams,
@@ -104,32 +118,38 @@ export default async function AdminHome({
     ) : null;
 
   return (
-    <div className="mx-auto max-w-[1520px] px-4 py-8 sm:px-8 sm:py-10">
+    // On a phone the page keeps the docked composer's height free at its end
+    // (`--dapti-dock-h`, set by the chat), so nothing stays under it.
+    <div className="mx-auto max-w-[1520px] px-4 py-8 max-md:pb-[calc(2rem+var(--dapti-dock-h,0px))] sm:px-8 sm:py-10">
       {daptiOn ? (
-        <>
-          {announcementBanner ? <div className="mb-8">{announcementBanner}</div> : null}
-          {/* Keyed by workspace: switching workspace starts a new conversation. */}
-          <DaptiHome
-            key={me.accountId}
-            m={h.dapti}
-            home={h.daptiHome}
-            previewM={getMessages(locale).admin.editor.preview}
-            builderHref="/admin/forms"
-            daptaUrl={daptaAiUrl()}
-            accountId={me.accountId}
-            accountCode={me.accountCode}
-            locale={locale}
-            timeZone={zone}
-            showAttribution={me.attributionBadge?.showing !== false}
-            analytics={{
-              signupCohort: signupCohort(me.onboardingCompletedAt),
-              firstForm: forms.length === 0,
-              // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
-              fromOnboarding: (await searchParams)?.start === 'chat',
-            }}
-            allowance={daptiAllowance}
-          />
-        </>
+        // One banner, placed by CSS: under the chat on a phone, so Dapti is the
+        // first thing there, and above it on a desktop as before.
+        <div className="flex flex-col">
+          {announcementBanner ? <div className="order-2 mb-8 md:order-1">{announcementBanner}</div> : null}
+          <div className="order-1 md:order-2">
+            {/* Keyed by workspace: switching workspace starts a new conversation. */}
+            <DaptiHome
+              key={me.accountId}
+              m={h.dapti}
+              home={h.daptiHome}
+              previewM={getMessages(locale).admin.editor.preview}
+              builderHref="/admin/forms"
+              daptaUrl={daptaAiUrl()}
+              accountId={me.accountId}
+              accountCode={me.accountCode}
+              locale={locale}
+              timeZone={zone}
+              showAttribution={me.attributionBadge?.showing !== false}
+              analytics={{
+                signupCohort: signupCohort(me.onboardingCompletedAt),
+                firstForm: forms.length === 0,
+                // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
+                fromOnboarding: (await searchParams)?.start === 'chat',
+              }}
+              allowance={daptiAllowance}
+            />
+          </div>
+        </div>
       ) : (
         <HomeTopRow split={Boolean(bannerCopy)}>
           <AgentBanner m={h.agentBanner} layout={bannerCopy ? 'split' : 'wide'} />

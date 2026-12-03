@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inAppPath, parseDcbYaml, splitDaptiSegments, toDaptiBlock } from './dcb';
+import { inAppPath, parseDcbYaml, splitDaptiSegments, toDaptiBlock, waitingBlock, WAITING_BLOCK_TYPES } from './dcb';
 import { DAPTA_HANDOFF_DCB_TYPES, SUPPORTED_DCB_TYPES, isSupportedDcbType } from './dcb-types';
 import { CREATE_FORM_ANSWER } from './fixtures';
 
@@ -221,5 +221,37 @@ describe('dcb-confirm tone', () => {
   it('ignores any other tone, and draws the plain card without one', () => {
     expect(confirmOf('tone: warning\n')).not.toHaveProperty('tone');
     expect(confirmOf('')).not.toHaveProperty('tone');
+  });
+});
+
+describe('waitingBlock', () => {
+  const SELECT = '```dcb-select\nquestion: "¿Publicamos el cambio?"\noptions:\n  - label: Publicar ahora\n  - label: Dejar en borrador\n```';
+  const TEMPLATE = '```dcb-template-select\nquestion: ¿Con qué plantilla?\noptions:\n  - label: Contacto\n```';
+  const CONFIRM = '```dcb-confirm\ntitle: Crear QA Uno\nconfirm: Crear formulario\ncancel: Cancelar\n```';
+  const CARD = '```dcb-card\ntitle: Leads\nlink: /admin/forms/frm_1/edit\n```';
+
+  it('lists the three blocks that wait for an answer', () => {
+    expect([...WAITING_BLOCK_TYPES]).toEqual(['dcb-select', 'dcb-template-select', 'dcb-confirm']);
+  });
+
+  it('finds a select, a template pick and a confirm at the end of an answer', () => {
+    expect(waitingBlock(`Agregué la pregunta.\n\n${SELECT}`)).toMatchObject({ type: 'dcb-select', question: '¿Publicamos el cambio?' });
+    expect(waitingBlock(TEMPLATE)).toMatchObject({ type: 'dcb-template-select' });
+    expect(waitingBlock(`Listo.\n\n${CONFIRM}`)).toMatchObject({ type: 'dcb-confirm', confirm: 'Crear formulario' });
+  });
+
+  it('still counts the last block when markdown follows it', () => {
+    expect(waitingBlock(`${SELECT}\n\nElige una opción.`)).toMatchObject({ type: 'dcb-select' });
+  });
+
+  it('does not wait on a card, on plain text, or on a waiting block followed by a card', () => {
+    expect(waitingBlock(`Listo.\n\n${CARD}`)).toBeNull();
+    expect(waitingBlock('Listo, ya está publicado.')).toBeNull();
+    expect(waitingBlock(`${SELECT}\n\n${CARD}`)).toBeNull();
+  });
+
+  it('never waits on a block still streaming in', () => {
+    expect(waitingBlock('Listo.\n\n```dcb-confirm\ntitle: Crear')).toBeNull();
+    expect(waitingBlock(`${SELECT}\n\n\`\`\`dcb-card\ntitle: Le`)).toBeNull();
   });
 });

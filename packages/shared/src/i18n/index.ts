@@ -689,6 +689,18 @@ export interface FormsMessages {
         newChat: string;
         resumeError: string;
         current: string;
+        /**
+         * On a phone, Dapti asked something (a select, a template pick or a
+         * confirm) and the person opened Preview before answering.
+         */
+        waiting: {
+          /** Accessible name of the dot on the Chat tab. */
+          dot: string;
+          /** The one line bar at the top of Preview. */
+          bar: string;
+          /** Its button: back to the Chat tab. */
+          goToChat: string;
+        };
       };
       /**
        * The chat with Dapti that leads the home when the deployment turns it on
@@ -4013,6 +4025,11 @@ export const en: FormsMessages = {
         newChat: 'New conversation',
         resumeError: 'This conversation could not open.',
         current: 'Open now',
+        waiting: {
+          dot: 'Dapti is waiting for your answer',
+          bar: 'Dapti is asking you something',
+          goToChat: 'Go to chat',
+        },
       },
       dapti: {
         label: 'Chat with Dapti',
@@ -7276,6 +7293,11 @@ export const es: FormsMessages = {
         newChat: 'Nueva conversación',
         resumeError: 'No se pudo abrir esta conversación.',
         current: 'Abierta',
+        waiting: {
+          dot: 'Dapti espera tu respuesta',
+          bar: 'Dapti te está preguntando algo',
+          goToChat: 'Ir al chat',
+        },
       },
       dapti: {
         label: 'Chat con Dapti',
