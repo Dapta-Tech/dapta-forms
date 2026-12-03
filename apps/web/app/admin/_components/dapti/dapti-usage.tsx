@@ -3,8 +3,7 @@
 import { useId, useState } from 'react';
 import { t } from '@quill/shared';
 import type { DaptiUsage } from '@/lib/dapti/chat-state';
-import { meterFraction, type DaptiGate, type DaptiUsageLinks } from '@/lib/dapti/usage';
-import { cn } from '@/lib/cn';
+import { meterFraction, usageFooter, type DaptiGate, type DaptiUsageLinks } from '@/lib/dapti/usage';
 import type { DaptiMessages } from './dapti-blocks';
 
 /**
@@ -14,7 +13,8 @@ import type { DaptiMessages } from './dapti-blocks';
  * `dapti-chat.tsx`; these only draw it.
  */
 
-function formatCount(n: number, locale: string | undefined): string {
+/** A count in the person's number format (6.840 in Spanish, 6,840 in English). */
+export function formatCount(n: number, locale: string | undefined): string {
   try {
     return new Intl.NumberFormat(locale === 'es' ? 'es-CO' : locale === 'en' ? 'en-US' : undefined).format(n);
   } catch {
@@ -22,8 +22,8 @@ function formatCount(n: number, locale: string | undefined): string {
   }
 }
 
-/** A ring that fills as the free messages are used, like a usage meter. */
-function Donut({ fraction, credits }: { fraction: number; credits: boolean }) {
+/** A ring that fills as the free messages are used, like a usage meter. Free messages only. */
+function Donut({ fraction }: { fraction: number }) {
   const r = 7;
   const c = 2 * Math.PI * r;
   return (
@@ -38,30 +38,53 @@ function Donut({ fraction, credits }: { fraction: number; credits: boolean }) {
         strokeLinecap="round"
         strokeDasharray={c}
         strokeDashoffset={c * (1 - fraction)}
-        className={cn(credits ? 'stroke-foreground' : 'stroke-signal', 'transition-[stroke-dashoffset] duration-500')}
+        className="stroke-signal transition-[stroke-dashoffset] duration-500"
       />
     </svg>
   );
 }
 
 /**
- * "You're using your free messages: 12 of 25 today", or, once on credits,
- * "You're using Dapta credits: 6,840 left" with an "i" that says the credits
- * are Dapta's. Credits are never named while free messages are left.
+ * "You're using your free messages: 12 of 25 today" with its ring, or, once
+ * on credits, "You're using Dapta credits: 6,840 left" with a credits icon
+ * (no ring: it only measures free messages, so it would sit empty) and an
+ * "i" that says the credits are Dapta's. Credits are never named while free
+ * messages are left. A person who is never billed (contract C5, keyed on
+ * `exempt`) reads "Dapta team: not billed" or "Included in your plan", with
+ * no balance and no word about credits; with no reason the chat knows,
+ * nothing at all. The text is `text-foreground/80`, AA in light and dark.
  */
 export function DaptiUsageMeter({ usage, m, locale }: { usage: DaptiUsage; m: DaptiMessages; locale?: string }) {
   const [info, setInfo] = useState(false);
   const infoId = useId();
   const u = m.usage;
-  const credits = usage.mode === 'credits';
-  const text = credits
-    ? usage.balance === null
-      ? u.creditsNoBalance
-      : t(u.credits, { balance: formatCount(usage.balance, locale) })
-    : t(u.free, { used: formatCount(usage.freeUsed, locale), limit: formatCount(usage.freeLimit, locale) });
+  const footer = usageFooter(usage);
+  if (footer === 'none') return null;
+  const credits = footer === 'credits';
+  const text =
+    footer === 'not_billed'
+      ? m.polish.notBilled
+      : footer === 'included'
+        ? m.polish.includedInPlan
+        : credits
+          ? usage.balance === null
+            ? u.creditsNoBalance
+            : t(u.credits, { balance: formatCount(usage.balance, locale) })
+          : t(u.free, { used: formatCount(usage.freeUsed, locale), limit: formatCount(usage.freeLimit, locale) });
   return (
-    <div className="relative flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-testid="dapti-usage" data-mode={usage.mode}>
-      <Donut fraction={meterFraction(usage)} credits={credits} />
+    <div
+      className="relative flex min-w-0 items-center gap-2 text-xs text-foreground/80"
+      data-testid="dapti-usage"
+      data-mode={usage.mode}
+      data-footer={footer}
+    >
+      {footer === 'free' ? (
+        <Donut fraction={meterFraction(usage)} />
+      ) : credits ? (
+        <i aria-hidden data-testid="dapti-usage-credits-icon" className="pi pi-wallet shrink-0" style={{ fontSize: 13 }} />
+      ) : (
+        <i aria-hidden data-testid="dapti-usage-exempt-icon" className="pi pi-check-circle shrink-0" style={{ fontSize: 13 }} />
+      )}
       <span className="min-w-0" data-testid="dapti-usage-text">
         {text}
       </span>
@@ -77,7 +100,7 @@ export function DaptiUsageMeter({ usage, m, locale }: { usage: DaptiUsage; m: Da
             data-testid="dapti-usage-info"
             // A phone: a 44x44 hit area around the same 24 px drawing; the
             // negative margin keeps the line as it was.
-            className="group -m-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground md:m-0 md:h-6 md:w-6"
+            className="group -m-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:text-foreground md:m-0 md:h-6 md:w-6"
           >
             <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full group-hover:bg-accent">
               <i className="pi pi-info-circle" style={{ fontSize: 12 }} />
@@ -110,6 +133,12 @@ const SECONDARY =
  *    [Continue in Claude] [Continue in ChatGPT];
  *  - used up and no credits: "come back tomorrow", Claude and ChatGPT;
  *  - credits could not be charged: try again, Claude and ChatGPT.
+ *
+ * Language: the screen is chrome, so it follows the admin UI locale like the
+ * rest of the dashboard, not the language of the person's last message. A
+ * person who writes to Dapti in Spanish with the admin in English reads it in
+ * English; Dapti's own answers follow the conversation. Decided on purpose:
+ * one rule for every screen of the app, and no guess from a short message.
  */
 export function DaptiLimitScreen({
   gate,

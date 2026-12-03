@@ -701,6 +701,13 @@ export interface FormsMessages {
           /** Its button: back to the Chat tab. */
           goToChat: string;
         };
+        /** A row of the Conversations panel and the panel itself. */
+        rows: {
+          /** Before the time of a conversation of yesterday. // {time} */
+          yesterday: string;
+          /** Accessible name of the button that closes the panel. */
+          close: string;
+        };
       };
       /**
        * The chat with Dapti that leads the home when the deployment turns it on
@@ -932,6 +939,30 @@ export interface FormsMessages {
           sendAgain: string;
           /** A message refused for the switch, once the card is gone. */
           notSent: string;
+        };
+        /**
+         * The footer of a person who is never billed, long messages and the
+         * link chip of a public form or page.
+         */
+        polish: {
+          /** Staff or the Dapta team: the footer instead of a counter. */
+          notBilled: string;
+          /** A plan Dapti does not bill: the footer instead of a counter. */
+          includedInPlan: string;
+          /** Unfolds a long message of the person. */
+          showMore: string;
+          /** Folds it again. */
+          showLess: string;
+          /** The composer's counter from 2,000 characters. // {count} {limit} */
+          charCount: string;
+          /** Past the limit: Send is off, and the same line when the server refused the length. // {limit} */
+          tooLong: string;
+          /** The link chip of a public form or page: opens it in a new tab. */
+          linkOpen: string;
+          /** Copies its address. */
+          linkCopy: string;
+          /** After a copy. */
+          linkCopied: string;
         };
       };
     };
@@ -4104,6 +4135,10 @@ export const en: FormsMessages = {
           bar: 'Dapti is asking you something',
           goToChat: 'Go to chat',
         },
+        rows: {
+          yesterday: 'Yesterday, {time}',
+          close: 'Close conversations',
+        },
       },
       dapti: {
         label: 'Chat with Dapti',
@@ -4260,6 +4295,17 @@ export const en: FormsMessages = {
           stayFailed: 'We could not switch back to {tab}. Reload the page and try again.',
           sendAgain: 'Back on {tab}. Your message was not sent: send it again when you are ready.',
           notSent: 'Not sent: this tab and dForms were on different workspaces.',
+        },
+        polish: {
+          notBilled: 'Dapta team: not billed',
+          includedInPlan: 'Included in your plan',
+          showMore: 'Show more',
+          showLess: 'Show less',
+          charCount: '{count} / {limit}',
+          tooLong: 'Messages can be up to {limit} characters.',
+          linkOpen: 'Open',
+          linkCopy: 'Copy',
+          linkCopied: 'Copied',
         },
       },
     },
@@ -7420,6 +7466,10 @@ export const es: FormsMessages = {
           bar: 'Dapti te está preguntando algo',
           goToChat: 'Ir al chat',
         },
+        rows: {
+          yesterday: 'Ayer, {time}',
+          close: 'Cerrar conversaciones',
+        },
       },
       dapti: {
         label: 'Chat con Dapti',
@@ -7576,6 +7626,17 @@ export const es: FormsMessages = {
           stayFailed: 'No pudimos volver a {tab}. Recarga la página e inténtalo de nuevo.',
           sendAgain: 'De vuelta en {tab}. Tu mensaje no se envió: envíalo de nuevo cuando quieras.',
           notSent: 'No se envió: esta pestaña y dForms estaban en espacios de trabajo distintos.',
+        },
+        polish: {
+          notBilled: 'Equipo Dapta: sin cobro',
+          includedInPlan: 'Incluido en tu plan',
+          showMore: 'Ver más',
+          showLess: 'Ver menos',
+          charCount: '{count} / {limit}',
+          tooLong: 'Los mensajes pueden tener hasta {limit} caracteres.',
+          linkOpen: 'Abrir',
+          linkCopy: 'Copiar',
+          linkCopied: 'Copiado',
         },
       },
     },

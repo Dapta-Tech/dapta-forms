@@ -27,6 +27,10 @@ import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+/** The page data (`router.refresh`): what the home calls after Dapti wrote. */
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh, push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }) }));
+
 const messages = getMessages('es').admin;
 const capture = vi.fn();
 
@@ -1103,5 +1107,124 @@ describe('DaptiHome, the workspace the tab shows', () => {
     expect(q('[data-testid="dapti-workspace-changed"]')?.textContent).toContain(
       messages.home.dapti.workspace.stayFailed.replace('{tab}', 'Acme'),
     );
+  });
+});
+
+describe('DaptiHome, the page keeps up with Dapti', () => {
+  beforeEach(() => refresh.mockReset());
+
+  it('refreshes the page data (forms, submissions, recent activity) after a turn that created a form, never after a read', async () => {
+    streams.push(sse(writeTurn('dforms_create_form', { output: 'Created "Encuesta" (frm_2).' })));
+    streams.push(sse(writeTurn('dforms_list_forms', {})));
+    await mount();
+    await ask('Crea una encuesta');
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await ask('¿Qué forms tengo?');
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['dforms_delete_response', 'dforms_delete_responses', 'dforms_delete_form', 'dforms_duplicate_form'])(
+    'refreshes it after %s too',
+    async (tool) => {
+      streams.push(sse(writeTurn(tool, { input: { form_id: 'frm_1' } })));
+      await mount();
+      await ask('Hazlo');
+      expect(refresh).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('does not refresh after a write that failed, nor in the middle of a turn', async () => {
+    streams.push(sse(writeTurn('dforms_delete_form', { success: false, input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Bórralo');
+    expect(refresh).not.toHaveBeenCalled();
+
+    // One refresh per turn, at its end, however many writes it made.
+    streams.push(
+      sse([
+        USAGE_FREE,
+        { data: { type: 'tool_result', conversation_id: 'conv-1', data: { tool: 'dforms_delete_response', success: true, input: { form_id: 'frm_1' } } } },
+        { data: { type: 'tool_result', data: { tool: 'dforms_delete_response', success: true, input: { form_id: 'frm_1' } } } },
+        { data: { type: 'final_response', conversation_id: 'conv-1', content: 'Listo.' } },
+        { data: { type: 'done' } },
+      ]),
+    );
+    await ask('Borra dos respuestas');
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DaptiHome, the Conversations panel', () => {
+  let rows: { conversationId: string; title: string; updatedAt: number }[];
+  const open = async () => {
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+  };
+
+  beforeEach(() => {
+    rows = [];
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === '/api/dapti/conversations' ? json({ conversations: rows }) : base(url, init),
+    );
+  });
+
+  it('shows a new conversation in the open panel after its first answer', async () => {
+    streams.push(sse(writeTurn('dforms_list_forms', {}, 'conv-new')));
+    await mount();
+    await open();
+    expect(q('[data-testid="dapti-history-empty"]')).not.toBeNull();
+    rows = [{ conversationId: 'conv-new', title: 'Qué forms tengo', updatedAt: Date.now() }];
+    await ask('¿Qué forms tengo?');
+    const listed = qa('[data-testid="dapti-history-row"]');
+    expect(listed.map((r) => r.getAttribute('data-conversation-id'))).toEqual(['conv-new']);
+    expect(listed[0]!.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('shows the time for today and yesterday, so two rows with the same title read apart', async () => {
+    const now = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    rows = [
+      { conversationId: 'a', title: 'Resume las respuestas', updatedAt: now - 60_000 },
+      { conversationId: 'b', title: 'Resume las respuestas', updatedAt: now - 3 * 60_000 },
+      { conversationId: 'c', title: 'Viejo', updatedAt: now - 5 * day },
+    ];
+    await mount();
+    await open();
+    const stamps = qa('[data-testid="dapti-history-when"]').map((el) => el.textContent);
+    const time = (at: number) => new Intl.DateTimeFormat('es', { timeStyle: 'short', timeZone: 'UTC' }).format(new Date(at));
+    const date = (at: number) => new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(at));
+    // Right after midnight UTC a minute ago is yesterday: either way it carries the time.
+    expect(stamps[0]).toContain(time(now - 60_000));
+    expect(stamps[1]).toContain(time(now - 3 * 60_000));
+    expect(stamps[0]).not.toBe(stamps[1]);
+    expect(stamps[2]).toBe(date(now - 5 * day));
+  });
+
+  it('floats over the chat, and closes with Escape or a click outside it', async () => {
+    rows = [{ conversationId: 'a', title: 'Uno', updatedAt: Date.now() }];
+    await mount();
+    await open();
+    const panel = q('[data-testid="dapti-history"]')!;
+    expect(panel.getAttribute('role')).toBe('dialog');
+    expect(panel.className).toMatch(/\babsolute\b|\bfixed\b/);
+    // The chat stays where it was: the panel is not in the page's flow before it.
+    expect(q('[data-testid="dapti-history-anchor"]')!.contains(panel)).toBe(true);
+
+    // A click inside keeps it open.
+    await act(async () => panel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+    expect(q('[data-testid="dapti-history"]')).not.toBeNull();
+    await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(q('[data-testid="dapti-history"]')).toBeNull();
+    expect(q('[data-testid="dapti-history-toggle"]')!.getAttribute('aria-expanded')).toBe('false');
+
+    await open();
+    await act(async () => q('[data-testid="dapti-chat"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+    expect(q('[data-testid="dapti-history"]')).toBeNull();
+
+    // The close button, for a phone's sheet.
+    await open();
+    await act(async () => (q('[data-testid="dapti-history-close"]') as HTMLButtonElement).click());
+    expect(q('[data-testid="dapti-history"]')).toBeNull();
   });
 });

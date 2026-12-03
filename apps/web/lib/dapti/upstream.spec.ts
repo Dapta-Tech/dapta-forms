@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDaptiStreamRequest, MAX_QUESTION_CHARS, parseDaptiChatInput } from './upstream';
+import { buildDaptiStreamRequest, isTooLongQuestion, MAX_QUESTION_CHARS, parseDaptiChatInput } from './upstream';
 
 describe('parseDaptiChatInput', () => {
   it('accepts a message with its conversation, form and timezone', () => {
@@ -73,5 +73,15 @@ describe('buildDaptiStreamRequest', () => {
     expect(req.url).toBe('https://dapti.example.com/dapti/workspaces/ws%2F1/chat/stream');
     expect(JSON.parse(req.init.body).lite_upgrade_ack).toBe(true);
     expect(JSON.parse(req.init.body).model_tier).toBe('lite');
+  });
+});
+
+describe('isTooLongQuestion', () => {
+  it('says so only for a question past the limit once trimmed', () => {
+    expect(isTooLongQuestion({ question: 'x'.repeat(MAX_QUESTION_CHARS + 1) })).toBe(true);
+    expect(isTooLongQuestion({ question: `  ${'x'.repeat(MAX_QUESTION_CHARS)}  ` })).toBe(false);
+    expect(isTooLongQuestion({ question: 'hola' })).toBe(false);
+    expect(isTooLongQuestion(null)).toBe(false);
+    expect(isTooLongQuestion({ question: 42 })).toBe(false);
   });
 });

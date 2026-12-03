@@ -17,6 +17,9 @@ import {
   USAGE_CREDITS,
   USAGE_FREE,
   USAGE_FREE_BONUS,
+  USAGE_PLAN,
+  USAGE_STAFF,
+  USAGE_TEAM_CREDITS,
   gatedTurn,
   shortTurn,
   sseText,
@@ -84,9 +87,18 @@ const streamBodies = () =>
   fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream').map(([, init]) => JSON.parse(init.body));
 const calledPaths = () => fetchMock.mock.calls.map(([url]) => url as string);
 
+/**
+ * The counter's own re-reads (`/api/dapti/usage` with no query: on focus and
+ * after a turn) answer here, so they never take a response queued for the
+ * stream. Not found unless a case says otherwise: the counter stays.
+ */
+const usageMock = vi.fn();
+
 beforeEach(() => {
   fetchMock.mockReset();
-  vi.stubGlobal('fetch', fetchMock);
+  usageMock.mockReset();
+  usageMock.mockImplementation(async () => new Response('{"error":"NOT_FOUND"}', { status: 404 }));
+  vi.stubGlobal('fetch', (...args: unknown[]) => (args[0] === '/api/dapti/usage' ? usageMock(...args) : fetchMock(...args)));
 });
 
 afterEach(async () => {
@@ -179,6 +191,99 @@ describe('the counter', () => {
     await say('hola');
     expect(calledPaths()).toEqual(['/api/dapti/stream', '/api/dapti/usage?balance=1']);
     expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando créditos de Dapta: quedan 120');
+  });
+});
+
+describe('the counter keeps up with other tabs', () => {
+  const FREE_4 = { mode: 'free' as const, freeUsed: 4, freeLimit: 25, balance: null };
+
+  it('reads the counter again when the tab comes back into view, or into focus', async () => {
+    usageMock.mockResolvedValue(json({ usage: { mode: 'free', freeUsed: 9, freeLimit: 25, balance: null } }));
+    await mount(setup({ usage: FREE_4 }));
+    expect(usageMock).not.toHaveBeenCalled();
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await settle();
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando tus mensajes gratis: 9 de 25 hoy');
+    usageMock.mockResolvedValue(json({ usage: { mode: 'free', freeUsed: 11, freeLimit: 25, balance: null } }));
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    await settle();
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando tus mensajes gratis: 11 de 25 hoy');
+  });
+
+  it('reads it again after each turn, and keeps the turn\'s count when the read fails', async () => {
+    fetchMock.mockResolvedValueOnce(sse(shortTurn(USAGE_FREE))).mockResolvedValueOnce(sse(shortTurn(USAGE_FREE)));
+    usageMock.mockResolvedValueOnce(json({ usage: { mode: 'free', freeUsed: 14, freeLimit: 25, balance: null } }));
+    await mount(setup({ usage: FREE_4 }));
+    await say('hola');
+    expect(usageMock).toHaveBeenCalledTimes(1);
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando tus mensajes gratis: 14 de 25 hoy');
+    // The next read fails: the turn's own count stays.
+    await say('otra vez');
+    expect(usageMock).toHaveBeenCalledTimes(2);
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando tus mensajes gratis: 12 de 25 hoy');
+  });
+
+  it('does not read before there is a counter on screen', async () => {
+    await mount(setup());
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    await settle();
+    expect(usageMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('the footer', () => {
+  it('on credits: a credits icon instead of an empty ring, in readable text', async () => {
+    await mount(setup({ usage: { mode: 'credits', freeUsed: 25, freeLimit: 25, balance: 6840 } }));
+    expect(q('[data-testid="dapti-usage-donut"]')).toBeNull();
+    expect(q('[data-testid="dapti-usage-credits-icon"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-usage"]')!.className).toContain('text-foreground/80');
+  });
+
+  it('on free messages, keeps the ring', async () => {
+    await mount(setup({ usage: { mode: 'free', freeUsed: 12, freeLimit: 25, balance: null } }));
+    expect(q('[data-testid="dapti-usage-donut"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-usage-credits-icon"]')).toBeNull();
+  });
+
+  it('says "Dapta team: not billed" for staff and the Dapta team, with no ring, no balance and no word about credits', async () => {
+    fetchMock.mockResolvedValueOnce(sse(shortTurn(USAGE_TEAM_CREDITS)));
+    usageMock.mockResolvedValue(json({ usage: { mode: 'credits', freeUsed: 25, freeLimit: 25, balance: null, billed: false, exempt: 'team' } }));
+    await mount(setup());
+    await say('hola');
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Equipo Dapta: sin cobro');
+    expect(q('[data-testid="dapti-usage"]')!.getAttribute('data-footer')).toBe('not_billed');
+    expect(q('[data-testid="dapti-usage-donut"]')).toBeNull();
+    expect(q('[data-testid="dapti-usage-info"]')).toBeNull();
+    expect(host!.textContent).not.toMatch(/créditos|quedan/i);
+    // Never a balance for a person who is not billed.
+    expect(calledPaths()).toEqual(['/api/dapti/stream']);
+
+    if (root) await act(async () => root!.unmount());
+    host?.remove();
+    await mount(setup({ locale: 'en', usage: { mode: 'free', freeUsed: 0, freeLimit: 25, balance: null, billed: false, exempt: 'staff' } }), en);
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Dapta team: not billed');
+  });
+
+  it('says "Included in your plan" for a plan Dapti does not bill', async () => {
+    fetchMock.mockResolvedValueOnce(sse(shortTurn(USAGE_PLAN)));
+    await mount(setup());
+    await say('hola');
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Incluido en tu plan');
+    expect(q('[data-testid="dapti-usage-donut"]')).toBeNull();
+  });
+
+  it('says nothing for a person not billed with no reason it knows, never the Dapta team copy', async () => {
+    await mount(setup({ usage: { mode: 'free', freeUsed: 0, freeLimit: 25, balance: null, billed: false } }));
+    expect(q('[data-testid="dapti-usage"]')).toBeNull();
+    expect(host!.textContent).not.toContain('Equipo Dapta');
+  });
+
+  it('keeps the staff copy from the stream event over a counter carried from the page load', async () => {
+    fetchMock.mockResolvedValueOnce(sse(shortTurn(USAGE_STAFF)));
+    await mount(setup({ usage: { mode: 'credits', freeUsed: 25, freeLimit: 25, balance: 8500 } }));
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Estás usando créditos de Dapta: quedan 8.500');
+    await say('hola');
+    expect(text('[data-testid="dapti-usage-text"]')).toBe('Equipo Dapta: sin cobro');
   });
 });
 

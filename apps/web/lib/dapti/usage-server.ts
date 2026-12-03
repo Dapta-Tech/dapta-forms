@@ -5,7 +5,7 @@ import { claudeDirectoryUrl } from '@/lib/developer-skill/mcp-connect';
 import type { DaptiUsage } from './chat-state';
 import { daptaBalanceConfig, fetchDaptaBalance } from './balance';
 import { daptiChatConfig, type DaptiChatConfig } from './config';
-import { usageFromJson, type DaptiUsageLinks, type DaptiUsageSetup } from './usage';
+import { usageFromJson, wantsBalance, type DaptiUsageLinks, type DaptiUsageSetup } from './usage';
 import { buildDaptiUsageRequest, type DaptiUsageCall } from './usage-upstream';
 
 /**
@@ -66,9 +66,7 @@ export async function readDaptiUsage(p: {
   if (!res?.ok) return null;
   const usage = usageFromJson(await res.json().catch(() => null));
   if (!usage) return null;
-  return usage.mode === 'credits' && usage.balance === null
-    ? { ...usage, balance: await fillBalance(p) }
-    : usage;
+  return wantsBalance(usage) ? { ...usage, balance: await fillBalance(p) } : usage;
 }
 
 /** The Dapta balance read directly, or null when it cannot be. */
