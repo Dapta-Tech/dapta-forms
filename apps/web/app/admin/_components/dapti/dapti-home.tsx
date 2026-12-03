@@ -76,6 +76,11 @@ export const PHONE_TOP_BAR_PX = 61;
 const PHONE_TABS_ROW_PX = 66;
 /** The chat's buttons in a row of their own (44 px and the 12 px gap), only on a phone page without the top bar. */
 const PHONE_ACTIONS_ROW_PX = 56;
+/**
+ * The page's spacing around the chat on a phone: the page's top and bottom
+ * padding (`py-8`, admin/page.tsx) and this section's own `mb-10`.
+ */
+const PHONE_START_PAGE_SPACE_PX = 32 + 32 + 40;
 
 /**
  * The chat's buttons (Show the form, Conversations, New conversation). On a
@@ -312,7 +317,7 @@ export function DaptiHome({
   start?: StartMessages;
   /** The empty chat's heading with the person's name; absent, the generic one. */
   greeting?: string;
-  /** Under the empty chat, above the recent conversations: the small cards. */
+  /** Under the empty chat, above the recent conversations: the start banners. */
   startCards?: ReactNode;
   previewM: EditorMessages['preview'];
   builderHref: string;
@@ -735,6 +740,17 @@ export function DaptiHome({
           minHeight: 200,
         }
       : undefined;
+  // A phone's start page (the home's empty chat): the chat takes the room
+  // left between the top bar and the docked composer (and the keyboard, on
+  // iOS), less the page's own spacing, so the greeting and the suggestions sit
+  // in its middle instead of at the top of an empty screen.
+  const phoneStart = narrow && !tall && !resumed && greeting !== undefined;
+  const phoneStartPanel: CSSProperties | undefined = phoneStart
+    ? {
+        height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (actionsSlot ? 0 : PHONE_ACTIONS_ROW_PX) + PHONE_START_PAGE_SPACE_PX}px - var(--dapti-dock-h, 0px) - var(--dapti-kb, 0px))`,
+        minHeight: 240,
+      }
+    : undefined;
 
   return (
     <section
@@ -847,7 +863,7 @@ export function DaptiHome({
           // `phonePanel` instead.
           tall && 'md:h-[var(--dapti-desktop-h)] md:min-h-[520px]',
         )}
-        style={tall ? ({ '--dapti-desktop-h': DESKTOP_PANEL_HEIGHT, ...phonePanel } as CSSProperties) : undefined}
+        style={tall ? ({ '--dapti-desktop-h': DESKTOP_PANEL_HEIGHT, ...phonePanel } as CSSProperties) : phoneStartPanel}
       >
         <div
           id="dapti-panel-chat"
@@ -855,7 +871,7 @@ export function DaptiHome({
           aria-labelledby={showTabs ? 'dapti-tab-chat' : undefined}
           // In Preview only the docked composer of the chat stays, so the
           // person can ask for a change while looking at the form.
-          className={cn('min-h-0', tall && !collapsed && 'h-full')}
+          className={cn('min-h-0', ((tall && !collapsed) || phoneStart) && 'h-full')}
         >
           <DaptiChat
             key={chatKey}
@@ -872,7 +888,7 @@ export function DaptiHome({
             onStreamEvent={onStreamEvent}
             onTurnEnd={onTurnEnd}
             onRecovery={onRecovery}
-            fill={tall}
+            fill={tall || phoneStart}
             dock={narrow}
             collapsed={collapsed}
             onDockResize={onDockResize}
@@ -936,9 +952,12 @@ export function DaptiHome({
           (the announcement keeps its pop-up and the rail its items, and the
           conversations are one tap away in Conversations). */}
       {!started && !resumed && !restoring && !narrow && (startCards || start) ? (
-        <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-6')} data-testid="dapti-start">
+        <div className="flex flex-col gap-8" data-testid="dapti-start">
+          {/* The banners set their own width (wider than the chat's column, so
+              two fit side by side); the conversations keep the column. */}
           {startCards}
           {start ? (
+            <div className={cn(DAPTI_COLUMN, 'empty:hidden')}>
             <DaptiRecent
               m={home}
               start={start}
@@ -953,6 +972,7 @@ export function DaptiHome({
                 requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="dapti-history"]')?.focus());
               }}
             />
+            </div>
           ) : null}
         </div>
       ) : null}

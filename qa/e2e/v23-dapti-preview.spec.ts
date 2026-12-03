@@ -576,8 +576,8 @@ test('on a 1280x800 desktop a reply with a 5 row table reads whole without scrol
   const table = ['Estas son las 5 respuestas más recientes:', '', '| Nombre | Correo | Puntaje |', '| --- | --- | --- |', ...rows].join('\n');
   await setTurns([{ answer: 'Hola, ¿qué revisamos?' }, { answer: table }]);
   await openHome(page);
-  // The start cards sit under the empty chat, as in a real workspace.
-  await expect(page.getByTestId('dapti-card-announcement')).toBeAttached();
+  // The start banners sit under the empty chat, as in a real workspace.
+  await expect(page.getByTestId('home-announcement-banner')).toBeAttached();
   await send(page, 'Hola');
   await send(page, 'Muéstrame las últimas 5 respuestas');
   const reply = page.getByTestId('dapti-assistant-message').last();

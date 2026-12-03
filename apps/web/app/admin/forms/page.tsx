@@ -6,6 +6,7 @@ import { greetingName } from '@/lib/person';
 import { publishedWorkspacePagePath } from '@/lib/public-page';
 import { PageHeader } from '@/components/ui/page-header';
 import { FormsGreeting, FormsStatsBand, PublicPagePill, formsTotals } from '../_components/forms-summary';
+import { StartBanners } from '../_components/start-banners';
 import { CreateForm } from './create-form';
 import { FormsExplorer } from './forms-explorer';
 import { NewFolderButton } from './new-folder-button';
@@ -27,12 +28,15 @@ export default async function FormsList() {
   // page instead. Off (every fork), the home still has it and this page stays
   // as it was, so nothing is said twice.
   const summary = daptiChatEnabled();
-  const [me, forms, folders, linkPage] = await Promise.all([
+  const [me, forms, folders, linkPage, announcement] = await Promise.all([
     adminApi.me(),
     adminApi.listForms(),
     adminApi.listFolders(),
     // Missing or unreadable page reads as "not published": the pill hides.
     summary ? adminApi.linkPage().catch(() => null) : null,
+    // The running announcement's banner, under the summary as on the chat's
+    // home; a failure just means no announcement.
+    summary ? adminApi.announcement().catch(() => null) : null,
   ]);
 
   const createLabels = {
@@ -89,15 +93,33 @@ export default async function FormsList() {
       {publicUrl ? <PublicPagePill h={h} path={publicUrl} className="mt-3 w-fit" /> : null}
     </FormsGreeting>
   ) : null;
+  const bannerCopy =
+    announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
   const stats = summary ? (
-    <FormsStatsBand
-      h={h}
-      forms={forms.length}
-      totalSubmissions={totals.totalSubmissions}
-      completionRate={totals.completionRate}
-      className="mb-6"
-      dense
-    />
+    <>
+      <FormsStatsBand
+        h={h}
+        forms={forms.length}
+        totalSubmissions={totals.totalSubmissions}
+        completionRate={totals.completionRate}
+        className="mb-6"
+        dense
+      />
+      {/* The home's two banners, with the chat's home's close state: closed
+          on one page, closed on both. Stacked on a phone (no docked composer
+          here), side by side from 60rem. */}
+      <StartBanners
+        accountId={me.accountId}
+        m={h.daptiStart}
+        agent={h.agentBanner}
+        announcement={
+          announcement?.banner && bannerCopy
+            ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
+            : null
+        }
+        className="mb-6"
+      />
+    </>
   ) : null;
 
   const headerActions = (

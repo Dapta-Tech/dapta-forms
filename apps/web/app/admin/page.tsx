@@ -8,7 +8,7 @@ import { greetingName } from '@/lib/person';
 import { publishedWorkspacePagePath } from '@/lib/public-page';
 import { CreateForm } from './forms/create-form';
 import { FormsGreeting, FormsStatsBand, PublicPagePill, formsTotals } from './_components/forms-summary';
-import { DaptiStartCards } from './_components/dapti/dapti-start-cards';
+import { StartBanners } from './_components/start-banners';
 import { AgentBanner } from './_components/agent-banner';
 import { AgentCard } from './_components/agent-card';
 import { HomeTopRow } from './_components/home-banner';
@@ -86,19 +86,19 @@ export default async function AdminHome({
           start={start}
           greeting={firstName ? t(start.greetingNamed, { name: firstName }) : h.dapti.title}
           startCards={
-            <DaptiStartCards
+            // The two banners of the home without the chat, with a close
+            // button, in a row wider than the chat's column: side by side on a
+            // desktop, stacked on a tablet (`HomeTopRow`).
+            <StartBanners
               accountId={me.accountId}
               m={start}
+              agent={h.agentBanner}
               announcement={
                 announcement?.banner && bannerCopy
-                  ? {
-                      id: announcement.id,
-                      title: bannerCopy.title,
-                      cta: bannerCopy.cta,
-                      href: announcement.cta,
-                    }
+                  ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
                   : null
               }
+              className="mx-auto w-full max-w-[1000px]"
             />
           }
           previewM={getMessages(locale).admin.editor.preview}

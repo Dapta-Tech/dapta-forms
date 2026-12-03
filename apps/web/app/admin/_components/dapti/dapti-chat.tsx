@@ -824,6 +824,13 @@ export function DaptiChat({
   // composer in the card (a phone keeps them above its docked composer).
   const starting = greeting !== undefined;
   const chipsBelow = starting && !dock && !collapsed;
+  // The empty start page in the card reads as one block: the greeting, the
+  // composer on the card's own surface (no band of its own, so nothing cuts
+  // across the card) and the suggestions under it. The band comes back with
+  // the first message.
+  const bare = starting && empty && !dock;
+  const band = bare ? '' : 'border-t border-border bg-muted';
+  const bandBg = bare ? '' : 'bg-muted';
   const suggestions = (
     <div
       className={cn('flex flex-wrap gap-2', starting && cn(DAPTI_COLUMN, 'justify-center'))}
@@ -844,12 +851,12 @@ export function DaptiChat({
   const composer = (
     <>
       {workspaceCard && !lastRefused ? (
-        <div className={cn('border-t border-border bg-muted py-3 sm:py-4', side)}>
+        <div className={cn(band, 'py-3 sm:py-4', side)}>
           <div className={DAPTI_COLUMN}>{workspaceCard}</div>
         </div>
       ) : null}
       <form
-        className={cn('border-t border-border bg-muted py-3 sm:py-4', side)}
+        className={cn(band, bare ? 'py-2' : 'py-3 sm:py-4', side)}
         onSubmit={(e) => {
           e.preventDefault();
           void send(draft);
@@ -893,7 +900,7 @@ export function DaptiChat({
         </div>
       </form>
       {showsCharCount(draftLength) ? (
-        <div className={cn('bg-muted pb-2 text-xs', side)}>
+        <div className={cn(bandBg, 'pb-2 text-xs', side)}>
           <div className={cn(DAPTI_COLUMN, 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1')}>
             {draftTooLong ? (
               <p role="alert" data-testid="dapti-too-long" className="font-medium text-destructive">
@@ -914,7 +921,7 @@ export function DaptiChat({
         </div>
       ) : null}
       {usage || showMemoryNotice ? (
-        <div className={cn('bg-muted pb-3', side)} data-testid="dapti-footer">
+        <div className={cn(bandBg, 'pb-3', side)} data-testid="dapti-footer">
           <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-1.5')}>
             {usage ? <DaptiUsageMeter usage={usage} m={m} locale={setup?.locale} /> : null}
             {showMemoryNotice ? <DaptiMemoryNotice m={m} href={setup?.links.memory ?? null} /> : null}
@@ -947,13 +954,19 @@ export function DaptiChat({
         data-testid="dapti-log"
         className={cn(
           'overflow-y-auto',
-          dock ? 'px-0 py-3' : cn(SIDE.card, 'py-5'),
+          dock ? 'px-0 py-3' : cn(SIDE.card, bare ? 'pb-2 pt-10 sm:pt-12' : 'py-5'),
           fill ? 'min-h-0 flex-1' : empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]',
+          // The phone's start page fills the room above the docked composer
+          // (`DaptiHome`): the greeting and the suggestions sit in its middle.
+          fill && starting && empty && 'flex flex-col',
         )}
         aria-live="polite"
         aria-busy={streaming}
       >
-        <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-6')} data-testid="dapti-column">
+        <div
+          className={cn(DAPTI_COLUMN, 'flex flex-col gap-6', fill && starting && empty && 'my-auto')}
+          data-testid="dapti-column"
+        >
           {empty ? (
             <div className={cn('flex flex-col gap-4 py-2 sm:py-4', starting && 'items-center text-center')}>
               <div>
@@ -1020,7 +1033,7 @@ export function DaptiChat({
       ) : (
         composer
       )}
-      {empty && chipsBelow ? <div className={cn('pb-4 sm:pb-5', side)}>{suggestions}</div> : null}
+      {empty && chipsBelow ? <div className={cn('pb-8 pt-3 sm:pb-10', side)}>{suggestions}</div> : null}
     </section>
   );
 }

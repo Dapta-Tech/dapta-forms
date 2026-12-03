@@ -733,13 +733,10 @@ export interface FormsMessages {
       daptiStart: {
         /** The empty chat's heading with the person's first name. // {name} */
         greetingNamed: string;
-        /** Accessible name of the cards under the composer. */
+        /** Accessible name of the banners under the composer (and above the Forms list). */
         cardsLabel: string;
-        /** Accessible name of a card's close button. // {title} */
+        /** Accessible name of a banner's close button. // {title} */
         dismiss: string;
-        /** The card that leads to connecting an AI agent. */
-        agentTitle: string;
-        agentBody: string;
         /** The last conversations, under the cards. */
         recentTitle: string;
         /** Opens the whole Conversations panel. */
@@ -4187,8 +4184,6 @@ export const en: FormsMessages = {
         greetingNamed: 'Hi, {name}, what are we building today?',
         cardsLabel: 'Get more out of dForms',
         dismiss: 'Dismiss: {title}',
-        agentTitle: 'Connect your agent',
-        agentBody: 'Use dForms from Claude, ChatGPT or Cursor.',
         recentTitle: 'Recent conversations',
         viewAll: 'View all',
       },
@@ -7534,8 +7529,6 @@ export const es: FormsMessages = {
         greetingNamed: 'Hola, {name}, ¿qué armamos hoy?',
         cardsLabel: 'Saca más de dForms',
         dismiss: 'Cerrar: {title}',
-        agentTitle: 'Conecta tu agente',
-        agentBody: 'Usa dForms desde Claude, ChatGPT o Cursor.',
         recentTitle: 'Conversaciones recientes',
         viewAll: 'Ver todas',
       },

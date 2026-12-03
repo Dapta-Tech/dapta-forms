@@ -345,7 +345,7 @@ export function FormsExplorer(props: FormsExplorerProps) {
         <div
           aria-hidden
           className={cn(
-            "hidden items-center rounded-t-[15px] bg-sidebar px-5 py-2.5 text-xs font-medium uppercase tracking-wider text-faint",
+            "hidden items-center rounded-t-[15px] bg-sidebar px-5 py-2.5 text-xs font-medium text-faint",
             ROW_GRID,
           )}
         >
