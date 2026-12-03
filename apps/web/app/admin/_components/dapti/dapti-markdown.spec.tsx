@@ -112,6 +112,8 @@ describe('DaptiMarkdown', () => {
     expect(code.className).not.toContain('overflow-x-auto');
     // The fade masks the scroller, so its focus ring lives on the wrapper.
     expect(table.parentElement!.className).toContain('has-[:focus-visible]:outline-2');
+    // The global ring never reaches the masked scroller itself.
+    expect((table as HTMLElement).style.outlineStyle).toBe('none');
     // A long line wraps inside the column, keeping its indentation, instead
     // of running out of the box where nothing says it was cut.
     expect(code.className).toContain('whitespace-pre-wrap');

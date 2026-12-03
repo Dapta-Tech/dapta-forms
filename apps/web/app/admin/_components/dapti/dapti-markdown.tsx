@@ -217,7 +217,10 @@ function TableView({ header, rows }: { header: string[]; rows: string[][] }) {
         data-testid="dapti-table"
         data-fade={fade}
         tabIndex={0}
-        className={`max-w-full overflow-x-auto focus-visible:outline-none ${FADE_MASK[fade]}`}
+        // Inline, because the global :focus-visible rule is unlayered and
+        // beats any Tailwind utility; the ring belongs to the wrapper alone.
+        style={{ outline: 'none' }}
+        className={`max-w-full overflow-x-auto ${FADE_MASK[fade]}`}
       >
         <table className="min-w-full border-collapse text-sm leading-6">
           <thead>
