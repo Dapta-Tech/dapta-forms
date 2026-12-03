@@ -1,5 +1,7 @@
+import { splitDaptiSegments } from './dcb';
 import type { DaptiStreamEvent } from './sse';
 import { usageFromJson } from './usage';
+import { isDformsWriteTool } from './write-tools';
 
 /**
  * The chat's state, as plain data, and how each stream event changes it. Pure,
@@ -330,4 +332,81 @@ export function settleMessage(message: DaptiChatMessage, finished: boolean): Dap
 export function answerAfter(messages: DaptiChatMessage[], index: number): string | null {
   const next = messages[index + 1];
   return next?.role === 'user' ? next.text : null;
+}
+
+/**
+ * What the buttons of a `dcb-confirm` send. Dapti's skills key on these exact
+ * words in every language (they are part of its block protocol, not copy), so
+ * they are never translated. `Cancelo` is the Cancel of a confirm card, sent
+ * only by dForms; `Quiero editar` stays for a card that asks for an edit
+ * option, and is what Cancel sent before `Cancelo` existed.
+ */
+export const CONFIRM_PREFIX = 'Confirmo: ';
+export const CANCEL_MESSAGE = 'Cancelo';
+export const EDIT_MESSAGE = 'Quiero editar';
+
+/**
+ * Where a confirm card stands. `confirmed` and `cancelled`: the person
+ * answered it with one of its buttons (or typed the same protocol words).
+ * `open`: no answer yet, and it can still run. `stale`: no answer, and it can
+ * no longer run: a newer card replaced it, or a later turn already ran a
+ * dForms change.
+ */
+export type DaptiConfirmState = 'open' | 'confirmed' | 'cancelled' | 'stale';
+
+/**
+ * What a person's message says to a confirm card, or null when it says
+ * nothing to it. The legacy `Quiero editar` counts only right after the card,
+ * where the old Cancel put it.
+ */
+function confirmAnswer(text: string, first: boolean): 'confirmed' | 'cancelled' | null {
+  const v = text.trim();
+  if (v.startsWith(CONFIRM_PREFIX.trim())) return 'confirmed';
+  if (v === CANCEL_MESSAGE) return 'cancelled';
+  if (first && v === EDIT_MESSAGE) return 'cancelled';
+  return null;
+}
+
+/** A turn ran a dForms change, or may have (the chat stopped listening while it ran). */
+function ranWrite(message: DaptiChatMessage): boolean {
+  return message.tools.some((tool) => (tool.status === 'done' || tool.status === 'unknown') && isDformsWriteTool(tool.name));
+}
+
+/**
+ * The state of every confirm card in a conversation, one array per message
+ * (in the order its cards appear; empty for a message without any). Typing
+ * something else never answers a card: its answer is the first protocol
+ * message after it and before the next card. Only the newest card can stay
+ * open, and only while no later turn changed anything. A card still
+ * streaming in has no state yet. Works the same on a live chat and on a
+ * resumed one.
+ */
+export function daptiConfirmStates(messages: DaptiChatMessage[]): DaptiConfirmState[][] {
+  const cards: { message: number; card: number }[] = [];
+  const states: DaptiConfirmState[][] = messages.map((msg, i) => {
+    if (msg.role !== 'assistant') return [];
+    let count = 0;
+    for (const seg of splitDaptiSegments(msg.text)) {
+      if (seg.kind === 'block' && seg.block.type === 'dcb-confirm') cards.push({ message: i, card: count++ });
+    }
+    return new Array<DaptiConfirmState>(count).fill('stale');
+  });
+  cards.forEach(({ message, card }, k) => {
+    const next = cards[k + 1];
+    const end = next ? next.message : messages.length;
+    let first = true;
+    let answer: 'confirmed' | 'cancelled' | null = null;
+    let wrote = false;
+    for (let j = message + 1; j < end && !answer; j++) {
+      const msg = messages[j]!;
+      if (msg.role === 'user') {
+        answer = confirmAnswer(msg.text, first);
+        first = false;
+      } else if (ranWrite(msg)) {
+        wrote = true;
+      }
+    }
+    states[message]![card] = answer ?? (!next && !wrote ? 'open' : 'stale');
+  });
+  return states;
 }

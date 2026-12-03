@@ -205,3 +205,21 @@ describe('dcb-dapta-handoff', () => {
     expect(DAPTA_HANDOFF_DCB_TYPES).not.toContain('dcb-dapta-handoff');
   });
 });
+
+describe('dcb-confirm tone', () => {
+  const confirmOf = (extra: string) =>
+    splitDaptiSegments(`\`\`\`dcb-confirm\ntitle: Borrar Leads Q1\nconfirm: Borrar form\ncancel: Cancelar\n${extra}\`\`\``).flatMap((s) =>
+      s.kind === 'block' ? [s.block] : [],
+    )[0];
+
+  it('reads tone: danger, quoted or not, in any case', () => {
+    expect(confirmOf('tone: danger\n')).toMatchObject({ type: 'dcb-confirm', tone: 'danger' });
+    expect(confirmOf('tone: "danger"\n')).toMatchObject({ tone: 'danger' });
+    expect(confirmOf('tone: Danger\n')).toMatchObject({ tone: 'danger' });
+  });
+
+  it('ignores any other tone, and draws the plain card without one', () => {
+    expect(confirmOf('tone: warning\n')).not.toHaveProperty('tone');
+    expect(confirmOf('')).not.toHaveProperty('tone');
+  });
+});

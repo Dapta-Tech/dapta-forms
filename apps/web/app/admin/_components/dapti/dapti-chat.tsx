@@ -1,15 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { t } from '@quill/shared';
 import {
   answerAfter,
   applyDaptiEvent,
   closeOpenTools,
+  daptiConfirmStates,
   daptiEventMeta,
   settleMessage,
   type DaptiChatMessage,
+  type DaptiConfirmState,
   type DaptiToolStatus,
   type DaptiUsage,
 } from '@/lib/dapti/chat-state';
@@ -27,7 +29,7 @@ import {
 } from '@/lib/dapti/usage';
 import { cn } from '@/lib/cn';
 import { PLATFORM_URL } from '@/lib/suite';
-import { DaptiBlockView, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
+import { DaptiBlockView, DaptiPendingBlock, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
 import { DaptiAttachments } from './dapti-files';
 import { DaptiMarkdown } from './dapti-markdown';
 import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter } from './dapti-usage';
@@ -386,6 +388,9 @@ export function DaptiChat({
   }, [draft]);
 
   const empty = messages.length === 0;
+  // A confirm card is answered by its own buttons only: typing something else
+  // leaves it open until a newer card or a change made by Dapti replaces it.
+  const confirmStates = useMemo(() => daptiConfirmStates(messages), [messages]);
 
   return (
     <section
@@ -441,6 +446,7 @@ export function DaptiChat({
                 message={msg}
                 m={m}
                 answer={answerAfter(messages, i)}
+                confirmStates={confirmStates[i] ?? []}
                 busy={streaming}
                 onSend={(text, opts) => void send(text, opts)}
                 onRetry={() => retry(i)}
@@ -525,6 +531,7 @@ function AssistantMessage({
   message,
   m,
   answer,
+  confirmStates,
   busy,
   onSend,
   onRetry,
@@ -537,6 +544,8 @@ function AssistantMessage({
   message: DaptiChatMessage;
   m: DaptiMessages;
   answer: string | null;
+  /** The state of each confirm card of the message, in order (`daptiConfirmStates`). */
+  confirmStates: DaptiConfirmState[];
   busy: boolean;
   onSend: (text: string, opts?: SendOptions) => void;
   onRetry: () => void;
@@ -548,6 +557,7 @@ function AssistantMessage({
   limitScreen?: ReactNode;
 }) {
   const segments = splitDaptiSegments(message.text);
+  let confirmIndex = 0;
   const thinking = message.status === 'streaming' && !message.text.trim() && !message.tools.some((tool) => tool.status === 'running');
   return (
     <div className="flex max-w-full flex-col items-start gap-2" data-testid="dapti-assistant-message" data-status={message.status}>
@@ -598,8 +608,11 @@ function AssistantMessage({
               case 'text':
                 return <DaptiRawBlock key={i} type={seg.type} text={seg.text} />;
               case 'pending':
-                return <div key={i} aria-hidden className="mt-3 h-16 animate-pulse rounded-2xl bg-muted first:mt-0" />;
-              case 'block':
+                return <DaptiPendingBlock key={i} type={seg.type} m={m} />;
+              case 'block': {
+                // A confirm card has its own state; every other block is
+                // answered by the next message, as before.
+                const confirmState = seg.block.type === 'dcb-confirm' ? (confirmStates[confirmIndex++] ?? 'stale') : undefined;
                 return (
                   <DaptiBlockView
                     key={i}
@@ -607,12 +620,14 @@ function AssistantMessage({
                     m={m}
                     onSend={onSend}
                     answer={answer}
-                    disabled={busy || answer !== null}
+                    confirmState={confirmState}
+                    disabled={busy || (confirmState ? confirmState !== 'open' : answer !== null)}
                     daptaUrl={daptaUrl}
                     daptaHandoff={daptaHandoff}
                     origin={origin}
                   />
                 );
+              }
             }
           })}
         </div>

@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
+import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmState } from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
 import type { DcbType } from '@/lib/dapti/dcb-types';
 import { copyHandoffPrompt, requestDaptaHandoff } from '@/lib/dapti/handoff-client';
@@ -11,13 +12,8 @@ import { useToast } from '@/components/toast';
 
 export type DaptiMessages = FormsMessages['admin']['home']['dapti'];
 
-/**
- * What a `dcb-confirm` sends. Dapti's skills key on these exact words in every
- * language (they are part of its block protocol, not copy), so they are never
- * translated.
- */
-export const CONFIRM_PREFIX = 'Confirmo: ';
-export const EDIT_MESSAGE = 'Quiero editar';
+/** What a `dcb-confirm` sends: the block protocol's words, never translated (`lib/dapti/chat-state.ts`). */
+export { CANCEL_MESSAGE, CONFIRM_PREFIX, EDIT_MESSAGE } from '@/lib/dapti/chat-state';
 
 /** Dial codes of the countries the phone block may be limited to. */
 const DIAL_CODES: Record<string, string> = {
@@ -49,6 +45,12 @@ export interface BlockProps {
   answer: string | null;
   /** True while Dapti is answering, or once the block is answered. */
   disabled: boolean;
+  /**
+   * Where a `dcb-confirm` stands (`daptiConfirmStates`): a confirm card is
+   * answered only by its own buttons, never by whatever the person typed
+   * next. Absent: open.
+   */
+  confirmState?: DaptiConfirmState;
   /** The Dapta app, for the blocks only it can complete; null hides their button. */
   daptaUrl: string | null;
   /**
@@ -61,9 +63,27 @@ export interface BlockProps {
   origin?: string;
 }
 
-function Frame({ type, children, className }: { type: string; children: ReactNode; className?: string }) {
+function Frame({
+  type,
+  children,
+  className,
+  confirmState,
+  tone,
+}: {
+  type: string;
+  children: ReactNode;
+  className?: string;
+  confirmState?: DaptiConfirmState;
+  tone?: 'danger';
+}) {
   return (
-    <div data-testid="dapti-block" data-dcb-type={type} className={cn('mt-3 rounded-2xl border border-border bg-card p-4 first:mt-0', className)}>
+    <div
+      data-testid="dapti-block"
+      data-dcb-type={type}
+      data-confirm-state={confirmState}
+      data-tone={tone}
+      className={cn('mt-3 rounded-2xl border border-border bg-card p-4 first:mt-0', className)}
+    >
       {children}
     </div>
   );
@@ -178,44 +198,71 @@ function Fields({ fields }: { fields: { label: string; value: string }[] }) {
   );
 }
 
-function ConfirmBlock({ block, m, onSend, answer, disabled }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
+function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open' }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
   const confirm = block.confirm || m.confirmDefault;
-  const cancel = block.cancel || m.cancelDefault;
-  const confirmed = answer !== null && answer.startsWith(CONFIRM_PREFIX.trim());
-  const edited = answer !== null && !confirmed;
+  const cancel = block.cancel || m.confirmCard.cancel;
+  const danger = block.tone === 'danger';
+  const confirmed = confirmState === 'confirmed';
+  const cancelled = confirmState === 'cancelled';
+  // Once answered, only the chosen button stays. A stale card keeps both,
+  // disabled, with neither looking chosen.
+  const confirmButton = cancelled ? null : (
+    <button
+      key="confirm"
+      type="button"
+      disabled={disabled}
+      aria-pressed={confirmed}
+      data-testid="dapti-confirm-accept"
+      onClick={() => onSend(`${CONFIRM_PREFIX}${confirm}`)}
+      className={cn(
+        'inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold sm:h-10',
+        confirmed
+          ? danger
+            ? 'border border-destructive text-destructive'
+            : 'bg-signal text-signal-foreground'
+          : danger
+            ? 'border border-destructive text-destructive enabled:hover:bg-destructive/10 disabled:border-border disabled:text-muted-foreground'
+            : 'bg-primary text-primary-foreground disabled:bg-muted disabled:text-muted-foreground',
+      )}
+    >
+      {confirmed ? <i aria-hidden className="pi pi-check" style={{ fontSize: 12 }} /> : null}
+      {confirm}
+    </button>
+  );
+  const cancelButton = confirmed ? null : (
+    <button
+      key="cancel"
+      type="button"
+      disabled={disabled}
+      aria-pressed={cancelled}
+      data-testid="dapti-confirm-cancel"
+      onClick={() => onSend(CANCEL_MESSAGE)}
+      className={cn(
+        'inline-flex h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold sm:h-10',
+        cancelled ? 'border-foreground text-foreground' : 'border-border text-foreground enabled:hover:bg-accent disabled:opacity-60',
+      )}
+    >
+      {cancelled ? <i aria-hidden className="pi pi-times" style={{ fontSize: 12 }} /> : null}
+      {cancel}
+    </button>
+  );
   return (
-    <Frame type={block.type}>
+    <Frame type={block.type} confirmState={confirmState} tone={danger ? 'danger' : undefined}>
       <p className="font-semibold text-foreground">{block.title}</p>
       {block.description ? (
         <p className="mt-1 text-sm text-muted-foreground">{block.description}</p>
       ) : (
         <Fields fields={block.fields} />
       )}
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => onSend(`${CONFIRM_PREFIX}${confirm}`)}
-          className={cn(
-            'inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold',
-            confirmed ? 'bg-signal text-signal-foreground' : 'bg-primary text-primary-foreground disabled:bg-muted disabled:text-muted-foreground',
-          )}
-        >
-          {confirmed ? <i aria-hidden className="pi pi-check" style={{ fontSize: 12 }} /> : null}
-          {confirm}
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => onSend(EDIT_MESSAGE)}
-          className={cn(
-            'inline-flex h-10 items-center rounded-full border px-4 text-sm font-semibold',
-            edited ? 'border-foreground text-foreground' : 'border-border text-foreground enabled:hover:bg-accent disabled:opacity-60',
-          )}
-        >
-          {cancel}
-        </button>
+      {/* A destructive card puts Cancel first, and keeps the two apart for a thumb. */}
+      <div className={cn('mt-4 flex flex-wrap', danger ? 'gap-3' : 'gap-2')}>
+        {danger ? [cancelButton, confirmButton] : [confirmButton, cancelButton]}
       </div>
+      {confirmed || cancelled ? (
+        <p className="mt-2 text-sm text-muted-foreground" data-testid="dapti-confirm-outcome">
+          {confirmed ? m.confirmCard.done : m.confirmCard.cancelled}
+        </p>
+      ) : null}
     </Frame>
   );
 }
@@ -531,6 +578,47 @@ export function DaptiBlockView(props: BlockProps) {
     case 'dcb-dapta-handoff':
       return <DaptaHandoffBlock {...props} block={block} />;
   }
+}
+
+/**
+ * A block still streaming in: the card's outline, what is coming in words,
+ * and placeholder lines roughly the size of the card, so the chat does not
+ * jump when it lands. The half-written YAML never shows.
+ */
+export function DaptiPendingBlock({ type, m }: { type: string; m: DaptiMessages }) {
+  const confirm = type === 'dcb-confirm';
+  const options = type === 'dcb-select' || type === 'dcb-template-select';
+  const label = confirm ? m.confirmCard.preparingConfirm : options ? m.confirmCard.preparingOptions : m.confirmCard.preparing;
+  return (
+    <div
+      role="status"
+      data-testid="dapti-block-pending"
+      data-dcb-type={type}
+      className="mt-3 rounded-2xl border border-dashed border-border bg-card p-4 first:mt-0"
+    >
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <i aria-hidden className="pi pi-spinner pi-spin" style={{ fontSize: 12 }} />
+        {label}
+      </p>
+      <div aria-hidden className="mt-3 flex flex-col gap-2">
+        <span className="h-3 w-3/5 animate-pulse rounded-full bg-muted" />
+        {options ? (
+          <>
+            <span className="h-11 w-full animate-pulse rounded-xl bg-muted" />
+            <span className="h-11 w-full animate-pulse rounded-xl bg-muted" />
+          </>
+        ) : (
+          <span className="h-3 w-4/5 animate-pulse rounded-full bg-muted" />
+        )}
+        {confirm ? (
+          <span className="mt-2 flex gap-2">
+            <span className="h-11 w-28 animate-pulse rounded-full bg-muted sm:h-10" />
+            <span className="h-11 w-24 animate-pulse rounded-full bg-muted sm:h-10" />
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 /** A block this app does not draw: its text, as written, never dropped. */
