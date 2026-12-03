@@ -177,7 +177,10 @@ describe('DaptiChat', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body).question).toBe('Confirmo: Publicar');
     const last = qa('[data-testid="dapti-assistant-message"]').at(-1)!;
     expect(last.getAttribute('data-status')).toBe('interrupted');
-    expect(last.querySelector('[data-testid="dapti-error"]')?.textContent).toContain('La respuesta se cortó.');
+    // The stream closed without Dapti's last event: its side ended the turn.
+    expect(last.getAttribute('data-lost-by')).toBe('server');
+    expect(last.querySelector('[data-testid="dapti-error"]')?.textContent).toContain(es.recovery.endedMayHaveRun);
+    expect(last.querySelector('[data-testid="dapti-error"]')?.textContent).not.toContain(es.recovery.droppedMayHaveRun);
   });
 
   it('shows a step as soon as Dapti picks the tool, and stops its spinner when the tool fails', async () => {
@@ -893,6 +896,66 @@ describe('DaptiChat, a dropped connection', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  /** A turn whose stream Dapti's side closes cleanly, after naming the conversation, without its last event. */
+  async function startAndEnd(extra: { data: Record<string, unknown> }[] = [], onTurnEnd?: (...a: unknown[]) => void) {
+    const frames = [
+      USAGE_FREE,
+      { data: { type: 'conversation_id', conversation_id: 'conv-9' } },
+      toolPending('dforms_delete_response'),
+      { data: { type: 'tool_started', data: { tool: 'dforms_delete_response' } } },
+      ...extra,
+    ];
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/dapti/stream') return sseResponse(sseText(frames));
+      if (url === '/api/dapti/conversations/conv-9') return json(pending());
+      return json({ error: 'NOT_FOUND' }, 404);
+    });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} onTurnEnd={onTurnEnd} />);
+    });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+  }
+
+  it.each([
+    ['closes the stream with no last event', []],
+    ['cuts the stream upstream (dforms_turn_cut)', [{ data: { type: 'dforms_turn_cut' } }]],
+  ])('says Dapti ended the turn, not the connection, when its side %s, and looks for the answer the same way', async (_name, extra) => {
+    const onTurnEnd = vi.fn();
+    await startAndEnd(extra, onTurnEnd);
+    const answer = () => q('[data-testid="dapti-assistant-message"]')!;
+    expect(answer().getAttribute('data-lost-by')).toBe('server');
+    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false });
+    expect(status()).toBe('recovering');
+    const checking = q('[data-testid="dapti-recovering"]')!.textContent;
+    expect(checking).toContain(es.recovery.checkingEnded);
+    expect(checking).not.toContain(es.recovery.checking);
+    await waitFor(() => status() === 'lost');
+    const lost = q('[data-testid="dapti-lost"]')!;
+    expect(lost.textContent).toContain(es.recovery.lostEnded);
+    expect(lost.textContent).not.toContain(es.recovery.lostDrop);
+    expect(lost.textContent).not.toContain(es.retry);
+    expect(q('[data-testid="dapti-check-again"]')).not.toBeNull();
+    // It looked for the stored answer; it never sent the question again.
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/dapti/conversations/conv-9')).toBe(true);
+    expect(streamPosts()).toHaveLength(1);
+  });
+
+  it('keeps saying the connection was lost when the browser\'s own stream fails', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/dapti/conversations/conv-9') return json(pending());
+      return json({ error: 'NOT_FOUND' }, 404);
+    });
+    await startAndCut('conv-9');
+    expect(q('[data-testid="dapti-assistant-message"]')!.getAttribute('data-lost-by')).toBe('drop');
+    expect(q('[data-testid="dapti-recovering"]')!.textContent).toContain(es.recovery.checking);
+    await waitFor(() => status() === 'lost');
+    expect(q('[data-testid="dapti-lost"]')!.textContent).toContain(es.recovery.lostDrop);
+  });
+
   it('reports how each turn ended, and leaves a cut one open while it looks', async () => {
     fetchMock.mockImplementation(async () => json(answered()));
     const onTurnEnd = vi.fn();
@@ -995,7 +1058,8 @@ describe('DaptiChat, the end of a turn', () => {
     await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
     await settle();
     expect(onTurnEnd).toHaveBeenCalledTimes(1);
-    expect(onTurnEnd).toHaveBeenLastCalledWith('cut', { waiting: false });
+    // Dapti named the conversation: the chat looks for the stored answer.
+    expect(onTurnEnd).toHaveBeenLastCalledWith('dropped', { waiting: false });
     expect(scrolled).toHaveLength(0);
   });
 

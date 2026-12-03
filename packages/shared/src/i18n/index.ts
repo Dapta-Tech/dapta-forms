@@ -935,6 +935,12 @@ export interface FormsMessages {
           checkAgain: string;
           /** The connection dropped before the conversation had an id: only a retry is left. */
           droppedMayHaveRun: string;
+          /** Dapti's side ended the turn with no answer (not the connection); the chat looks for the stored reply. */
+          checkingEnded: string;
+          /** No reply turned up after Dapti's side ended the turn. */
+          lostEnded: string;
+          /** Dapti's side ended the turn before the conversation had an id: only a retry is left. */
+          endedMayHaveRun: string;
         };
         /**
          * Another tab switched dForms to another workspace after this tab
@@ -4310,6 +4316,9 @@ export const en: FormsMessages = {
           lostReload: 'We lost this answer on reload. Your request may still have run. Check the form before trying again.',
           checkAgain: 'Check again',
           droppedMayHaveRun: 'The connection dropped before Dapti answered. Your request may have run: check the form before trying again.',
+          checkingEnded: 'Dapti ended this turn without an answer. Checking whether it saved one…',
+          lostEnded: 'Dapti ended this turn without an answer. Your request may still have run. Check the form before trying again.',
+          endedMayHaveRun: 'Dapti ended this turn before answering. Your request may have run: check the form before trying again.',
         },
         workspace: {
           changed: 'This tab is on {tab}. Another tab switched dForms to {current}.',
@@ -7648,6 +7657,9 @@ export const es: FormsMessages = {
           lostReload: 'Perdimos esta respuesta al recargar. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
           checkAgain: 'Revisar de nuevo',
           droppedMayHaveRun: 'La conexión se cayó antes de que Dapti respondiera. Tu pedido pudo haberse ejecutado: revisa el form antes de intentarlo de nuevo.',
+          checkingEnded: 'Dapti terminó este turno sin responder. Revisando si guardó una respuesta…',
+          lostEnded: 'Dapti terminó este turno sin responder. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
+          endedMayHaveRun: 'Dapti terminó este turno antes de responder. Tu pedido pudo haberse ejecutado: revisa el form antes de intentarlo de nuevo.',
         },
         workspace: {
           changed: 'Esta pestaña está en {tab}. Otra pestaña cambió dForms a {current}.',
