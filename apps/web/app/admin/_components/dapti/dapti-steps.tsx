@@ -3,11 +3,11 @@
 import { useEffect, useState } from 'react';
 import { t } from '@quill/shared';
 import type { DaptiChatMessage, DaptiToolStatus } from '@/lib/dapti/chat-state';
-import { daptiProgressLine, daptiSteps, slowStepSeconds, type DaptiStep } from '@/lib/dapti/tool-labels';
+import { daptiFoldedStep, daptiProgressLine, daptiSteps, slowStepSeconds, type DaptiStep } from '@/lib/dapti/tool-labels';
 import { cn } from '@/lib/cn';
 import type { DaptiMessages } from './dapti-blocks';
 
-/** Past this many steps, the list folds to the latest one plus a button that opens the others. */
+/** Past this many steps, the list folds to the current one (`daptiFoldedStep`) plus a button that opens the others. */
 const FOLD_AFTER = 3;
 
 const STEP_ICON: Record<DaptiToolStatus, string> = {
@@ -54,7 +54,8 @@ export function DaptiSteps({ message, m }: { message: DaptiChatMessage; m: Dapti
   const timed = steps.some((s) => s.status === 'running' && s.startedAt !== undefined);
   const now = useStepClock(timed);
   const folded = steps.length > FOLD_AFTER && !open;
-  const shown = folded ? steps.slice(-1) : steps;
+  const current = folded ? daptiFoldedStep(message.tools) : undefined;
+  const shown = folded ? (current ? [current] : steps.slice(-1)) : steps;
   const hidden = steps.length - 1;
   const slow = steps.some((s) => slowStepSeconds(s, now) !== null);
   return (

@@ -11,6 +11,7 @@ import { DFORMS_WRITE_TOOLS } from './write-tools';
 import {
   DAPTI_SLOW_STEP_MS,
   DFORMS_TOOL_GROUPS,
+  daptiFoldedStep,
   daptiProgressLine,
   daptiStepGroup,
   daptiSteps,
@@ -120,6 +121,34 @@ describe('daptiSteps', () => {
     expect(daptiSteps([tool('dforms_update_form', 'failed'), tool('dforms_update_form', 'done')])[0]!.status).toBe('done');
     expect(daptiSteps([tool('dforms_update_form', 'done'), tool('dforms_update_form', 'unknown')])[0]!.status).toBe('unknown');
     expect(daptiSteps([tool('dforms_update_form', 'done'), tool('dforms_update_form', 'failed')])[0]!.status).toBe('failed');
+  });
+});
+
+describe('daptiFoldedStep', () => {
+  const done = ['dforms_list_forms', 'dforms_create_form', 'dforms_update_form', 'dforms_publish_form'].map((n) => tool(n));
+
+  it('is the step that runs now, even when its group first ran earlier', () => {
+    expect(daptiFoldedStep([...done, tool('dforms_update_form', 'running', 9_000)])).toMatchObject({
+      group: 'updateForm',
+      status: 'running',
+      startedAt: 9_000,
+      count: 2,
+    });
+  });
+
+  it('is the longest running step when several run, so a slow one keeps its time in sight', () => {
+    expect(daptiFoldedStep([...done, tool('dforms_get_form', 'running', 8_000), tool('dforms_update_form', 'running', 3_000)])?.group).toBe('updateForm');
+    expect(daptiFoldedStep([...done, tool('dforms_get_form', 'running'), tool('dforms_update_form', 'running')])?.group).toBe('readForms');
+  });
+
+  it('is the step of the latest shown call once nothing runs', () => {
+    expect(daptiFoldedStep([...done, tool('dforms_get_form'), tool('dforms_get_form_guide')])?.group).toBe('readForms');
+    expect(daptiFoldedStep(done)?.group).toBe('publishForm');
+  });
+
+  it('is nothing for a turn with no shown step', () => {
+    expect(daptiFoldedStep([])).toBeUndefined();
+    expect(daptiFoldedStep([tool('load_skill'), tool('dforms_whoami', 'running', 1_000)])).toBeUndefined();
   });
 });
 

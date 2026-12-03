@@ -1220,5 +1220,36 @@ describe('DaptiChat steps', () => {
       stream.close();
       await settle();
     });
+
+    it('folds to the step that runs now, with its spinner and time, when an earlier step runs again', async () => {
+      const stream = await start();
+      await act(async () =>
+        stream.push([
+          USAGE_FREE,
+          ...call('dforms_list_forms'),
+          ...call('dforms_create_form'),
+          ...call('dforms_update_form'),
+          ...call('dforms_publish_form'),
+          toolPending('dforms_update_form'),
+          started('dforms_update_form'),
+        ]),
+      );
+      await settle();
+      expect(words()).toEqual([`${es.steps.groups.updateForm.running}${es.steps.count.replace('{count}', '2')}`]);
+      expect(steps()[0]!.getAttribute('data-tool-status')).toBe('running');
+      expect(steps()[0]!.querySelector('.pi-spinner')).not.toBeNull();
+      expect((q('[data-testid="dapti-steps-toggle"]') as HTMLButtonElement).textContent).toBe(es.steps.moreOther.replace('{count}', '3'));
+
+      await act(async () => vi.advanceTimersByTime(12_000));
+      expect(steps()[0]!.querySelector('[data-testid="dapti-step-elapsed"]')?.textContent).toBe(es.steps.elapsed.replace('{seconds}', '12'));
+      expect(q('[data-testid="dapti-step-slow"]')?.textContent).toBe(es.steps.slow);
+
+      await act(async () => stream.push([result('dforms_update_form')]));
+      await settle();
+      expect(words()).toEqual([`${es.steps.groups.updateForm.done}${es.steps.count.replace('{count}', '2')}`]);
+      expect(q('[data-testid="dapti-step-slow"]')).toBeNull();
+      stream.close();
+      await settle();
+    });
   });
 });

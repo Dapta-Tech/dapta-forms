@@ -143,6 +143,28 @@ export function daptiSteps(tools: DaptiTool[]): DaptiStep[] {
   return steps;
 }
 
+/**
+ * The one step a folded list shows: the step that runs now, not the group
+ * that first ran last (an earlier group may run again, as a re-read of the
+ * form after publishing does). When several run, the one running longest, so
+ * a slow step keeps its elapsed time in sight. Once nothing runs, the step of
+ * the latest shown call.
+ */
+export function daptiFoldedStep(tools: DaptiTool[]): DaptiStep | undefined {
+  const steps = daptiSteps(tools);
+  let pick: DaptiStep | undefined;
+  for (const step of steps) {
+    if (step.status !== 'running') continue;
+    if (!pick || (step.startedAt !== undefined && (pick.startedAt === undefined || step.startedAt < pick.startedAt))) pick = step;
+  }
+  if (pick) return pick;
+  for (let i = tools.length - 1; i >= 0; i--) {
+    const group = daptiStepGroup(tools[i]!.name);
+    if (group) return steps.find((s) => s.group === group);
+  }
+  return undefined;
+}
+
 /** A running step older than this shows its elapsed time and that big forms take longer. */
 export const DAPTI_SLOW_STEP_MS = 10_000;
 
