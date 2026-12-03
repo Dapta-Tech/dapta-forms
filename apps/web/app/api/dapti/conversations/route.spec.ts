@@ -431,3 +431,22 @@ describe('GET /api/dapti/conversations/:id, the resume payload', () => {
     ]);
   });
 });
+
+describe('GET /api/dapti/forms/:id, the workspace the tab shows', () => {
+  const pinned = (id: string) => new Request(`https://forms.example.com/api/dapti/forms/${id}`, { headers: { 'x-dapti-workspace': 'acc-1' } });
+
+  it('reads the form when the tab and dForms agree', async () => {
+    const res = await form(pinned('frm_1'), params('frm_1'));
+    expect(res.status).toBe(200);
+  });
+
+  it('answers 409, not "gone", when another tab switched dForms, and never reads the form there', async () => {
+    hostFetch.mockImplementation(async (p: string) =>
+      p === '/v1/me' ? json({ accountId: 'acc-2', accountName: 'Acme', daptaWorkspaceId: 'ws-iam-2' }) : json({ error: 'NOT_FOUND' }, 404),
+    );
+    const res = await form(pinned('frm_1'), params('frm_1'));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'WORKSPACE_CHANGED', current: { accountId: 'acc-2', name: 'Acme' } });
+    expect(hostFetch.mock.calls.map((c) => c[0])).toEqual(['/v1/me']);
+  });
+});

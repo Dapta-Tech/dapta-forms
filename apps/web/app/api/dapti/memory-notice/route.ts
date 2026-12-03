@@ -14,7 +14,7 @@ export async function POST(req: Request): Promise<Response> {
   if (!daptiChatConfig()) return daptiFail(404, 'NOT_FOUND');
   const notJson = requireJsonBody(req);
   if (notJson) return notJson;
-  const caller = await resolveDaptiCaller();
+  const caller = await resolveDaptiCaller(req);
   if (caller instanceof Response) return caller;
   const res = await hostFetch('/v1/me/notices/dapti-memory', {
     method: 'POST',

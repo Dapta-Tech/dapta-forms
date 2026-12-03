@@ -1253,3 +1253,142 @@ describe('DaptiChat steps', () => {
     });
   });
 });
+
+describe('DaptiChat, the workspace the tab shows', () => {
+  const TAB = { accountId: 'acc-1', name: 'dapta' };
+  const changed = () =>
+    new Response(JSON.stringify({ error: 'WORKSPACE_CHANGED', current: { accountId: 'acc-2', name: 'Acme' } }), {
+      status: 409,
+      headers: { 'content-type': 'application/json' },
+    });
+  const current = (accountId: string, name: string) =>
+    new Response(JSON.stringify({ accountId, name }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const line = (tab: string, now: string) => es.workspace.changed.replace('{tab}', tab).replace('{current}', now);
+  let stay: ReturnType<typeof vi.fn>;
+  let reload: ReturnType<typeof vi.fn>;
+
+  async function mountPinned() {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <DaptiChat m={es} builderHref="/admin/forms" daptaUrl="https://app.example.com" workspace={TAB} onStayInWorkspace={stay} onReloadWorkspace={reload} />,
+      );
+    });
+  }
+
+  async function type(text: string) {
+    const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  beforeEach(() => {
+    stay = vi.fn(async () => true);
+    reload = vi.fn();
+  });
+
+  it('pins the tab\'s workspace on every message it sends', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(createFormTurn('conv-7'))));
+    await mountPinned();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toMatchObject({ workspaceId: 'acc-1' });
+  });
+
+  it('shows the card naming both workspaces in place of a turn the route refused, never the vague error', async () => {
+    fetchMock.mockResolvedValueOnce(changed());
+    await mountPinned();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    const answer = q('[data-testid="dapti-assistant-message"]')!;
+    expect(answer.getAttribute('data-status')).toBe('workspace_changed');
+    const card = answer.querySelector('[data-testid="dapti-workspace-changed"]')!;
+    expect(card.textContent).toContain(line('dapta', 'Acme'));
+    expect(card.getAttribute('role')).toBe('alert');
+    expect(q('[data-testid="dapti-unavailable"]')).toBeNull();
+    // One card only, and Send waits for the person to pick.
+    expect(qa('[data-testid="dapti-workspace-changed"]')).toHaveLength(1);
+    await type('otra cosa');
+    expect((q('[data-testid="dapti-send"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('"Reload in" reloads the page in the workspace dForms is on now', async () => {
+    fetchMock.mockResolvedValueOnce(changed());
+    await mountPinned();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    const button = q('[data-testid="dapti-workspace-reload"]') as HTMLButtonElement;
+    expect(button.textContent).toBe(es.workspace.reload.replace('{current}', 'Acme'));
+    await act(async () => button.click());
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(stay).not.toHaveBeenCalled();
+  });
+
+  it('"Stay on" moves dForms back, puts the message back in the composer and resends nothing', async () => {
+    fetchMock.mockResolvedValueOnce(changed());
+    await mountPinned();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    const button = q('[data-testid="dapti-workspace-stay"]') as HTMLButtonElement;
+    expect(button.textContent).toBe(es.workspace.stay.replace('{tab}', 'dapta'));
+    await act(async () => button.click());
+    await settle();
+    expect(stay).toHaveBeenCalledTimes(1);
+    expect(q('[data-testid="dapti-workspace-changed"]')).toBeNull();
+    expect(q('[data-testid="dapti-assistant-message"]')?.textContent).toContain(es.workspace.sendAgain.replace('{tab}', 'dapta'));
+    expect((q('[data-testid="dapti-input"]') as HTMLTextAreaElement).value).toBe(es.suggestions[0]);
+    expect((q('[data-testid="dapti-send"]') as HTMLButtonElement).disabled).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the switch back fails, and keeps the card', async () => {
+    stay.mockResolvedValueOnce(false);
+    fetchMock.mockResolvedValueOnce(changed());
+    await mountPinned();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    await act(async () => (q('[data-testid="dapti-workspace-stay"]') as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-workspace-changed"]')?.textContent).toContain(es.workspace.stayFailed.replace('{tab}', 'dapta'));
+  });
+
+  it('checks the workspace when the tab comes back into view and warns above the composer before the next send', async () => {
+    fetchMock.mockResolvedValueOnce(current('acc-2', 'Acme'));
+    await mountPinned();
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    await settle();
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/workspace/current');
+    const card = q('[data-testid="dapti-workspace-changed"]')!;
+    expect(card.textContent).toContain(line('dapta', 'Acme'));
+    // Above the composer, not in a message: nothing was sent.
+    expect(q('[data-testid="dapti-assistant-message"]')).toBeNull();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the warning when the other tab switched back, and stays quiet when nothing changed', async () => {
+    fetchMock.mockResolvedValueOnce(current('acc-2', 'Acme')).mockResolvedValueOnce(current('acc-1', 'dapta'));
+    await mountPinned();
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    await settle();
+    expect(q('[data-testid="dapti-workspace-changed"]')).not.toBeNull();
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(q('[data-testid="dapti-workspace-changed"]')).toBeNull();
+  });
+
+  it('never checks without a pinned workspace', async () => {
+    await mount();
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

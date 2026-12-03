@@ -1,4 +1,5 @@
 import type { DaptiResumedConversation, DaptiStoredAssistantMessage, DaptiStoredMessage } from './resume';
+import { daptiFetch } from './workspace-pin';
 
 /**
  * Finding a turn the chat lost sight of: the connection dropped mid answer,
@@ -105,7 +106,7 @@ export interface DaptiRecovered {
 }
 
 async function readJson(url: string, signal?: AbortSignal): Promise<unknown> {
-  const res = await fetch(url, { cache: 'no-store', headers: { accept: 'application/json' }, signal });
+  const res = await daptiFetch(url, { cache: 'no-store', headers: { accept: 'application/json' }, signal });
   if (!res.ok) return null;
   return res.json().catch(() => null);
 }

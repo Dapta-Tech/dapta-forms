@@ -5,6 +5,7 @@ import { daptiChatConfig } from '@/lib/dapti/config';
 import { daptiContextFor, safeTimeZone, type DaptiPage } from '@/lib/dapti/context';
 import { guardDformsTurn } from '@/lib/dapti/surface-guard';
 import { buildDaptiStreamRequest, parseDaptiChatInput } from '@/lib/dapti/upstream';
+import { requestWorkspacePin, workspaceChanged } from '@/lib/dapti/usage-route';
 import { whatIsDaptaRules } from '@/lib/dapti/usage';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,10 @@ export const dynamic = 'force-dynamic';
  * workspace (the identity service's id, from `/v1/me`), the dForms surface key
  * and the `context_injection`. None of it is ever written into the response, so
  * the token and the key cannot reach the browser.
+ *
+ * The browser names the workspace its tab shows (`workspaceId`): when another
+ * tab switched dForms since, the turn is refused with 409 `WORKSPACE_CHANGED`
+ * and the workspace dForms is on now (`lib/dapti/workspace-pin.ts`).
  *
  * Off (404) unless the deployment turned the chat on (`lib/dapti/config.ts`).
  * Every failure to reach Dapti answers a JSON error, which the chat shows as
@@ -62,6 +67,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   const meRes = await hostFetch('/v1/me');
   if (!meRes.ok) return fail(502, 'DAPTI_UNAVAILABLE');
   const me = (await meRes.json().catch(() => null)) as Me | null;
+  // The tab's workspace, not only the shared cookie's: a turn sent from a tab
+  // that another tab moved to another workspace is refused, naming that one,
+  // before anything is read or written there.
+  const moved = workspaceChanged(me, input.workspaceId ?? requestWorkspacePin(req));
+  if (moved) return moved;
   const workspaceId = me?.daptaWorkspaceId;
   if (!workspaceId) return fail(503, 'DAPTI_UNAVAILABLE');
 

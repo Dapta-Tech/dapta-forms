@@ -278,3 +278,33 @@ describe('one caller resolver for every chat route', () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 });
+
+describe('every chat route acts only in the workspace the tab shows', () => {
+  const pinned = (url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
+    new NextRequest(`https://forms.example.com${url}`, { ...init, headers: { ...init.headers, 'x-dapti-workspace': 'acc-1' } });
+  const jsonPost = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' };
+  const routes: [string, () => Promise<Response>][] = [
+    ['usage', () => usageGET(pinned('/api/dapti/usage'))],
+    ['credits-consent', () => consentPOST(pinned('/api/dapti/credits-consent', jsonPost))],
+    ['what-is-dapta', () => whatIsDaptaPOST(pinned('/api/dapti/what-is-dapta', jsonPost))],
+    ['memory-notice', () => memoryPOST(pinned('/api/dapti/memory-notice', jsonPost))],
+    ['conversations', () => conversationsGET(pinned('/api/dapti/conversations'))],
+    ['conversation', () => conversationGET(pinned('/api/dapti/conversations/c-1'), { params: Promise.resolve({ id: 'c-1' }) })],
+  ];
+
+  it.each(routes)('%s: 409 with the current workspace when another tab switched dForms', async (_name, call) => {
+    hostFetch.mockImplementation(async () => json({ accountId: 'acc-2', accountName: 'Acme', daptaWorkspaceId: 'ws-iam-2' }));
+    const res = await call();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'WORKSPACE_CHANGED', current: { accountId: 'acc-2', name: 'Acme' } });
+    expect(upstream).not.toHaveBeenCalled();
+    // Only `/v1/me` was read: nothing was written in the other workspace.
+    expect(hostFetch.mock.calls.map((c) => c[0])).toEqual(['/v1/me']);
+  });
+
+  it.each(routes)('%s: goes on as before when the tab is on the same workspace', async (_name, call) => {
+    upstream.mockResolvedValue(json({ conversations: [], mode: 'free', free_used: 0, free_limit: 25, extra_turns: 0 }));
+    const res = await call();
+    expect(res.status).not.toBe(409);
+  });
+});

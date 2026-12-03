@@ -3,6 +3,7 @@ import { hostFetch } from '@/lib/auth-session';
 import type { Me } from '@/lib/admin-api';
 import { daptiChatConfig, type DaptiChatConfig } from './config';
 import { daptiAccessToken } from './usage-server';
+import { DAPTI_WORKSPACE_HEADER, WORKSPACE_CHANGED, readWorkspacePin } from './workspace-pin';
 
 /**
  * What the chat's routes under `/api/dapti/*` share: the JSON-only rule for a
@@ -37,12 +38,29 @@ export interface DaptiCaller {
   workspaceId: string;
 }
 
+/** The workspace a request's tab pinned (`x-dapti-workspace`), or null when it pinned none. */
+export function requestWorkspacePin(req?: Request): string | null {
+  return readWorkspacePin(req?.headers.get(DAPTI_WORKSPACE_HEADER));
+}
+
+/**
+ * The 409 for a tab whose workspace is no longer the one dForms is on (another
+ * tab switched the shared cookie), naming the one it is on now; null when they
+ * agree or the tab pinned nothing. The route never acts in the other
+ * workspace and never moves the cookie back on its own: the person chooses.
+ */
+export function workspaceChanged(me: Me | null, pin: string | null): Response | null {
+  if (!pin || !me?.accountId || me.accountId === pin) return null;
+  return daptiJson({ error: WORKSPACE_CHANGED, current: { accountId: me.accountId, name: me.accountName ?? '' } }, 409);
+}
+
 /**
  * The caller, or the response to give when there is none: 404 with the chat
- * off, 502 when the dForms API cannot be reached or fails, 503 for a
- * workspace with no Dapta workspace.
+ * off, 502 when the dForms API cannot be reached or fails, 409 when the tab
+ * that called is on another workspace than dForms is now
+ * (`workspaceChanged`), 503 for a workspace with no Dapta workspace.
  */
-export async function resolveDaptiCaller(): Promise<DaptiCaller | Response> {
+export async function resolveDaptiCaller(req?: Request): Promise<DaptiCaller | Response> {
   const config = daptiChatConfig();
   if (!config) return daptiFail(404, 'NOT_FOUND');
   // `/v1/me` first: an expired session is refreshed here, so the token read
@@ -50,6 +68,8 @@ export async function resolveDaptiCaller(): Promise<DaptiCaller | Response> {
   const meRes = await hostFetch('/v1/me').catch(() => null);
   if (!meRes?.ok) return daptiFail(502, 'DAPTI_UNAVAILABLE');
   const me = (await meRes.json().catch(() => null)) as Me | null;
+  const moved = workspaceChanged(me, requestWorkspacePin(req));
+  if (moved) return moved;
   const workspaceId = me?.daptaWorkspaceId;
   if (!workspaceId) return daptiFail(503, 'DAPTI_UNAVAILABLE');
   return { config, accessToken: await daptiAccessToken(), workspaceId };

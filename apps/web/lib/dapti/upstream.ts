@@ -16,6 +16,11 @@ export interface DaptiChatInput {
   liteUpgradeAck: boolean;
   /** Which of the two "What is Dapta?" turns this is; absent on every other turn. */
   whatIsDapta?: 1 | 2;
+  /**
+   * The dForms workspace the tab shows (its account id): the route refuses the
+   * turn when dForms is on another one now. Absent when the tab pinned none.
+   */
+  workspaceId?: string;
 }
 
 /** Long enough for a pasted brief; past it a message is refused, not cut. */
@@ -37,10 +42,12 @@ export function parseDaptiChatInput(body: unknown): DaptiChatInput | null {
   if (!question || question.length > MAX_QUESTION_CHARS) return null;
   const conversationId = optionalId(b.conversationId);
   const formId = optionalId(b.formId);
-  if (conversationId === undefined || formId === undefined) return null;
+  const workspaceId = optionalId(b.workspaceId);
+  if (conversationId === undefined || formId === undefined || workspaceId === undefined) return null;
   const timezone = typeof b.timezone === 'string' && TIMEZONE.test(b.timezone) ? b.timezone : null;
   const input: DaptiChatInput = { question, conversationId, formId, timezone, liteUpgradeAck: b.liteUpgradeAck === true };
   if (b.whatIsDapta === 1 || b.whatIsDapta === 2) input.whatIsDapta = b.whatIsDapta;
+  if (workspaceId) input.workspaceId = workspaceId;
   return input;
 }
 

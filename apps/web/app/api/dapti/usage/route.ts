@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
  * the deployment turned the chat on.
  */
 export async function GET(req: NextRequest): Promise<Response> {
-  const caller = await resolveDaptiCaller();
+  const caller = await resolveDaptiCaller(req);
   if (caller instanceof Response) return caller;
   const res = await callDaptiUsage({ ...caller, call: 'usage' });
   if (!res?.ok) return daptiFail(502, 'DAPTI_UNAVAILABLE');

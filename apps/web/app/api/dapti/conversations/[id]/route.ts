@@ -24,10 +24,10 @@ function fail(status: number, error: string): Response {
  * dForms history lists can be opened: one born in Dapta's own app stays
  * there, even when its id is known.
  */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await params;
   if (!CONVERSATION_ID.test(id)) return fail(400, 'BAD_REQUEST');
-  const caller = await resolveDaptiCaller();
+  const caller = await resolveDaptiCaller(req);
   if (caller instanceof Response) return caller;
   const init = { headers: daptiHeaders(caller), cache: 'no-store' as const, signal: AbortSignal.timeout(TIMEOUT_MS) };
   try {
