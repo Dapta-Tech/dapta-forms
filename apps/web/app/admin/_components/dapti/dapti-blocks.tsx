@@ -3,7 +3,11 @@
 import { useState, type ReactNode } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
+import type { DcbType } from '@/lib/dapti/dcb-types';
+import { copyHandoffPrompt, requestDaptaHandoff } from '@/lib/dapti/handoff-client';
 import { cn } from '@/lib/cn';
+import { DaptaMark } from '@/components/brand/dapta-logo';
+import { useToast } from '@/components/toast';
 
 export type DaptiMessages = FormsMessages['admin']['home']['dapti'];
 
@@ -47,6 +51,12 @@ export interface BlockProps {
   disabled: boolean;
   /** The Dapta app, for the blocks only it can complete; null hides their button. */
   daptaUrl: string | null;
+  /**
+   * Dapta can be opened with the person's request already sent ("Do it with
+   * Dapti", `POST /api/dapti/handoff`). False where the deployment has no
+   * Dapta app: the handoff card then shows no button.
+   */
+  daptaHandoff?: boolean;
   /** This app's origin, to accept a block link written as a full URL. */
   origin?: string;
 }
@@ -360,16 +370,110 @@ function UpgradeBlock({ block, m, onSend, answer, disabled, daptaUrl }: BlockPro
   );
 }
 
-function HandoffBlock({ block, m, daptaUrl }: BlockProps & { block: Extract<DaptiBlock, { type: 'dapta-handoff' }> }) {
+/**
+ * "Do it with Dapti": opens Dapta in a new tab with the request already sent
+ * to Dapti there. The tab opens on the click itself (a tab opened after an
+ * await is a popup the browser blocks), then goes to the link this app's route
+ * answers. When the request could not be stored, Dapta opens alone and the
+ * request is copied for the person to paste; when Dapta cannot be opened at
+ * all, the empty tab closes and the request is copied. A blocked tab leaves
+ * a link to tap instead.
+ */
+function HandoffButton({ prompt, m, label }: { prompt: string; m: DaptiMessages; label: string }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [href, setHref] = useState<string | null>(null);
+  const open = async () => {
+    if (busy) return;
+    setBusy(true);
+    const tab = window.open('', '_blank');
+    // The new page must not reach back into this one.
+    if (tab) tab.opener = null;
+    const link = await requestDaptaHandoff(prompt);
+    if (link.url) {
+      if (tab) tab.location.href = link.url;
+      else setHref(link.url);
+    } else {
+      tab?.close();
+    }
+    if (link.fallback) {
+      const copied = await copyHandoffPrompt(prompt);
+      if (link.url) toast.toast(copied ? m.cards.handoffCopied : m.cards.handoffNotCopied);
+      else toast.error(copied ? m.cards.handoffFailedCopied : m.cards.handoffFailed);
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={() => void open()}
+        disabled={busy}
+        aria-busy={busy || undefined}
+        data-testid="dapti-handoff-open"
+        className="inline-flex min-h-11 items-center gap-2 rounded-full bg-signal px-4 text-sm font-semibold text-signal-foreground disabled:opacity-70"
+      >
+        {busy ? <i aria-hidden className="pi pi-spinner pi-spin" style={{ fontSize: 12 }} /> : null}
+        {busy ? m.cards.handoffOpening : label}
+        {busy ? null : <i aria-hidden className="pi pi-arrow-up-right" style={{ fontSize: 12 }} />}
+      </button>
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent"
+        >
+          {m.handoffOpen}
+          <i aria-hidden className="pi pi-arrow-up-right" style={{ fontSize: 12 }} />
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+/** The request a Dapta-only block hands to Dapti in Dapta, in the person's language. */
+function legacyHandoffPrompt(source: DcbType, name: string, m: DaptiMessages): string {
+  const agent = name ? t(m.cards.handoffAgentNamed, { name }) : m.cards.handoffAgent;
+  const template =
+    source === 'dcb-web-call'
+      ? m.cards.handoffPromptWebCall
+      : source === 'dcb-phone-call'
+        ? m.cards.handoffPromptPhoneCall
+        : m.cards.handoffPromptSequence;
+  return t(template, { agent });
+}
+
+function HandoffBlock({ block, m, daptaUrl, daptaHandoff }: BlockProps & { block: Extract<DaptiBlock, { type: 'dapta-handoff' }> }) {
   return (
     <Frame type={block.source}>
       <p className="font-semibold text-foreground">{block.name ? t(m.handoffTitleNamed, { name: block.name }) : m.handoffTitle}</p>
       <p className="mt-1 text-sm text-muted-foreground">{m.handoffBody}</p>
-      {daptaUrl ? (
+      {daptaHandoff ? (
+        <HandoffButton prompt={legacyHandoffPrompt(block.source, block.name, m)} m={m} label={m.handoffOpen} />
+      ) : daptaUrl ? (
         <LinkButton href={daptaUrl} external>
           {m.handoffOpen}
         </LinkButton>
       ) : null}
+    </Frame>
+  );
+}
+
+/** Something only Dapta does: the Dapta mark, what Dapti there will do, the request, and the button. */
+function DaptaHandoffBlock({ block, m, daptaHandoff }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-dapta-handoff' }> }) {
+  return (
+    <Frame type={block.type}>
+      <div className="flex items-start gap-3">
+        <DaptaMark width={28} height={28} className="mt-0.5 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="break-words font-semibold text-foreground">{block.title}</p>
+          <p className="mt-1 truncate text-sm text-muted-foreground" title={block.prompt} data-testid="dapti-handoff-prompt">
+            {block.prompt}
+          </p>
+        </div>
+      </div>
+      {daptaHandoff ? <HandoffButton prompt={block.prompt} m={m} label={m.cards.handoffAction} /> : null}
     </Frame>
   );
 }
@@ -394,6 +498,8 @@ export function DaptiBlockView(props: BlockProps) {
       return <UpgradeBlock {...props} block={block} />;
     case 'dapta-handoff':
       return <HandoffBlock {...props} block={block} />;
+    case 'dcb-dapta-handoff':
+      return <DaptaHandoffBlock {...props} block={block} />;
   }
 }
 

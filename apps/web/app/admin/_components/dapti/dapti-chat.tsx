@@ -26,7 +26,9 @@ import {
   type DaptiUsageSetup,
 } from '@/lib/dapti/usage';
 import { cn } from '@/lib/cn';
+import { PLATFORM_URL } from '@/lib/suite';
 import { DaptiBlockView, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
+import { DaptiAttachments } from './dapti-files';
 import { DaptiMarkdown } from './dapti-markdown';
 import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter } from './dapti-usage';
 
@@ -91,6 +93,7 @@ export function DaptiChat({
   m,
   builderHref,
   daptaUrl,
+  daptaHandoff = Boolean(PLATFORM_URL),
   formId = null,
   initialConversationId = null,
   initialMessages,
@@ -105,6 +108,11 @@ export function DaptiChat({
   builderHref: string;
   /** The Dapta app, for the blocks only it can complete. */
   daptaUrl: string | null;
+  /**
+   * "Do it with Dapti" opens the Dapta app with the request already sent.
+   * On wherever the deployment names a Dapta app (`NEXT_PUBLIC_PLATFORM_URL`).
+   */
+  daptaHandoff?: boolean;
   /** The form the person has open, if any; the server reads its name and status. */
   formId?: string | null;
   /** A conversation resumed from the history: its id and its stored messages. */
@@ -438,6 +446,7 @@ export function DaptiChat({
                 onRetry={() => retry(i)}
                 builderHref={builderHref}
                 daptaUrl={daptaUrl}
+                daptaHandoff={daptaHandoff}
                 origin={origin}
                 limitScreen={i === lastIndex ? limitScreen : null}
               />
@@ -521,6 +530,7 @@ function AssistantMessage({
   onRetry,
   builderHref,
   daptaUrl,
+  daptaHandoff,
   origin,
   limitScreen,
 }: {
@@ -532,6 +542,7 @@ function AssistantMessage({
   onRetry: () => void;
   builderHref: string;
   daptaUrl: string | null;
+  daptaHandoff: boolean;
   origin?: string;
   /** The limit screen, drawn in place of the plain limit line on the turn that hit it. */
   limitScreen?: ReactNode;
@@ -598,6 +609,7 @@ function AssistantMessage({
                     answer={answer}
                     disabled={busy || answer !== null}
                     daptaUrl={daptaUrl}
+                    daptaHandoff={daptaHandoff}
                     origin={origin}
                   />
                 );
@@ -605,6 +617,7 @@ function AssistantMessage({
           })}
         </div>
       ) : null}
+      <DaptiAttachments documents={message.documents} artifacts={message.artifacts} m={m} />
       {message.status === 'unavailable' ? (
         <div className="rounded-2xl border border-border bg-background p-4 text-sm text-foreground" data-testid="dapti-unavailable" role="alert">
           <p>{m.unavailable}</p>

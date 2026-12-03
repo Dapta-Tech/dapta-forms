@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
 import { CREDITS_EXHAUSTED_PAYWALL, createFormTurn, gatedTurn, sseText } from '@/lib/dapti/fixtures';
 import { CSV_FILE_BASE64, USAGE_FREE, csvExportTurn, failedToolTurn, toolPending } from '@/lib/dapti/fixtures';
+import { artifactTurn, handoffTurn, shortTurn } from '@/lib/dapti/fixtures';
+import { ToastProvider } from '@/components/toast';
 import { DaptiChat } from './dapti-chat';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -266,5 +268,222 @@ describe('DaptiChat', () => {
     expect(answer.getAttribute('data-status')).toBe('done');
     expect(answer.textContent).toContain('Listo, aquí tienes las respuestas de Leads Q1 en CSV.');
     expect(host!.textContent).not.toContain(CSV_FILE_BASE64);
+  });
+});
+
+describe('DaptiChat files, reports and the Dapta handoff', () => {
+  const HANDOFF_PROMPT = 'Crea un agente de voz que llame a quienes respondan el form Leads Q1';
+
+  async function mountWith(props: Partial<Parameters<typeof DaptiChat>[0]> = {}) {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <ToastProvider>
+          <DaptiChat m={es} builderHref="/admin/forms" daptaUrl="https://www.example.com" daptaHandoff {...props} />
+        </ToastProvider>,
+      );
+    });
+  }
+
+  async function ask(frames: Parameters<typeof sseText>[0]) {
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(frames)));
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+  }
+
+  /** A stand-in for the tab `window.open` gives: records where the chat sends it. */
+  function fakeTab() {
+    return { opener: {} as unknown, location: { href: 'about:blank' }, close: vi.fn() };
+  }
+
+  /** The toasts on screen, without their dismiss button. */
+  const toasts = () =>
+    [...document.querySelectorAll('[role="status"], [role="alert"]')].map((n) => (n.querySelector('.flex-1') ?? n).textContent ?? '');
+
+  it('draws a CSV of the answer as a file card, and Download builds the file in the browser', async () => {
+    const createObjectURL = vi.fn((_: Blob) => 'blob:dapti-1');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    const clicks: HTMLAnchorElement[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicks.push(this);
+    });
+    try {
+      await mountWith();
+      await ask(csvExportTurn('conv-9'));
+      const card = q('[data-testid="dapti-file"]')!;
+      expect(card).not.toBeNull();
+      expect(card.textContent).toContain('leads-q1-responses.csv');
+      expect(card.textContent).toContain('CSV · 2 filas · 2 columnas');
+      expect(host!.textContent).not.toContain(CSV_FILE_BASE64);
+
+      const download = card.querySelector('button')!;
+      expect(download.textContent).toContain('Descargar');
+      await act(async () => download.click());
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      const blob = createObjectURL.mock.calls[0]![0];
+      expect(blob.type).toBe('text/csv;charset=utf-8');
+      expect(await blob.text()).toBe('name,score\nA,10\nB,8\n');
+      expect(clicks).toHaveLength(1);
+      expect(clicks[0]!.download).toBe('leads-q1-responses.csv');
+      expect(clicks[0]!.getAttribute('href')).toBe('blob:dapti-1');
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it('draws one card per file, under its own answer only', async () => {
+    const second = { ...(csvExportTurn('conv-9')[8]!.data as Record<string, unknown>) };
+    const frames = csvExportTurn('conv-9');
+    frames[8] = {
+      data: {
+        ...second,
+        research_docs: [
+          (second.research_docs as unknown[])[0],
+          { file_base64: CSV_FILE_BASE64, file_name: 'otro.csv', title: 'Otro', row_count: 1, column_count: 1 },
+          { file_name: 'sin-archivo.csv', title: 'Sin archivo' },
+        ],
+      },
+    };
+    await mountWith();
+    await ask(frames);
+    const cards = qa('[data-testid="dapti-file"]');
+    expect(cards.map((c) => c.getAttribute('data-file-name'))).toEqual(['leads-q1-responses.csv', 'otro.csv']);
+    expect(cards[1]!.textContent).toContain('CSV · 1 fila · 1 columna');
+  });
+
+  it('says a report opens in Dapta instead of drawing nothing, with no link', async () => {
+    await mountWith();
+    await ask(artifactTurn('conv-10'));
+    const cards = qa('[data-testid="dapti-artifact"]');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.textContent).toContain('Summary of Leads Q1');
+    expect(cards[0]!.textContent).toContain(es.cards.artifactBody);
+    expect(cards[0]!.querySelector('a')).toBeNull();
+  });
+
+  it('draws the handoff card and opens Dapta in a new tab with the stored request', async () => {
+    const tab = fakeTab();
+    const open = vi.fn(() => tab);
+    vi.stubGlobal('open', open);
+    await mountWith();
+    await ask(handoffTurn('conv-11'));
+
+    const card = q('[data-dcb-type="dcb-dapta-handoff"]')!;
+    expect(card).not.toBeNull();
+    expect(card.textContent).toContain('Llamar a quienes respondan Leads Q1');
+    expect(card.querySelector('[data-testid="dapti-handoff-prompt"]')?.textContent).toBe(HANDOFF_PROMPT);
+    expect(card.querySelector('svg')).not.toBeNull();
+    expect(host!.textContent).not.toContain('dcb-dapta-handoff');
+
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => (answer = r)));
+    const button = card.querySelector('button')!;
+    expect(button.textContent).toContain('Hazlo con Dapti');
+    await act(async () => button.click());
+    // The tab opens on the click itself, before the answer, so no popup blocker stops it.
+    expect(open).toHaveBeenCalledWith('', '_blank');
+    expect(tab.opener).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchMock.mock.calls[1]!;
+    expect(url).toBe('/api/dapti/handoff');
+    expect(init.method).toBe('POST');
+    expect(init.headers['content-type']).toBe('application/json');
+    expect(JSON.parse(init.body)).toEqual({ prompt: HANDOFF_PROMPT });
+
+    await act(async () => answer(Response.json({ url: 'https://app.example.com/home?prompt_token=tok-1' })));
+    await settle();
+    expect(tab.location.href).toBe('https://app.example.com/home?prompt_token=tok-1');
+    expect(tab.close).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([]);
+  });
+
+  it('opens Dapta and copies the request when the request could not be stored', async () => {
+    const tab = fakeTab();
+    vi.stubGlobal('open', vi.fn(() => tab));
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await mountWith();
+    await ask(handoffTurn('conv-12'));
+    fetchMock.mockResolvedValueOnce(Response.json({ url: 'https://app.example.com/', fallback: true }));
+    await act(async () => (q('[data-dcb-type="dcb-dapta-handoff"] button') as HTMLButtonElement).click());
+    await settle();
+    expect(tab.location.href).toBe('https://app.example.com/');
+    expect(writeText).toHaveBeenCalledWith(HANDOFF_PROMPT);
+    expect(toasts()).toContain(es.cards.handoffCopied);
+  });
+
+  it('closes the empty tab and copies the request when Dapta cannot be reached at all', async () => {
+    const tab = fakeTab();
+    vi.stubGlobal('open', vi.fn(() => tab));
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await mountWith();
+    await ask(handoffTurn('conv-13'));
+    fetchMock.mockResolvedValueOnce(Response.json({ error: 'RATE_LIMITED' }, { status: 429 }));
+    await act(async () => (q('[data-dcb-type="dcb-dapta-handoff"] button') as HTMLButtonElement).click());
+    await settle();
+    expect(tab.close).toHaveBeenCalled();
+    expect(tab.location.href).toBe('about:blank');
+    expect(writeText).toHaveBeenCalledWith(HANDOFF_PROMPT);
+    expect(toasts()).toContain(es.cards.handoffFailedCopied);
+  });
+
+  it('offers a link when the browser blocked the new tab', async () => {
+    vi.stubGlobal('open', vi.fn(() => null));
+    await mountWith();
+    await ask(handoffTurn('conv-14'));
+    fetchMock.mockResolvedValueOnce(Response.json({ url: 'https://app.example.com/home?prompt_token=tok-2' }));
+    await act(async () => (q('[data-dcb-type="dcb-dapta-handoff"] button') as HTMLButtonElement).click());
+    await settle();
+    const link = q('[data-dcb-type="dcb-dapta-handoff"] a') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('https://app.example.com/home?prompt_token=tok-2');
+    expect(link.target).toBe('_blank');
+    expect(link.rel).toContain('noopener');
+  });
+
+  it('never follows a link the route did not build for Dapta', async () => {
+    const tab = fakeTab();
+    vi.stubGlobal('open', vi.fn(() => tab));
+    await mountWith();
+    await ask(handoffTurn('conv-15'));
+    fetchMock.mockResolvedValueOnce(Response.json({ url: 'javascript:alert(1)' }));
+    await act(async () => (q('[data-dcb-type="dcb-dapta-handoff"] button') as HTMLButtonElement).click());
+    await settle();
+    expect(tab.location.href).toBe('about:blank');
+    expect(tab.close).toHaveBeenCalled();
+  });
+
+  it('shows the handoff card without a button where this deployment has no Dapta app', async () => {
+    await mountWith({ daptaHandoff: false });
+    await ask(handoffTurn('conv-16'));
+    const card = q('[data-dcb-type="dcb-dapta-handoff"]')!;
+    expect(card.textContent).toContain('Llamar a quienes respondan Leads Q1');
+    expect(card.querySelector('button')).toBeNull();
+  });
+
+  it('sends the request of a Dapta-only block through the same route, with the agent named', async () => {
+    const tab = fakeTab();
+    vi.stubGlobal('open', vi.fn(() => tab));
+    await mountWith();
+    await ask(shortTurn(USAGE_FREE, 'Pruébalo:\n\n```dcb-web-call\nagent_id: agent_1\nagent_name: Luna\n```', 'conv-17'));
+    const card = q('[data-dcb-type="dcb-web-call"]')!;
+    expect(card.textContent).toContain('Luna vive en Dapta');
+    fetchMock.mockResolvedValueOnce(Response.json({ url: 'https://app.example.com/home?prompt_token=tok-3' }));
+    await act(async () => (card.querySelector('button') as HTMLButtonElement).click());
+    await settle();
+    expect(fetchMock.mock.calls[1]![0]).toBe('/api/dapti/handoff');
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({ prompt: 'Quiero probar mi agente Luna con una llamada web.' });
+    expect(tab.location.href).toBe('https://app.example.com/home?prompt_token=tok-3');
+  });
+
+  it('keeps the plain Dapta link on a Dapta-only block where there is no handoff', async () => {
+    await mountWith({ daptaHandoff: false });
+    await ask(shortTurn(USAGE_FREE, '```dcb-phone-call\nagent_name: Luna\n```', 'conv-18'));
+    const card = q('[data-dcb-type="dcb-phone-call"]')!;
+    expect(card.querySelector('a')?.getAttribute('href')).toBe('https://www.example.com');
+    expect(card.querySelector('button')).toBeNull();
   });
 });

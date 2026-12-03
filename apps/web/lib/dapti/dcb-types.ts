@@ -24,6 +24,9 @@ export const SUPPORTED_DCB_TYPES = [
   'dcb-sequence-property-mapping',
   'dcb-sequence-webhook-config',
   'dcb-sequence-http-api-config',
+  // dForms only (contract C9): a request only Dapta does, handed to Dapti
+  // there through `POST /api/dapti/handoff`. Dapti in Dapta never sends it.
+  'dcb-dapta-handoff',
 ] as const;
 
 export type DcbType = (typeof SUPPORTED_DCB_TYPES)[number];

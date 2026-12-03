@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inAppPath, parseDcbYaml, splitDaptiSegments, toDaptiBlock } from './dcb';
-import { SUPPORTED_DCB_TYPES, isSupportedDcbType } from './dcb-types';
+import { DAPTA_HANDOFF_DCB_TYPES, SUPPORTED_DCB_TYPES, isSupportedDcbType } from './dcb-types';
 import { CREATE_FORM_ANSWER } from './fixtures';
 
 /** Every type in Dapti's documented block list at the time this chat was built. */
@@ -21,6 +21,8 @@ const DOCUMENTED = [
   'dcb-sequence-property-mapping',
   'dcb-sequence-webhook-config',
   'dcb-sequence-http-api-config',
+  // dForms only (contract C9): Dapti in Dapta never receives it.
+  'dcb-dapta-handoff',
 ];
 
 describe('SUPPORTED_DCB_TYPES', () => {
@@ -37,6 +39,7 @@ describe('SUPPORTED_DCB_TYPES', () => {
       'dcb-phone-input': 'label: Phone',
       'dcb-context-panel': 'route: /admin\nlabel: Home',
       'dcb-upgrade': 'lang: es',
+      'dcb-dapta-handoff': 'title: T\nprompt: P',
     };
     for (const type of SUPPORTED_DCB_TYPES) {
       expect(toDaptiBlock(type, parseDcbYaml(minimal[type] ?? 'id: x')), type).not.toBeNull();
@@ -158,5 +161,47 @@ describe('inAppPath', () => {
       expect(inAppPath(`https://app.example.com${link}`, 'https://app.example.com')).toBeNull();
     }
     expect(inAppPath('/admin/./forms/../forms/x', 'https://app.example.com')).toBe('/admin/forms/x');
+  });
+});
+
+describe('dcb-dapta-handoff', () => {
+  it('reads the title and the prompt, a URL inside the prompt included', () => {
+    const text = [
+      'Eso lo hace Dapti en Dapta.',
+      '',
+      '```dcb-dapta-handoff',
+      'title: Llamar a quienes respondan Leads Q1',
+      'prompt: Crea un agente de voz que llame a quienes respondan mi form Leads Q1 (https://forms.example.com/f/leads-q1)',
+      '```',
+    ].join('\n');
+    const blocks = splitDaptiSegments(text).flatMap((s) => (s.kind === 'block' ? [s.block] : []));
+    expect(blocks).toEqual([
+      {
+        type: 'dcb-dapta-handoff',
+        title: 'Llamar a quienes respondan Leads Q1',
+        prompt: 'Crea un agente de voz que llame a quienes respondan mi form Leads Q1 (https://forms.example.com/f/leads-q1)',
+      },
+    ]);
+  });
+
+  it('reads a quoted prompt without its quotes', () => {
+    expect(toDaptiBlock('dcb-dapta-handoff', parseDcbYaml('title: "Build it in Dapta"\nprompt: "Create a voice agent: call every lead"'))).toEqual({
+      type: 'dcb-dapta-handoff',
+      title: 'Build it in Dapta',
+      prompt: 'Create a voice agent: call every lead',
+    });
+  });
+
+  it('reads a block without its prompt or its title as text, never as a dead card', () => {
+    expect(toDaptiBlock('dcb-dapta-handoff', parseDcbYaml('title: Build it in Dapta'))).toBeNull();
+    expect(toDaptiBlock('dcb-dapta-handoff', parseDcbYaml('prompt: Create a voice agent'))).toBeNull();
+    expect(toDaptiBlock('dcb-dapta-handoff', parseDcbYaml('title: T\nprompt: "  "'))).toBeNull();
+    const segments = splitDaptiSegments('```dcb-dapta-handoff\ntitle: Build it in Dapta\n```');
+    expect(segments).toEqual([{ kind: 'text', type: 'dcb-dapta-handoff', text: 'title: Build it in Dapta' }]);
+  });
+
+  it('is not one of the Dapta-only blocks of Dapti in Dapta', () => {
+    expect(isSupportedDcbType('dcb-dapta-handoff')).toBe(true);
+    expect(DAPTA_HANDOFF_DCB_TYPES).not.toContain('dcb-dapta-handoff');
   });
 });
