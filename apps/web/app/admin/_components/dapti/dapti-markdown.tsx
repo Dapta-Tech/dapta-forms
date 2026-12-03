@@ -73,7 +73,7 @@ function LinkChip({ link, setup }: { link: DaptiPublicLink; setup: DaptiLinkChip
 }
 
 /** Opening brackets and quotes that belong to the chip right after them. */
-const CHIP_LEAD = /[(\[{«"'“‘¿¡]+$/;
+const CHIP_LEAD = /[([{«"'“‘¿¡]+$/;
 /** Closing brackets, quotes and punctuation that belong to the chip right before them. */
 const CHIP_TRAIL = /^[)\]}»"'”’.,;:!?…]+/;
 
