@@ -1436,6 +1436,22 @@ describe('DaptiHome, the chat height on a desktop', () => {
     expect(scrolled.filter((el) => el === home)).toHaveLength(1);
   });
 
+  it('brings the chat up when a reload reopens the conversation of the tab, and stays put with none', async () => {
+    await mount();
+    await settle();
+    const home = () => q('[data-testid="dapti-home"]') as HTMLElement;
+    expect(scrolled.filter((el) => el === home())).toHaveLength(0);
+    await act(async () => root!.unmount());
+    host?.remove();
+
+    sessionStorage.setItem('dapti:conv:acme', 'c-old');
+    await mount();
+    await settle();
+    expect(qa('[data-testid="dapti-user-message"]')).toHaveLength(1);
+    expect(scrolled.filter((el) => el === home())).toHaveLength(1);
+    expect((q('[data-testid="dapti-panels"]') as HTMLElement).style.getPropertyValue('--dapti-desktop-h')).toBe('calc(100dvh - 104px)');
+  });
+
   it('brings the chat up when a conversation opens from the history', async () => {
     await mount();
     await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
