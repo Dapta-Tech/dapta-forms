@@ -1,16 +1,29 @@
+// @vitest-environment happy-dom
 /**
  * The rail's workspace switcher: its type-to-find box carries the branded
- * clear button (the browser's own is hidden app-wide). The menu is a portal
- * that only mounts in a browser, so it is swapped for an inline shell here,
- * and the query is seeded through a thin wrapper around React's `useState`
- * (the only empty-string state in the switcher is the query).
+ * clear button (the browser's own is hidden app-wide), picking a row closes
+ * the menu at once, and rows that share a name get a second line. The menu is
+ * a portal that only mounts in a browser, so it is swapped for an inline shell
+ * here that renders its children only while open (`forceOpen` keeps it open
+ * for the static markup suite), and the query is seeded through a thin
+ * wrapper around React's `useState` (the only empty-string state in the
+ * switcher is the query).
  */
-import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, type ReactNode } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { createRoot, type Root } from 'react-dom/client';
 import { getMessages } from '@quill/shared';
+import type { Workspace, WorkspaceSearchRow } from '@/lib/admin-api';
 
-const seed = vi.hoisted(() => ({ query: '' }));
+const seed = vi.hoisted(() => ({ query: '', forceOpen: false }));
+const actions = vi.hoisted(() => ({
+  refreshWorkspacesAction: vi.fn(async () => ({})),
+  searchWorkspacesAction: vi.fn(async (_q: string) => ({ rows: [] as unknown[], staff: true })),
+  // A real switch ends in a redirect, so the promise never settles in the tab.
+  switchWorkspaceAction: vi.fn((_id: string) => new Promise<never>(() => {})),
+  enterEstateWorkspaceAction: vi.fn((_id: string) => new Promise<never>(() => {})),
+}));
 
 vi.mock('react', async (importOriginal) => {
   const react = await importOriginal<typeof import('react')>();
@@ -23,8 +36,11 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 vi.mock('@/components/ui/anchored-menu', () => ({
-  AnchoredMenu: ({ children }: { children: ReactNode }) => <div data-menu>{children}</div>,
+  AnchoredMenu: ({ children, open }: { children: ReactNode; open: boolean }) =>
+    open || seed.forceOpen ? <div data-testid="workspace-switcher-menu">{children}</div> : null,
 }));
+vi.mock('@/app/admin/workspace-actions', () => actions);
+vi.mock('@/components/create-workspace-dialog', () => ({ CreateWorkspaceDialog: () => null }));
 
 import { WorkspaceSwitcher } from './workspace-switcher';
 
@@ -54,6 +70,10 @@ function render(locale: 'en' | 'es') {
 describe('WorkspaceSwitcher search clear button', () => {
   beforeEach(() => {
     seed.query = '';
+    seed.forceOpen = true;
+  });
+  afterEach(() => {
+    seed.forceOpen = false;
   });
 
   it('is absent while the search is empty', () => {
@@ -77,5 +97,223 @@ describe('WorkspaceSwitcher search clear button', () => {
     const button = html.match(/<button[^>]*data-testid="workspace-switcher-clear"[^>]*>/)?.[0] ?? '';
     expect(button).not.toBe('');
     expect(button).not.toContain('role="menuitem"');
+  });
+});
+
+// ---- mounted in a DOM ---------------------------------------------------
+
+function ws(over: Partial<Workspace> & Pick<Workspace, 'accountId' | 'accountName'>): Workspace {
+  return {
+    workspaceId: null,
+    accountCode: over.accountId,
+    memberId: `m-${over.accountId}`,
+    role: 'owner',
+    status: 'active',
+    memberCount: 1,
+    accessGrant: null,
+    ...over,
+  };
+}
+
+let root: Root | null = null;
+let container: HTMLElement | null = null;
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+function mount(props: {
+  workspaces: Workspace[];
+  currentAccountId: string;
+  staff?: boolean;
+  locale?: 'en' | 'es';
+}) {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
+      <WorkspaceSwitcher
+        workspaces={props.workspaces}
+        currentAccountId={props.currentAccountId}
+        staff={props.staff ?? false}
+        m={getMessages(props.locale ?? 'en').admin.chrome.workspaces}
+      />,
+    );
+  });
+}
+
+const $ = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const trigger = () => $('workspace-switcher-trigger') as HTMLButtonElement;
+const menu = () => $('workspace-switcher-menu');
+const options = () => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="workspace-option"]'));
+const option = (attr: string, value: string) =>
+  document.querySelector<HTMLElement>(`[data-testid="workspace-option"][${attr}="${value}"]`);
+
+async function flush(ms = 0) {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+}
+
+async function openMenu() {
+  act(() => trigger().click());
+  await flush();
+}
+
+/** Types into the search box the way a person does (React listens to `input`). */
+async function typeQuery(text: string) {
+  const input = $('workspace-search-input') as HTMLInputElement;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  act(() => {
+    setValue.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  // Past the search debounce, then let the reply land.
+  await flush(350);
+}
+
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  root = null;
+  container = null;
+  seed.query = '';
+  vi.clearAllMocks();
+});
+
+describe('WorkspaceSwitcher picking a workspace', () => {
+  const two = [ws({ accountId: 'acc-1', accountName: 'Acme' }), ws({ accountId: 'acc-2', accountName: 'Forms e2e' })];
+
+  it('closes the menu at once and switches, with the trigger busy while it runs', async () => {
+    mount({ workspaces: two, currentAccountId: 'acc-1' });
+    await openMenu();
+    expect(menu()).not.toBeNull();
+
+    act(() => option('data-account-id', 'acc-2')!.click());
+
+    expect(menu()).toBeNull();
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+    expect(actions.switchWorkspaceAction).toHaveBeenCalledWith('acc-2');
+    await flush();
+    expect(trigger().disabled).toBe(true);
+    expect(trigger().querySelector('.pi-spinner')).not.toBeNull();
+  });
+
+  it('closes the menu when the current workspace is picked, without switching', async () => {
+    mount({ workspaces: two, currentAccountId: 'acc-1' });
+    await openMenu();
+    act(() => option('data-account-id', 'acc-1')!.click());
+    expect(menu()).toBeNull();
+    expect(actions.switchWorkspaceAction).not.toHaveBeenCalled();
+  });
+
+  it('closes the menu when a staff member picks an estate workspace', async () => {
+    const estate: WorkspaceSearchRow = {
+      workspaceId: 'ws-9',
+      accountId: null,
+      name: 'Forms e2e (renamed)',
+      role: 'member',
+      status: 'active',
+      accessGrant: 'staff',
+      memberCount: 3,
+    };
+    actions.searchWorkspacesAction.mockResolvedValueOnce({ rows: [estate], staff: true });
+    mount({ workspaces: [ws({ accountId: 'acc-1', accountName: 'Acme' })], currentAccountId: 'acc-1', staff: true });
+    await openMenu();
+    await typeQuery('forms');
+    expect(actions.searchWorkspacesAction).toHaveBeenCalledWith('forms');
+    const row = option('data-workspace-id', 'ws-9');
+    expect(row).not.toBeNull();
+
+    act(() => row!.click());
+
+    expect(menu()).toBeNull();
+    expect(actions.enterEstateWorkspaceAction).toHaveBeenCalledWith('ws-9');
+    await flush();
+    expect(trigger().disabled).toBe(true);
+  });
+});
+
+describe('WorkspaceSwitcher rows with the same name', () => {
+  const detail = (el: HTMLElement | null) =>
+    el?.querySelector('[data-testid="workspace-option-detail"]')?.textContent ?? null;
+
+  it('gives the two "dapta" rows a second line that tells them apart', async () => {
+    mount({
+      workspaces: [
+        ws({ accountId: 'acc-1', accountName: 'dapta', accountCode: 'dapta', memberCount: 12 }),
+        ws({ accountId: 'acc-2', accountName: 'dapta', accountCode: 'dapta-qa', accessGrant: 'staff' }),
+        ws({ accountId: 'acc-3', accountName: 'Acme', accountCode: 'acme' }),
+      ],
+      currentAccountId: 'acc-1',
+    });
+    await openMenu();
+    expect(options()).toHaveLength(3);
+
+    const first = detail(option('data-account-id', 'acc-1'));
+    const second = detail(option('data-account-id', 'acc-2'));
+    expect(first).toBe('Link code: dapta');
+    expect(second).toBe('Link code: dapta-qa');
+    expect(option('data-account-id', 'acc-1')!.textContent).not.toBe(
+      option('data-account-id', 'acc-2')!.textContent,
+    );
+    expect(detail(option('data-account-id', 'acc-3'))).toBeNull();
+  });
+
+  it('ignores case and accents, and speaks Spanish', async () => {
+    mount({
+      workspaces: [
+        ws({ accountId: 'acc-1', accountName: 'Dapta', accountCode: 'dapta' }),
+        ws({ accountId: 'acc-2', accountName: 'dápta ', accountCode: 'dapta-qa' }),
+      ],
+      currentAccountId: 'acc-1',
+      locale: 'es',
+    });
+    await openMenu();
+    expect(detail(option('data-account-id', 'acc-1'))).toBe('Código del link: dapta');
+    expect(detail(option('data-account-id', 'acc-2'))).toBe('Código del link: dapta-qa');
+  });
+
+  it('uses the member count for an estate row, which has no link code, and keeps the hint last', async () => {
+    const estate: WorkspaceSearchRow = {
+      workspaceId: 'ws-9',
+      accountId: null,
+      name: 'Dapta',
+      role: 'member',
+      status: 'active',
+      accessGrant: 'staff',
+      memberCount: 1,
+      hint: { kind: 'form', value: 'Leads' },
+    };
+    actions.searchWorkspacesAction.mockResolvedValueOnce({ rows: [estate], staff: true });
+    mount({
+      workspaces: [ws({ accountId: 'acc-1', accountName: 'dapta', accountCode: 'dapta', memberCount: 4 })],
+      currentAccountId: 'acc-1',
+      staff: true,
+    });
+    await openMenu();
+    await typeQuery('dapta');
+    const row = option('data-workspace-id', 'ws-9')!;
+    expect(detail(row)).toBe('1 member');
+    expect(detail(option('data-account-id', 'acc-1'))).toBe('Link code: dapta');
+    const lines = Array.from(row.querySelectorAll('[data-testid^="workspace-option-"]')).map((el) =>
+      el.getAttribute('data-testid'),
+    );
+    expect(lines).toEqual(['workspace-option-detail', 'workspace-option-hint']);
+  });
+
+  it('says how many members in the plural', async () => {
+    mount({
+      workspaces: [
+        ws({ accountId: 'acc-1', accountName: 'dapta', accountCode: '', memberCount: 3 }),
+        ws({ accountId: 'acc-2', accountName: 'dapta', accountCode: '', memberCount: 1 }),
+      ],
+      currentAccountId: 'acc-1',
+      locale: 'es',
+    });
+    await openMenu();
+    expect(detail(option('data-account-id', 'acc-1'))).toBe('3 miembros');
+    expect(detail(option('data-account-id', 'acc-2'))).toBe('1 miembro');
   });
 });
