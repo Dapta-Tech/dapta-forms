@@ -99,13 +99,19 @@ const detail = (over: Partial<ResponseDetail> = {}): ResponseDetail => ({
   ...over,
 });
 
-const render = (items: ResponseDetail[], initialId?: string, initialSheet = false) =>
+const render = (
+  items: ResponseDetail[],
+  initialId?: string,
+  initialSheet = false,
+  linked?: ResponseDetail | null,
+) =>
   renderToStaticMarkup(
     <ResponsesViewer
       formId="form_1"
       title="Brief"
       items={items}
       initialId={initialId}
+      linked={linked}
       initialSheet={initialSheet}
       labels={labels}
       fileLabels={fileLabels}
@@ -138,6 +144,31 @@ describe('ResponsesViewer', () => {
 
   it('ignores a ?response= that is not on this page', () => {
     expect(render([detail()], 'sub_elsewhere')).not.toContain('role="dialog"');
+  });
+
+  // A link to an older response (the MCP's admin_url): the page read it by id
+  // because it is not among the rows shown. It opens on its own, with no walk
+  // through a page it is not part of and no "n of total" it does not have.
+  it('opens a ?response= read by id when it is not on this page, with nothing to walk to', () => {
+    const older = detail({ id: 'sub_older', respondent: { name: 'Ana Ruiz', email: null, phone: null } });
+    const html = render([detail(), detail({ id: 'sub_2' })], 'sub_older', false, older);
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('Ana Ruiz');
+    const tag = (id: string) => html.match(new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`))?.[0] ?? '';
+    expect(tag('response-prev')).toMatch(/ disabled=""/);
+    expect(tag('response-next')).toMatch(/ disabled=""/);
+    expect(html).not.toMatch(/\d of 2/);
+  });
+
+  it('opens only the response the link names, not a different one read by id', () => {
+    expect(render([detail()], 'sub_elsewhere', false, detail({ id: 'sub_other' }))).not.toContain(
+      'role="dialog"',
+    );
+  });
+
+  it('prefers the row on the page when the linked response is on it too', () => {
+    const html = render([detail({ id: 'sub_0' }), detail(), detail({ id: 'sub_2' })], 'sub_1', false, detail());
+    expect(html).toContain('2 of 3');
   });
 
   it('disables Previous on the first response and Next on the last', () => {
