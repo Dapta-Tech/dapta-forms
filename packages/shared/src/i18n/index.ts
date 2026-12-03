@@ -743,6 +743,12 @@ export interface FormsMessages {
         recentTitle: string;
         /** Opens the whole Conversations panel. */
         viewAll: string;
+        /** The small "Connect your agent" card of the start banners (the home's chat and the Forms page). */
+        agentCompact: {
+          title: string;
+          body: string;
+          cta: string;
+        };
       };
       /**
        * The chat with Dapti that leads the home when the deployment turns it on
@@ -4195,6 +4201,11 @@ export const en: FormsMessages = {
         dismiss: 'Dismiss: {title}',
         recentTitle: 'Recent conversations',
         viewAll: 'View all',
+        agentCompact: {
+          title: 'Already have an agent? Use it with dForms',
+          body: 'Connect Claude, ChatGPT or Cursor and manage your forms from there.',
+          cta: 'Connect my agent',
+        },
       },
       dapti: {
         label: 'Chat with Dapti',
@@ -7544,6 +7555,11 @@ export const es: FormsMessages = {
         dismiss: 'Cerrar: {title}',
         recentTitle: 'Conversaciones recientes',
         viewAll: 'Ver todas',
+        agentCompact: {
+          title: '¿Ya tienes un agente? Úsalo con dForms',
+          body: 'Conecta Claude, ChatGPT o Cursor y maneja tus formularios desde ahí.',
+          cta: 'Conectar mi agente',
+        },
       },
       dapti: {
         label: 'Chat con Dapti',

@@ -842,7 +842,7 @@ export function DaptiChat({
       />
     ) : null;
 
-  const side = dock ? SIDE.dock : SIDE.card;
+
   // The home's start page: the greeting alone, the suggestions under the
   // composer in the card (a phone keeps them above its docked composer).
   const starting = greeting !== undefined;
@@ -852,8 +852,15 @@ export function DaptiChat({
   // across the card) and the suggestions under it. The band comes back with
   // the first message.
   const bare = starting && empty && !dock;
-  const band = bare ? '' : 'border-t border-border bg-muted';
-  const bandBg = bare ? '' : 'bg-muted';
+  // The home on a tablet or a desktop: the chat is the page, not a card on
+  // it. No frame, no band under the conversation: the composer floats at the
+  // foot of the reading column, the send button inside its box.
+  const frameless = starting && !dock;
+  // Frameless, the column alone sets the width: the composer, the chips, the
+  // banners and the conversations under them line up at every width.
+  const side = dock ? SIDE.dock : frameless ? '' : SIDE.card;
+  const band = bare || frameless ? '' : 'border-t border-border bg-muted';
+  const bandBg = bare || frameless ? '' : 'bg-muted';
   const suggestions = (
     <div
       className={cn('flex flex-wrap gap-2', starting && cn(DAPTI_COLUMN, 'justify-center'))}
@@ -885,7 +892,7 @@ export function DaptiChat({
           void send(draft);
         }}
       >
-        <div className={cn(DAPTI_COLUMN, 'flex items-end gap-2')} data-testid="dapti-composer">
+        <div className={cn(DAPTI_COLUMN, 'flex items-end gap-2', frameless && 'relative')} data-testid="dapti-composer">
           <textarea
             ref={input}
             rows={1}
@@ -896,7 +903,12 @@ export function DaptiChat({
             placeholder={m.placeholder}
             aria-label={m.placeholder}
             data-testid="dapti-input"
-            className="max-h-40 min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-border bg-background px-4 py-2.5 text-base leading-6 text-foreground placeholder:text-faint focus:border-foreground/40 focus:outline-none"
+            className={cn(
+              'max-h-40 min-w-0 flex-1 resize-none border border-border text-base leading-6 text-foreground placeholder:text-faint focus:border-foreground/40 focus:outline-none',
+              frameless
+                ? 'min-h-14 rounded-3xl bg-card py-4 pl-5 pr-16 shadow-sm'
+                : 'min-h-11 rounded-2xl bg-background px-4 py-2.5',
+            )}
           />
           {streaming ? (
             <button
@@ -904,7 +916,10 @@ export function DaptiChat({
               onClick={stop}
               aria-label={m.stop}
               title={m.stop}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-accent"
+              className={cn(
+                'flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-accent',
+                frameless && 'absolute bottom-1.5 right-2',
+              )}
             >
               <i aria-hidden className="pi pi-stop" style={{ fontSize: 14 }} />
             </button>
@@ -915,7 +930,10 @@ export function DaptiChat({
               aria-label={m.send}
               title={m.send}
               data-testid="dapti-send"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-signal text-signal-foreground disabled:border disabled:border-border disabled:bg-background disabled:text-muted-foreground disabled:shadow-none"
+              className={cn(
+                'flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-signal text-signal-foreground disabled:border disabled:border-border disabled:bg-background disabled:text-muted-foreground disabled:shadow-none',
+                frameless && 'absolute bottom-1.5 right-2',
+              )}
             >
               <i aria-hidden className="pi pi-arrow-up" style={{ fontSize: 16 }} />
             </button>
@@ -966,9 +984,9 @@ export function DaptiChat({
         // Collapsed on a phone, only the docked composer is left: no empty card.
         // Docked on a phone, the conversation sits on the page itself, so the
         // text gets the screen's width inside the page's padding.
-        collapsed || dock ? 'border-0' : 'border border-border bg-card',
-        dock && 'rounded-none',
-        fill && !collapsed ? 'h-full min-h-0' : !fill && !collapsed && 'mb-10',
+        collapsed || dock || frameless ? 'border-0' : 'border border-border bg-card',
+        (dock || frameless) && 'rounded-none',
+        fill && !collapsed ? 'h-full min-h-0' : !fill && !collapsed && !frameless && 'mb-10',
       )}
     >
       <div
@@ -977,7 +995,7 @@ export function DaptiChat({
         data-testid="dapti-log"
         className={cn(
           'overflow-y-auto',
-          dock ? 'px-0 py-3' : cn(SIDE.card, bare ? 'pb-2 pt-10 sm:pt-12' : 'py-5'),
+          dock ? 'px-0 py-3' : frameless ? cn('px-0', empty ? 'pb-4 pt-0' : 'py-5') : cn(SIDE.card, bare ? 'pb-2 pt-10 sm:pt-12' : 'py-5'),
           fill ? 'min-h-0 flex-1' : empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]',
           // The phone's start page fills the room above the docked composer
           // (`DaptiHome`): the greeting and the suggestions sit in its middle.
@@ -993,7 +1011,13 @@ export function DaptiChat({
           {empty ? (
             <div className={cn('flex flex-col gap-4 py-2 sm:py-4', starting && 'items-center text-center')}>
               <div>
-                <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl" data-testid="dapti-greeting">
+                <h2
+                  className={cn(
+                    'font-bold tracking-tight text-foreground',
+                    frameless ? 'text-3xl sm:text-4xl' : 'text-2xl sm:text-3xl',
+                  )}
+                  data-testid="dapti-greeting"
+                >
                   {greeting ?? m.title}
                 </h2>
                 {starting ? null : <p className="mt-1 text-base text-muted-foreground">{m.subtitle}</p>}
@@ -1056,7 +1080,9 @@ export function DaptiChat({
       ) : (
         composer
       )}
-      {empty && chipsBelow ? <div className={cn('pb-8 pt-3 sm:pb-10', side)}>{suggestions}</div> : null}
+      {empty && chipsBelow ? (
+        <div className={cn(frameless ? 'pb-2 pt-4' : 'pb-8 pt-3 sm:pb-10', side)}>{suggestions}</div>
+      ) : null}
     </section>
   );
 }

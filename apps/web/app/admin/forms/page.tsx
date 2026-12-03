@@ -105,13 +105,12 @@ export default async function FormsList() {
         className="mb-6"
         dense
       />
-      {/* The home's two banners, with the chat's home's close state: closed
-          on one page, closed on both. Stacked on a phone (no docked composer
-          here), side by side from 60rem. */}
+      {/* The home's two small banners, with the chat's home's close state:
+          closed on one page, closed on both. Stacked on a phone (no docked
+          composer here), side by side from 36rem. */}
       <StartBanners
         accountId={me.accountId}
         m={h.daptiStart}
-        agent={h.agentBanner}
         announcement={
           announcement?.banner && bannerCopy
             ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }

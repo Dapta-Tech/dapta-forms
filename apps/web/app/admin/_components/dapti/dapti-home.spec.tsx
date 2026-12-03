@@ -1473,17 +1473,42 @@ describe('DaptiHome, the chat height on a desktop', () => {
     await mount();
     await ask('¿Qué forms tengo?');
     const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
-    // The window minus the page's top padding, the Conversations row and a little air.
-    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe('calc(100dvh - 104px)');
+    // The window under the panel's own top on the page, less the bottom padding.
+    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 12}px`);
     expect(panels.className).toContain('md:h-[var(--dapti-desktop-h)]');
     // No inline height: a phone's comes from its own rule.
     expect(panels.style.height).toBe('');
     const home = q('[data-testid="dapti-home"]') as HTMLElement;
-    expect(home.style.scrollMarginTop).toBe('40px');
+    expect(home.style.scrollMarginTop).toBe('12px');
     expect(scrolled.filter((el) => el === home)).toHaveLength(1);
     // Only the first message brings it up: the person may scroll away after.
     await ask('¿Y cuál tiene más respuestas?');
     expect(scrolled.filter((el) => el === home)).toHaveLength(1);
+  });
+
+  it('measures the panel under whatever sits above it, and again when that changes', async () => {
+    streams.push(sse(writeTurn('dforms_list_forms', {})));
+    await mount();
+    await ask('¿Qué forms tengo?');
+    const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
+    let top = 108;
+    const rect = vi.spyOn(panels, 'getBoundingClientRect').mockImplementation(() => ({ top }) as DOMRect);
+    // A strip comes in above the home: the page adds an element.
+    const strip = document.createElement('div');
+    await act(async () => {
+      document.body.prepend(strip);
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 108 - 12}px`);
+    // The window gets shorter than the panel's floor: the floor holds.
+    top = 400;
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe('520px');
+    rect.mockRestore();
+    strip.remove();
   });
 
   it('brings the chat up when a reload reopens the conversation of the tab, and stays put with none', async () => {
@@ -1499,7 +1524,7 @@ describe('DaptiHome, the chat height on a desktop', () => {
     await settle();
     expect(qa('[data-testid="dapti-user-message"]')).toHaveLength(1);
     expect(scrolled.filter((el) => el === home())).toHaveLength(1);
-    expect((q('[data-testid="dapti-panels"]') as HTMLElement).style.getPropertyValue('--dapti-desktop-h')).toBe('calc(100dvh - 104px)');
+    expect((q('[data-testid="dapti-panels"]') as HTMLElement).style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 12}px`);
   });
 
   it('brings the chat up when a conversation opens from the history', async () => {
@@ -1510,7 +1535,7 @@ describe('DaptiHome, the chat height on a desktop', () => {
     await settle();
     const home = q('[data-testid="dapti-home"]') as HTMLElement;
     expect(scrolled.filter((el) => el === home)).toHaveLength(1);
-    expect((q('[data-testid="dapti-panels"]') as HTMLElement).style.getPropertyValue('--dapti-desktop-h')).toBe('calc(100dvh - 104px)');
+    expect((q('[data-testid="dapti-panels"]') as HTMLElement).style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 12}px`);
   });
 });
 

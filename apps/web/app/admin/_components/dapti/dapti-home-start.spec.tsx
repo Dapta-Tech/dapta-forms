@@ -9,7 +9,12 @@
  *    and stays closed per workspace, and
  *    the last four conversations, a click on one resumes it;
  *  - the cards and the conversations show only while the chat is empty: not
- *    once a message is sent, not while a stored conversation comes back.
+ *    once a message is sent, not while a stored conversation comes back;
+ *  - on a tablet or a desktop the chat is the page, not a card: centred while
+ *    empty, the whole screen once a conversation is on, with the rail asked
+ *    to rest collapsed until the chat is empty again or the home leaves;
+ *  - on a phone the page never scrolls: the panel is measured to the visible
+ *    viewport (the iOS keyboard).
  */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -19,6 +24,7 @@ import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
 import { DaptiHome } from './dapti-home';
 import { StartBanners, dismissedKey, type StartAnnouncement } from '../start-banners';
 import { RECENT_CONVERSATIONS } from './dapti-recent';
+import { railAutoCollapsed, resetRailAutoCollapseForTests } from '@/lib/rail-auto-collapse';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -46,10 +52,21 @@ const ANNOUNCEMENT: StartAnnouncement = {
   cta: '/admin/integrations',
   logos: ['gohighlevel', 'salesforce', 'google-sheets'],
 };
-const agent = messages.home.agentBanner;
+const agent = start.agentCompact;
 
-function banners(accountId: string, announcement: StartAnnouncement | null) {
-  return <StartBanners accountId={accountId} m={start} agent={agent} announcement={announcement} />;
+function banners(accountId: string, announcement: StartAnnouncement | null, className?: string) {
+  return <StartBanners accountId={accountId} m={start} announcement={announcement} className={className} />;
+}
+
+function reply() {
+  return new Response(
+    sseText([
+      USAGE_FREE,
+      { data: { type: 'final_response', conversation_id: 'conv-1', content: 'Hola.' } },
+      { data: { type: 'done' } },
+    ] as SseFrame[]),
+    { status: 200, headers: { 'content-type': 'text/event-stream' } },
+  );
 }
 
 const ROWS = Array.from({ length: 6 }, (_, i) => ({
@@ -113,6 +130,8 @@ async function ask(text: string) {
 }
 
 beforeEach(() => {
+  resetRailAutoCollapseForTests();
+  document.documentElement.className = '';
   sessionStorage.clear();
   localStorage.clear();
   narrow = false;
@@ -163,23 +182,62 @@ describe('the home that is only the chat', () => {
     expect(qa('[data-testid="dapti-suggestions"]')).toHaveLength(1);
   });
 
-  it('draws the empty start page as one block: the composer has no band of its own until the first message', async () => {
-    streams.push(
-      new Response(
-        sseText([
-          USAGE_FREE,
-          { data: { type: 'final_response', conversation_id: 'conv-1', content: 'Hola.' } },
-          { data: { type: 'done' } },
-        ] as SseFrame[]),
-        { status: 200, headers: { 'content-type': 'text/event-stream' } },
-      ),
-    );
+  it('is the page, not a card: no frame and no band around the chat, empty or in a conversation', async () => {
+    streams.push(reply());
     await render(home());
     const form = () => q('[data-testid="dapti-composer"]')!.parentElement!;
+    const chat = () => q('[data-testid="dapti-chat"]')!;
     expect(form().className).not.toContain('bg-muted');
     expect(form().className).not.toContain('border-t');
+    expect(chat().className).not.toContain('bg-card');
+    expect(chat().className).toContain('border-0');
+    // The send button sits inside the composer's box.
+    expect(q('[data-testid="dapti-send"]')!.className).toContain('absolute');
     await ask('Hola');
-    expect(form().className).toContain('bg-muted');
+    expect(form().className).not.toContain('bg-muted');
+    expect(chat().className).not.toContain('bg-card');
+  });
+
+  it('centres the empty start page on the screen, and fills it once a conversation is on', async () => {
+    streams.push(reply());
+    await render(home());
+    const section = () => q('[data-testid="dapti-home"]') as HTMLElement;
+    expect(section().className).toContain('md:min-h-[calc(100dvh-5rem)]');
+    expect(q('[data-testid="dapti-panels"]')!.className).toContain('md:mt-auto');
+    expect(q('[data-testid="dapti-start"]')!.className).toContain('md:mb-auto');
+    expect(section().hasAttribute('data-dapti-full')).toBe(false);
+    expect(railAutoCollapsed()).toBe(false);
+    await ask('Hola');
+    expect(section().className).not.toContain('min-h-[calc');
+    expect(section().getAttribute('data-dapti-full')).toBe('true');
+    const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
+    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 12}px`);
+  });
+
+  it('asks the rail to rest collapsed during a conversation, and lets it go on a new chat and when the home leaves', async () => {
+    streams.push(reply());
+    await render(home());
+    expect(railAutoCollapsed()).toBe(false);
+    await ask('Hola');
+    expect(railAutoCollapsed()).toBe(true);
+    await act(async () => (q('[data-testid="dapti-new-chat"]') as HTMLButtonElement).click());
+    await settle();
+    expect(railAutoCollapsed()).toBe(false);
+    // A resumed conversation asks again; leaving the home lets it go.
+    await act(async () => (qa('[data-testid="dapti-recent-row"]')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(railAutoCollapsed()).toBe(true);
+    await act(async () => root!.unmount());
+    root = undefined;
+    expect(railAutoCollapsed()).toBe(false);
+  });
+
+  it('never asks the rail on a phone', async () => {
+    narrow = true;
+    streams.push(reply());
+    await render(home());
+    await ask('Hola');
+    expect(railAutoCollapsed()).toBe(false);
   });
 
   it('on a phone is the chat alone: the suggestions above the docked composer, no cards and no list', async () => {
@@ -193,11 +251,47 @@ describe('the home that is only the chat', () => {
     expect(q('[data-testid="dapti-recent"]')).toBeNull();
     // The chat is the last thing the home draws.
     expect(q('[data-testid="dapti-home"]')!.lastElementChild!.getAttribute('data-testid')).toBe('dapti-panels');
-    // It fills the room above the docked composer, the greeting in its middle.
+    // It fills the room above the docked composer, the greeting in its
+    // middle: measured against the visible viewport, the page held still.
     const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
-    expect(panels.style.height).toContain('var(--dapti-dock-h, 0px)');
-    expect(panels.style.height).toContain('var(--dapti-kb, 0px)');
+    expect(panels.style.height).toMatch(/^\d+px$/);
+    expect(document.documentElement.classList.contains('dapti-phone-lock')).toBe(true);
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-dapti-phone')).toBe('true');
     expect(q('[data-testid="dapti-column"]')!.className).toContain('my-auto');
+  });
+
+  it('sizes the phone panel to the visible viewport: the iOS keyboard shortens it and the page is put back at the top', async () => {
+    narrow = true;
+    const listeners: Record<string, () => void> = {};
+    const vv = {
+      height: 700,
+      offsetTop: 0,
+      addEventListener: (type: string, fn: () => void) => {
+        listeners[type] = fn;
+      },
+      removeEventListener: () => {},
+    };
+    vi.stubGlobal('visualViewport', vv);
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    const scrollTo = vi.fn();
+    vi.stubGlobal('scrollTo', scrollTo);
+    window.scrollTo = scrollTo as unknown as typeof window.scrollTo;
+    await render(home());
+    const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
+    const before = parseInt(panels.style.height, 10);
+    // The keyboard opens (300 px) and Safari scrolls the page to the box.
+    vv.height = 400;
+    Object.defineProperty(window, 'scrollY', { value: 280, configurable: true });
+    await act(async () => listeners.resize!());
+    await settle();
+    expect(parseInt(panels.style.height, 10)).toBe(Math.max(120, before - 300));
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+    Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true });
+    // Leaving the home lets the page scroll again.
+    await act(async () => root!.unmount());
+    root = undefined;
+    expect(document.documentElement.classList.contains('dapti-phone-lock')).toBe(false);
   });
 
   it('shows the two cards and the last four conversations under the empty chat', async () => {
@@ -290,13 +384,14 @@ describe('the home that is only the chat', () => {
 describe('StartBanners', () => {
   it('shows both banners side by side when nothing was stored, and a closed one stays closed in that workspace only', async () => {
     await render(banners('acme', ANNOUNCEMENT));
-    expect(q('[data-testid="home-top-row"]')).not.toBeNull();
+    const grid = () => q('[data-testid="start-banners"] > div')!;
+    expect(grid().className).toContain('@min-[36rem]:grid-cols-2');
     const dismiss = q('[data-testid="start-banner-agent-dismiss"]') as HTMLButtonElement;
     expect(dismiss.getAttribute('aria-label')).toBe(`Cerrar: ${agent.title}`);
     await act(async () => dismiss.click());
     expect(q('[data-testid="home-agent-banner"]')).toBeNull();
     // One banner left: it takes the row.
-    expect(q('[data-testid="home-top-row"]')).toBeNull();
+    expect(grid().className).not.toContain('grid-cols-2');
     expect(q('[data-testid="home-announcement-banner"]')).not.toBeNull();
     expect(localStorage.getItem(dismissedKey('acme', 'connect-agent'))).not.toBeNull();
 
@@ -329,10 +424,30 @@ describe('StartBanners', () => {
     await render(banners('acme', null));
     expect(qa('[data-testid="start-banners"] section')).toHaveLength(1);
     expect(q('[data-testid="home-announcement-banner"]')).toBeNull();
-    // Alone, the same frame across the row, its logos sliding.
-    expect(q('[data-testid="home-agent-banner"]')!.getAttribute('data-layout')).toBe('split');
+    // Alone, the same small card across the row, its logos sliding.
+    expect(q('[data-testid="home-agent-banner"]')!.getAttribute('data-layout')).toBe('compact');
     expect(q('[data-testid="home-agent-marquee"]')).not.toBeNull();
     await act(async () => (q('[data-testid="start-banner-agent-dismiss"]') as HTMLButtonElement).click());
     expect(q('[data-testid="start-banners"]')).toBeNull();
+  });
+
+  it('is small: the new agents copy, logos only, a small button, in the width it is given', async () => {
+    await render(banners('acme', ANNOUNCEMENT, 'mx-auto w-full min-w-0 max-w-[720px]'));
+    const strip = q('[data-testid="start-banners"]')!;
+    expect(strip.className).toContain('max-w-[720px]');
+    expect(strip.className).toContain('@container');
+    const card = q('[data-testid="home-agent-banner"]')!;
+    expect(card.getAttribute('data-layout')).toBe('compact');
+    expect(q('[data-testid="home-agent-banner-title"]')!.textContent).toBe('¿Ya tienes un agente? Úsalo con dForms');
+    expect(card.textContent).toContain('Conecta Claude, ChatGPT o Cursor y maneja tus formularios desde ahí.');
+    expect(q('[data-testid="home-agent-banner-cta"]')!.textContent).toContain('Conectar mi agente');
+    expect(q('[data-testid="home-agent-banner-cta"]')!.className).toContain('h-8');
+    // The marks only: the names are for screen readers.
+    const marquee = q('[data-testid="home-agent-marquee"]')!;
+    expect(marquee.querySelector('.sr-only')!.textContent).toContain('ChatGPT');
+    expect(marquee.querySelector('li')!.textContent).toBe('');
+    expect(marquee.querySelectorAll('svg, img').length).toBeGreaterThan(0);
+    // The announcement keeps its own copy.
+    expect(q('[data-testid="home-announcement-banner"]')!.textContent).toContain(ANNOUNCEMENT.copy.title);
   });
 });

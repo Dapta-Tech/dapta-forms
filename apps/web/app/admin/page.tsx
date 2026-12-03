@@ -14,6 +14,7 @@ import { AgentCard } from './_components/agent-card';
 import { HomeTopRow } from './_components/home-banner';
 import { IntegrationsBanner } from './_components/integrations-banner';
 import { DaptiHome } from './_components/dapti/dapti-home';
+import { DAPTI_COLUMN } from './_components/dapti/dapti-layout';
 import { HOME_EYEBROW } from './_components/home-eyebrow';
 import { switchWorkspaceAction } from './workspace-actions';
 import { daptiChatEnabled } from '@/lib/dapti/config';
@@ -74,9 +75,13 @@ export default async function AdminHome({
     const daptiAllowance = loadDaptiUsageSetup({ workspaceId: me.daptaWorkspaceId, locale }).catch(() => null);
     const start = h.daptiStart;
     return (
-      // `md:py-10`, not `sm:`: the phone's start page counts on `py-8` for as
-      // long as the composer is docked (below 768 px, dapti-home.tsx).
-      <div data-testid="admin-home" className="mx-auto max-w-[1520px] px-4 py-8 sm:px-8 md:py-10">
+      // A conversation on a tablet or a desktop (`data-dapti-full`) fills the
+      // screen, and a phone's home (`data-dapti-phone`) is one screen: both
+      // trim the page's padding to a little air (dapti-home.tsx).
+      <div
+        data-testid="admin-home"
+        className="mx-auto max-w-[1520px] px-4 py-8 has-[[data-dapti-phone]]:py-3 sm:px-8 md:py-10 md:has-[[data-dapti-full]]:py-3"
+      >
         {/* The page's heading whatever the chat shows (the greeting leaves with the
             first message): the home is the chat. */}
         <h1 className="sr-only">{h.dapti.label}</h1>
@@ -88,19 +93,18 @@ export default async function AdminHome({
           start={start}
           greeting={firstName ? t(start.greetingNamed, { name: firstName }) : h.dapti.title}
           startCards={
-            // The two banners of the home without the chat, with a close
-            // button, in a row wider than the chat's column: side by side on a
-            // desktop, stacked on a tablet (`HomeTopRow`).
+            // The two banners of the home without the chat, made small and
+            // with a close button, in the chat's column: as wide as the
+            // composer and the recent conversations (`StartBanners`).
             <StartBanners
               accountId={me.accountId}
               m={start}
-              agent={h.agentBanner}
               announcement={
                 announcement?.banner && bannerCopy
                   ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
                   : null
               }
-              className="mx-auto w-full max-w-[1000px]"
+              className={DAPTI_COLUMN}
             />
           }
           previewM={getMessages(locale).admin.editor.preview}

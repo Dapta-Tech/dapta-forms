@@ -15,6 +15,12 @@ import {
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  declineRailAutoCollapse,
+  railAutoCollapsed,
+  railAutoCollapsedOnServer,
+  subscribeRailAutoCollapse,
+} from '@/lib/rail-auto-collapse';
+import {
   initialNavGroupOpen,
   isNavGroupActive,
   isNavItemActive,
@@ -1101,7 +1107,13 @@ export function AdminShell({
   // `peeking` starts false and `studio` is known during SSR, so the server
   // render, the hydration render and the first paint all agree on 64px. That
   // is the same no-FOUC contract the cookie buys everywhere else.
-  const railCollapsed = studio ? !peeking : collapsed;
+  //
+  // A page can also ask the rail to rest collapsed for a while (the home's
+  // chat with Dapti in a conversation, `lib/rail-auto-collapse.ts`): the same
+  // 64px, and the saved preference is neither read nor written for it. The
+  // server never asks, so the first paint is still the cookie's.
+  const autoCollapsed = useSyncExternalStore(subscribeRailAutoCollapse, railAutoCollapsed, railAutoCollapsedOnServer);
+  const railCollapsed = studio ? !peeking : collapsed || autoCollapsed;
 
   // ── In-app announcement ──────────────────────────────────────────────────
   // The layout is not re-rendered on client navigation, so what it read at load
@@ -1195,6 +1207,13 @@ export function AdminShell({
   // Persist the desktop rail preference to a cookie so the SERVER renders the
   // correct width on the next load (no flash) — see AdminLayout.
   const toggleCollapse = () => {
+    // Resting collapsed on a page's behalf over an open preference: opening
+    // it is the person's answer, kept for the tab, and the preference (open
+    // already) is not written.
+    if (autoCollapsed && !collapsed) {
+      declineRailAutoCollapse();
+      return;
+    }
     setCollapsed((c) => {
       const next = !c;
       try {
