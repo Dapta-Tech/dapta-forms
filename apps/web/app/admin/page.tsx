@@ -118,9 +118,7 @@ export default async function AdminHome({
     ) : null;
 
   return (
-    // On a phone the page keeps the docked composer's height free at its end
-    // (`--dapti-dock-h`, set by the chat), so nothing stays under it.
-    <div className="mx-auto max-w-[1520px] px-4 py-8 max-md:pb-[calc(2rem+var(--dapti-dock-h,0px))] sm:px-8 sm:py-10">
+    <div data-testid="admin-home" className="mx-auto max-w-[1520px] px-4 py-8 sm:px-8 sm:py-10">
       {daptiOn ? (
         // One banner, placed by CSS: under the chat on a phone, so Dapti is the
         // first thing there, and above it on a desktop as before.
@@ -269,6 +267,12 @@ export default async function AdminHome({
           <Shortcut href="/admin/account/public-page" icon="pi-globe" title={h.publicLink} desc={h.publicPageDesc} />
         </div>
       </section>
+      {/* The docked composer's height, kept free at the end of the page so the
+          last row scrolls out from under it. `--dapti-dock-h` is set by the
+          chat while the dock is on and is 0 otherwise. An element of its own,
+          not a padding class: a `max-md:` padding lost to `sm:py-10` between
+          640 and 767 px, where the dock is still on. */}
+      <div aria-hidden="true" data-testid="admin-home-dock-space" className="h-[var(--dapti-dock-h,0px)]" />
     </div>
   );
 }

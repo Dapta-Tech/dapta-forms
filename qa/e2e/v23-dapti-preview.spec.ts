@@ -216,6 +216,25 @@ test('on a phone the composer is docked at the bottom of the screen, from the fi
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+// The dock is on below 768 px, and `sm` (640 px) changes the page padding:
+// a phone, a phone on its side and a small tablet each keep the end of the
+// home above the docked composer.
+for (const width of [375, 700]) {
+  test(`at ${width} px the end of the home scrolls clear of the docked composer`, async ({ page }) => {
+    test.skip(!isPhone(page), 'phone layout');
+    await page.setViewportSize({ width, height: 812 });
+    await openHome(page);
+    const dock = page.getByTestId('dapti-dock');
+    await expect(dock).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    // The last thing the home draws (the spacer the dock leaves is not content).
+    const end = page.getByTestId('admin-home').locator(':scope > :not([aria-hidden="true"])').last();
+    const endBox = (await end.boundingBox())!;
+    const dockBox = (await dock.boundingBox())!;
+    expect(endBox.y + endBox.height, 'end of the home').toBeLessThanOrEqual(dockBox.y + 1);
+  });
+}
+
 test('on a phone a turn that asks something ends on Chat, and Preview says Dapti is waiting', async ({ page }) => {
   test.skip(!isPhone(page), 'phone layout');
   const formId = await createForm('Evento S8 e2e', ['¿Cuál es tu nombre?']);
