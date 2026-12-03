@@ -32,6 +32,12 @@ export type DaptiBlock =
       fields: DcbField[];
       confirm: string;
       cancel: string;
+      /**
+       * `danger` for a destructive action (delete, discard, revert): the
+       * confirm button takes the destructive color and Cancel goes first.
+       * Absent for any other value, or none.
+       */
+      tone?: 'danger';
     }
   | {
       type: 'dcb-card';
@@ -207,6 +213,7 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
         fields: fields(data.fields),
         confirm: str(data.confirm),
         cancel: str(data.cancel),
+        ...(confirmTone(data.tone) ? { tone: 'danger' as const } : {}),
       };
     }
     case 'dcb-card': {
@@ -248,6 +255,11 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
       }
       return null;
   }
+}
+
+/** Whether a `dcb-confirm` asks for the destructive look: only `tone: danger`, in any case. */
+function confirmTone(value: DcbValue | undefined): boolean {
+  return str(value).toLowerCase() === 'danger';
 }
 
 /** Split an assistant answer into markdown and the blocks the chat draws. */

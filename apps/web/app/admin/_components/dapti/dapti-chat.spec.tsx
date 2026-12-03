@@ -530,3 +530,192 @@ describe('DaptiChat files, reports and the Dapta handoff', () => {
     expect(card.querySelector('button')).toBeNull();
   });
 });
+
+describe('DaptiChat confirm cards', () => {
+  const CREATE = '```dcb-confirm\ntitle: Crear Leads Q1\ndescription: Un form de leads de 4 preguntas\nconfirm: Crear form\ncancel: Cancelar\n```';
+  const DELETE = '```dcb-confirm\ntitle: Borrar la última respuesta\ndescription: No se puede deshacer\nconfirm: Borrar respuesta\ncancel: Cancelar\ntone: danger\n```';
+  const answerTurn = (content: string, tools: { name: string; status: 'done' }[] = []) =>
+    sseResponse(
+      sseText([
+        ...tools.flatMap((tool) => [
+          { data: { type: 'tool_started', data: { tool: tool.name } } },
+          { data: { type: 'tool_result', data: { tool: tool.name, success: true } } },
+        ]),
+        { data: { type: 'final_response', content } },
+        { data: { type: 'done' } },
+      ]),
+    );
+
+  async function mountWith(props: Partial<Parameters<typeof DaptiChat>[0]> = {}) {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl="https://app.example.com" {...props} />);
+    });
+  }
+
+  async function type(text: string) {
+    const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
+    await settle();
+  }
+
+  const cards = () => qa('[data-dcb-type="dcb-confirm"]');
+  const buttonsOf = (card: Element) => [...card.querySelectorAll('button')] as HTMLButtonElement[];
+  const sent = (call: number) => JSON.parse(fetchMock.mock.calls[call]![1].body).question;
+
+  it('stays clickable, with no button chosen, after the person types something else', async () => {
+    fetchMock.mockResolvedValueOnce(answerTurn(CREATE)).mockResolvedValueOnce(answerTurn('Eres Ana, en el workspace Demo.'));
+    await mountWith();
+    await type('Crea un form de leads');
+    await type('¿Quién soy?');
+
+    const card = cards()[0]!;
+    expect(card.getAttribute('data-confirm-state')).toBe('open');
+    const buttons = buttonsOf(card);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Crear form', 'Cancelar']);
+    expect(buttons.every((b) => !b.disabled)).toBe(true);
+    expect(buttons.every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
+    expect(card.querySelector('[data-testid="dapti-confirm-outcome"]')).toBeNull();
+
+    fetchMock.mockResolvedValueOnce(answerTurn('Listo, creé Leads Q1.', [{ name: 'dforms_create_form', status: 'done' }]));
+    await act(async () => buttons[0]!.click());
+    await settle();
+    expect(sent(2)).toBe('Confirmo: Crear form');
+  });
+
+  it('keeps only the chosen button and says Done once confirmed', async () => {
+    fetchMock
+      .mockResolvedValueOnce(answerTurn(CREATE))
+      .mockResolvedValueOnce(answerTurn('Listo, creé Leads Q1.', [{ name: 'dforms_create_form', status: 'done' }]));
+    await mountWith();
+    await type('Crea un form de leads');
+    await act(async () => buttonsOf(cards()[0]!)[0]!.click());
+    await settle();
+
+    expect(sent(1)).toBe('Confirmo: Crear form');
+    const card = cards()[0]!;
+    expect(card.getAttribute('data-confirm-state')).toBe('confirmed');
+    const buttons = buttonsOf(card);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Crear form']);
+    expect(buttons[0]!.disabled).toBe(true);
+    expect(buttons[0]!.getAttribute('aria-pressed')).toBe('true');
+    expect(card.querySelector('[data-testid="dapti-confirm-outcome"]')?.textContent).toBe(es.confirmCard.done);
+  });
+
+  it('sends Cancelo from Cancel, never "Quiero editar", and says Cancelled', async () => {
+    fetchMock.mockResolvedValueOnce(answerTurn(DELETE)).mockResolvedValueOnce(answerTurn('Listo, no borré nada.'));
+    await mountWith();
+    await type('Borra la última respuesta de Leads Q1');
+    const cancel = buttonsOf(cards()[0]!).find((b) => b.textContent === 'Cancelar')!;
+    await act(async () => cancel.click());
+    await settle();
+
+    expect(sent(1)).toBe('Cancelo');
+    expect(qa('[data-testid="dapti-user-message"]').at(-1)?.textContent).toContain('Cancelo');
+    const card = cards()[0]!;
+    expect(card.getAttribute('data-confirm-state')).toBe('cancelled');
+    const buttons = buttonsOf(card);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Cancelar']);
+    expect(buttons[0]!.getAttribute('aria-pressed')).toBe('true');
+    expect(card.querySelector('[data-testid="dapti-confirm-outcome"]')?.textContent).toBe(es.confirmCard.cancelled);
+  });
+
+  it('draws a danger card with Cancel first and the confirm in the destructive color', async () => {
+    fetchMock.mockResolvedValueOnce(answerTurn(DELETE));
+    await mountWith();
+    await type('Borra la última respuesta de Leads Q1');
+    const card = cards()[0]!;
+    expect(card.getAttribute('data-tone')).toBe('danger');
+    const buttons = buttonsOf(card);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Cancelar', 'Borrar respuesta']);
+    expect(buttons[1]!.className).toContain('destructive');
+    expect(buttons[0]!.className).not.toContain('destructive');
+    // Thumb sized on a phone.
+    expect(buttons.every((b) => b.className.includes('h-11'))).toBe(true);
+  });
+
+  it('turns the older card neutral when Dapti shows a newer one', async () => {
+    fetchMock.mockResolvedValueOnce(answerTurn(CREATE)).mockResolvedValueOnce(answerTurn(DELETE));
+    await mountWith();
+    await type('Crea un form de leads');
+    await type('Mejor borra la última respuesta');
+
+    const [older, newer] = cards();
+    expect(older!.getAttribute('data-confirm-state')).toBe('stale');
+    expect(buttonsOf(older!).every((b) => b.disabled && b.getAttribute('aria-pressed') === 'false')).toBe(true);
+    expect(older!.querySelector('[data-testid="dapti-confirm-outcome"]')).toBeNull();
+    expect(newer!.getAttribute('data-confirm-state')).toBe('open');
+    expect(buttonsOf(newer!).every((b) => !b.disabled)).toBe(true);
+  });
+
+  it('turns an open card neutral once a later turn already ran a change', async () => {
+    fetchMock
+      .mockResolvedValueOnce(answerTurn(CREATE))
+      .mockResolvedValueOnce(answerTurn('Listo, creé Leads Q1.', [{ name: 'dforms_create_form', status: 'done' }]));
+    await mountWith();
+    await type('Crea un form de leads');
+    await type('Sí, créalo');
+
+    const card = cards()[0]!;
+    expect(card.getAttribute('data-confirm-state')).toBe('stale');
+    expect(buttonsOf(card).every((b) => b.disabled && b.getAttribute('aria-pressed') === 'false')).toBe(true);
+  });
+
+  it('replays a resumed conversation as it was: confirmed, cancelled, and a legacy "Quiero editar" as cancelled', async () => {
+    const msg = (id: string, role: 'user' | 'assistant', text: string) => ({ id, role, text, tools: [], status: 'done' as const });
+    await mountWith({
+      initialConversationId: 'conv-9',
+      initialMessages: [
+        msg('1', 'user', 'Crea un form de leads'),
+        msg('2', 'assistant', CREATE),
+        msg('3', 'user', 'Confirmo: Crear form'),
+        msg('4', 'assistant', DELETE),
+        msg('5', 'user', 'Cancelo'),
+        msg('6', 'assistant', CREATE),
+        msg('7', 'user', 'Quiero editar'),
+        msg('8', 'assistant', '¿Qué quieres cambiar?'),
+      ],
+    });
+    expect(cards().map((c) => c.getAttribute('data-confirm-state'))).toEqual(['confirmed', 'cancelled', 'cancelled']);
+    expect(buttonsOf(cards()[2]!).map((b) => b.textContent)).toEqual(['Cancelar']);
+  });
+
+  it('shows what is coming while a card streams in, never an empty grey box', async () => {
+    const encoder = new TextEncoder();
+    let push!: (frames: Parameters<typeof sseText>[0]) => void;
+    let close!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        push = (frames) => controller.enqueue(encoder.encode(sseText(frames)));
+        close = () => controller.close();
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    await mountWith();
+    await type('Crea un form de leads');
+
+    await act(async () => push([{ data: { type: 'llm_token', data: { token: 'Te propongo:\n```dcb-confirm\ntitle: Crear' } } }]));
+    await settle();
+    let pending = q('[data-testid="dapti-block-pending"]')!;
+    expect(pending.getAttribute('data-dcb-type')).toBe('dcb-confirm');
+    expect(pending.textContent).toBe(es.confirmCard.preparingConfirm);
+    expect(pending.textContent).not.toContain('title');
+
+    await act(async () => push([{ data: { type: 'llm_token', data: { token: ' Leads\n```\n```dcb-select\nquestion: ¿Y' } } }]));
+    await settle();
+    pending = q('[data-testid="dapti-block-pending"]')!;
+    expect(pending.getAttribute('data-dcb-type')).toBe('dcb-select');
+    expect(pending.textContent).toBe(es.confirmCard.preparingOptions);
+    expect(cards()).toHaveLength(1);
+
+    await act(async () => close());
+    await settle();
+  });
+});

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CANCEL_MESSAGE,
+  EDIT_MESSAGE,
   answerAfter,
   applyDaptiEvent,
+  daptiConfirmStates,
   closeOpenTools,
   daptiEventMeta,
   settleMessage,
@@ -339,5 +342,76 @@ describe('message statuses of the recovery and limit paths', () => {
       expect(settleMessage(message, false)).toBe(message);
       expect(settleMessage(message, true)).toBe(message);
     }
+  });
+});
+
+describe('daptiConfirmStates', () => {
+  const card = (title: string, extra = '') => `\`\`\`dcb-confirm\ntitle: ${title}\nconfirm: Crear form\ncancel: Cancelar\n${extra}\`\`\``;
+  let n = 0;
+  const user = (text: string): DaptiChatMessage => ({ id: `u${n++}`, role: 'user', text, tools: [], status: 'done' });
+  const dapti = (text: string, tools: DaptiChatMessage['tools'] = []): DaptiChatMessage => ({
+    id: `a${n++}`,
+    role: 'assistant',
+    text,
+    tools,
+    status: 'done',
+  });
+  const write = (status: DaptiChatMessage['tools'][number]['status']) => [{ name: 'dforms_create_form', label: 'create form', status }];
+
+  it('leaves the newest card open while the person types something else', () => {
+    const list = [user('Crea un form de leads'), dapti(card('Crear Leads')), user('¿Quién soy?'), dapti('Eres Ana.'), user('¿Qué forms tengo?'), dapti('Tienes 3.')];
+    expect(daptiConfirmStates(list)[1]).toEqual(['open']);
+  });
+
+  it('reads Confirmo as confirmed and Cancelo as cancelled, also after other messages', () => {
+    const confirmed = [dapti(card('Crear Leads')), user('¿Quién soy?'), dapti('Eres Ana.'), user('Confirmo: Crear form'), dapti('Listo.')];
+    expect(daptiConfirmStates(confirmed)[0]).toEqual(['confirmed']);
+    const cancelled = [dapti(card('Borrar respuesta')), user(CANCEL_MESSAGE), dapti('OK, no borré nada.')];
+    expect(daptiConfirmStates(cancelled)[0]).toEqual(['cancelled']);
+  });
+
+  it('reads a legacy "Quiero editar" right after the card as cancelled, and later as nothing', () => {
+    const legacy = [dapti(card('Borrar respuesta')), user(EDIT_MESSAGE), dapti('¿Qué quieres cambiar?')];
+    expect(daptiConfirmStates(legacy)[0]).toEqual(['cancelled']);
+    const late = [dapti(card('Borrar respuesta')), user('¿Quién soy?'), dapti('Eres Ana.'), user(EDIT_MESSAGE), dapti('¿Qué?')];
+    expect(daptiConfirmStates(late)[0]).toEqual(['open']);
+  });
+
+  it('turns an older unanswered card stale once a newer card comes, and keeps the newer one open', () => {
+    const list = [dapti(card('Crear Leads')), user('Mejor otro nombre'), dapti(card('Crear Leads 2026'))];
+    const states = daptiConfirmStates(list);
+    expect(states[0]).toEqual(['stale']);
+    expect(states[2]).toEqual(['open']);
+  });
+
+  it('never takes an answer given after a newer card for an older one', () => {
+    const list = [dapti(card('Crear Leads')), user('Mejor otro nombre'), dapti(card('Crear Leads 2026')), user(CANCEL_MESSAGE), dapti('OK.')];
+    const states = daptiConfirmStates(list);
+    expect(states[0]).toEqual(['stale']);
+    expect(states[2]).toEqual(['cancelled']);
+  });
+
+  it('turns an open card stale once a later turn ran a dForms write, or may have', () => {
+    const ran = [dapti(card('Crear Leads')), user('Sí, créalo'), dapti('Listo.', write('done'))];
+    expect(daptiConfirmStates(ran)[0]).toEqual(['stale']);
+    const maybe = [dapti(card('Crear Leads')), user('Sí, créalo'), dapti('', write('unknown'))];
+    expect(daptiConfirmStates(maybe)[0]).toEqual(['stale']);
+    const failed = [dapti(card('Crear Leads')), user('Sí, créalo'), dapti('No pude.', write('failed'))];
+    expect(daptiConfirmStates(failed)[0]).toEqual(['open']);
+    const read = [dapti(card('Crear Leads')), user('¿Qué forms tengo?'), dapti('Tienes 3.', [{ name: 'dforms_list_forms', label: 'list forms', status: 'done' }])];
+    expect(daptiConfirmStates(read)[0]).toEqual(['open']);
+  });
+
+  it('gives each card of one message its own state, and none to a message without cards', () => {
+    const list = [user('hola'), dapti(`${card('Publicar')}\n\n${card('Borrar', 'tone: danger\n')}`), user(CANCEL_MESSAGE)];
+    const states = daptiConfirmStates(list);
+    expect(states[0]).toEqual([]);
+    expect(states[1]).toEqual(['stale', 'cancelled']);
+    expect(states[2]).toEqual([]);
+  });
+
+  it('counts only closed cards: one still streaming has no state yet', () => {
+    const list = [dapti(card('Crear Leads')), user('otra cosa'), dapti('```dcb-confirm\ntitle: Borr')];
+    expect(daptiConfirmStates(list)).toEqual([['open'], [], []]);
   });
 });

@@ -818,6 +818,24 @@ export interface FormsMessages {
           handoffPromptPhoneCall: string; // {agent}
           handoffPromptSequence: string; // {agent}
         };
+        /**
+         * The confirm card (`dcb-confirm`): its default Cancel, the line under
+         * an answered card, and the outline a card shows while it streams in.
+         */
+        confirmCard: {
+          /** Cancel when Dapti names none. It cancels: it never asks to edit. */
+          cancel: string;
+          /** Under a confirmed card. */
+          done: string;
+          /** Under a cancelled card. */
+          cancelled: string;
+          /** A `dcb-confirm` still streaming in. */
+          preparingConfirm: string;
+          /** A `dcb-select` or `dcb-template-select` still streaming in. */
+          preparingOptions: string;
+          /** Any other block still streaming in. */
+          preparing: string;
+        };
       };
     };
     /**
@@ -4081,6 +4099,14 @@ export const en: FormsMessages = {
           handoffPromptPhoneCall: 'I want {agent} to give me a test call.',
           handoffPromptSequence: 'Help me finish setting up the call campaign of {agent}.',
         },
+        confirmCard: {
+          cancel: 'Cancel',
+          done: 'Done',
+          cancelled: 'Cancelled',
+          preparingConfirm: 'Preparing confirmation',
+          preparingOptions: 'Preparing options',
+          preparing: 'Preparing',
+        },
       },
     },
     announcements: {
@@ -7331,6 +7357,14 @@ export const es: FormsMessages = {
           handoffPromptWebCall: 'Quiero probar {agent} con una llamada web.',
           handoffPromptPhoneCall: 'Quiero que {agent} me haga una llamada de prueba.',
           handoffPromptSequence: 'Ayúdame a terminar de configurar la campaña de llamadas de {agent}.',
+        },
+        confirmCard: {
+          cancel: 'Cancelar',
+          done: 'Hecho',
+          cancelled: 'Cancelado',
+          preparingConfirm: 'Preparando la confirmación',
+          preparingOptions: 'Preparando las opciones',
+          preparing: 'Preparando',
         },
       },
     },
