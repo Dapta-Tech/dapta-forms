@@ -400,35 +400,78 @@ describe('DaptiChat files, reports and the Dapta handoff', () => {
     expect(toasts()).toEqual([]);
   });
 
-  it('opens Dapta and copies the request when the request could not be stored', async () => {
-    const tab = fakeTab();
-    vi.stubGlobal('open', vi.fn(() => tab));
-    const writeText = vi.fn(async () => undefined);
+  /**
+   * A clipboard that behaves like Chrome's: it refuses while the new tab has
+   * focus ("Document is not focused") and works once the person is back.
+   */
+  function focusBoundClipboard() {
+    const state = { focused: true };
+    const writeText = vi.fn(async (_text: string) => {
+      if (!state.focused) throw new DOMException('Document is not focused.', 'NotAllowedError');
+    });
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    return { state, writeText };
+  }
+
+  it('opens Dapta without the request and lets the person copy it from the card when they come back', async () => {
+    const tab = fakeTab();
+    const clip = focusBoundClipboard();
+    // Opening the tab moves focus to it, as Chrome does.
+    vi.stubGlobal('open', vi.fn(() => ((clip.state.focused = false), tab)));
     await mountWith();
     await ask(handoffTurn('conv-12'));
     fetchMock.mockResolvedValueOnce(Response.json({ url: 'https://app.example.com/', fallback: true }));
-    await act(async () => (q('[data-dcb-type="dcb-dapta-handoff"] button') as HTMLButtonElement).click());
+    await act(async () => (q('[data-testid="dapti-handoff-open"]') as HTMLButtonElement).click());
     await settle();
     expect(tab.location.href).toBe('https://app.example.com/');
-    expect(writeText).toHaveBeenCalledWith(HANDOFF_PROMPT);
+    // Nothing is copied behind the person's back while the other tab has focus.
+    expect(clip.writeText).not.toHaveBeenCalled();
+    expect(toasts()).toContain(es.cards.handoffNoRequest);
+    const fallback = q('[data-testid="dapti-handoff-fallback"]')!;
+    expect(fallback).not.toBeNull();
+    expect(fallback.querySelector('[data-testid="dapti-handoff-fallback-prompt"]')?.textContent).toBe(HANDOFF_PROMPT);
+
+    // Back on dForms, Copy is a new click in a focused page.
+    clip.state.focused = true;
+    await act(async () => (fallback.querySelector('[data-testid="dapti-handoff-copy"]') as HTMLButtonElement).click());
+    await settle();
+    expect(clip.writeText).toHaveBeenCalledTimes(1);
+    expect(clip.writeText).toHaveBeenCalledWith(HANDOFF_PROMPT);
     expect(toasts()).toContain(es.cards.handoffCopied);
   });
 
-  it('closes the empty tab and copies the request when Dapta cannot be reached at all', async () => {
+  it('closes the empty tab and keeps the request in the card when Dapta cannot be reached at all', async () => {
     const tab = fakeTab();
-    vi.stubGlobal('open', vi.fn(() => tab));
-    const writeText = vi.fn(async () => undefined);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const clip = focusBoundClipboard();
+    vi.stubGlobal('open', vi.fn(() => ((clip.state.focused = false), tab)));
     await mountWith();
     await ask(handoffTurn('conv-13'));
     fetchMock.mockResolvedValueOnce(Response.json({ error: 'RATE_LIMITED' }, { status: 429 }));
-    await act(async () => (q('[data-dcb-type="dcb-dapta-handoff"] button') as HTMLButtonElement).click());
+    await act(async () => (q('[data-testid="dapti-handoff-open"]') as HTMLButtonElement).click());
     await settle();
     expect(tab.close).toHaveBeenCalled();
     expect(tab.location.href).toBe('about:blank');
-    expect(writeText).toHaveBeenCalledWith(HANDOFF_PROMPT);
-    expect(toasts()).toContain(es.cards.handoffFailedCopied);
+    expect(clip.writeText).not.toHaveBeenCalled();
+    expect(toasts()).toContain(es.cards.handoffFailed);
+    expect(q('[data-testid="dapti-handoff-fallback-prompt"]')?.textContent).toBe(HANDOFF_PROMPT);
+
+    // The browser still refuses: the request stays on screen to select by hand.
+    await act(async () => (q('[data-testid="dapti-handoff-copy"]') as HTMLButtonElement).click());
+    await settle();
+    expect(clip.writeText).toHaveBeenCalledWith(HANDOFF_PROMPT);
+    expect(toasts()).toContain(es.cards.handoffNotCopied);
+    expect(q('[data-testid="dapti-handoff-fallback-prompt"]')?.textContent).toBe(HANDOFF_PROMPT);
+  });
+
+  it('shows no copy box when the request reached Dapta', async () => {
+    const tab = fakeTab();
+    vi.stubGlobal('open', vi.fn(() => tab));
+    await mountWith();
+    await ask(handoffTurn('conv-19'));
+    fetchMock.mockResolvedValueOnce(Response.json({ url: 'https://app.example.com/home?prompt_token=tok-4' }));
+    await act(async () => (q('[data-testid="dapti-handoff-open"]') as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-handoff-fallback"]')).toBeNull();
   });
 
   it('offers a link when the browser blocked the new tab', async () => {

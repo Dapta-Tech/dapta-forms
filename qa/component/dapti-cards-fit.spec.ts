@@ -59,3 +59,25 @@ for (const width of [375, 1280]) {
     await expect(page.locator('[data-dcb-type="dcb-dapta-handoff"]').getByRole('button')).toHaveText('Hazlo con Dapti');
   });
 }
+
+for (const width of [375, 1280]) {
+  test(`the request to copy fits the handoff card at ${width} px when Dapta cannot be opened`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mount(page, `<div style="padding:16px"><div data-dapti-cards='${JSON.stringify(SPEC).replace(/'/g, '&#39;')}'></div></div>`);
+
+    // The blank page has no handoff route, so the request reads as "cannot open now".
+    const card = page.locator('[data-dcb-type="dcb-dapta-handoff"]');
+    await card.getByTestId('dapti-handoff-open').click();
+    const fallback = card.getByTestId('dapti-handoff-fallback');
+    await expect(fallback).toBeVisible();
+    await expect(fallback.getByTestId('dapti-handoff-fallback-prompt')).toHaveText(SPEC.handoff.prompt);
+
+    const box = (await card.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width - 16 + 1);
+    const inner = (await fallback.boundingBox())!;
+    expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width + 1);
+    const copy = (await fallback.getByTestId('dapti-handoff-copy').boundingBox())!;
+    expect(copy.height).toBeGreaterThanOrEqual(44);
+    expect(copy.x + copy.width).toBeLessThanOrEqual(inner.x + inner.width + 1);
+  });
+}

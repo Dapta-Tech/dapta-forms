@@ -792,14 +792,16 @@ export interface FormsMessages {
           artifactBody: string;
           handoffAction: string;
           handoffOpening: string;
-          /** Dapta opened without the request: it was copied for the person to paste. */
-          handoffCopied: string;
-          /** Dapta opened without the request and the browser did not let it be copied. */
-          handoffNotCopied: string;
-          /** Dapta could not be opened; the request was copied. */
-          handoffFailedCopied: string;
-          /** Dapta could not be opened, nor the request copied. */
+          /** Dapta opened without the request: the card shows it with a Copy button. */
+          handoffNoRequest: string;
+          /** Dapta could not be opened: the card shows the request with a Copy button. */
           handoffFailed: string;
+          /** The button that copies the request shown in the card. */
+          handoffCopy: string;
+          /** The request was copied after a click on Copy. */
+          handoffCopied: string;
+          /** The browser did not let the request be copied: it stays on screen to select. */
+          handoffNotCopied: string;
           /** The agent a Dapta-only block names, inside the request sent to Dapti in Dapta. */
           handoffAgentNamed: string; // {name}
           handoffAgent: string;
@@ -4056,10 +4058,11 @@ export const en: FormsMessages = {
           artifactBody: 'This report opens in Dapta.',
           handoffAction: 'Do it with Dapti',
           handoffOpening: 'Opening Dapta',
-          handoffCopied: 'Your request is copied. Paste it in Dapti to continue.',
-          handoffNotCopied: 'Tell Dapti what you need to continue.',
-          handoffFailedCopied: "We couldn't open Dapta. Your request is copied, so you can paste it in Dapti.",
-          handoffFailed: "We couldn't open Dapta. Try again in a minute.",
+          handoffNoRequest: 'Dapta opened without your request. Copy it from the card and paste it in Dapti.',
+          handoffFailed: "We couldn't open Dapta. Copy your request from the card, or try again in a minute.",
+          handoffCopy: 'Copy request',
+          handoffCopied: 'Copied. Paste it in Dapti to continue.',
+          handoffNotCopied: "Your browser didn't let us copy it. Select the request in the card and copy it.",
           handoffAgentNamed: 'my agent {name}',
           handoffAgent: 'my agent',
           handoffPromptWebCall: 'I want to test {agent} with a web call.',
@@ -7302,10 +7305,11 @@ export const es: FormsMessages = {
           artifactBody: 'Este reporte se abre en Dapta.',
           handoffAction: 'Hazlo con Dapti',
           handoffOpening: 'Abriendo Dapta',
-          handoffCopied: 'Copiamos tu pedido. Pégalo en Dapti para seguir.',
-          handoffNotCopied: 'Cuéntale a Dapti qué necesitas para seguir.',
-          handoffFailedCopied: 'No pudimos abrir Dapta. Copiamos tu pedido para que lo pegues en Dapti.',
-          handoffFailed: 'No pudimos abrir Dapta. Inténtalo de nuevo en un minuto.',
+          handoffNoRequest: 'Dapta se abrió sin tu pedido. Cópialo de la tarjeta y pégalo en Dapti.',
+          handoffFailed: 'No pudimos abrir Dapta. Copia tu pedido de la tarjeta o inténtalo de nuevo en un minuto.',
+          handoffCopy: 'Copiar pedido',
+          handoffCopied: 'Copiado. Pégalo en Dapti para seguir.',
+          handoffNotCopied: 'Tu navegador no nos dejó copiarlo. Selecciona el pedido en la tarjeta y cópialo.',
           handoffAgentNamed: 'mi agente {name}',
           handoffAgent: 'mi agente',
           handoffPromptWebCall: 'Quiero probar {agent} con una llamada web.',

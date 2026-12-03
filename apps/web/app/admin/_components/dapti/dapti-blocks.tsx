@@ -374,18 +374,22 @@ function UpgradeBlock({ block, m, onSend, answer, disabled, daptaUrl }: BlockPro
  * "Do it with Dapti": opens Dapta in a new tab with the request already sent
  * to Dapti there. The tab opens on the click itself (a tab opened after an
  * await is a popup the browser blocks), then goes to the link this app's route
- * answers. When the request could not be stored, Dapta opens alone and the
- * request is copied for the person to paste; when Dapta cannot be opened at
- * all, the empty tab closes and the request is copied. A blocked tab leaves
- * a link to tap instead.
+ * answers. When the request could not be stored, Dapta opens alone; when Dapta
+ * cannot be opened at all, the empty tab closes. Either way the card then
+ * shows the whole request with a Copy button. Nothing is copied on its own: by
+ * then the new tab has focus and browsers refuse a clipboard write from a page
+ * in the background, so the copy waits for a click on this page. A blocked
+ * tab leaves a link to tap instead.
  */
 function HandoffButton({ prompt, m, label }: { prompt: string; m: DaptiMessages; label: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [href, setHref] = useState<string | null>(null);
+  const [fallback, setFallback] = useState(false);
   const open = async () => {
     if (busy) return;
     setBusy(true);
+    setFallback(false);
     const tab = window.open('', '_blank');
     // The new page must not reach back into this one.
     if (tab) tab.opener = null;
@@ -397,38 +401,64 @@ function HandoffButton({ prompt, m, label }: { prompt: string; m: DaptiMessages;
       tab?.close();
     }
     if (link.fallback) {
-      const copied = await copyHandoffPrompt(prompt);
-      if (link.url) toast.toast(copied ? m.cards.handoffCopied : m.cards.handoffNotCopied);
-      else toast.error(copied ? m.cards.handoffFailedCopied : m.cards.handoffFailed);
+      setFallback(true);
+      if (link.url) toast.toast(m.cards.handoffNoRequest);
+      else toast.error(m.cards.handoffFailed);
     }
     setBusy(false);
   };
+  const copy = async () => {
+    const copied = await copyHandoffPrompt(prompt);
+    if (copied) toast.toast(m.cards.handoffCopied);
+    else toast.error(m.cards.handoffNotCopied);
+  };
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        onClick={() => void open()}
-        disabled={busy}
-        aria-busy={busy || undefined}
-        data-testid="dapti-handoff-open"
-        className="inline-flex min-h-11 items-center gap-2 rounded-full bg-signal px-4 text-sm font-semibold text-signal-foreground disabled:opacity-70"
-      >
-        {busy ? <i aria-hidden className="pi pi-spinner pi-spin" style={{ fontSize: 12 }} /> : null}
-        {busy ? m.cards.handoffOpening : label}
-        {busy ? null : <i aria-hidden className="pi pi-arrow-up-right" style={{ fontSize: 12 }} />}
-      </button>
-      {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent"
+    <>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void open()}
+          disabled={busy}
+          aria-busy={busy || undefined}
+          data-testid="dapti-handoff-open"
+          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-signal px-4 text-sm font-semibold text-signal-foreground disabled:opacity-70"
         >
-          {m.handoffOpen}
-          <i aria-hidden className="pi pi-arrow-up-right" style={{ fontSize: 12 }} />
-        </a>
+          {busy ? <i aria-hidden className="pi pi-spinner pi-spin" style={{ fontSize: 12 }} /> : null}
+          {busy ? m.cards.handoffOpening : label}
+          {busy ? null : <i aria-hidden className="pi pi-arrow-up-right" style={{ fontSize: 12 }} />}
+        </button>
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent"
+          >
+            {m.handoffOpen}
+            <i aria-hidden className="pi pi-arrow-up-right" style={{ fontSize: 12 }} />
+          </a>
+        ) : null}
+      </div>
+      {fallback ? (
+        <div data-testid="dapti-handoff-fallback" className="mt-3 rounded-xl border border-border bg-muted/40 p-3">
+          <p
+            data-testid="dapti-handoff-fallback-prompt"
+            className="select-all whitespace-pre-wrap break-words text-sm text-foreground"
+          >
+            {prompt}
+          </p>
+          <button
+            type="button"
+            onClick={() => void copy()}
+            data-testid="dapti-handoff-copy"
+            className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent"
+          >
+            <i aria-hidden className="pi pi-copy" style={{ fontSize: 12 }} />
+            {m.cards.handoffCopy}
+          </button>
+        </div>
       ) : null}
-    </div>
+    </>
   );
 }
 
