@@ -193,3 +193,49 @@ test('a dcb-dapta-handoff block shows as a card, never as raw text', async ({ pa
   // This boot names no Dapta app (no NEXT_PUBLIC_PLATFORM_URL): no button to a dead end.
   await expect(card.getByRole('button')).toHaveCount(0);
 });
+
+test('on a desktop the empty home shares one column, and a conversation fills the screen with the rail resting collapsed', async ({ page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) < 768, 'desktop layout');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openHome(page);
+  const rail = page.getByTestId('rail-toggle').locator('xpath=ancestor::aside');
+  const railWidth = async () => (await rail.boundingBox())!.width;
+  expect(await railWidth()).toBe(240);
+
+  // The composer, the banners and the recent conversations: one width.
+  const composer = (await page.getByTestId('dapti-composer').boundingBox())!;
+  for (const id of ['start-banners', 'dapti-recent']) {
+    const el = page.getByTestId(id);
+    if ((await el.count()) === 0) continue;
+    const box = (await el.boundingBox())!;
+    expect(Math.abs(box.width - composer.width), id).toBeLessThanOrEqual(1);
+  }
+  expect(composer.width).toBeLessThanOrEqual(720);
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(await overflow()).toBeLessThanOrEqual(0);
+
+  await page.getByTestId('dapti-input').fill('Hola');
+  await page.getByTestId('dapti-send').click();
+  await expect(page.getByTestId('dapti-assistant-message').first()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+  await expect.poll(railWidth).toBe(64);
+  await expect.poll(() => page.evaluate(() => ({ h: document.documentElement.scrollHeight, y: window.scrollY }))).toEqual({ h: 900, y: 0 });
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  // The saved preference is untouched: the cookie still says open.
+  const cookie = (await page.context().cookies()).find((c) => c.name === 'forms.nav.collapsed');
+  expect(cookie?.value ?? '0').not.toBe('1');
+
+  // A new conversation (the empty home) gives the rail back.
+  await page.getByTestId('dapti-new-chat').click();
+  await expect.poll(railWidth).toBe(240);
+
+  // Opening the rail during a conversation is kept for the visit.
+  await page.getByTestId('dapti-input').fill('Otra vez');
+  await page.getByTestId('dapti-send').click();
+  await expect.poll(railWidth).toBe(64);
+  await page.getByTestId('rail-toggle').click();
+  await expect.poll(railWidth).toBe(240);
+  await page.getByTestId('dapti-input').fill('Y ahora');
+  await page.getByTestId('dapti-send').click();
+  await expect(page.getByTestId('dapti-assistant-message')).toHaveCount(2, { timeout: 15_000 });
+  expect(await railWidth()).toBe(240);
+});

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import type { FormsMessages } from '@quill/shared';
@@ -41,6 +41,7 @@ import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
 import { DaptiRecent } from './dapti-recent';
 import { DAPTI_COLUMN } from './dapti-layout';
+import { setRailAutoCollapse } from '@/lib/rail-auto-collapse';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
@@ -78,9 +79,10 @@ const PHONE_TABS_ROW_PX = 66;
 const PHONE_ACTIONS_ROW_PX = 56;
 /**
  * The page's spacing around the chat on a phone: the page's top and bottom
- * padding (`py-8`, admin/page.tsx) and this section's own `mb-10`.
+ * padding, `py-3` while the chat is the page (admin/page.tsx). Only the first
+ * paint uses it: the chat measures the room it has (`usePhoneFit`).
  */
-const PHONE_START_PAGE_SPACE_PX = 32 + 32 + 40;
+const PHONE_START_PAGE_SPACE_PX = 12 + 12;
 
 /**
  * The chat's buttons (Show the form, Conversations, New conversation). On a
@@ -95,16 +97,15 @@ const ACTION_LABEL = 'sr-only whitespace-nowrap md:not-sr-only';
 const ACTION_ICON = 'text-[17px] md:text-[13px]';
 
 /**
- * What a desktop keeps around the chat panel once the chat is going, in px,
- * so the composer stays on screen and a reply reads without scrolling the
- * page: the page's top padding (`sm:py-10`, also where the first message
- * brings the chat up to), the row with Conversations and New conversation
- * (36 px and the 12 px gap), and a little air under the panel. The dashboard
- * stays below, a scroll away.
+ * What a desktop keeps around the chat once a conversation fills the screen,
+ * in px: the page's top padding (`py-3` while the conversation is on,
+ * admin/page.tsx, also where the first message brings the chat up to), the
+ * row with Conversations and New conversation (36 px and the 12 px gap), and
+ * the page's bottom padding. The rest of the screen is the chat's.
  */
-const DESKTOP_PAGE_TOP_PX = 40;
+const DESKTOP_PAGE_TOP_PX = 12;
 const DESKTOP_ACTIONS_ROW_PX = 48;
-const DESKTOP_BOTTOM_PX = 16;
+const DESKTOP_BOTTOM_PX = 12;
 /** The panel's height on a desktop (`md` and up), set as `--dapti-desktop-h`. */
 export const DESKTOP_PANEL_HEIGHT = `calc(100dvh - ${DESKTOP_PAGE_TOP_PX + DESKTOP_ACTIONS_ROW_PX + DESKTOP_BOTTOM_PX}px)`;
 
@@ -122,7 +123,7 @@ function endsWaiting(messages: DaptiChatMessage[] | undefined): boolean {
  * the page with the keyboard by itself (the home's `interactive-widget`);
  * iOS Safari does not, so its overlap is read from `visualViewport`.
  */
-function useDockSpace(narrow: boolean): (height: number) => void {
+function useDockSpace(narrow: boolean): [number, (height: number) => void] {
   const [dockH, setDockH] = useState(0);
   useEffect(() => {
     const root = document.documentElement.style;
@@ -148,8 +149,188 @@ function useDockSpace(narrow: boolean): (height: number) => void {
       root.removeProperty('--dapti-kb');
     };
   }, [narrow]);
-  return setDockH;
+  return [narrow ? dockH : 0, setDockH];
 }
+
+/**
+ * Calls `onChange` whenever `el` may have moved down or up the page: one of
+ * its ancestors (up to the body) or anything before one of them changes
+ * height, or the page adds or removes an element outside `el` (a strip comes
+ * in above it, then the list of watched elements is made again). What happens
+ * inside `el` (a streamed answer, a tool chip) is ignored: it cannot move it.
+ * Returns the cleanup.
+ */
+function observeWhatIsAbove(target: RefObject<HTMLElement | null>, onChange: () => void): () => void {
+  const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onChange);
+  let frame = 0;
+  const watch = () => {
+    if (!resize) return;
+    resize.disconnect();
+    for (let node = target.current?.parentElement ?? null; node && node !== document.body; node = node.parentElement) {
+      resize.observe(node);
+      for (let before = node.previousElementSibling; before; before = before.previousElementSibling) resize.observe(before);
+    }
+  };
+  watch();
+  const mutations =
+    typeof MutationObserver === 'undefined'
+      ? null
+      : new MutationObserver((records) => {
+          const el = target.current;
+          if (el && records.every((r) => el.contains(r.target))) return;
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(() => {
+            watch();
+            onChange();
+          });
+        });
+  mutations?.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    cancelAnimationFrame(frame);
+    resize?.disconnect();
+    mutations?.disconnect();
+  };
+}
+
+/**
+ * On a tablet or a desktop, the room from an element's top on the page to the
+ * bottom of the window, less `bottomPx`, measured, so whatever the page shows
+ * above it (the referral strip, when it is open) is counted:
+ *  - a conversation's panel takes that height, so the document is one screen
+ *    and never scrolls (the CSS fallback, `DESKTOP_PANEL_HEIGHT`, holds until
+ *    it is measured);
+ *  - the empty start page takes it as its least height, so the greeting and
+ *    the composer sit in the middle of what is visible.
+ *
+ * Returns the height in px, or null when off or not measured yet.
+ */
+function useDesktopFit(
+  on: boolean,
+  target: RefObject<HTMLElement | null>,
+  bottomPx: number,
+  minPx: number,
+  /** Changes whenever what sits above the element may have changed. */
+  layout: string,
+): number | null {
+  const [height, setHeight] = useState<number | null>(null);
+  useEffect(() => {
+    if (!on) {
+      setHeight(null);
+      return;
+    }
+    let frame = 0;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const el = target.current;
+        // The page learns it is a phone after its first paint: never size a
+        // phone's page from here in that first frame.
+        if (!el || window.matchMedia?.(DAPTI_TABS_QUERY).matches) return;
+        const top = el.getBoundingClientRect().top + window.scrollY;
+        setHeight(Math.max(minPx, Math.floor(window.innerHeight - top - bottomPx)));
+      });
+    };
+    const stop = observeWhatIsAbove(target, fit);
+    window.addEventListener('resize', fit);
+    fit();
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', fit);
+      stop();
+    };
+  }, [on, target, bottomPx, minPx, layout]);
+  return on ? height : null;
+}
+
+/** The least a desktop's panel keeps (`md:min-h-[520px]`): a short window scrolls the page instead. */
+const DESKTOP_MIN_PANEL_PX = 520;
+/** The page's bottom padding under the empty start page (`md:py-10`, admin/page.tsx). */
+const DESKTOP_START_BOTTOM_PX = 40;
+
+/** The class that keeps the document still on a phone's home (globals.css). */
+export const PHONE_LOCK_CLASS = 'dapti-phone-lock';
+
+/**
+ * The phone's home is one screen that never scrolls as a page: the chat's
+ * panel takes what is left of the visible screen between its own top and the
+ * docked composer, measured, and the document stays at the top.
+ *
+ * iOS Safari does not resize the page for its keyboard: focusing the docked
+ * composer made it scroll the document (or pan the visible part of it) to
+ * bring the box into view, and the greeting and the top bar left the screen.
+ * With the document locked and put back at the top whenever the visible
+ * viewport moves, the panel is sized to `visualViewport.height` instead, so
+ * the keyboard shortens the chat and nothing scrolls away. With the document
+ * locked there is no floor: on a short screen with the keyboard up the panel
+ * shrinks to what is visible and its log scrolls inside, since anything taller
+ * would sit behind the composer, out of reach.
+ *
+ * Returns the panel's height in px, or null before it is measured (and off a
+ * phone).
+ */
+function usePhoneFit(
+  narrow: boolean,
+  panels: RefObject<HTMLElement | null>,
+  dockH: number,
+  /** Changes whenever what sits above the panel may have changed. */
+  layout: string,
+): number | null {
+  const [height, setHeight] = useState<number | null>(null);
+  // Read when measuring, so a composer growing a line re-measures without
+  // tearing the listeners and the lock down.
+  const dockRef = useRef(dockH);
+  const fitRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!narrow) {
+      setHeight(null);
+      return;
+    }
+    const html = document.documentElement;
+    html.classList.add(PHONE_LOCK_CLASS);
+    const vv = window.visualViewport;
+    let frame = 0;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (window.scrollY !== 0) window.scrollTo(0, 0);
+        const el = panels.current;
+        if (!el) return;
+        const visible = vv ? vv.height : window.innerHeight;
+        const top = el.getBoundingClientRect().top;
+        setHeight(Math.max(0, Math.floor(visible - top - dockRef.current - PHONE_PANEL_GAP_PX)));
+      });
+    };
+    fitRef.current = fit;
+    fit();
+    vv?.addEventListener('resize', fit);
+    vv?.addEventListener('scroll', fit);
+    window.addEventListener('resize', fit);
+    window.addEventListener('scroll', fit, { passive: true });
+    // What sits above the panel can change height (the referral strip comes
+    // in after the first paint or closes, the tabs come with the first form):
+    // its top moves with it. The body is pinned to the screen by the lock, so
+    // it never resizes: what is above the panel is watched instead.
+    const stop = observeWhatIsAbove(panels, fit);
+    return () => {
+      fitRef.current = null;
+      cancelAnimationFrame(frame);
+      vv?.removeEventListener('resize', fit);
+      vv?.removeEventListener('scroll', fit);
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('scroll', fit);
+      stop();
+      html.classList.remove(PHONE_LOCK_CLASS);
+    };
+  }, [narrow, panels, layout]);
+  useEffect(() => {
+    dockRef.current = dockH;
+    fitRef.current?.();
+  }, [dockH]);
+  return narrow ? height : null;
+}
+
+/** Air between the panel and the docked composer. */
+const PHONE_PANEL_GAP_PX = 8;
 
 /** What every chat event carries, to slice it by device and cohort. */
 export interface DaptiAnalyticsContext {
@@ -388,7 +569,7 @@ export function DaptiHome({
   const [resumeError, setResumeError] = useState(false);
   /** Dapti ended its last turn on a question and the person has not answered yet. */
   const [waiting, setWaiting] = useState(false);
-  const onDockResize = useDockSpace(narrow);
+  const [dockH, onDockResize] = useDockSpace(narrow);
   const sectionRef = useRef<HTMLElement | null>(null);
   /** The page's first message on a phone: the chat comes up to fill the screen. */
   const [bringUp, setBringUp] = useState(0);
@@ -717,12 +898,24 @@ export function DaptiHome({
     // Once per mount: the home is keyed by workspace.
   }, []);
 
+  const panelsRef = useRef<HTMLDivElement | null>(null);
   const hasPreview = activeFormId !== null && !previewAside;
   /** The preview stepped aside and has a form to show again. */
   const canShowPreview = activeFormId !== null && previewAside;
   // Tall enough to work in once there is something in it; before that the chat
   // keeps its compact first look.
   const tall = started || hasPreview;
+  // A tablet or a desktop in a conversation: the chat is the whole screen
+  // and the rail rests collapsed (`lib/rail-auto-collapse.ts`), without
+  // touching the person's saved choice; an empty chat ("New conversation")
+  // and leaving the home give it back.
+  const desktopFull = tall && !narrow;
+  // The empty home: the greeting, the composer and the rest centred on the
+  // screen (from `md`; a phone has its own start page).
+  const startPage = !tall && !resumed && greeting !== undefined;
+  // The empty start page fills the window under whatever sits above it (the
+  // referral strip included), measured; the class below is its first paint.
+  const startH = useDesktopFit(startPage && !narrow, sectionRef, DESKTOP_START_BOTTOM_PX, 0, '');
   const showTabs = hasPreview && narrow;
   const collapsed = showTabs && tab !== 'chat';
   // Dapti waits for an answer and the person is looking at the form instead.
@@ -732,9 +925,18 @@ export function DaptiHome({
   // reopened by a reload) brings the chat up under the top bar on a phone, and
   // to the top of the page on a desktop, so it fills the screen; the
   // dashboard below stays a scroll away.
+  // A phone never scrolls the page: the chat already fills it (`usePhoneFit`).
   useEffect(() => {
-    if (bringUp) sectionRef.current?.scrollIntoView({ block: 'start' });
+    if (bringUp && !narrowRef.current) sectionRef.current?.scrollIntoView({ block: 'start' });
   }, [bringUp]);
+
+  // Layout effects: the rail folds and unfolds in the same frame as the
+  // layout that asks for it, and leaving the home never paints the next page
+  // with the rail still folded.
+  useLayoutEffect(() => {
+    setRailAutoCollapse(desktopFull);
+  }, [desktopFull]);
+  useLayoutEffect(() => () => setRailAutoCollapse(false), []);
 
   // A phone, once the chat is going: the panel fills the screen between the
   // rows above it and the docked composer.
@@ -744,13 +946,17 @@ export function DaptiHome({
   // top bar keeps the row.
   const actionsSlot = topBarSlot(narrow);
   const placeActions = (row: ReactNode) => (actionsSlot ? createPortal(row, actionsSlot) : row);
+  const desktopH = useDesktopFit(desktopFull, panelsRef, DESKTOP_BOTTOM_PX, DESKTOP_MIN_PANEL_PX, `${hasPreview}:${resumeError}`);
+  const phoneH = usePhoneFit(narrow, panelsRef, dockH, `${showTabs}:${tall}:${Boolean(actionsSlot)}:${resumeError}`);
 
   const phonePanel: CSSProperties | undefined =
     narrow && tall
-      ? {
-          height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (actionsSlot ? 0 : PHONE_ACTIONS_ROW_PX) + (showTabs ? PHONE_TABS_ROW_PX : 0)}px - var(--dapti-dock-h, 0px))`,
-          minHeight: 200,
-        }
+      ? phoneH !== null
+        ? { height: phoneH }
+        : {
+            height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (actionsSlot ? 0 : PHONE_ACTIONS_ROW_PX) + (showTabs ? PHONE_TABS_ROW_PX : 0)}px - var(--dapti-dock-h, 0px))`,
+            minHeight: 200,
+          }
       : undefined;
   // A phone's start page (the home's empty chat): the chat takes the room
   // left between the top bar and the docked composer (and the keyboard, on
@@ -758,10 +964,12 @@ export function DaptiHome({
   // in its middle instead of at the top of an empty screen.
   const phoneStart = narrow && !tall && !resumed && greeting !== undefined;
   const phoneStartPanel: CSSProperties | undefined = phoneStart
-    ? {
-        height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (actionsSlot ? 0 : PHONE_ACTIONS_ROW_PX) + PHONE_START_PAGE_SPACE_PX}px - var(--dapti-dock-h, 0px) - var(--dapti-kb, 0px))`,
-        minHeight: 240,
-      }
+    ? phoneH !== null
+      ? { height: phoneH }
+      : {
+          height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (actionsSlot ? 0 : PHONE_ACTIONS_ROW_PX) + PHONE_START_PAGE_SPACE_PX}px - var(--dapti-dock-h, 0px) - var(--dapti-kb, 0px))`,
+          minHeight: 240,
+        }
     : undefined;
 
   return (
@@ -769,8 +977,20 @@ export function DaptiHome({
       ref={sectionRef}
       data-testid="dapti-home"
       data-tab={showTabs ? tab : undefined}
-      className="mb-10 flex flex-col gap-3"
-      style={{ scrollMarginTop: narrow ? PHONE_TOP_BAR_PX : DESKTOP_PAGE_TOP_PX }}
+      // Read by the page around it (admin/page.tsx): a conversation on a
+      // desktop, and a phone, each trim the page's padding to the chat's.
+      data-dapti-full={desktopFull || undefined}
+      data-dapti-phone={narrow || undefined}
+      className={cn(
+        'flex flex-col gap-3',
+        narrow ? 'mb-0' : desktopFull ? '' : 'mb-10',
+        // Centred on the screen, under the page's padding (`md:py-10`).
+        startPage && !narrow && 'md:mb-0 md:min-h-[calc(100dvh-5rem)]',
+      )}
+      style={{
+        scrollMarginTop: narrow ? PHONE_TOP_BAR_PX : DESKTOP_PAGE_TOP_PX,
+        ...(startH !== null ? { minHeight: startH } : null),
+      }}
     >
       {placeActions(
       <div className={cn('flex items-center justify-end', actionsSlot ? 'gap-1' : narrow ? 'gap-2' : 'hidden gap-2 md:flex')} data-testid="dapti-actions">
@@ -867,15 +1087,17 @@ export function DaptiHome({
       ) : null}
 
       <div
+        ref={panelsRef}
         data-testid="dapti-panels"
         className={cn(
+          startPage && 'md:mt-auto',
           hasPreview && 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-4',
           // A desktop: the window under the top of the page, so the composer
           // and a whole reply stay on screen. A phone takes its height from
           // `phonePanel` instead.
           tall && 'md:h-[var(--dapti-desktop-h)] md:min-h-[520px]',
         )}
-        style={tall ? ({ '--dapti-desktop-h': DESKTOP_PANEL_HEIGHT, ...phonePanel } as CSSProperties) : phoneStartPanel}
+        style={tall ? ({ '--dapti-desktop-h': desktopH !== null ? `${desktopH}px` : DESKTOP_PANEL_HEIGHT, ...phonePanel } as CSSProperties) : phoneStartPanel}
       >
         <div
           id="dapti-panel-chat"
@@ -965,9 +1187,8 @@ export function DaptiHome({
           (the announcement keeps its pop-up and the rail its items, and the
           conversations are one tap away in Conversations). */}
       {!started && !resumed && !restoring && !narrow && (startCards || start) ? (
-        <div className="flex flex-col gap-8" data-testid="dapti-start">
-          {/* The banners set their own width (wider than the chat's column, so
-              two fit side by side); the conversations keep the column. */}
+        <div className={cn('flex flex-col gap-8', startPage && 'md:mb-auto')} data-testid="dapti-start">
+          {/* The banners and the conversations share the chat's column. */}
           {startCards}
           {start ? (
             <div className={cn(DAPTI_COLUMN, 'empty:hidden')}>

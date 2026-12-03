@@ -218,6 +218,7 @@ export function DaptiPreview({
             device={narrow ? 'mobile' : device}
             deviceSwitch={!narrow}
             fit={narrow ? 'panel' : 'device'}
+            compactToolbar
             hideAddressBar={narrow}
             focus={focus}
             onDeviceChange={setDevice}

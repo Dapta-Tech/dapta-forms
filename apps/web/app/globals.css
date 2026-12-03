@@ -554,3 +554,13 @@ html.has-save-pill {
 .branded-surface.tpl-split .bp-canvas {
   max-width: 44rem;
 }
+
+/* The phone's home with the chat (dapti-home.tsx, `usePhoneFit`): one screen
+   that never scrolls as a page, so iOS Safari has nothing to scroll when its
+   keyboard opens; the chat sizes itself to the visible viewport instead. */
+html.dapti-phone-lock,
+html.dapti-phone-lock body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}

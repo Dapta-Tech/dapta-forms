@@ -164,6 +164,7 @@ export function PreviewFrame({
   showAttribution = true,
   deviceSwitch = true,
   fit = 'device',
+  compactToolbar = false,
   focus,
   m,
 }: {
@@ -204,6 +205,13 @@ export function PreviewFrame({
   deviceSwitch?: boolean;
   /** See {@link PreviewFit}. Absent = `device`, the framed preview. */
   fit?: PreviewFit;
+  /**
+   * The toolbar gives way when its row is narrow (a container query): the
+   * viewport numbers first, then the device names (the icons stay, named for
+   * screen readers and on hover). The home's chat, where the preview sits
+   * beside the conversation on a tablet; the builder keeps its full toolbar.
+   */
+  compactToolbar?: boolean;
   /**
    * Open the screen that holds step `key`. Read when `tick` changes, so the
    * same key can be focused twice (two edits of the same question). A key off
@@ -364,7 +372,8 @@ export function PreviewFrame({
       {/* One row, three zones. The outer 1fr columns keep the device switch
           truly centred whatever the side clusters weigh; every control shares
           the same 32px height so nothing sits visually off the line. */}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+      {/* `compactToolbar`: a container, so the row can give way when narrow. */}
+      <div className={cn('grid grid-cols-[1fr_auto_1fr] items-center gap-2', compactToolbar && '@container')}>
         <div className="flex min-w-0 items-center gap-2">
           {layout === 'vertical' || (total === 0 && !hasCover) ? (
             /* One page has no screens to step through, and an empty slides
@@ -436,6 +445,7 @@ export function PreviewFrame({
                 aria-checked={device === d}
                 onClick={() => onDeviceChange(d)}
                 data-testid={`preview-device-${d}`}
+                title={compactToolbar ? (d === 'mobile' ? m.mobile : d === 'tablet' ? x.tablet : m.desktop) : undefined}
                 className={cn(
                   'inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   // Same mark as the Build canvas's own device toggle
@@ -446,7 +456,9 @@ export function PreviewFrame({
                 )}
               >
                 <i aria-hidden className={DEVICE_ICON[d]} style={{ fontSize: 12 }} />
-                {d === 'mobile' ? m.mobile : d === 'tablet' ? x.tablet : m.desktop}
+                {/* A compact toolbar under 24rem: the icons alone, their names
+                    kept for screen readers and on hover (`title`). */}
+                <span className={compactToolbar ? '@max-[24rem]:sr-only' : undefined}>{d === 'mobile' ? m.mobile : d === 'tablet' ? x.tablet : m.desktop}</span>
               </button>
             ))}
           </div>
@@ -462,6 +474,7 @@ export function PreviewFrame({
               className={cn(
                 'h-8 shrink-0 items-center whitespace-nowrap text-2xs tabular-nums text-muted-foreground/70',
                 deviceSwitch ? 'inline-flex' : 'hidden',
+                compactToolbar && '@max-[28rem]:sr-only',
               )}
             >
               {width} × {height}

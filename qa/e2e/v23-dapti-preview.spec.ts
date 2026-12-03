@@ -309,6 +309,9 @@ test('on a phone every control of the Dapti home is at least 44x44', async ({ pa
     },
   ]);
   await openHome(page);
+  // The first paint is the wide layout until the page knows it is a phone;
+  // the suggestions move into the chat then. Measure the phone's.
+  await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-dapti-phone', 'true');
   const suggestions = page.locator('[data-testid="dapti-suggestions"] button');
   expect(await suggestions.count()).toBeGreaterThan(0);
   for (const chip of await suggestions.all()) expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -464,14 +467,14 @@ test('a notification change leaves the layout as it was: no preview opens', asyn
     { tool: 'dforms_update_form_notification', input: { form_id: formId, enabled: false }, answer: 'Listo, apagué el correo de nuevas respuestas.' },
   ]);
   await openHome(page);
-  const before = (await page.getByTestId('dapti-chat').boundingBox())!;
   await send(page, 'Apaga su correo de nuevas respuestas');
   await expect(page.getByTestId('dapti-preview')).toHaveCount(0);
   await expect(page.getByTestId('dapti-tabs')).toHaveCount(0);
   await expect(page.getByTestId('dapti-home')).not.toHaveAttribute('data-tab', /./);
-  // The chat keeps its width.
-  const after = (await page.getByTestId('dapti-chat').boundingBox())!;
-  expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1);
+  // The chat keeps the whole panel: nothing opens beside it.
+  const chat = (await page.getByTestId('dapti-chat').boundingBox())!;
+  const panels = (await page.getByTestId('dapti-panels').boundingBox())!;
+  expect(Math.abs(chat.width - panels.width)).toBeLessThanOrEqual(1);
 });
 
 test('a turn about a folder or a link page puts the preview aside, and "Show the form" brings it back', async ({ page }) => {
@@ -550,23 +553,23 @@ for (const locale of ['en', 'es'] as const) {
   });
 }
 
-test('on a desktop a later message leaves the page where the person scrolled it', async ({ page }) => {
+test('on a desktop a conversation fills the window and the page never scrolls', async ({ page }) => {
   test.skip(isPhone(page), 'desktop layout');
   await page.setViewportSize({ width: 1280, height: 800 });
   await setTurns([{ answer: 'Hola, ¿qué revisamos?' }, { answer: 'Sigo aquí.' }]);
   await openHome(page);
   await send(page, 'Hola');
-  // The first message brings the chat to the top of the page.
-  await expect(page.getByTestId('dapti-panels')).toBeInViewport();
-  const top = await page.evaluate(() => window.scrollY);
-  expect(top).toBeGreaterThan(0);
-  // The person scrolls on toward the dashboard (the composer stays on screen,
-  // so typing does not move the page); the next message leaves it there.
-  await page.evaluate((y) => window.scrollTo(0, y + 120), top);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top + 120);
+  // The chat is the page: its panel reaches the bottom of the window and
+  // the document is exactly one screen tall (once the rail has folded).
+  await expect.poll(async () => (await page.getByTestId('rail-toggle').locator('xpath=ancestor::aside').boundingBox())!.width).toBe(64);
+  const panels = (await page.getByTestId('dapti-panels').boundingBox())!;
+  expect(panels.y + panels.height).toBeGreaterThan(760);
+  expect(panels.y + panels.height).toBeLessThanOrEqual(800);
+  const doc = () => page.evaluate(() => ({ h: document.documentElement.scrollHeight, y: window.scrollY }));
+  await expect.poll(doc).toEqual({ h: 800, y: 0 });
   await expect(page.getByTestId('dapti-input')).toBeInViewport({ ratio: 1 });
   await send(page, 'Y ahora');
-  expect(await page.evaluate(() => window.scrollY)).toBe(top + 120);
+  await expect.poll(doc).toEqual({ h: 800, y: 0 });
 });
 
 test('on a 1280x800 desktop a reply with a 5 row table reads whole without scrolling the page', async ({ page }) => {
@@ -593,3 +596,26 @@ test('on a 1280x800 desktop a reply with a 5 row table reads whole without scrol
   expect(panel.y).toBeGreaterThanOrEqual(0);
   expect(panel.y + panel.height).toBeLessThanOrEqual(800 + 1);
 });
+
+for (const width of [768, 900]) {
+test(`on a ${width} px tablet a conversation with the preview splits the screen beside the folded rail`, async ({ page }) => {
+  test.skip(isPhone(page), 'tablet layout');
+  await page.setViewportSize({ width, height: 1000 });
+  const formId = await createForm(`Tableta ${width} e2e`, 'Pregunta de tableta');
+  await setTurns([{ tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' }]);
+  await openHome(page);
+  await send(page, 'Arma el form');
+  await expect(page.getByTestId('dapti-preview')).toHaveAttribute('data-form-id', formId);
+  const rail = page.getByTestId('rail-toggle').locator('xpath=ancestor::aside');
+  await expect.poll(async () => (await rail.boundingBox())!.width).toBe(64);
+  const chat = (await page.getByTestId('dapti-chat').boundingBox())!;
+  const preview = (await page.getByTestId('dapti-preview').boundingBox())!;
+  expect(chat.width).toBeGreaterThan(300);
+  expect(preview.width).toBeGreaterThan(300);
+  expect(preview.x).toBeGreaterThanOrEqual(chat.x + chat.width);
+  expect(preview.x + preview.width).toBeLessThanOrEqual(width);
+  await expect
+    .poll(() => page.evaluate(() => ({ h: document.documentElement.scrollHeight, x: document.documentElement.scrollWidth })))
+    .toEqual({ h: 1000, x: width });
+});
+}
