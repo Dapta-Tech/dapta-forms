@@ -1235,3 +1235,114 @@ describe('the visit on the dashboard', () => {
     expect(csv).not.toContain(HUTK);
   });
 });
+
+describe('drop-off: a session that went on to a later step or completed did not drop', () => {
+  async function makeForm(layout: 'vertical' | 'slides', steps: unknown[]): Promise<string> {
+    const created = await createForm(db, accountId, {
+      name: `dropoff-${crypto.randomUUID().slice(0, 8)}`,
+      config: { version: 1, layout, steps } as never,
+    });
+    if (!created.ok) throw new Error('form creation failed');
+    return created.value.id;
+  }
+
+  async function event(form: string, session: string, type: string, stepIndex: number | null = null, stepKey: string | null = null) {
+    await recordFormEvent(db, { formId: form, sessionId: session, type, stepIndex, stepKey, now: NOW });
+  }
+
+  async function complete(form: string, session: string) {
+    await db.run(
+      sql`INSERT INTO submission (id, form_id, session_id, data, score, started_at, completed_at)
+          VALUES (${crypto.randomUUID()}, ${form}, ${session}, ${jsonParam({ service: 'x' })}, ${0}, ${NOW}, ${NOW + 10_000})`,
+    );
+  }
+
+  const onePage = [
+    { key: 'service', type: 'text', question: 'Which service?' },
+    { key: 'notes', type: 'textarea', question: 'Anything else?', required: false },
+  ];
+
+  it('one page form: everyone completed and most skipped an optional question, so no row shows a drop', async () => {
+    const form = await makeForm('vertical', onePage);
+    for (const s of ['a', 'b', 'c']) {
+      await event(form, s, 'view');
+      await event(form, s, 'start');
+      await event(form, s, 'step_complete', 0, 'service');
+      await complete(form, s);
+    }
+    // Only one of the three answered the optional question.
+    await event(form, 'a', 'step_complete', 1, 'notes');
+
+    const a = (await svc.funnel(accountId, form, {}))!;
+    expect(a.dropoffMode).toBe('answered');
+    expect([a.starts, a.submissions]).toEqual([3, 3]);
+    const rows = Object.fromEntries(a.dropoff.filter((r) => !r.isCover).map((r) => [r.key, r]));
+    expect(rows.service).toMatchObject({ views: 3, dropoff: 0, dropoffPercent: 0 });
+    expect(rows.notes).toMatchObject({ views: 1, dropoff: 0, dropoffPercent: 0 });
+    expect(a.dropoff.map((r) => r.dropoff)).toEqual([0, 0, 0]);
+  });
+
+  it('one page form: a real abandon still shows exactly one drop', async () => {
+    const form = await makeForm('vertical', onePage);
+    for (const s of ['a', 'b']) {
+      await event(form, s, 'view');
+      await event(form, s, 'start');
+      await event(form, s, 'step_complete', 0, 'service');
+    }
+    await event(form, 'a', 'step_complete', 1, 'notes');
+    await complete(form, 'a');
+
+    const a = (await svc.funnel(accountId, form, {}))!;
+    expect([a.starts, a.submissions]).toEqual([2, 1]);
+    const rows = a.dropoff.filter((r) => !r.isCover);
+    expect(rows.reduce((n, r) => n + r.dropoff, 0)).toBe(1);
+    expect(rows.find((r) => r.key === 'service')).toMatchObject({ views: 2, dropoff: 1, dropoffPercent: 50 });
+  });
+
+  it('slides: a step that logic skips for some people does not show them leaving at the step before it', async () => {
+    const form = await makeForm('slides', [
+      {
+        key: 'role',
+        type: 'dropdown',
+        question: 'Role?',
+        options: [
+          { label: 'A', value: 'a', points: 0 },
+          { label: 'B', value: 'b', points: 0 },
+        ],
+      },
+      { key: 'company_size', type: 'text', question: 'Company size?', showWhen: { field: 'role', values: ['a'] } },
+      { key: 'email', type: 'email', question: 'Email?' },
+    ]);
+    // One session answers 'a' and sees every step; two answer 'b' and skip company_size.
+    for (const s of ['x', 'y', 'z']) {
+      await event(form, s, 'view');
+      await event(form, s, 'step_view', 0, 'role');
+    }
+    await event(form, 'x', 'step_view', 1, 'company_size');
+    await event(form, 'x', 'step_view', 2, 'email');
+    await event(form, 'y', 'step_view', 1, 'email');
+    await event(form, 'z', 'step_view', 1, 'email');
+    for (const s of ['x', 'y', 'z']) await complete(form, s);
+
+    const a = (await svc.funnel(accountId, form, {}))!;
+    expect(a.dropoffMode).toBe('viewed');
+    const rows = Object.fromEntries(a.dropoff.filter((r) => !r.isCover).map((r) => [r.key, r]));
+    expect(rows.role).toMatchObject({ views: 3, dropoff: 0 });
+    expect(rows.company_size).toMatchObject({ views: 1, dropoff: 0 });
+    expect(rows.email).toMatchObject({ views: 3, dropoff: 0 });
+  });
+
+  it('the cover row counts a session that answered any step or completed as continuing', async () => {
+    const form = await makeForm('vertical', onePage);
+    // Three open the form and one leaves at once. Two complete, but no
+    // answer event of the first question reached dForms for either of them.
+    for (const s of ['a', 'b', 'c']) await event(form, s, 'view');
+    await event(form, 'a', 'step_complete', 1, 'notes');
+    await complete(form, 'a');
+    await complete(form, 'b');
+
+    const a = (await svc.funnel(accountId, form, {}))!;
+    const cover = a.dropoff.find((r) => r.isCover)!;
+    expect(cover).toMatchObject({ views: 3, dropoff: 1 });
+  });
+});
