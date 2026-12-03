@@ -133,6 +133,7 @@ export function DaptiHome({
   previewM,
   builderHref,
   daptaUrl,
+  accountId,
   accountCode,
   locale,
   timeZone,
@@ -145,6 +146,8 @@ export function DaptiHome({
   previewM: EditorMessages['preview'];
   builderHref: string;
   daptaUrl: string | null;
+  /** The workspace's id: the tab keeps its chat under it (its code can change). */
+  accountId: string;
   accountCode: string;
   locale: string;
   timeZone: string;
@@ -165,7 +168,7 @@ export function DaptiHome({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [resumeError, setResumeError] = useState(false);
   /** The tab's key for this workspace's chat (`conversation-store.ts`). */
-  const workspace = accountCode;
+  const workspace = accountId;
   /** The open conversation, for the in-flight marker written as a message goes out. */
   const conversationRef = useRef<string | null>(null);
   /** A turn of this conversation changed a form: Preview takes over on a phone when it ends. */

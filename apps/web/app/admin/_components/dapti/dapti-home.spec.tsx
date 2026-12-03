@@ -74,7 +74,8 @@ async function mount(allowance: DaptiAllowance = null) {
         previewM={messages.editor.preview}
         builderHref="/admin/forms"
         daptaUrl={null}
-        accountCode="acme"
+        accountId="acme"
+        accountCode="acme-code"
         locale="es"
         timeZone="UTC"
         showAttribution
@@ -397,7 +398,8 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     Object.assign(DAPTI_RECOVERY_TIMING, timing);
   });
 
-  async function mountIn(accountCode = 'acme', context: Partial<DaptiAnalyticsContext> = {}) {
+  /** The tab keeps the chat by workspace id; the workspace code (its public path) never names a key. */
+  async function mountIn(accountId = 'acme', context: Partial<DaptiAnalyticsContext> = {}) {
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -409,7 +411,8 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
           previewM={messages.editor.preview}
           builderHref="/admin/forms"
           daptaUrl={null}
-          accountCode={accountCode}
+          accountId={accountId}
+          accountCode={`${accountId}-code`}
           locale="es"
           timeZone="UTC"
           showAttribution
@@ -421,10 +424,10 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
   }
 
   /** The page goes away (a reload, a link followed in the same tab) and comes back. */
-  async function remount(accountCode = 'acme') {
+  async function remount(accountId = 'acme') {
     await act(async () => root!.unmount());
     host?.remove();
-    await mountIn(accountCode);
+    await mountIn(accountId);
   }
 
   async function waitFor(check: () => boolean) {

@@ -116,6 +116,7 @@ export default async function AdminHome({
             previewM={getMessages(locale).admin.editor.preview}
             builderHref="/admin/forms"
             daptaUrl={daptaAiUrl()}
+            accountId={me.accountId}
             accountCode={me.accountCode}
             locale={locale}
             timeZone={zone}
