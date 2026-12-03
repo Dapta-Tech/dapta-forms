@@ -823,7 +823,6 @@ export function DaptiChat({
   // The home's start page: the greeting alone, the suggestions under the
   // composer in the card (a phone keeps them above its docked composer).
   const starting = greeting !== undefined;
-  const Heading = starting ? 'h1' : 'h2';
   const chipsBelow = starting && !dock && !collapsed;
   const suggestions = (
     <div
@@ -958,10 +957,9 @@ export function DaptiChat({
           {empty ? (
             <div className={cn('flex flex-col gap-4 py-2 sm:py-4', starting && 'items-center text-center')}>
               <div>
-                {/* The home's greeting is the page's heading: the home is the chat alone. */}
-                <Heading className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl" data-testid="dapti-greeting">
+                <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl" data-testid="dapti-greeting">
                   {greeting ?? m.title}
-                </Heading>
+                </h2>
                 {starting ? null : <p className="mt-1 text-base text-muted-foreground">{m.subtitle}</p>}
               </div>
               {chipsBelow ? null : suggestions}

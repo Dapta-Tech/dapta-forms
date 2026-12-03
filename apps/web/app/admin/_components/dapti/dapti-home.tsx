@@ -168,10 +168,10 @@ interface Resumed {
   recovery?: DaptiRecoveryTarget;
 }
 
-/** A stored conversation, or why there is none: `gone` when the history no longer has it. */
 /** How long the start page waits for a stored conversation before it shows anyway. */
 const RESTORE_WAIT_MS = 3000;
 
+/** A stored conversation, or why there is none: `gone` when the history no longer has it. */
 async function fetchConversation(id: string): Promise<DaptiResumedConversation | 'gone' | null> {
   try {
     const res = await daptiFetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });

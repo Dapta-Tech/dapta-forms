@@ -75,6 +75,9 @@ export default async function AdminHome({
     const start = h.daptiStart;
     return (
       <div data-testid="admin-home" className="mx-auto max-w-[1520px] px-4 py-8 sm:px-8 sm:py-10">
+        {/* The page's heading whatever the chat shows (the greeting leaves with the
+            first message): the home is the chat. */}
+        <h1 className="sr-only">{h.dapti.label}</h1>
         {/* Keyed by workspace: switching workspace starts a new conversation. */}
         <DaptiHome
           key={me.accountId}

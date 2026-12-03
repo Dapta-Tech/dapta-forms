@@ -145,8 +145,7 @@ describe('the home that is only the chat', () => {
   it('greets by name, without the subtitle, and puts the suggestions under the composer', async () => {
     await render(home());
     expect(q('[data-testid="dapti-greeting"]')!.textContent).toBe('Hola, Alex, ¿qué armamos hoy?');
-    // The greeting is the page's heading.
-    expect(q('[data-testid="dapti-greeting"]')!.tagName).toBe('H1');
+    expect(q('[data-testid="dapti-greeting"]')!.tagName).toBe('H2');
     expect(host!.textContent).not.toContain(messages.home.dapti.subtitle);
     const composer = q('[data-testid="dapti-composer"]')!;
     const chips = q('[data-testid="dapti-suggestions"]')!;
