@@ -18,14 +18,52 @@ export type PreviewChange =
   | { kind: 'form'; formId: string; created: boolean }
   /** This form is gone: stop showing it. */
   | { kind: 'deleted'; formId: string }
-  /** A write that names no form (the brand kit, a folder): read the form on screen again. */
-  | { kind: 'refresh' };
+  /** A write that names no form (the brand kit): read the form on screen again. */
+  | { kind: 'refresh' }
+  /**
+   * A write that changes nothing the form draws (its notifications, where
+   * its responses go, its folder, its link, its responses): nothing opens,
+   * and the form on screen is read again only when it is this one (`formId`
+   * null: a write of the workspace, such as its own notifications).
+   */
+  | { kind: 'quiet'; formId: string | null }
+  /** A folder or a link page: the form on screen is not what the turn is about. */
+  | { kind: 'elsewhere' };
 
 /** The ids dForms gives forms, as the chat route accepts them. */
 const FORM_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 /** The tools whose result names a form that did not exist before the call. */
 const CREATES = new Set(['create_form', 'duplicate_form']);
+
+/**
+ * Writes that leave what a respondent sees as it was: the preview has
+ * nothing to show for them, so they never open it nor take a phone to it.
+ * (A slug or a published state is read again with the form if it is open.)
+ */
+const QUIET: ReadonlySet<string> = new Set([
+  'update_form_notification',
+  'reset_form_notification',
+  'update_notification',
+  'reset_notification',
+  'set_destinations',
+  'move_form',
+  'ping_webhook',
+  'set_form_slug',
+  'delete_response',
+  'delete_responses',
+]);
+
+/** Writes about a folder or a link page, never about a form on screen. */
+const ELSEWHERE: ReadonlySet<string> = new Set([
+  'create_folder',
+  'rename_folder',
+  'delete_folder',
+  'create_link_page',
+  'update_link_page',
+  'duplicate_link_page',
+  'delete_link_page',
+]);
 
 function record(v: unknown): Record<string, unknown> | null {
   if (typeof v === 'string') {
@@ -98,7 +136,9 @@ export function previewChangeFor(event: DaptiStreamEvent): PreviewChange | null 
     const id = createdFormId(data.output);
     return id ? { kind: 'form', formId: id, created: true } : { kind: 'refresh' };
   }
+  if (ELSEWHERE.has(bare)) return { kind: 'elsewhere' };
   const id = formId(input?.form_id);
+  if (QUIET.has(bare)) return { kind: 'quiet', formId: id };
   if (bare === 'delete_form') return id ? { kind: 'deleted', formId: id } : null;
   return id ? { kind: 'form', formId: id, created: false } : { kind: 'refresh' };
 }

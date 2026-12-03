@@ -48,6 +48,58 @@ describe('previewChangeFor', () => {
   });
 });
 
+describe('previewChangeFor, what the preview follows', () => {
+  it('never opens the preview for a write that changes nothing the form draws', () => {
+    for (const tool of [
+      'update_form_notification',
+      'reset_form_notification',
+      'set_destinations',
+      'move_form',
+      'ping_webhook',
+      'set_form_slug',
+      'delete_response',
+      'delete_responses',
+    ]) {
+      expect(previewChangeFor(result(`dforms_${tool}`, { input: { form_id: 'frm_1' } })), tool).toEqual({ kind: 'quiet', formId: 'frm_1' });
+    }
+    // The workspace's own notifications name no form.
+    expect(previewChangeFor(result('dforms_update_notification', { input: { kind: 'new_response' } }))).toEqual({
+      kind: 'quiet',
+      formId: null,
+    });
+  });
+
+  it('says a folder or a link page write is about something other than a form', () => {
+    for (const tool of [
+      'create_folder',
+      'rename_folder',
+      'delete_folder',
+      'create_link_page',
+      'update_link_page',
+      'duplicate_link_page',
+      'delete_link_page',
+    ]) {
+      expect(previewChangeFor(result(`dforms_${tool}`, { input: { folder_id: 'fld_1', link_page_id: 'lp_1' } })), tool).toEqual({
+        kind: 'elsewhere',
+      });
+    }
+  });
+
+  it('keeps following the writes that change how a form looks', () => {
+    for (const tool of ['update_form', 'publish_form', 'revert_form', 'discard_draft']) {
+      expect(previewChangeFor(result(`dforms_${tool}`, { input: { form_id: 'frm_1' } }))?.kind, tool).toBe('form');
+    }
+    for (const tool of ['update_brand_kit', 'apply_brand_kit', 'revert_brand_kit']) {
+      expect(previewChangeFor(result(`dforms_${tool}`, { input: {} })), tool).toEqual({ kind: 'refresh' });
+    }
+  });
+
+  it('still ignores a failed quiet or elsewhere write', () => {
+    expect(previewChangeFor(result('dforms_update_form_notification', { input: { form_id: 'frm_1' }, success: false }))).toBeNull();
+    expect(previewChangeFor(result('dforms_delete_folder', { input: { folder_id: 'f' }, success: false }))).toBeNull();
+  });
+});
+
 describe('createdFormId', () => {
   it('reads every wrapper the result can arrive in', () => {
     expect(createdFormId({ form: { id: 'frm_a' } })).toBe('frm_a');

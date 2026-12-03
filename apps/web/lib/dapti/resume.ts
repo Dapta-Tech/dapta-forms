@@ -48,6 +48,12 @@ export interface DaptiStoredAssistantMessage {
    * trace names none.
    */
   formIds: string[];
+  /**
+   * The turn wrote a folder or a link page and showed no form: the live
+   * preview put the form aside (`elsewhere` in `preview-sync.ts`). Only
+   * present when true.
+   */
+  previewAside?: true;
   /** The files of the turn (stored as separate document messages after it). */
   documents: DaptiDocument[];
   /** The reports the turn saved in Dapta, by title. */
@@ -132,15 +138,19 @@ interface ReadTurn {
   /** The forms the turn showed, in order; null when the message has no trace. */
   shown: string[] | null;
   deleted: string[];
+  /** It wrote a folder or a link page and showed no form, nor refreshed one. */
+  aside: boolean;
 }
 
 /** The steps of one stored answer and what they did to the preview. */
 function readTrace(trace: unknown): ReadTurn {
   const calls = record(trace)?.tool_calls;
-  if (!Array.isArray(calls)) return { tools: [], shown: null, deleted: [] };
+  if (!Array.isArray(calls)) return { tools: [], shown: null, deleted: [], aside: false };
   const tools: DaptiStoredTool[] = [];
   const shown: string[] = [];
   const deleted: string[] = [];
+  let elsewhere = false;
+  let refreshed = false;
   for (const raw of calls) {
     const call = record(raw);
     if (!call) continue;
@@ -156,8 +166,10 @@ function readTrace(trace: unknown): ReadTurn {
     const change = previewChangeFor({ type: 'tool_result', data });
     if (change?.kind === 'form') shown.push(change.formId);
     else if (change?.kind === 'deleted') deleted.push(change.formId);
+    else if (change?.kind === 'elsewhere') elsewhere = true;
+    else if (change?.kind === 'refresh') refreshed = true;
   }
-  return { tools, shown, deleted };
+  return { tools, shown, deleted, aside: elsewhere && !refreshed && !shown.length };
 }
 
 /**
@@ -198,6 +210,7 @@ export function readConversationMessages(body: unknown): DaptiStoredMessage[] {
       createdAt: dateOf(m),
       tools: turn.tools,
       formIds: turn.shown?.length ? turn.shown : formIdsInText(text),
+      ...(turn.aside ? { previewAside: true as const } : {}),
       documents: [],
       artifacts,
     });
@@ -234,4 +247,20 @@ export function resumedFormIds(messages: DaptiStoredMessage[]): string[] {
     msg.role === 'assistant' ? (Array.isArray(msg.formIds) ? msg.formIds : formIdsInText(msg.text)) : [],
   );
   return ids.filter((id, i) => ids.lastIndexOf(id) === i);
+}
+
+/**
+ * Whether a resumed conversation opens with its preview aside: the last
+ * answer that moved the preview wrote a folder or a link page and showed no
+ * form, as the live chat left it.
+ */
+export function resumedPreviewAside(messages: DaptiStoredMessage[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i]!;
+    if (msg.role !== 'assistant') continue;
+    const ids = Array.isArray(msg.formIds) ? msg.formIds : formIdsInText(msg.text);
+    if (ids.length) return false;
+    if (msg.previewAside) return true;
+  }
+  return false;
 }
