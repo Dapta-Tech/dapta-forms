@@ -69,8 +69,11 @@ export const GUIDE_STEP_TYPES: ReadonlyArray<{ type: string; use_for: string }> 
     use_for:
       'One box to tick, such as consent to a privacy policy. `question` is the text beside the box and can carry links as [text](https://url). Checked is stored as true; unchecked stores nothing. `required: true` blocks submit until it is checked.',
   },
-  { type: 'multiple_choice', use_for: 'Pick from a few options shown at once. Options score with `points`.' },
-  { type: 'dropdown', use_for: 'Pick from a long list. Options score with `points`.' },
+  { type: 'multiple_choice', use_for: 'Pick from options shown at once: up to 8 options (sizes, plans, ratings). Options score with `points`.' },
+  {
+    type: 'dropdown',
+    use_for: 'Pick from a long list: 9 options or more, or a list the person will search (countries, cities). Options score with `points`.',
+  },
   { type: 'slider', use_for: 'A number on a range. Scores with `sliderScoring` ranges.' },
   { type: 'text', use_for: 'A short written answer.' },
   { type: 'textarea', use_for: 'A long written answer.' },

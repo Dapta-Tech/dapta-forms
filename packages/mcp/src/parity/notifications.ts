@@ -20,7 +20,10 @@ const WORKSPACE: Missing = { what: 'Notification', hint: 'email_key is submissio
 const view = z.record(z.string(), z.unknown());
 
 const patchShape = {
-  enabled: z.boolean().optional().describe('Whether the email is sent.'),
+  enabled: z
+    .boolean()
+    .optional()
+    .describe('Whether the email is sent. Its default is on: a workspace email nobody turned off is sent.'),
   subject: z.string().max(500).nullable().optional().describe('The subject, with {{token}} markers. null puts the default back.'),
   body: z.string().max(20_000).nullable().optional().describe('The body as plain text, with {{token}} markers. null puts the default back.'),
   recipients: z
@@ -28,7 +31,9 @@ const patchShape = {
     .max(50)
     .nullable()
     .optional()
-    .describe('Who gets the notice to the team. Not accepted on submission_confirmed, which goes to the person who answered.'),
+    .describe(
+      'Who gets the notice to the team. null brings back the default recipients (on the workspace, the owner; on a form, the workspace\'s list). Not accepted on submission_confirmed, which goes to the person who answered.',
+    ),
 };
 
 function patchOf(args: NotificationPatch): NotificationPatch {
@@ -79,7 +84,7 @@ const listInput = z.object({ workspace_id: workspaceId });
 export const listNotifications: ToolDef = {
   name: 'list_notifications',
   title: 'List the notification emails',
-  description: `The workspace setting of both response emails: whether each is sent, its subject and body (null = the default copy, shown under defaults in English and Spanish), the team recipients, and the tokens the copy may use. ${OWNERS}`,
+  description: `The workspace setting of both response emails: whether each is sent, its subject and body (null = the default copy, shown under defaults in English and Spanish), the team recipients, and the tokens the copy may use. A null field means its default; the default of enabled is on. ${OWNERS}`,
   write: false,
   workspace: 'required',
   annotations: READ,
@@ -124,6 +129,7 @@ export const resetNotification: ToolDef = {
   title: 'Reset a notification email',
   description: [
     'Put the default subject and body back on one workspace email. Whether it is sent, and its recipients, stay as they are. The custom copy is lost.',
+    'The default of enabled is on. To put the email fully back to its default, also call update_notification with enabled true (and recipients null for submission_received).',
     CONFIRM_FIRST,
     OWNERS,
   ].join(' '),

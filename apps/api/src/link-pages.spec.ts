@@ -167,11 +167,30 @@ describe('several link pages per workspace', () => {
       page: { version: 1, enabled: true, items: [{ type: 'form', formId: form }], colors: { primaryColor: '#112233' } },
     });
     const copy = await editor.duplicate(asOwner(), main.id!, {});
-    expect(copy).toMatchObject({ slug: 'expo-2', name: 'Expo', isDefault: false, live: false });
+    expect(copy).toMatchObject({ slug: 'expo-2', name: 'Expo (copy)', isDefault: false, live: false });
     expect(copy.page).toMatchObject({ enabled: false, items: [{ type: 'form', formId: form }], colors: { primaryColor: '#112233' } });
     const named = await editor.duplicate(asOwner(), main.id!, { name: 'Expo 2027', slug: 'expo-2027' });
     expect(named).toMatchObject({ slug: 'expo-2027', name: 'Expo 2027' });
     expect((await publicApi.linkPage(accountCode)).isDefault).toBe(true);
+  });
+
+  it('names a copy "<original> (copy)" within 80 characters, and keeps a blank name blank', async () => {
+    const long = await editor.create(asOwner(), { name: 'x'.repeat(80), slug: 'long' });
+    expect((await editor.duplicate(asOwner(), long.id!, {})).name).toBe(`${'x'.repeat(73)} (copy)`);
+    const unnamed = await editor.create(asOwner(), { slug: 'unnamed' });
+    expect((await editor.duplicate(asOwner(), unnamed.id!, {})).name).toBe('');
+  });
+
+  it('lists each page with the title visitors see next to its name, null when the heading is blank', async () => {
+    await editor.create(asOwner(), { name: 'Expo list', slug: 'expo', page: { version: 1, name: '  Expo 2026  ' } });
+    await editor.create(asOwner(), { name: 'No heading', slug: 'plain', page: { version: 1, name: '   ' } });
+    await editor.create(asOwner(), { name: 'Empty', slug: 'empty' });
+    const pages = (await editor.list(asOwner())).pages;
+    expect(pages.map((p) => [p.name, p.title])).toEqual([
+      ['Expo list', 'Expo 2026'],
+      ['No heading', null],
+      ['Empty', null],
+    ]);
   });
 
   it('serves a page by slug, redirects a retired slug, and 404s when off, missing or deleted', async () => {

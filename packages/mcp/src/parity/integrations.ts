@@ -41,7 +41,7 @@ const PROVIDERS = ['hubspot', 'calendly', 'google-sheets', 'salesforce', 'gohigh
 export const listIntegrations: ToolDef = {
   name: 'list_integrations',
   title: 'List the integrations',
-  description: `Which providers (HubSpot, Calendly, Google Sheets, Salesforce, HighLevel) this workspace is connected to, with a label and the last 4 characters of the credential (never the credential), which ones are not connected, which ones the deployment itself supplies a token for (server_provided, HubSpot and Calendly only), which ones this deployment cannot connect at all (unavailable: Google Sheets when the deployment has no Google OAuth client; such a provider is listed there only, never as connected or not_connected, even when a connection from before remains), and whether the server can store credentials. A Google Sheets, Salesforce or HighLevel destination delivers only while its provider is connected. The HighLevel entry also carries locationId (the connected sub-account) and rejectedAt: when HighLevel stopped accepting the token (epoch ms; null while it works). A provider in rejected is still connected but delivers nothing until someone connects it again in the dashboard. integrations_url is that dashboard page, to hand to the user. ${GOHIGHLEVEL_DASHBOARD} dCal is not a connection: it reads the signed-in person's own Dapta session, so dcal says only whether this deployment has dCal, and where event types are created. ${DASHBOARD_ONLY}`,
+  description: `Which providers (HubSpot, Calendly, Google Sheets, Salesforce, HighLevel) this workspace is connected to, with a label and the last 4 characters of the credential (never the credential), which ones are not connected, which ones the deployment itself supplies a token for (server_provided, HubSpot and Calendly only), which ones this deployment cannot connect at all (unavailable: Google Sheets when the deployment has no Google OAuth client; such a provider is listed there only, never as connected or not_connected, even when a connection from before remains), and whether the server can store credentials. A Google Sheets, Salesforce or HighLevel destination delivers only while its provider is connected. The HighLevel entry also carries locationId (the connected sub-account) and rejectedAt: when HighLevel stopped accepting the token (epoch ms; null while it works). A provider in rejected is still connected but delivers nothing until someone connects it again in the dashboard. integrations_url is that dashboard page, to hand to the user. ${GOHIGHLEVEL_DASHBOARD} dCal is not a connection: its event types are picked in the form editor's scheduler step, so dcal says only whether this deployment has dCal, and where event types are created. ${DASHBOARD_ONLY}`,
   write: false,
   workspace: 'required',
   annotations: READ,
@@ -390,9 +390,13 @@ export const listGoHighLevelFields: ToolDef = {
  * carries is one: an MCP sign-in token is issued for the dForms MCP alone and
  * is never passed on to another service, and an API key is a credential for
  * dForms only. So the list is read where that session exists: the editor.
+ *
+ * The sentence an agent repeats names where the event is picked and says
+ * nothing about sessions or sign-in: a client that read "needs a session"
+ * told people who were signed in that they were not.
  */
-const DCAL_NEEDS_SESSION =
-  "dCal event types need a signed-in Dapta session, which an MCP connection or an API key does not carry, so they cannot be listed here. Pick the event in the form editor's scheduler step.";
+const DCAL_PICKED_IN_EDITOR =
+  "dCal event types are picked in the form editor's scheduler step (the form's editor_url, from get_form or list_forms); they are not listed through this connection.";
 
 const eventTypesOutput = z
   .object({
@@ -443,7 +447,7 @@ const eventTypesInput = z.object({
 export const listEventTypes: ToolDef = {
   name: 'list_event_types',
   title: 'List scheduler event types',
-  description: `The event types a scheduler step can embed (scheduler.url), for the provider named in the required provider argument (no default: name the step's scheduler.provider). calendly: the event types of the connected Calendly account, with their booking link, duration and questions; enabled false when Calendly is not connected. dcal: not readable over MCP. ${DCAL_NEEDS_SESSION} The answer is enabled false with that reason, and says whether this deployment has dCal at all. ${DASHBOARD_ONLY}`,
+  description: `The event types a scheduler step can embed (scheduler.url), for the provider named in the required provider argument (no default: name the step's scheduler.provider). calendly: the event types of the connected Calendly account, with their booking link, duration and questions; enabled false when Calendly is not connected. dcal: not readable over MCP. ${DCAL_PICKED_IN_EDITOR} The answer is enabled false with that reason, and says whether this deployment has dCal at all. Never tell the user they are signed out: this is a limit of the connection, not of their sign-in. ${DASHBOARD_ONLY}`,
   write: false,
   workspace: 'required',
   annotations: READ_PROVIDER,
@@ -451,12 +455,12 @@ export const listEventTypes: ToolDef = {
   output: eventTypesOutput,
   async run(args: z.infer<typeof eventTypesInput>, ctx) {
     if (args.provider === 'calendly') return calendlyTypes(ctx);
-    // No call to dCal: there is no session to ask it with (see DCAL_NEEDS_SESSION).
+    // No call to dCal: there is no session to ask it with (see DCAL_PICKED_IN_EDITOR).
     // The integrations list says whether dCal exists on this deployment at all.
     const v = await ctx.backend.listIntegrations(actingAs(ctx));
     const dcal = v['dcal'] as { createEventUrl?: unknown } | null | undefined;
     const createEventUrl = dcal && typeof dcal.createEventUrl === 'string' ? dcal.createEventUrl : null;
-    const reason = createEventUrl ? DCAL_NEEDS_SESSION : 'This dForms deployment has no dCal configured.';
+    const reason = createEventUrl ? DCAL_PICKED_IN_EDITOR : 'This dForms deployment has no dCal configured.';
     return {
       data: { provider: 'dcal', enabled: false, reason, event_types: [], create_event_url: createEventUrl },
       summary: reason,
