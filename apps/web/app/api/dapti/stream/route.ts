@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { getSession, hostFetch } from '@/lib/auth-session';
 import type { FormDetail, Me } from '@/lib/admin-api';
 import { daptiChatConfig } from '@/lib/dapti/config';
-import { daptiContextFor, type DaptiPage } from '@/lib/dapti/context';
+import { daptiContextFor, safeTimeZone, type DaptiPage } from '@/lib/dapti/context';
 import { guardDformsTurn } from '@/lib/dapti/surface-guard';
 import { buildDaptiStreamRequest, parseDaptiChatInput } from '@/lib/dapti/upstream';
 import { whatIsDaptaRules } from '@/lib/dapti/usage';
@@ -65,14 +65,17 @@ export async function POST(req: NextRequest): Promise<Response> {
   const workspaceId = me?.daptaWorkspaceId;
   if (!workspaceId) return fail(503, 'DAPTI_UNAVAILABLE');
 
+  // Times follow the workspace zone, as the admin pages do. The browser's zone
+  // stands in only for a workspace that never set one.
+  const workspaceZone = safeTimeZone(me?.timezone);
   const page = await pageFor(input.formId);
   const session = await getSession();
   const request = buildDaptiStreamRequest({
     config,
     accessToken: session?.provider === 'workos' ? session.accessToken : null,
     workspaceId,
-    input,
-    context: daptiContextFor(page, input.whatIsDapta ? whatIsDaptaRules(input.whatIsDapta) : []),
+    input: { ...input, timezone: workspaceZone ?? input.timezone },
+    context: daptiContextFor(page, input.whatIsDapta ? whatIsDaptaRules(input.whatIsDapta) : [], workspaceZone),
   });
 
   // The browser leaving cancels the turn upstream; a Dapti that never starts
