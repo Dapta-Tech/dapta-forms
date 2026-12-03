@@ -181,6 +181,8 @@ export interface FormsMessages {
       choose: string;
       /** Sub-line under it: what is accepted and how big. `{types}` and `{max}`. */
       accepts: string;
+      /** The same sub-line when the step accepts any type: only `{max}`. */
+      acceptsAny: string;
       /** Progress label while the bytes are moving. `{percent}`. */
       uploading: string;
       /** Removes the uploaded file and returns the control to idle. */
@@ -3572,6 +3574,7 @@ export const en: FormsMessages = {
     upload: {
       choose: 'Choose a file',
       accepts: '{types}, up to {max} MB',
+      acceptsAny: 'Up to {max} MB',
       uploading: 'Uploading {percent}%',
       remove: 'Remove',
       failed: 'That upload did not finish.',
@@ -6796,6 +6799,7 @@ export const es: FormsMessages = {
     upload: {
       choose: 'Elige un archivo',
       accepts: '{types}, hasta {max} MB',
+      acceptsAny: 'Hasta {max} MB',
       uploading: 'Subiendo {percent}%',
       remove: 'Quitar',
       failed: 'La subida no terminó.',
