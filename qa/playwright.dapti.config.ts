@@ -11,9 +11,13 @@ const configDir = path.dirname(fileURLToPath(import.meta.url));
  *
  * Run from the repo root:  pnpm exec playwright test -c qa/playwright.dapti.config.ts
  * PW_CHANNEL=chrome runs it on the installed Chrome when Playwright's own
- * browser build is not downloaded.
+ * browser build is not downloaded. QA_DAPTI_WEB_PORT, QA_DAPTI_API_PORT and
+ * QA_DAPTI_MOCK_PORT move the three ports (the boot script and the specs read
+ * them too).
  */
 const channel = process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {};
+const webPort = process.env.QA_DAPTI_WEB_PORT ?? '3410';
+const apiPort = process.env.QA_DAPTI_API_PORT ?? '4410';
 export default defineConfig({
   testDir: './e2e',
   testMatch: /v2[0-9]-dapti-(chat|usage)\.spec\.ts/,
@@ -22,7 +26,7 @@ export default defineConfig({
   workers: 1,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:3410',
+    baseURL: `http://localhost:${webPort}`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -34,7 +38,7 @@ export default defineConfig({
     {
       command: 'bash dev-dapti.sh',
       cwd: configDir,
-      url: 'http://localhost:3410/admin',
+      url: `http://localhost:${webPort}/admin`,
       reuseExistingServer: true,
       timeout: 600_000,
     },
@@ -42,7 +46,7 @@ export default defineConfig({
     // wait for the API too, or the first test can meet a home that cannot load.
     {
       command: 'node -e "setInterval(() => {}, 1 << 30)"',
-      url: 'http://localhost:4410/health',
+      url: `http://localhost:${apiPort}/health`,
       reuseExistingServer: true,
       timeout: 120_000,
     },

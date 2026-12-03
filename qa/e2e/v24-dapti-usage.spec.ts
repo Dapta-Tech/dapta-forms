@@ -18,7 +18,7 @@ import { test, expect, type Page } from '@playwright/test';
  *  - none of it lays out wider than the phone.
  */
 
-const MOCK = process.env.QA_DAPTI_MOCK_URL ?? 'http://localhost:4499';
+const MOCK = process.env.QA_DAPTI_MOCK_URL ?? `http://localhost:${process.env.QA_DAPTI_MOCK_PORT ?? '4499'}`;
 const SURFACE_KEY = 'e2e-surface-key-never-in-the-browser';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 

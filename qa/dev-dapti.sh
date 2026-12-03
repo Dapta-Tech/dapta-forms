@@ -3,21 +3,28 @@
 # qa/e2e/v22-dapti-chat.spec.ts (config qa/playwright.dapti.config.ts).
 #   web http://localhost:3410 · api http://localhost:4410 · mock Dapti :4499
 #   db .data/qa-dapti.db
+# The three ports move with QA_DAPTI_WEB_PORT, QA_DAPTI_API_PORT and
+# QA_DAPTI_MOCK_PORT, so two checkouts can run it side by side (the Playwright
+# config and the specs read the same variables).
 # The web app runs from a production build (`next build` + `next start`): a
 # dev server in a worktree can run out of file watchers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+WEB_PORT="${QA_DAPTI_WEB_PORT:-3410}"
+API_PORT_E2E="${QA_DAPTI_API_PORT:-4410}"
+MOCK_PORT="${QA_DAPTI_MOCK_PORT:-4499}"
+
 export DATABASE_URL="file:./.data/qa-dapti.db"
-export API_PORT=4410
-export NEXT_PUBLIC_API_URL="http://localhost:4410"
-export PUBLIC_APP_URL="http://localhost:3410"
+export API_PORT="$API_PORT_E2E"
+export NEXT_PUBLIC_API_URL="http://localhost:$API_PORT_E2E"
+export PUBLIC_APP_URL="http://localhost:$WEB_PORT"
 export EMAIL_PROVIDER="log-only"
 export AUTH_PROVIDER="local"
 export NEXT_DIST_DIR=".next-dapti"
 export REFERRAL_PROGRAM="false"
 export DAPTI_CHAT_ENABLED="true"
-export DAPTI_API_URL="http://localhost:4499"
+export DAPTI_API_URL="http://localhost:$MOCK_PORT"
 # A value the spec looks for in everything the browser sees: it must never be there.
 export DFORMS_SURFACE_KEY="e2e-surface-key-never-in-the-browser"
 
@@ -45,11 +52,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-node qa/dapti-mock.mjs 4499 &
+node qa/dapti-mock.mjs "$MOCK_PORT" &
 MOCK_PID=$!
 pnpm --filter @quill/api dev &
 API_PID=$!
-(cd apps/web && pnpm exec next start -p 3410) &
+(cd apps/web && pnpm exec next start -p "$WEB_PORT") &
 WEB_PID=$!
 
 wait
