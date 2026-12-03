@@ -35,10 +35,18 @@ import { cn } from '@/lib/cn';
 import { PLATFORM_URL } from '@/lib/suite';
 import { DaptiBlockView, DaptiPendingBlock, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
 import { DaptiAttachments } from './dapti-files';
+import { DAPTI_COLUMN } from './dapti-layout';
 import { DaptiMarkdown, type DaptiLinkChipSetup } from './dapti-markdown';
 import { DaptiSteps } from './dapti-steps';
 import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter, formatCount } from './dapti-usage';
 import { DaptiWorkspaceChanged } from './dapti-workspace';
+
+/**
+ * The side padding around the column, the same for the log and every row of
+ * the composer so their edges line up: the card's own padding on a desktop,
+ * the page's padding (`admin/page.tsx`) in the bar docked to a phone's screen.
+ */
+const SIDE = { card: 'px-4 sm:px-6', dock: 'px-4 sm:px-8' } as const;
 
 /** The same-origin route that talks to Dapti for the browser. */
 export const DAPTI_STREAM_PATH = '/api/dapti/stream';
@@ -803,74 +811,85 @@ export function DaptiChat({
       />
     ) : null;
 
+  const side = dock ? SIDE.dock : SIDE.card;
   const composer = (
     <>
-      {workspaceCard && !lastRefused ? <div className="border-t border-border p-3 sm:p-4">{workspaceCard}</div> : null}
+      {workspaceCard && !lastRefused ? (
+        <div className={cn('border-t border-border bg-muted py-3 sm:py-4', side)}>
+          <div className={DAPTI_COLUMN}>{workspaceCard}</div>
+        </div>
+      ) : null}
       <form
-        className="flex items-end gap-2 border-t border-border bg-background/60 p-3 sm:p-4"
+        className={cn('border-t border-border bg-muted py-3 sm:py-4', side)}
         onSubmit={(e) => {
           e.preventDefault();
           void send(draft);
         }}
       >
-        <textarea
-          ref={input}
-          rows={1}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKeyDown}
-          disabled={capped}
-          placeholder={m.placeholder}
-          aria-label={m.placeholder}
-          data-testid="dapti-input"
-          className="max-h-40 min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-border bg-background px-4 py-2.5 text-base leading-6 text-foreground placeholder:text-faint focus:border-foreground/40 focus:outline-none sm:text-[15px]"
-        />
-        {streaming ? (
-          <button
-            type="button"
-            onClick={stop}
-            aria-label={m.stop}
-            title={m.stop}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-accent"
-          >
-            <i aria-hidden className="pi pi-stop" style={{ fontSize: 14 }} />
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!draft.trim() || draftTooLong || capped || recovering || moved !== null}
-            aria-label={m.send}
-            title={m.send}
-            data-testid="dapti-send"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-signal text-signal-foreground disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
-          >
-            <i aria-hidden className="pi pi-arrow-up" style={{ fontSize: 16 }} />
-          </button>
-        )}
+        <div className={cn(DAPTI_COLUMN, 'flex items-end gap-2')} data-testid="dapti-composer">
+          <textarea
+            ref={input}
+            rows={1}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onKeyDown}
+            disabled={capped}
+            placeholder={m.placeholder}
+            aria-label={m.placeholder}
+            data-testid="dapti-input"
+            className="max-h-40 min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-border bg-background px-4 py-2.5 text-base leading-6 text-foreground placeholder:text-faint focus:border-foreground/40 focus:outline-none"
+          />
+          {streaming ? (
+            <button
+              type="button"
+              onClick={stop}
+              aria-label={m.stop}
+              title={m.stop}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-accent"
+            >
+              <i aria-hidden className="pi pi-stop" style={{ fontSize: 14 }} />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!draft.trim() || draftTooLong || capped || recovering || moved !== null}
+              aria-label={m.send}
+              title={m.send}
+              data-testid="dapti-send"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-signal text-signal-foreground disabled:border disabled:border-border disabled:bg-background disabled:text-muted-foreground disabled:shadow-none"
+            >
+              <i aria-hidden className="pi pi-arrow-up" style={{ fontSize: 16 }} />
+            </button>
+          )}
+        </div>
       </form>
       {showsCharCount(draftLength) ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-background/60 px-3 pb-2 text-xs sm:px-4">
-          {draftTooLong ? (
-            <p role="alert" data-testid="dapti-too-long" className="font-medium text-destructive">
-              {tooLongLine}
-            </p>
-          ) : null}
-          <span
-            data-testid="dapti-char-count"
-            aria-live="polite"
-            className={cn('ml-auto tabular-nums', draftTooLong ? 'font-semibold text-destructive' : 'text-foreground/80')}
-          >
-            {t(m.polish.charCount, {
-              count: formatCount(draftLength, setup?.locale),
-              limit: formatCount(DAPTI_MAX_QUESTION_CHARS, setup?.locale),
-            })}
-          </span>
+        <div className={cn('bg-muted pb-2 text-xs', side)}>
+          <div className={cn(DAPTI_COLUMN, 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1')}>
+            {draftTooLong ? (
+              <p role="alert" data-testid="dapti-too-long" className="font-medium text-destructive">
+                {tooLongLine}
+              </p>
+            ) : null}
+            <span
+              data-testid="dapti-char-count"
+              aria-live="polite"
+              className={cn('ml-auto tabular-nums', draftTooLong ? 'font-semibold text-destructive' : 'text-foreground/80')}
+            >
+              {t(m.polish.charCount, {
+                count: formatCount(draftLength, setup?.locale),
+                limit: formatCount(DAPTI_MAX_QUESTION_CHARS, setup?.locale),
+              })}
+            </span>
+          </div>
         </div>
       ) : null}
       {usage || showMemoryNotice ? (
-        <div className="flex flex-col gap-1.5 bg-background/60 px-3 pb-3 sm:px-4" data-testid="dapti-footer">
-          {usage ? <DaptiUsageMeter usage={usage} m={m} locale={setup?.locale} /> : null}
-          {showMemoryNotice ? <DaptiMemoryNotice m={m} href={setup?.links.memory ?? null} /> : null}
+        <div className={cn('bg-muted pb-3', side)} data-testid="dapti-footer">
+          <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-1.5')}>
+            {usage ? <DaptiUsageMeter usage={usage} m={m} locale={setup?.locale} /> : null}
+            {showMemoryNotice ? <DaptiMemoryNotice m={m} href={setup?.links.memory ?? null} /> : null}
+          </div>
         </div>
       ) : null}
     </>
@@ -886,7 +905,10 @@ export function DaptiChat({
       className={cn(
         'flex flex-col overflow-hidden rounded-3xl',
         // Collapsed on a phone, only the docked composer is left: no empty card.
-        collapsed ? 'border-0' : 'border border-border bg-card',
+        // Docked on a phone, the conversation sits on the page itself, so the
+        // text gets the screen's width inside the page's padding.
+        collapsed || dock ? 'border-0' : 'border border-border bg-card',
+        dock && 'rounded-none',
         fill && !collapsed ? 'h-full min-h-0' : !fill && !collapsed && 'mb-10',
       )}
     >
@@ -895,66 +917,69 @@ export function DaptiChat({
         hidden={collapsed}
         data-testid="dapti-log"
         className={cn(
-          'flex flex-col gap-4 overflow-y-auto px-4 py-5 sm:px-6',
+          'overflow-y-auto',
+          dock ? 'px-0 py-3' : cn(SIDE.card, 'py-5'),
           fill ? 'min-h-0 flex-1' : empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]',
         )}
         aria-live="polite"
         aria-busy={streaming}
       >
-        {empty ? (
-          <div className="flex flex-col gap-4 py-2 sm:py-4">
-            <div>
-              <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{m.title}</h2>
-              <p className="mt-1 text-base text-muted-foreground">{m.subtitle}</p>
-            </div>
-            <div className="flex flex-wrap gap-2" data-testid="dapti-suggestions">
-              {m.suggestions.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => void send(s)}
-                  className="min-h-11 rounded-full border border-border bg-background px-4 py-2 text-left text-sm font-medium text-foreground transition-colors hover:border-signal-edge hover:bg-signal/10 md:min-h-10"
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          messages.map((msg, i) =>
-            msg.role === 'user' ? (
-              <div key={msg.id} className="flex justify-end" data-testid="dapti-user-message">
-                <p className="sr-only">{m.you}</p>
-                <UserBubble text={msg.text} m={m} />
+        <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-6')} data-testid="dapti-column">
+          {empty ? (
+            <div className="flex flex-col gap-4 py-2 sm:py-4">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{m.title}</h2>
+                <p className="mt-1 text-base text-muted-foreground">{m.subtitle}</p>
               </div>
-            ) : (
-              <AssistantMessage
-                key={msg.id}
-                message={msg}
-                m={m}
-                answer={answerAfter(messages, i)}
-                confirmStates={confirmStates[i] ?? []}
-                busy={streaming || recovering}
-                onSend={(text, opts) => void send(text, opts)}
-                onRetry={() => retry(i)}
-                onCheckAgain={() => checkAgain(msg.id)}
-                checking={recovering}
-                builderHref={builderHref}
-                daptaUrl={daptaUrl}
-                daptaHandoff={daptaHandoff}
-                origin={origin}
-                linkChips={linkChips}
-                tooLongLine={tooLongLine}
-                limitScreen={i === lastIndex ? limitScreen : null}
-                last={i === lastIndex}
-                workspaceCard={i === lastIndex ? workspaceCard : null}
-                workspaceNote={
-                  i === lastIndex && backOnTab !== null && workspace ? t(m.workspace.sendAgain, { tab: workspace.name }) : null
-                }
-              />
-            ),
-          )
-        )}
+              <div className="flex flex-wrap gap-2" data-testid="dapti-suggestions">
+                {m.suggestions.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => void send(s)}
+                    className="min-h-11 rounded-full border border-border bg-background px-4 py-2 text-left text-sm font-medium text-foreground transition-colors hover:border-signal-edge hover:bg-signal/10 md:min-h-10"
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            messages.map((msg, i) =>
+              msg.role === 'user' ? (
+                <div key={msg.id} className="flex justify-end" data-testid="dapti-user-message">
+                  <p className="sr-only">{m.you}</p>
+                  <UserBubble text={msg.text} m={m} />
+                </div>
+              ) : (
+                <AssistantMessage
+                  key={msg.id}
+                  message={msg}
+                  m={m}
+                  answer={answerAfter(messages, i)}
+                  confirmStates={confirmStates[i] ?? []}
+                  busy={streaming || recovering}
+                  onSend={(text, opts) => void send(text, opts)}
+                  onRetry={() => retry(i)}
+                  onCheckAgain={() => checkAgain(msg.id)}
+                  checking={recovering}
+                  builderHref={builderHref}
+                  daptaUrl={daptaUrl}
+                  daptaHandoff={daptaHandoff}
+                  origin={origin}
+                  linkChips={linkChips}
+                  tooLongLine={tooLongLine}
+                  limitScreen={i === lastIndex ? limitScreen : null}
+                  last={i === lastIndex}
+                  workspaceCard={i === lastIndex ? workspaceCard : null}
+                  workspaceNote={
+                    i === lastIndex && backOnTab !== null && workspace ? t(m.workspace.sendAgain, { tab: workspace.name }) : null
+                  }
+                />
+              ),
+            )
+          )}
+        </div>
       </div>
       {dock ? (
         <div
@@ -962,10 +987,14 @@ export function DaptiChat({
           data-testid="dapti-dock"
           // Fixed to the bottom of the screen: above the home indicator (safe
           // area) and, on iOS, above the keyboard (`--dapti-kb`, set by the
-          // home). Under the mobile top bar and the navigation drawer.
-          className="fixed inset-x-0 z-20 bg-background pb-[env(safe-area-inset-bottom)]"
+          // home). Under the mobile top bar and the navigation drawer. Opaque,
+          // on its own surface, and drawn on down past the screen's edge: the
+          // page under it never shows below the bar, whatever iOS reports
+          // while its keyboard or toolbars move.
+          className="fixed inset-x-0 z-20 bg-muted pb-[env(safe-area-inset-bottom)]"
           style={{ bottom: 'var(--dapti-kb, 0px)' }}
         >
+          <div aria-hidden data-testid="dapti-dock-cover" className="absolute inset-x-0 top-full h-[100dvh] bg-muted" />
           {composer}
         </div>
       ) : (
@@ -985,13 +1014,13 @@ function UserBubble({ text, m }: { text: string; m: DaptiMessages }) {
   const [open, setOpen] = useState(false);
   const textId = useId();
   return (
-    <div className="flex max-w-[85%] flex-col items-end gap-1">
+    <div className="flex max-w-[85%] flex-col items-end gap-1 md:max-w-[75%]">
       <p
         id={textId}
         data-testid="dapti-user-text"
         data-folded={folds ? String(!open) : undefined}
         className={cn(
-          'max-w-full whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-4 py-2 text-[15px] leading-6 text-foreground',
+          'max-w-full whitespace-pre-wrap break-words rounded-[18px] bg-muted px-4 py-2.5 text-base leading-[1.6] text-foreground',
           folds && !open && 'line-clamp-8',
         )}
       >
@@ -1076,8 +1105,8 @@ function AssistantMessage({
   const waitingAt =
     last && message.status === 'done' && waitingBlock(message.text) ? lastFenceIndex(segments) : -1;
   return (
-    <div className="flex max-w-full flex-col items-start gap-2" data-testid="dapti-assistant-message" data-status={message.status}>
-      <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+    <div className="flex w-full min-w-0 flex-col items-start gap-2.5" data-testid="dapti-assistant-message" data-status={message.status}>
+      <span className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
         <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-signal text-signal-foreground">
           <i className="pi pi-sparkles" style={{ fontSize: 11 }} />
         </span>
@@ -1085,7 +1114,7 @@ function AssistantMessage({
       </span>
       <DaptiSteps message={message} m={m} />
       {segments.length ? (
-        <div className="w-full max-w-[640px] min-w-0">
+        <div className="w-full min-w-0">
           {segments.map((seg, i) => {
             switch (seg.kind) {
               case 'markdown':
@@ -1133,7 +1162,7 @@ function AssistantMessage({
           <div className="mt-3 flex flex-wrap gap-2">
             <Link
               href={builderHref}
-              className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold sm:h-9 text-primary-foreground"
             >
               {m.builderLink}
               <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
@@ -1142,7 +1171,7 @@ function AssistantMessage({
               type="button"
               onClick={onRetry}
               disabled={busy}
-              className="inline-flex h-9 items-center rounded-full border border-border px-4 text-sm font-semibold hover:bg-accent disabled:opacity-60"
+              className="inline-flex h-11 items-center rounded-full border border-border px-4 text-sm font-semibold sm:h-9 hover:bg-accent disabled:opacity-60"
             >
               {m.retry}
             </button>
@@ -1177,13 +1206,13 @@ function AssistantMessage({
               onClick={onCheckAgain}
               disabled={busy || checking}
               data-testid="dapti-check-again"
-              className="inline-flex h-9 items-center rounded-full border border-border px-4 text-sm font-semibold hover:bg-accent disabled:opacity-60"
+              className="inline-flex h-11 items-center rounded-full border border-border px-4 text-sm font-semibold sm:h-9 hover:bg-accent disabled:opacity-60"
             >
               {m.recovery.checkAgain}
             </button>
             <Link
               href={builderHref}
-              className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold sm:h-9 text-primary-foreground"
             >
               {m.builderLink}
               <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />

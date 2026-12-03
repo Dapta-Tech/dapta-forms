@@ -44,7 +44,7 @@ for (const width of [375, 1280]) {
       const box = (await card.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width - 16 + 1);
-      expect(box.width).toBeLessThanOrEqual(640 + 1);
+      expect(box.width).toBeLessThanOrEqual(720 + 1);
       for (const button of await card.getByRole('button').all()) {
         const b = (await button.boundingBox())!;
         expect(b.height).toBeGreaterThanOrEqual(44);

@@ -10,6 +10,7 @@ import { getMessages, type Locale } from '@quill/shared';
 import type { IntegrationStatus } from '../../apps/web/lib/admin-api';
 import { DaptiAttachments } from '../../apps/web/app/admin/_components/dapti/dapti-files';
 import { DaptiBlockView } from '../../apps/web/app/admin/_components/dapti/dapti-blocks';
+import { DAPTI_COLUMN } from '../../apps/web/app/admin/_components/dapti/dapti-layout';
 import type { DaptiArtifact, DaptiDocument } from '../../apps/web/lib/dapti/chat-state';
 
 /**
@@ -159,7 +160,7 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-dapti-cards]'))
       <div className="flex max-w-full flex-col items-start gap-2">
         <DaptiAttachments documents={spec.documents} artifacts={spec.artifacts} m={m} />
         {spec.handoff ? (
-          <div className="w-full max-w-[640px] min-w-0">
+          <div className={DAPTI_COLUMN}>
             <DaptiBlockView
               block={{ type: 'dcb-dapta-handoff', ...spec.handoff }}
               m={m}
