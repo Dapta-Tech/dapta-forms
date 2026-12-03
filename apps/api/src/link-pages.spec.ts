@@ -185,12 +185,13 @@ describe('several link pages per workspace', () => {
     await editor.create(asOwner(), { name: 'Expo list', slug: 'expo', page: { version: 1, name: '  Expo 2026  ' } });
     await editor.create(asOwner(), { name: 'No heading', slug: 'plain', page: { version: 1, name: '   ' } });
     await editor.create(asOwner(), { name: 'Empty', slug: 'empty' });
+    // Pages created in the same millisecond tie on created_at, so compare by name, not by row order.
     const pages = (await editor.list(asOwner())).pages;
-    expect(pages.map((p) => [p.name, p.title])).toEqual([
-      ['Expo list', 'Expo 2026'],
-      ['No heading', null],
-      ['Empty', null],
-    ]);
+    const titleOf = (name: string) => pages.find((p) => p.name === name)?.title;
+    expect(pages).toHaveLength(3);
+    expect(titleOf('Expo list')).toBe('Expo 2026');
+    expect(titleOf('No heading')).toBeNull();
+    expect(titleOf('Empty')).toBeNull();
   });
 
   it('serves a page by slug, redirects a retired slug, and 404s when off, missing or deleted', async () => {
