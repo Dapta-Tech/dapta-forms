@@ -3,21 +3,28 @@
 # qa/e2e/v23-dapti-preview.spec.ts (config qa/playwright.dapti-preview.config.ts).
 #   web http://localhost:3420, api http://localhost:4420, mock Dapti :4498
 #   db .data/qa-dapti-preview.db
+# The three ports move with QA_DAPTI_PREVIEW_WEB_PORT, QA_DAPTI_PREVIEW_API_PORT
+# and QA_DAPTI_PREVIEW_MOCK_PORT, so two checkouts can run it side by side (the
+# Playwright config and the spec read the same variables).
 # The web app runs from a production build (`next build` + `next start`): a
 # dev server in a worktree can run out of file watchers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+WEB_PORT="${QA_DAPTI_PREVIEW_WEB_PORT:-3420}"
+API_PORT_E2E="${QA_DAPTI_PREVIEW_API_PORT:-4420}"
+MOCK_PORT="${QA_DAPTI_PREVIEW_MOCK_PORT:-4498}"
+
 export DATABASE_URL="file:./.data/qa-dapti-preview.db"
-export API_PORT=4420
-export NEXT_PUBLIC_API_URL="http://localhost:4420"
-export PUBLIC_APP_URL="http://localhost:3420"
+export API_PORT="$API_PORT_E2E"
+export NEXT_PUBLIC_API_URL="http://localhost:$API_PORT_E2E"
+export PUBLIC_APP_URL="http://localhost:$WEB_PORT"
 export EMAIL_PROVIDER="log-only"
 export AUTH_PROVIDER="local"
 export NEXT_DIST_DIR=".next-dapti-preview"
 export REFERRAL_PROGRAM="false"
 export DAPTI_CHAT_ENABLED="true"
-export DAPTI_API_URL="http://localhost:4498"
+export DAPTI_API_URL="http://localhost:$MOCK_PORT"
 # A value the spec looks for in everything the browser sees: it must never be there.
 export DFORMS_SURFACE_KEY="e2e-surface-key-never-in-the-browser"
 
@@ -45,11 +52,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-node qa/dapti-preview-mock.mjs 4498 &
+node qa/dapti-preview-mock.mjs "$MOCK_PORT" &
 MOCK_PID=$!
 pnpm --filter @quill/api dev &
 API_PID=$!
-(cd apps/web && pnpm exec next start -p 3420) &
+(cd apps/web && pnpm exec next start -p "$WEB_PORT") &
 WEB_PID=$!
 
 wait
