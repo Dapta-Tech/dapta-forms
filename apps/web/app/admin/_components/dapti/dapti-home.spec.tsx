@@ -1414,3 +1414,47 @@ describe('DaptiHome, the chat height on a desktop', () => {
     expect((q('[data-testid="dapti-panels"]') as HTMLElement).style.getPropertyValue('--dapti-desktop-h')).toBe('calc(100dvh - 104px)');
   });
 });
+
+describe('DaptiHome, the signal an open builder listens to', () => {
+  /** Every message posted on a `BroadcastChannel`, with its channel name. */
+  let posted: { channel: string; data: unknown }[];
+  beforeEach(() => {
+    posted = [];
+    class FakeChannel {
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      constructor(readonly name: string) {}
+      postMessage(data: unknown) {
+        posted.push({ channel: this.name, data });
+      }
+      close() {}
+    }
+    vi.stubGlobal('BroadcastChannel', FakeChannel);
+  });
+
+  const signals = () => posted.filter((p) => p.channel === 'dforms:form-writes').map((p) => p.data);
+
+  it.each([
+    ['dforms_update_form', { input: { form_id: 'frm_1' } }, 'frm_1'],
+    ['dforms_delete_form', { input: { form_id: 'frm_1' } }, 'frm_1'],
+    ['dforms_set_form_slug', { input: { form_id: 'frm_1' } }, 'frm_1'],
+    ['dforms_create_form', { output: 'Created "Encuesta" (frm_2).' }, 'frm_2'],
+  ])('posts one signal with the form id after %s', async (tool, data, formId) => {
+    streams.push(sse(writeTurn(tool, data)));
+    await mount();
+    await ask('Hazlo');
+    expect(signals()).toEqual([{ v: 1, formId, via: 'dapti', at: expect.any(Number) }]);
+  });
+
+  it('posts none for a failed write, a read, a tool outside dForms or a write that names no form', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { success: false, input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_get_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('commit_update_flow', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_update_brand_kit', { input: {} })));
+    await mount();
+    await ask('Uno');
+    await ask('Dos');
+    await ask('Tres');
+    await ask('Cuatro');
+    expect(signals()).toEqual([]);
+  });
+});
