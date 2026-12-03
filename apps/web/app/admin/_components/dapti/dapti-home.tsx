@@ -175,6 +175,12 @@ export function DaptiHome({
   /** `chat_started` goes once per new conversation, not per message nor per resumed one. */
   const announced = useRef(false);
   /**
+   * The person already sent a message, opened a conversation or started a new
+   * one: what the page restores on mount, if it answers later, must not
+   * replace it (and abort a turn they are waiting for).
+   */
+  const acted = useRef(false);
+  /**
    * The counter and the memory note outlive "New chat" and a resumed
    * conversation (each mounts a fresh chat); a new allowance from the server
    * starts them again.
@@ -212,6 +218,7 @@ export function DaptiHome({
   );
 
   const onQuestion = useCallback((question: string) => {
+    acted.current = true;
     // Until the turn ends, a reload knows a turn was running and what it asked.
     storeInflight(workspace, { conversationId: conversationRef.current, question, sentAt: Date.now() });
     setStarted(true);
@@ -294,6 +301,8 @@ export function DaptiHome({
   }, []);
 
   const reset = (next: Resumed | null) => {
+    // Only "New chat" resets to nothing; what the mount restores always has a conversation.
+    if (!next) acted.current = true;
     setResumed(next);
     keepConversation(next?.conversationId ?? null);
     // A turn caught mid answer keeps its marker until its reply is found.
@@ -317,6 +326,7 @@ export function DaptiHome({
       setHistoryOpen(false);
       return;
     }
+    acted.current = true;
     try {
       const res = await fetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
@@ -343,7 +353,8 @@ export function DaptiHome({
     let live = true;
     void (async () => {
       const stored = id ? await fetchConversation(id) : null;
-      if (!live) return;
+      // The person moved on while it loaded: their turn or their pick stays.
+      if (!live || acted.current) return;
       if (!flight) {
         if (stored === 'gone') forgetConversation(workspace);
         else if (stored) resetRef.current(resumedFrom(stored));

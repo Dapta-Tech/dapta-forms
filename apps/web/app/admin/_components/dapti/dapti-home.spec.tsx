@@ -577,6 +577,77 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     expect(sessionStorage.getItem('dapti:conv:acme')).toBe('c-fly');
   });
 
+  /** The resume route holds `c-slow` until the test lets it answer, as a slow network would. */
+  function holdSlowConversation() {
+    const base = fetchMock.getMockImplementation()!;
+    let answer!: () => void;
+    const answered = new Promise<void>((r) => (answer = r));
+    fetchMock.mockImplementation(async (url: string, init?: unknown) => {
+      if (url === '/api/dapti/conversations/c-slow') {
+        await answered;
+        return json({ conversationId: 'c-slow', messages: [{ role: 'user', text: 'Hola de antes' }] });
+      }
+      return base(url, init);
+    });
+    return async () => {
+      answer();
+      await settle();
+    };
+  }
+
+  it('keeps a message sent before the stored conversation came back, with its marker', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-slow');
+    const release = holdSlowConversation();
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    streams.push(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            ctrl = c;
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      ),
+    );
+    await mountIn();
+    await ask(QUESTION);
+    await act(async () =>
+      ctrl.enqueue(encoder.encode(sseText([USAGE_FREE, { data: { type: 'conversation_id', conversation_id: 'c-new' } }]))),
+    );
+    await settle();
+
+    await release();
+    // The turn the person sent is still on screen and still being listened to.
+    expect(userTexts()).toEqual([QUESTION]);
+    const signal = (streamPosts()[0]![1] as RequestInit).signal;
+    expect(signal?.aborted ?? false).toBe(false);
+    // A reload still knows the turn was running, in its own conversation.
+    expect(JSON.parse(sessionStorage.getItem('dapti:inflight:acme')!)).toMatchObject({ conversationId: 'c-new', question: QUESTION });
+    expect(sessionStorage.getItem('dapti:conv:acme')).toBe('c-new');
+
+    await act(async () => {
+      ctrl.enqueue(encoder.encode(sseText([{ data: { type: 'final_response', conversation_id: 'c-new', content: 'Listo.' } }, { data: { type: 'done' } }])));
+      ctrl.close();
+    });
+    await settle();
+  });
+
+  it('keeps a conversation opened from the history before the stored one came back', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-slow');
+    const release = holdSlowConversation();
+    await mountIn();
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    await act(async () => (qa('[data-testid="dapti-history-row"]')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(userTexts()).toEqual(['Crea un form de leads']);
+
+    await release();
+    expect(userTexts()).toEqual(['Crea un form de leads']);
+    expect(sessionStorage.getItem('dapti:conv:acme')).toBe('c-old');
+  });
+
   it('starts "New conversation" empty, and it stays empty after a reload', async () => {
     sessionStorage.setItem('dapti:conv:acme', 'c-old');
     await mountIn();
