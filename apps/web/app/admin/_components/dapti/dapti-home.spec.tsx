@@ -567,7 +567,7 @@ describe('DaptiHome, a resumed conversation', () => {
     const steps = (el: Element) => [...el.querySelectorAll('[data-testid="dapti-tool"]')].map((c) => c.getAttribute('data-tool-status'));
     expect(steps(answers[0]!)).toEqual(['done', 'done']);
     expect(steps(answers[1]!)).toEqual(['done', 'failed']);
-    expect(answers[0]!.querySelector('[data-testid="dapti-tool"]')!.textContent).toContain('list forms');
+    expect(answers[0]!.querySelector('[data-testid="dapti-tool"]')!.textContent).toBe(messages.home.dapti.steps.groups.readForms.done);
   });
 
   it('shows the last form the conversation touched, even when the answer only linked the public form', async () => {

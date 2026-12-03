@@ -63,7 +63,7 @@ test('asking for a form shows Dapti\'s answer and blocks in dForms style', async
   // The first answer (locators are lazy: `last()` would follow the next one).
   const answer = page.getByTestId('dapti-assistant-message').first();
   await expect(answer).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
-  await expect(answer.getByTestId('dapti-tool')).toHaveText(/create form/);
+  await expect(answer.getByTestId('dapti-tool')).toHaveText(/^(Created the form|Creé el formulario)$/);
   await expect(answer.getByTestId('dapti-markdown').first()).toContainText('Listo, creé el form Leads Q1 como borrador.');
   await expect(answer.locator('[data-dcb-type="dcb-card"]')).toContainText('Leads Q1');
   await expect(answer.locator('[data-dcb-type="dcb-card"] a')).toHaveAttribute('href', '/admin/forms');

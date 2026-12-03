@@ -731,6 +731,60 @@ export interface FormsMessages {
         toolFailed: string; // {tool}
         /** A step the chat stopped listening to (Stop, a cut connection): it may still have run. */
         toolUnknown: string; // {tool}
+        /**
+         * The steps under an answer (`lib/dapti/tool-labels.ts`): one plain
+         * phrase per group of tools, while it runs and once it is done, in
+         * place of the raw tool name; plus what folds them and the line
+         * under them.
+         */
+        steps: {
+          /** Accessible name of the list of steps. */
+          label: string;
+          groups: {
+            readForms: { running: string; done: string };
+            createForm: { running: string; done: string };
+            updateForm: { running: string; done: string };
+            publishForm: { running: string; done: string };
+            revertForm: { running: string; done: string };
+            duplicateForm: { running: string; done: string };
+            deleteForm: { running: string; done: string };
+            readResponses: { running: string; done: string };
+            readAnalytics: { running: string; done: string };
+            deleteResponses: { running: string; done: string };
+            exportResponses: { running: string; done: string };
+            readFolders: { running: string; done: string };
+            changeFolders: { running: string; done: string };
+            readBrandKit: { running: string; done: string };
+            changeBrandKit: { running: string; done: string };
+            readNotifications: { running: string; done: string };
+            changeNotifications: { running: string; done: string };
+            readDestinations: { running: string; done: string };
+            changeDestinations: { running: string; done: string };
+            testWebhook: { running: string; done: string };
+            readLinkPages: { running: string; done: string };
+            createLinkPage: { running: string; done: string };
+            updateLinkPage: { running: string; done: string };
+            deleteLinkPage: { running: string; done: string };
+            readIntegrations: { running: string; done: string };
+            readWorkspace: { running: string; done: string };
+            csvFile: { running: string; done: string };
+            forms: { running: string; done: string };
+          };
+          /** Beside a step that ran more than once. */
+          count: string; // {count}
+          /** The button that unfolds the earlier steps, one of them. */
+          moreOne: string;
+          /** The same button for several. */
+          moreOther: string; // {count}
+          /** The button that folds them again. */
+          fewer: string;
+          /** Every step is done and the text has not come yet. */
+          writing: string;
+          /** The elapsed time of a step running for more than 10 seconds. */
+          elapsed: string; // {seconds}
+          /** Under a step running for more than 10 seconds. */
+          slow: string;
+        };
         unavailable: string;
         builderLink: string;
         error: string;
@@ -4062,6 +4116,46 @@ export const en: FormsMessages = {
         toolDone: 'Done: {tool}',
         toolFailed: 'Failed: {tool}',
         toolUnknown: 'Not confirmed: {tool}',
+        steps: {
+          label: 'Steps',
+          groups: {
+            readForms: { running: 'Looking at your forms', done: 'Looked at your forms' },
+            createForm: { running: 'Creating the form', done: 'Created the form' },
+            updateForm: { running: 'Updating the form', done: 'Updated the form' },
+            publishForm: { running: 'Publishing the form', done: 'Published the form' },
+            revertForm: { running: 'Undoing the changes', done: 'Undid the changes' },
+            duplicateForm: { running: 'Duplicating the form', done: 'Duplicated the form' },
+            deleteForm: { running: 'Deleting the form', done: 'Deleted the form' },
+            readResponses: { running: 'Reading the responses', done: 'Read the responses' },
+            readAnalytics: { running: 'Looking at the stats', done: 'Looked at the stats' },
+            deleteResponses: { running: 'Deleting responses', done: 'Deleted responses' },
+            exportResponses: { running: 'Exporting the responses', done: 'Exported the responses' },
+            readFolders: { running: 'Looking at your folders', done: 'Looked at your folders' },
+            changeFolders: { running: 'Updating your folders', done: 'Updated your folders' },
+            readBrandKit: { running: 'Looking at your brand kit', done: 'Looked at your brand kit' },
+            changeBrandKit: { running: 'Updating your brand kit', done: 'Updated your brand kit' },
+            readNotifications: { running: 'Looking at your notifications', done: 'Looked at your notifications' },
+            changeNotifications: { running: 'Updating your notifications', done: 'Updated your notifications' },
+            readDestinations: { running: 'Checking where responses go', done: 'Checked where responses go' },
+            changeDestinations: { running: 'Setting where responses go', done: 'Set where responses go' },
+            testWebhook: { running: 'Testing the webhook', done: 'Tested the webhook' },
+            readLinkPages: { running: 'Looking at your link pages', done: 'Looked at your link pages' },
+            createLinkPage: { running: 'Creating the link page', done: 'Created the link page' },
+            updateLinkPage: { running: 'Updating the link page', done: 'Updated the link page' },
+            deleteLinkPage: { running: 'Deleting the link page', done: 'Deleted the link page' },
+            readIntegrations: { running: 'Checking your integrations', done: 'Checked your integrations' },
+            readWorkspace: { running: 'Checking your workspace', done: 'Checked your workspace' },
+            csvFile: { running: 'Preparing the CSV file', done: 'Prepared the CSV file' },
+            forms: { running: 'Working in dForms', done: 'Worked in dForms' },
+          },
+          count: '×{count}',
+          moreOne: '+1 step',
+          moreOther: '+{count} steps',
+          fewer: 'Fewer steps',
+          writing: 'Writing the answer',
+          elapsed: '{seconds} s',
+          slow: 'Big forms take up to a minute',
+        },
         unavailable: 'Dapti is not available right now. Keep going in the builder.',
         builderLink: 'Open the builder',
         error: 'Dapti ran into a problem with this answer.',
@@ -7334,6 +7428,46 @@ export const es: FormsMessages = {
         toolDone: 'Listo: {tool}',
         toolFailed: 'Falló: {tool}',
         toolUnknown: 'Sin confirmar: {tool}',
+        steps: {
+          label: 'Pasos',
+          groups: {
+            readForms: { running: 'Revisando tus formularios', done: 'Revisé tus formularios' },
+            createForm: { running: 'Creando el formulario', done: 'Creé el formulario' },
+            updateForm: { running: 'Editando el formulario', done: 'Edité el formulario' },
+            publishForm: { running: 'Publicando el formulario', done: 'Publiqué el formulario' },
+            revertForm: { running: 'Deshaciendo los cambios', done: 'Deshice los cambios' },
+            duplicateForm: { running: 'Duplicando el formulario', done: 'Dupliqué el formulario' },
+            deleteForm: { running: 'Borrando el formulario', done: 'Borré el formulario' },
+            readResponses: { running: 'Leyendo las respuestas', done: 'Leí las respuestas' },
+            readAnalytics: { running: 'Revisando las estadísticas', done: 'Revisé las estadísticas' },
+            deleteResponses: { running: 'Borrando respuestas', done: 'Borré respuestas' },
+            exportResponses: { running: 'Exportando las respuestas', done: 'Exporté las respuestas' },
+            readFolders: { running: 'Revisando tus carpetas', done: 'Revisé tus carpetas' },
+            changeFolders: { running: 'Ordenando tus carpetas', done: 'Ordené tus carpetas' },
+            readBrandKit: { running: 'Revisando tu kit de marca', done: 'Revisé tu kit de marca' },
+            changeBrandKit: { running: 'Actualizando tu kit de marca', done: 'Actualicé tu kit de marca' },
+            readNotifications: { running: 'Revisando tus notificaciones', done: 'Revisé tus notificaciones' },
+            changeNotifications: { running: 'Actualizando tus notificaciones', done: 'Actualicé tus notificaciones' },
+            readDestinations: { running: 'Revisando a dónde van las respuestas', done: 'Revisé a dónde van las respuestas' },
+            changeDestinations: { running: 'Configurando a dónde van las respuestas', done: 'Configuré a dónde van las respuestas' },
+            testWebhook: { running: 'Probando el webhook', done: 'Probé el webhook' },
+            readLinkPages: { running: 'Revisando tus páginas de links', done: 'Revisé tus páginas de links' },
+            createLinkPage: { running: 'Creando la página de links', done: 'Creé la página de links' },
+            updateLinkPage: { running: 'Editando la página de links', done: 'Edité la página de links' },
+            deleteLinkPage: { running: 'Borrando la página de links', done: 'Borré la página de links' },
+            readIntegrations: { running: 'Revisando tus integraciones', done: 'Revisé tus integraciones' },
+            readWorkspace: { running: 'Revisando tu workspace', done: 'Revisé tu workspace' },
+            csvFile: { running: 'Preparando el archivo CSV', done: 'Preparé el archivo CSV' },
+            forms: { running: 'Trabajando en dForms', done: 'Trabajé en dForms' },
+          },
+          count: '×{count}',
+          moreOne: '+1 paso',
+          moreOther: '+{count} pasos',
+          fewer: 'Menos pasos',
+          writing: 'Escribiendo la respuesta',
+          elapsed: '{seconds} s',
+          slow: 'Los formularios grandes tardan hasta un minuto',
+        },
         unavailable: 'Dapti no está disponible, sigue en el builder.',
         builderLink: 'Ir al builder',
         error: 'Dapti tuvo un problema con esta respuesta.',
