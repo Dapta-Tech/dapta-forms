@@ -71,6 +71,8 @@ export const DAPTI_TABS_QUERY = '(max-width: 767px)';
  */
 export const PHONE_TOP_BAR_PX = 61;
 const PHONE_TABS_ROW_PX = 66;
+/** The chat's buttons in a row of their own (44 px and the 12 px gap), only on a phone page without the top bar. */
+const PHONE_ACTIONS_ROW_PX = 56;
 
 /**
  * The chat's buttons (Show the form, Conversations, New conversation). On a
@@ -695,7 +697,7 @@ export function DaptiHome({
   const phonePanel: CSSProperties | undefined =
     narrow && tall
       ? {
-          height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (showTabs ? PHONE_TABS_ROW_PX : 0)}px - var(--dapti-dock-h, 0px))`,
+          height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (actionsSlot ? 0 : PHONE_ACTIONS_ROW_PX) + (showTabs ? PHONE_TABS_ROW_PX : 0)}px - var(--dapti-dock-h, 0px))`,
           minHeight: 200,
         }
       : undefined;

@@ -10,8 +10,8 @@ import { publicLinkOf, type DaptiPublicLink } from '@/lib/dapti/public-link';
  * never interpreted and a link only becomes one when it points at `https:`,
  * `http:` or a path of this app. Hanken Grotesk throughout, inline code
  * included; a fenced code block alone takes the system's monospaced face, so
- * its columns line up. A table or a code block that scrolls takes the focus,
- * so it scrolls from the keyboard too.
+ * its columns line up. A table that scrolls takes the focus, so it scrolls
+ * from the keyboard too.
  *
  * Laid out for reading in the chat's column: 16 px text with room between
  * paragraphs, lists indented with a quiet marker, small headings (never page
@@ -207,40 +207,45 @@ function TableView({ header, rows }: { header: string[]; rows: string[][] }) {
   }, []);
   const numeric = numericColumns(header, rows);
   const align = (col: number) => (numeric[col] ? 'text-right tabular-nums' : 'text-left');
+  // The fade masks the scrolling box, focus ring included, so the ring is
+  // drawn on a wrapper the mask does not touch, inside its edge so the chat's
+  // scroller does not clip it.
   return (
-    <div
-      ref={box}
-      data-testid="dapti-table"
-      data-fade={fade}
-      tabIndex={0}
-      className={`mt-3 max-w-full overflow-x-auto first:mt-0 ${FADE_MASK[fade]} ${SCROLL_FOCUS}`}
-    >
-      <table className="min-w-full border-collapse text-sm leading-6">
-        <thead>
-          <tr>
-            {header.map((h, i) => (
-              <th
-                key={i}
-                scope="col"
-                className={`border-b border-border px-3 py-2 align-bottom font-semibold text-muted-foreground first:pl-0 last:pr-0 ${align(i)}`}
-              >
-                <Cell text={h} />
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i} className="border-b border-border last:border-b-0">
-              {row.map((cell, j) => (
-                <td key={j} className={`px-3 py-2 align-top first:pl-0 last:pr-0 ${align(j)} ${numeric[j] ? 'whitespace-nowrap' : ''}`}>
-                  <Cell text={cell} />
-                </td>
+    <div className="mt-3 max-w-full rounded-sm first:mt-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-[var(--focus)] has-[:focus-visible]:outline-solid">
+      <div
+        ref={box}
+        data-testid="dapti-table"
+        data-fade={fade}
+        tabIndex={0}
+        className={`max-w-full overflow-x-auto focus-visible:outline-none ${FADE_MASK[fade]}`}
+      >
+        <table className="min-w-full border-collapse text-sm leading-6">
+          <thead>
+            <tr>
+              {header.map((h, i) => (
+                <th
+                  key={i}
+                  scope="col"
+                  className={`border-b border-border px-3 py-2 align-bottom font-semibold text-muted-foreground first:pl-0 last:pr-0 ${align(i)}`}
+                >
+                  <Cell text={h} />
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={i} className="border-b border-border last:border-b-0">
+                {row.map((cell, j) => (
+                  <td key={j} className={`px-3 py-2 align-top first:pl-0 last:pr-0 ${align(j)} ${numeric[j] ? 'whitespace-nowrap' : ''}`}>
+                    <Cell text={cell} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -258,12 +263,6 @@ function Cell({ text }: { text: string }) {
     </span>
   );
 }
-
-/**
- * A scrolling table or code block keeps the app's focus ring, drawn inside its
- * edge so the chat's scroller does not clip it.
- */
-const SCROLL_FOCUS = 'focus-visible:outline-offset-[-2px]';
 
 function BlockView({ block }: { block: Block }): ReactNode {
   switch (block.kind) {
@@ -312,8 +311,7 @@ function BlockView({ block }: { block: Block }): ReactNode {
       return (
         <pre
           data-testid="dapti-code"
-          tabIndex={0}
-          className={`mt-3 max-w-full overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl border border-border bg-muted/60 px-4 py-3 font-mono text-sm leading-6 text-foreground first:mt-0 sm:text-[13px] ${SCROLL_FOCUS}`}
+          className={`mt-3 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl border border-border bg-muted/60 px-4 py-3 font-mono text-sm leading-6 text-foreground first:mt-0 sm:text-[13px]`}
         >
           <code>{block.text}</code>
         </pre>

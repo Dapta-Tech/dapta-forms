@@ -502,16 +502,16 @@ test('a turn about a folder or a link page puts the preview aside, and "Show the
   if (isPhone(page)) await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'preview');
 });
 
-// The row above the chat holds up to three buttons. On a phone they are icons
-// with their names kept for screen readers, so the row fits at 375 px in
-// either language, labels never wrap out of their pills, and the panel height
-// the home reserves for the row stays true.
+// The chat's buttons, up to three. On a phone they sit in the dashboard's top
+// bar beside the title, as icons with their names kept for screen readers, so
+// they fit at 375 px in either language, labels never wrap out of their
+// pills, and there is no second row above the chat.
 const ACTION_NAMES = {
   en: ['Show the form', 'Conversations', 'New conversation'],
   es: ['Ver el form', 'Conversaciones', 'Nueva conversación'],
 } as const;
 for (const locale of ['en', 'es'] as const) {
-  test(`at 375 px the row above the chat fits with "Show the form" in it (${locale})`, async ({ page, context }) => {
+  test(`at 375 px the top bar holds the chat's buttons with "Show the form" in it (${locale})`, async ({ page, context }) => {
     test.skip(!isPhone(page), 'phone layout');
     await context.addCookies([{ name: 'quill_locale', value: locale, domain: 'localhost', path: '/' }]);
     const formId = await createForm(`Fila ${locale} e2e`, 'Pregunta de la fila');
@@ -527,6 +527,9 @@ for (const locale of ['en', 'es'] as const) {
     await expect(page.getByTestId('dapti-preview-show')).toBeVisible();
 
     const row = page.getByTestId('dapti-actions');
+    // In the top bar, and only there.
+    await expect(page.locator('header #admin-top-bar-actions [data-testid="dapti-actions"]')).toHaveCount(1);
+    await expect(row).toHaveCount(1);
     const buttons = row.getByRole('button');
     await expect(buttons).toHaveCount(3);
     for (const [i, name] of ACTION_NAMES[locale].entries()) await expect(buttons.nth(i)).toHaveAccessibleName(name);
@@ -543,8 +546,9 @@ for (const locale of ['en', 'es'] as const) {
       expect(fit.sh, `${name} content height`).toBeLessThanOrEqual(fit.ch);
       expect(fit.sw, `${name} content width`).toBeLessThanOrEqual(fit.cw);
     }
-    // One line of 44 px buttons: the room the phone panel leaves for the row.
+    // One line of 44 px buttons, inside the 61 px top bar.
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(45);
+    expect((await page.locator('header').first().boundingBox())!.height).toBeLessThanOrEqual(62);
   });
 }
 

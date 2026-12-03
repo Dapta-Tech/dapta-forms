@@ -105,9 +105,13 @@ describe('DaptiMarkdown', () => {
     const table = view.querySelector('[data-testid="dapti-table"]')!;
     expect(table.className).toContain('overflow-x-auto');
     const code = view.querySelector('[data-testid="dapti-code"]')!;
-    // Both scroll from the keyboard too.
+    // The table scrolls from the keyboard too; the code block never scrolls,
+    // so it is no stop for Tab.
     expect(table.getAttribute('tabindex')).toBe('0');
-    expect(code.getAttribute('tabindex')).toBe('0');
+    expect(code.hasAttribute('tabindex')).toBe(false);
+    expect(code.className).not.toContain('overflow-x-auto');
+    // The fade masks the scroller, so its focus ring lives on the wrapper.
+    expect(table.parentElement!.className).toContain('has-[:focus-visible]:outline-2');
     // A long line wraps inside the column, keeping its indentation, instead
     // of running out of the box where nothing says it was cut.
     expect(code.className).toContain('whitespace-pre-wrap');
