@@ -62,6 +62,7 @@ import { FlowPanel } from './_components/flow-panel';
 import { EndingPanel } from './_components/ending-panel';
 import { ConnectPanel } from './_components/connect-panel';
 import { PublishButton } from './publish-button';
+import { useFormFreshness } from './use-form-freshness';
 import { LinkActions } from './link-actions';
 import { DevicePreviewModal } from './_components/device-preview-modal';
 import {
@@ -426,10 +427,12 @@ export function FormEditor({
    * autosave is told the screen matches the server.
    *
    * `revert`: the Publish control ran the revert and already knows its own
-   * draft state, so it is left mounted. Any other reason remounts it with the
-   * version's draft state, which also sets the "Unpublished changes" badge.
+   * draft state, so it is left mounted. Any other reason (`conflict`: "See
+   * saved version"; `refresh`: a clean builder found a newer version) remounts
+   * it with the version's draft state, which also sets the "Unpublished
+   * changes" badge.
    */
-  function adoptServerVersion(view: ServerVersion, reason: 'conflict' | 'revert') {
+  function adoptServerVersion(view: ServerVersion, reason: 'conflict' | 'refresh' | 'revert') {
     stampRef.current = view.updatedAt;
     lastSavedRef.current = view.saved;
     if (view.locks) mergeLocks(view.locks);
@@ -448,19 +451,24 @@ export function FormEditor({
       return Math.min(Math.max(prev ?? 0, 0), opened.steps.length - 1);
     });
     setConflict(null);
-    if (reason !== 'revert') {
-      saveBaseRef.current = saveCountRef.current;
-      setPublishSeed((seed) => ({
-        key: seed.key + 1,
-        hasDraft: view.hasDraft,
-        previousPublishedAt: view.previousPublishedAt,
-        saveBase: saveCountRef.current,
-      }));
-      setUnpublished(view.hasDraft);
-    }
+    if (reason !== 'revert') reseedPublish(view);
     autosave.markClean();
     // A legacy shape folded in on open still has to be saved, as on load.
     if (opened !== stored) autosave.markDirty();
+  }
+  /**
+   * Remount the Publish control with a server version's draft state, counting
+   * only the saves made after it. Also sets the "Unpublished changes" badge.
+   */
+  function reseedPublish(view: Pick<ServerVersion, 'hasDraft' | 'previousPublishedAt'>) {
+    saveBaseRef.current = saveCountRef.current;
+    setPublishSeed((seed) => ({
+      key: seed.key + 1,
+      hasDraft: view.hasDraft,
+      previousPublishedAt: view.previousPublishedAt,
+      saveBase: saveCountRef.current,
+    }));
+    setUnpublished(view.hasDraft);
   }
   /**
    * "See saved version": set this tab's edits aside (into the local backup,
@@ -584,6 +592,64 @@ export function FormEditor({
   useEffect(() => {
     publishFormSave(id, { status: autosave.status, detail: autosave.detail });
   }, [id, autosave.status, autosave.detail]);
+  // --- Freshness: notice a change made somewhere else -----------------------
+  // Another tab, a teammate or Dapti can change this form while it is open.
+  // The builder reads it again on focus, on the tab becoming visible and every
+  // 30 s while visible (`useFormFreshness`). Clean: the new version goes on
+  // screen in place, with a toast. Unsaved edits: the conflict banner shows
+  // now, before more typing goes into a version the server will refuse. Only
+  // the stamp moved (this tab's own slug rename or Connect mapping): taken
+  // quietly. Skipped while a save is in flight or a conflict is already open;
+  // `error` (edits stuck, for example invalid) still checks, as dirty.
+  const conflictRef = useRef(conflict);
+  conflictRef.current = conflict;
+  const loadingSavedRef = useRef(loadingSaved);
+  loadingSavedRef.current = loadingSaved;
+  const unpublishedRef = useRef(unpublished);
+  unpublishedRef.current = unpublished;
+  const publishSeedRef = useRef(publishSeed);
+  publishSeedRef.current = publishSeed;
+  const publicPathRef = useRef(publicPath);
+  publicPathRef.current = publicPath;
+  useFormFreshness({
+    read: async () => {
+      const res = await callAction(() => loadFormVersionAction(id, slugOfPath(publicPathRef.current)));
+      return isTransportError(res) || !res.ok ? null : res;
+    },
+    getLocal: () => ({
+      stamp: stampRef.current,
+      lastSaved: lastSavedRef.current,
+      dirty: autosave.getStatus() !== 'saved',
+    }),
+    canCheck: () => {
+      const s = autosave.getStatus();
+      return (s === 'saved' || s === 'error') && !conflictRef.current && !loadingSavedRef.current;
+    },
+    onDecision: (decision, view) => {
+      if (decision === 'load') {
+        adoptServerVersion(view, 'refresh');
+        toastRef.current.toast(bm.shell.freshLoaded, 'info');
+        return;
+      }
+      if (decision === 'conflict') {
+        setConflict({ updatedAt: view.updatedAt });
+        return;
+      }
+      // adopt-stamp: same content, so nothing on screen moves. The stamp,
+      // the server's canonical copy, a moved slug, locks a publish elsewhere
+      // added and the Publish control's draft state follow quietly.
+      stampRef.current = view.updatedAt;
+      lastSavedRef.current = view.saved;
+      if (view.publicPath) setPublicPath(view.publicPath);
+      mergeLocks(view.locks);
+      if (
+        view.hasDraft !== unpublishedRef.current ||
+        view.previousPublishedAt !== publishSeedRef.current.previousPublishedAt
+      ) {
+        reseedPublish(view);
+      }
+    },
+  });
   const shownSave = useCombinedSave(id);
   const status = shownSave.status;
   const statusDetailText = shownSave.detail;

@@ -59,11 +59,15 @@ export interface Autosave {
   /** The screen now matches the server (the editor loaded the saved version):
    *  drop pending saves and report `saved`, without writing anything. */
   markClean: () => void;
+  /** The status as of now, not as of the last render: a reader on the same
+   *  tick as an edit (a freshness check) already sees `saving`. */
+  getStatus: () => AutosaveStatus;
 }
 
 export function useAutosave<T>(options: UseAutosaveOptions<T>): Autosave {
   const [status, setStatus] = useState<AutosaveStatus>('saved');
   const [detail, setDetail] = useState<string | null>(null);
+  const statusRef = useRef<AutosaveStatus>('saved');
 
   // Latest options every controller callback reads through — one controller
   // instance per mounted life, zero stale closures.
@@ -81,6 +85,7 @@ export function useAutosave<T>(options: UseAutosaveOptions<T>): Autosave {
           return optsRef.current.save(s);
         },
         onStatus: (next, d) => {
+          statusRef.current = next;
           setStatus(next);
           setDetail(d);
         },
@@ -139,5 +144,6 @@ export function useAutosave<T>(options: UseAutosaveOptions<T>): Autosave {
     [],
   );
   const markClean = useCallback(() => controllerRef.current?.markClean(), []);
-  return { status, detail, markDirty, flush, markClean };
+  const getStatus = useCallback(() => statusRef.current, []);
+  return { status, detail, markDirty, flush, markClean, getStatus };
 }

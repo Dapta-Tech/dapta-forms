@@ -83,3 +83,20 @@ describe('useAutosave on unload', () => {
     expect(beacon).not.toHaveBeenCalled();
   });
 });
+
+describe('useAutosave getStatus', () => {
+  it('reports the status at once, before React renders it', async () => {
+    let resolveSave: (o: SaveOutcome) => void = () => undefined;
+    const { autosave } = mount(() => new Promise<SaveOutcome>((r) => (resolveSave = r)));
+    expect(autosave().getStatus()).toBe('saved');
+    // No act(): a reader on the same tick (a freshness check resolving right
+    // after a keystroke) must already see the edit.
+    autosave().markDirty();
+    expect(autosave().getStatus()).toBe('saving');
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    resolveSave({ ok: true });
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(autosave().getStatus()).toBe('saved');
+    expect(autosave().status).toBe('saved');
+  });
+});
