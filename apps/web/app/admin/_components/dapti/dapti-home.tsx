@@ -329,6 +329,8 @@ export function DaptiHome({
   startedRef.current = started;
   const [touched, setTouched] = useState<TouchedForm[]>([]);
   const [activeFormId, setActiveFormId] = useState<string | null>(null);
+  /** The form Dapti last edited (not created) in this conversation: its first read opens on what the draft changed. */
+  const [editedFormId, setEditedFormId] = useState<string | null>(null);
   const activeFormRef = useRef(activeFormId);
   activeFormRef.current = activeFormId;
   /**
@@ -443,6 +445,7 @@ export function DaptiHome({
 
       const change = previewChangeFor(event);
       if (change?.kind === 'form') {
+        if (!change.created) setEditedFormId(change.formId);
         showForm(change.formId);
         changedThisTurn.current = true;
         shownThisTurn.current = true;
@@ -578,6 +581,7 @@ export function DaptiHome({
     const ordered = next?.formIds ?? [];
     setTouched(ordered.map((id) => ({ id, name: null })));
     setActiveFormId(ordered[ordered.length - 1] ?? null);
+    setEditedFormId(null);
     setPreviewAside(Boolean(next?.previewAside));
     setVersion((n) => n + 1);
     setTab('chat');
@@ -855,6 +859,7 @@ export function DaptiHome({
               <DaptiPreview
               formId={activeFormId}
               version={version}
+              editedFormId={editedFormId}
               touched={touched}
               onSelect={(id) => {
                 setActiveFormId(id);

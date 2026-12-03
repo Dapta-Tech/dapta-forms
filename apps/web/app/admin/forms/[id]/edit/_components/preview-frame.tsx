@@ -254,8 +254,10 @@ export function PreviewFrame({
 
   // A new focus tick moves the frame, adjusted DURING the render that receives
   // it (not in an effect): the new config and its screen then go out in one
-  // post, so the frame never shows the new form on the old screen first.
-  const [focusTick, setFocusTick] = useState(focus?.tick);
+  // post, so the frame never shows the new form on the old screen first. A
+  // focus present when the frame mounts counts too (the chat's first read of
+  // a form Dapti edited).
+  const [focusTick, setFocusTick] = useState<number | undefined>(undefined);
   if (focus && focus.tick !== focusTick) {
     setFocusTick(focus.tick);
     const index = stepIndexForKey(screens, focus.key);

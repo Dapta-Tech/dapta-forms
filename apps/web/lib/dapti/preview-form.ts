@@ -12,6 +12,8 @@ export interface DaptiPreviewForm {
   /** The draft when one is pending, else the live config: what the builder opens. */
   config: FormConfig;
   hasDraft: boolean;
+  /** The published config while a draft is pending (null otherwise), to tell what the draft changed. */
+  liveConfig?: FormConfig | null;
   updatedAt: number;
 }
 

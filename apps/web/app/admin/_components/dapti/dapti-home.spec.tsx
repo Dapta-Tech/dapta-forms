@@ -65,7 +65,10 @@ const WAITING_ANSWERS = {
   'dcb-template-select': '```dcb-template-select\nquestion: ¿Con qué plantilla seguimos?\noptions:\n  - label: Contacto\n  - label: Evento\n```',
 } as const;
 
-const FORMS: Record<string, { id: string; name: string; slug: string; config: unknown; hasDraft: boolean; updatedAt: number }> = {
+const FORMS: Record<
+  string,
+  { id: string; name: string; slug: string; config: unknown; hasDraft: boolean; updatedAt: number; liveConfig?: unknown }
+> = {
   frm_1: { id: 'frm_1', name: 'Leads Q1', slug: 'leads-q1', config: { version: 1, steps: [{ key: 'a', type: 'text', question: 'Uno' }] }, hasDraft: true, updatedAt: 1 },
   frm_2: { id: 'frm_2', name: 'Encuesta', slug: 'encuesta', config: { version: 1, steps: [] }, hasDraft: false, updatedAt: 2 },
 };
@@ -395,6 +398,36 @@ describe('DaptiHome', () => {
     await ask('Ponlo verde');
     expect(posted.at(-1)!.screen).toBe(0);
     expect((posted.at(-1)!.config as unknown as { theme?: unknown }).theme).toEqual({ primary: '#3DDC84' });
+  });
+
+  it('opens a first read on the step the turn changed, from what the draft changed against the published form', async () => {
+    // A published form of three questions; the conversation's first write edits the third.
+    FORMS.frm_1!.liveConfig = { version: 1, steps: stepsOf('a', 'b', 'c') };
+    FORMS.frm_1!.config = { version: 1, steps: [...stepsOf('a', 'b'), { key: 'c', type: 'text', question: 'Cambiada' }] };
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Cambia la tercera pregunta');
+    expect(q('[data-testid="preview-position"]')!.textContent).toBe(`${messages.editor.preview.step} 3 ${messages.editor.preview.of} 3`);
+    const posted = await listenToFrame();
+    expect(posted.at(-1)!.screen).toBe(2);
+  });
+
+  it('starts a first read on step 1 when the change is on step 1, the form is new, or nothing was published', async () => {
+    // The change is on the first step: the preview starts there anyway.
+    FORMS.frm_1!.liveConfig = { version: 1, steps: stepsOf('a', 'b') };
+    FORMS.frm_1!.config = { version: 1, steps: [{ key: 'a', type: 'text', question: 'Otra' }, ...stepsOf('b')] };
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    // A form the turn created: its first read starts on step 1, whatever its draft says.
+    FORMS.frm_2!.liveConfig = { version: 1, steps: stepsOf('a', 'b') };
+    FORMS.frm_2!.config = { version: 1, steps: stepsOf('a', 'b', 'c') };
+    FORMS.frm_2!.hasDraft = true;
+    streams.push(sse(writeTurn('dforms_create_form', { output: { form: { id: 'frm_2' } } })));
+    await mount();
+    await ask('Cambia la primera');
+    expect(q('[data-testid="preview-position"]')!.textContent).toBe(`${messages.editor.preview.step} 1 ${messages.editor.preview.of} 2`);
+    await ask('Crea otro');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+    expect(q('[data-testid="preview-position"]')!.textContent).toBe(`${messages.editor.preview.step} 1 ${messages.editor.preview.of} 3`);
   });
 
   it('drops a deleted form from the preview', async () => {
