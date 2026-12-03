@@ -1161,9 +1161,9 @@ const WINDOW_DEFINITION =
 
 const DROPOFF_DEFINITION = {
   viewed:
-    'One question per screen: reached = sessions that viewed the step; dropped = reached minus the sessions that reached the next step (for the last step, minus submissions).',
+    'One question per screen: reached = sessions that viewed the step; dropped = reached minus the sessions that reached any later step or completed the form (the largest of those counts), so a step that logic skips for some people does not count them as leaving.',
   answered:
-    'All questions on one page: reached = sessions that answered the step; dropped = reached minus the sessions that answered the next step (for the last step, minus submissions).',
+    'All questions on one page: reached = sessions that answered the step; dropped = reached minus the sessions that answered any later step or completed the form (the largest of those counts), so an optional question most people skip does not count them as leaving.',
 } as const;
 
 /** The most daily points the API returns: the most recent ones of a longer range. */
