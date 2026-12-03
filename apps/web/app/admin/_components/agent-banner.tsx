@@ -3,7 +3,7 @@ import type { FormsMessages } from '@quill/shared';
 import { AgentLogo } from '@/components/agent-logos';
 import { MCP_APPS, MCP_APP_NAMES } from '@/components/mcp-apps';
 import { buttonVariants } from '@/components/ui/button';
-import { BannerChip, HomeBannerFrame } from './home-banner';
+import { BannerChip, HomeBannerFrame, type BannerDismiss } from './home-banner';
 import './agent-promo.css';
 
 type BannerMessages = FormsMessages['admin']['home']['agentBanner'];
@@ -14,7 +14,16 @@ export const CONNECT_PATH = '/admin/developers/connect';
  * The home's top banner: control dForms from an AI agent, a marquee of the
  * apps' official logos, and the way to connect. It stays on the home.
  */
-export function AgentBanner({ m, layout = 'wide' }: { m: BannerMessages; layout?: 'wide' | 'split' }) {
+export function AgentBanner({
+  m,
+  layout = 'wide',
+  dismiss,
+}: {
+  m: BannerMessages;
+  layout?: 'wide' | 'split';
+  /** A close button (the start banners); only the split layout draws one. */
+  dismiss?: BannerDismiss;
+}) {
   // Half of the top row (an announcement's banner beside it): the same three
   // parts, stacked, so it still reads as designed at half the width.
   if (layout === 'split') {
@@ -43,6 +52,7 @@ export function AgentBanner({ m, layout = 'wide' }: { m: BannerMessages; layout?
           </Link>
         }
         tone="signal"
+        dismiss={dismiss}
       />
     );
   }

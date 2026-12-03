@@ -39,8 +39,11 @@ import { DaptiChat, type DaptiChatCarry, type DaptiTurnEnd, type DaptiTurnOutcom
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
+import { DaptiRecent } from './dapti-recent';
+import { DAPTI_COLUMN } from './dapti-layout';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
+type StartMessages = FormsMessages['admin']['home']['daptiStart'];
 
 /**
  * Take the wizard's `?start=chat` out of the address once the home has read
@@ -73,6 +76,11 @@ export const PHONE_TOP_BAR_PX = 61;
 const PHONE_TABS_ROW_PX = 66;
 /** The chat's buttons in a row of their own (44 px and the 12 px gap), only on a phone page without the top bar. */
 const PHONE_ACTIONS_ROW_PX = 56;
+/**
+ * The page's spacing around the chat on a phone: the page's top and bottom
+ * padding (`py-8`, admin/page.tsx) and this section's own `mb-10`.
+ */
+const PHONE_START_PAGE_SPACE_PX = 32 + 32 + 40;
 
 /**
  * The chat's buttons (Show the form, Conversations, New conversation). On a
@@ -164,6 +172,9 @@ interface Resumed {
   /** A turn a reload caught mid answer: the chat looks for its stored reply. */
   recovery?: DaptiRecoveryTarget;
 }
+
+/** How long the start page waits for a stored conversation before it shows anyway. */
+const RESTORE_WAIT_MS = 3000;
 
 /** A stored conversation, or why there is none: `gone` when the history no longer has it. */
 async function fetchConversation(id: string): Promise<DaptiResumedConversation | 'gone' | null> {
@@ -293,9 +304,21 @@ export function DaptiHome({
   analytics,
   allowance = null,
   switchWorkspace,
+  start,
+  greeting,
+  startCards,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
+  /**
+   * The home that is only the chat: the recent conversations under the empty
+   * chat are drawn with this copy. Absent, they are not drawn.
+   */
+  start?: StartMessages;
+  /** The empty chat's heading with the person's name; absent, the generic one. */
+  greeting?: string;
+  /** Under the empty chat, above the recent conversations: the start banners. */
+  startCards?: ReactNode;
   previewM: EditorMessages['preview'];
   builderHref: string;
   daptaUrl: string | null;
@@ -385,6 +408,12 @@ export function DaptiHome({
    * replace it (and abort a turn they are waiting for).
    */
   const acted = useRef(false);
+  /**
+   * The mount is still looking for the conversation this tab had open: the
+   * cards and the recent conversations under the empty chat wait, so they do
+   * not flash before a restored conversation fills the chat.
+   */
+  const [restoring, setRestoring] = useState(true);
   /**
    * The counter and the memory note outlive "New chat" and a resumed
    * conversation (each mounts a fresh chat); a new allowance from the server
@@ -643,15 +672,24 @@ export function DaptiHome({
       dropOnboardingParam();
       if (claimOnboardingStart(workspace)) {
         forgetConversation(workspace);
+        setRestoring(false);
         return;
       }
     }
     const flight = readInflight(workspace);
     const id = flight ? flight.conversationId : readStoredConversation(workspace);
-    if (!id && !flight) return;
+    if (!id && !flight) {
+      setRestoring(false);
+      return;
+    }
     let live = true;
+    // A read that hangs does not keep the start page away for the visit (the
+    // server gives up on Dapti after 10 s): past this, the empty chat shows it.
+    const cap = window.setTimeout(() => setRestoring(false), RESTORE_WAIT_MS);
     void (async () => {
       const stored = id ? await fetchConversation(id) : null;
+      window.clearTimeout(cap);
+      if (live) setRestoring(false);
       // The person moved on while it loaded: their turn or their pick stays.
       if (!live || acted.current) return;
       if (!flight) {
@@ -674,6 +712,7 @@ export function DaptiHome({
     })();
     return () => {
       live = false;
+      window.clearTimeout(cap);
     };
     // Once per mount: the home is keyed by workspace.
   }, []);
@@ -713,6 +752,17 @@ export function DaptiHome({
           minHeight: 200,
         }
       : undefined;
+  // A phone's start page (the home's empty chat): the chat takes the room
+  // left between the top bar and the docked composer (and the keyboard, on
+  // iOS), less the page's own spacing, so the greeting and the suggestions sit
+  // in its middle instead of at the top of an empty screen.
+  const phoneStart = narrow && !tall && !resumed && greeting !== undefined;
+  const phoneStartPanel: CSSProperties | undefined = phoneStart
+    ? {
+        height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (actionsSlot ? 0 : PHONE_ACTIONS_ROW_PX) + PHONE_START_PAGE_SPACE_PX}px - var(--dapti-dock-h, 0px) - var(--dapti-kb, 0px))`,
+        minHeight: 240,
+      }
+    : undefined;
 
   return (
     <section
@@ -825,7 +875,7 @@ export function DaptiHome({
           // `phonePanel` instead.
           tall && 'md:h-[var(--dapti-desktop-h)] md:min-h-[520px]',
         )}
-        style={tall ? ({ '--dapti-desktop-h': DESKTOP_PANEL_HEIGHT, ...phonePanel } as CSSProperties) : undefined}
+        style={tall ? ({ '--dapti-desktop-h': DESKTOP_PANEL_HEIGHT, ...phonePanel } as CSSProperties) : phoneStartPanel}
       >
         <div
           id="dapti-panel-chat"
@@ -833,7 +883,7 @@ export function DaptiHome({
           aria-labelledby={showTabs ? 'dapti-tab-chat' : undefined}
           // In Preview only the docked composer of the chat stays, so the
           // person can ask for a change while looking at the form.
-          className={cn('min-h-0', tall && !collapsed && 'h-full')}
+          className={cn('min-h-0', ((tall && !collapsed) || phoneStart) && 'h-full')}
         >
           <DaptiChat
             key={chatKey}
@@ -842,6 +892,7 @@ export function DaptiHome({
             daptaUrl={daptaUrl}
             // Aside, the person is not looking at a form: Dapti is not told one is open.
             formId={hasPreview ? activeFormId : null}
+            greeting={greeting}
             initialConversationId={resumed?.conversationId ?? null}
             initialMessages={resumed?.messages}
             initialRecovery={resumed?.recovery ?? null}
@@ -849,7 +900,7 @@ export function DaptiHome({
             onStreamEvent={onStreamEvent}
             onTurnEnd={onTurnEnd}
             onRecovery={onRecovery}
-            fill={tall}
+            fill={tall || phoneStart}
             dock={narrow}
             collapsed={collapsed}
             onDockResize={onDockResize}
@@ -907,6 +958,37 @@ export function DaptiHome({
           </div>
         ) : null}
       </div>
+      {/* The empty chat only: once a conversation is on screen (sent, resumed
+          or being restored) the chat has the page to itself. Never on a
+          phone: there the home is the chat alone, so nothing of the page sits
+          behind the docked composer or is scrolled to when the keyboard opens
+          (the announcement keeps its pop-up and the rail its items, and the
+          conversations are one tap away in Conversations). */}
+      {!started && !resumed && !restoring && !narrow && (startCards || start) ? (
+        <div className="flex flex-col gap-8" data-testid="dapti-start">
+          {/* The banners set their own width (wider than the chat's column, so
+              two fit side by side); the conversations keep the column. */}
+          {startCards}
+          {start ? (
+            <div className={cn(DAPTI_COLUMN, 'empty:hidden')}>
+            <DaptiRecent
+              m={home}
+              start={start}
+              locale={locale}
+              timeZone={timeZone}
+              onOpen={(id) => void openConversation(id)}
+              onViewAll={() => {
+                // The panel opens under its button, at the top of the chat.
+                historyAnchor.current?.scrollIntoView({ block: 'nearest' });
+                setHistoryOpen(true);
+                // Keyboard and screen reader users land in the panel.
+                requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="dapti-history"]')?.focus());
+              }}
+            />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

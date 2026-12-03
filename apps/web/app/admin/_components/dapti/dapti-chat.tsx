@@ -195,8 +195,16 @@ export function DaptiChat({
   workspace = null,
   onStayInWorkspace,
   onReloadWorkspace,
+  greeting,
 }: {
   m: DaptiMessages;
+  /**
+   * The home's heading for the empty chat ("Hi, Alex, what are we building
+   * today?"). Given, the empty chat reads like a start page: the greeting
+   * alone, centred, and the suggestions under the composer (above the docked
+   * one on a phone). Absent, the title, its subtitle and the suggestions.
+   */
+  greeting?: string;
   /** Where "keep going in the builder" leads. */
   builderHref: string;
   /** The Dapta app, for the blocks only it can complete. */
@@ -835,15 +843,43 @@ export function DaptiChat({
     ) : null;
 
   const side = dock ? SIDE.dock : SIDE.card;
+  // The home's start page: the greeting alone, the suggestions under the
+  // composer in the card (a phone keeps them above its docked composer).
+  const starting = greeting !== undefined;
+  const chipsBelow = starting && !dock && !collapsed;
+  // The empty start page in the card reads as one block: the greeting, the
+  // composer on the card's own surface (no band of its own, so nothing cuts
+  // across the card) and the suggestions under it. The band comes back with
+  // the first message.
+  const bare = starting && empty && !dock;
+  const band = bare ? '' : 'border-t border-border bg-muted';
+  const bandBg = bare ? '' : 'bg-muted';
+  const suggestions = (
+    <div
+      className={cn('flex flex-wrap gap-2', starting && cn(DAPTI_COLUMN, 'justify-center'))}
+      data-testid="dapti-suggestions"
+    >
+      {m.suggestions.map((s) => (
+        <button
+          key={s}
+          type="button"
+          onClick={() => void send(s)}
+          className="min-h-11 rounded-full border border-border bg-background px-4 py-2 text-left text-sm font-medium text-foreground transition-colors hover:border-signal-edge hover:bg-signal/10 md:min-h-10"
+        >
+          {s}
+        </button>
+      ))}
+    </div>
+  );
   const composer = (
     <>
       {workspaceCard && !lastRefused ? (
-        <div className={cn('border-t border-border bg-muted py-3 sm:py-4', side)}>
+        <div className={cn(band, 'py-3 sm:py-4', side)}>
           <div className={DAPTI_COLUMN}>{workspaceCard}</div>
         </div>
       ) : null}
       <form
-        className={cn('border-t border-border bg-muted py-3 sm:py-4', side)}
+        className={cn(band, bare ? 'py-2' : 'py-3 sm:py-4', side)}
         onSubmit={(e) => {
           e.preventDefault();
           void send(draft);
@@ -887,7 +923,7 @@ export function DaptiChat({
         </div>
       </form>
       {showsCharCount(draftLength) ? (
-        <div className={cn('bg-muted pb-2 text-xs', side)}>
+        <div className={cn(bandBg, 'pb-2 text-xs', side)}>
           <div className={cn(DAPTI_COLUMN, 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1')}>
             {draftTooLong ? (
               <p role="alert" data-testid="dapti-too-long" className="font-medium text-destructive">
@@ -908,7 +944,7 @@ export function DaptiChat({
         </div>
       ) : null}
       {usage || showMemoryNotice ? (
-        <div className={cn('bg-muted pb-3', side)} data-testid="dapti-footer">
+        <div className={cn(bandBg, 'pb-3', side)} data-testid="dapti-footer">
           <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-1.5')}>
             {usage ? <DaptiUsageMeter usage={usage} m={m} locale={setup?.locale} /> : null}
             {showMemoryNotice ? <DaptiMemoryNotice m={m} href={setup?.links.memory ?? null} /> : null}
@@ -941,31 +977,28 @@ export function DaptiChat({
         data-testid="dapti-log"
         className={cn(
           'overflow-y-auto',
-          dock ? 'px-0 py-3' : cn(SIDE.card, 'py-5'),
+          dock ? 'px-0 py-3' : cn(SIDE.card, bare ? 'pb-2 pt-10 sm:pt-12' : 'py-5'),
           fill ? 'min-h-0 flex-1' : empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]',
+          // The phone's start page fills the room above the docked composer
+          // (`DaptiHome`): the greeting and the suggestions sit in its middle.
+          fill && starting && empty && 'flex flex-col',
         )}
         aria-live="polite"
         aria-busy={streaming}
       >
-        <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-6')} data-testid="dapti-column">
+        <div
+          className={cn(DAPTI_COLUMN, 'flex flex-col gap-6', fill && starting && empty && 'my-auto')}
+          data-testid="dapti-column"
+        >
           {empty ? (
-            <div className="flex flex-col gap-4 py-2 sm:py-4">
+            <div className={cn('flex flex-col gap-4 py-2 sm:py-4', starting && 'items-center text-center')}>
               <div>
-                <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{m.title}</h2>
-                <p className="mt-1 text-base text-muted-foreground">{m.subtitle}</p>
+                <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl" data-testid="dapti-greeting">
+                  {greeting ?? m.title}
+                </h2>
+                {starting ? null : <p className="mt-1 text-base text-muted-foreground">{m.subtitle}</p>}
               </div>
-              <div className="flex flex-wrap gap-2" data-testid="dapti-suggestions">
-                {m.suggestions.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => void send(s)}
-                    className="min-h-11 rounded-full border border-border bg-background px-4 py-2 text-left text-sm font-medium text-foreground transition-colors hover:border-signal-edge hover:bg-signal/10 md:min-h-10"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
+              {chipsBelow ? null : suggestions}
             </div>
           ) : (
             messages.map((msg, i) =>
@@ -1023,6 +1056,7 @@ export function DaptiChat({
       ) : (
         composer
       )}
+      {empty && chipsBelow ? <div className={cn('pb-8 pt-3 sm:pb-10', side)}>{suggestions}</div> : null}
     </section>
   );
 }

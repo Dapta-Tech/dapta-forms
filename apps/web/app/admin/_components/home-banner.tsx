@@ -22,6 +22,7 @@ export function HomeBannerFrame({
   chipsLabel,
   cta,
   tone,
+  dismiss,
 }: {
   testId: string;
   labelId: string;
@@ -39,6 +40,12 @@ export function HomeBannerFrame({
    * read as a pair and not as two of the same thing.
    */
   tone: 'signal' | 'neutral';
+  /**
+   * A close button in the corner (the start banners of the chat's home and of
+   * the Forms page). Absent, the banner stays for as long as it runs, as on
+   * the home without the chat.
+   */
+  dismiss?: BannerDismiss;
 }) {
   return (
     <section
@@ -53,7 +60,18 @@ export function HomeBannerFrame({
           : 'border-border bg-gradient-to-br from-muted/70 via-card to-card'
       }`}
     >
-      <div className="min-w-0">
+      {dismiss ? (
+        <button
+          type="button"
+          onClick={dismiss.onDismiss}
+          aria-label={dismiss.label}
+          data-testid={dismiss.testId}
+          className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:right-3 md:top-3 md:h-8 md:w-8"
+        >
+          <i aria-hidden className="pi pi-times" style={{ fontSize: 12 }} />
+        </button>
+      ) : null}
+      <div className={dismiss ? 'min-w-0 pr-9' : 'min-w-0'}>
         <h2 id={labelId} className="text-lg font-semibold leading-snug text-foreground sm:text-xl">
           {title}
         </h2>
@@ -78,6 +96,13 @@ export function HomeBannerFrame({
   );
 }
 
+/** A banner's close button: what it says, what it does, how tests find it. */
+export interface BannerDismiss {
+  label: string;
+  onDismiss: () => void;
+  testId: string;
+}
+
 /** One chip of a banner's marquee: a mark and its name. */
 export function BannerChip({ children }: { children: ReactNode }) {
   return (
@@ -94,10 +119,19 @@ export function BannerChip({ children }: { children: ReactNode }) {
  * agents banner first. Measured on the content area, not the window, so the
  * open and the collapsed rail each get the layout that fits.
  */
-export function HomeTopRow({ children, split }: { children: ReactNode; split: boolean }) {
+export function HomeTopRow({
+  children,
+  split,
+  className = 'mb-8',
+}: {
+  children: ReactNode;
+  split: boolean;
+  /** The row's own spacing; the home without the chat keeps `mb-8`. */
+  className?: string;
+}) {
   if (!split) return <>{children}</>;
   return (
-    <div className="@container mb-8" data-testid="home-top-row">
+    <div className={`@container ${className}`} data-testid="home-top-row">
       <div className="grid grid-cols-1 gap-6 @min-[60rem]:grid-cols-2 @min-[60rem]:grid-rows-[auto_auto_auto] @min-[60rem]:gap-y-0">
         {children}
       </div>

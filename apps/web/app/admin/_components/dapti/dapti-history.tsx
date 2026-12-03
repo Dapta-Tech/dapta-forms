@@ -113,10 +113,11 @@ export function DaptiHistory({
       <div
         ref={panel}
         role="dialog"
+        tabIndex={-1}
         aria-label={m.historyTitle}
         data-testid="dapti-history"
         className={cn(
-          'z-40 flex flex-col border border-border bg-card p-2 shadow-lg',
+          'z-40 flex flex-col border border-border bg-card p-2 shadow-lg outline-none',
           // A phone: a sheet from the bottom, above the docked composer.
           'fixed inset-x-0 bottom-0 max-h-[70dvh] rounded-t-2xl pb-[max(0.5rem,env(safe-area-inset-bottom))]',
           // A desktop: a popover under the button, over the chat.
