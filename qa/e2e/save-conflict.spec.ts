@@ -18,11 +18,23 @@ import { randomUUID } from "node:crypto";
  *   (b) Real conflict: B saves a change, then A saves → A is refused, sees the
  *       conflict banner, and B's change is what the server keeps.
  *   (c) "Keep mine" from that banner → A's version overwrites, on purpose.
- *   (d) "See saved version" → reload, and A's unsaved edit comes back through
- *       the crash-recovery banner instead of being lost.
+ *   (d) "See saved version" → one click loads B's version in place (no
+ *       reload, no "Leave site?" dialog, no flush that can only be refused)
+ *       and sets A's edits aside: "Restore my edits" puts them back on top and
+ *       saves them, "Discard" keeps B's, and a reload still offers them.
+ *   (e) The builder keeps itself current: a clean editor whose form changed
+ *       elsewhere shows the new version in place, with a toast and no banner,
+ *       when the tab gets focus again or within 30 s while it is visible.
+ *   (f) An editor with unsaved edits (stuck: the config is invalid) gets the
+ *       conflict banner as soon as it learns of the outside change.
+ *   (h) This tab's own writes (a slug rename) and a write elsewhere with the
+ *       same content only move the stamp: no toast, no banner, and the next
+ *       edit saves.
  */
 
-const API = "http://localhost:4400";
+// The QA instance's API. Overridable so a second instance on other ports can
+// run this file without touching the default one.
+const API = process.env.QA_API_URL ?? "http://localhost:4400";
 const RUN = randomUUID().slice(0, 8);
 
 async function createForm(
@@ -143,12 +155,19 @@ test('(c) "Keep mine" takes the newer stamp and overwrites on purpose', async ({
   await expect.poll(() => serverName(request, id)).toBe("From A");
 });
 
-test('(d) "See saved version" reloads onto the other edit and offers mine back through recovery', async ({
-  page,
-  browser,
-  request,
-}) => {
-  const id = await createForm(request, `conflict-d-${RUN}`);
+const recoveryBanner = (page: Page) => page.getByTestId("draft-recovery-banner");
+
+/**
+ * A and B on one form; B's rename lands, then A's is refused. Returns A's
+ * page with the conflict banner up, and a log of what A's page does next.
+ */
+async function conflictOnA(
+  page: Page,
+  browser: Browser,
+  request: APIRequestContext,
+  label: string,
+) {
+  const id = await createForm(request, `conflict-${label}-${RUN}`);
   await page.goto(`/admin/forms/${id}/edit`);
   await expect(status(page)).toHaveAttribute("data-status", "saved");
   const other = await openEditor(browser, id);
@@ -158,9 +177,229 @@ test('(d) "See saved version" reloads onto the other edit and offers mine back t
 
   await rename(page, "From A");
   await expect(banner(page)).toBeVisible();
+  await expect(status(page)).toHaveAttribute("data-status", "conflict");
+
+  const seen = { navigations: 0, dialogs: 0, flushes: 0 };
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) seen.navigations += 1;
+  });
+  page.on("dialog", (dialog) => {
+    seen.dialogs += 1;
+    void dialog.dismiss();
+  });
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().includes(`/admin/forms/${id}/flush`)) seen.flushes += 1;
+  });
+  return { id, seen };
+}
+
+test('(d) "See saved version" shows the other version in place with one click', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const { id, seen } = await conflictOnA(page, browser, request, "d");
+
   await banner(page).getByRole("button").nth(0).click(); // See saved version
-  await page.waitForLoadState("load");
   await expect(nameInput(page)).toHaveValue("From B");
-  await expect(page.getByTestId("draft-recovery-banner")).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await expect(recoveryBanner(page)).toBeVisible();
+  await expect(recoveryBanner(page)).toHaveAttribute("data-kind", "conflict");
+  expect(seen).toEqual({ navigations: 0, dialogs: 0, flushes: 0 });
   expect(await serverName(request, id)).toBe("From B");
+
+  // "Restore my edits": A's edit comes back on top and is saved on purpose.
+  await recoveryBanner(page).getByRole("button").nth(0).click();
+  await expect(nameInput(page)).toHaveValue("From A");
+  await expect(recoveryBanner(page)).toHaveCount(0);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await expect.poll(() => serverName(request, id)).toBe("From A");
+  await expect(banner(page)).toHaveCount(0);
+});
+
+test('(d) "Discard" after "See saved version" keeps the other version', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const { id, seen } = await conflictOnA(page, browser, request, "d-discard");
+
+  await banner(page).getByRole("button").nth(0).click(); // See saved version
+  await expect(recoveryBanner(page)).toBeVisible();
+  await recoveryBanner(page).getByRole("button").nth(1).click(); // Discard
+  await expect(recoveryBanner(page)).toHaveCount(0);
+  await expect(nameInput(page)).toHaveValue("From B");
+  expect(seen).toEqual({ navigations: 0, dialogs: 0, flushes: 0 });
+
+  // Nothing pending: a reload leaves without asking and offers nothing back.
+  await page.reload();
+  await expect(nameInput(page)).toHaveValue("From B");
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await expect(recoveryBanner(page)).toHaveCount(0);
+  expect(seen.dialogs).toBe(0);
+  expect(await serverName(request, id)).toBe("From B");
+});
+
+test('(d) edits set aside by "See saved version" survive a reload', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const { id, seen } = await conflictOnA(page, browser, request, "d-reload");
+
+  await banner(page).getByRole("button").nth(0).click(); // See saved version
+  await expect(recoveryBanner(page)).toBeVisible();
+  await page.reload();
+  // The screen matched the server, so the reload asked nothing.
+  expect(seen.dialogs).toBe(0);
+  await expect(nameInput(page)).toHaveValue("From B");
+  await expect(recoveryBanner(page)).toBeVisible();
+  await recoveryBanner(page).getByRole("button").nth(0).click(); // Restore
+  await expect(nameInput(page)).toHaveValue("From A");
+  await expect.poll(() => serverName(request, id)).toBe("From A");
+});
+
+/**
+ * The editor's status is in the server HTML, so "saved" shows before React
+ * has wired anything. Wait until the status element belongs to a hydrated
+ * tree, or a focus event sent now reaches no listener.
+ */
+async function hydrated(page: Page) {
+  await page.waitForFunction(() => {
+    const el = document.querySelector('[data-testid="editor-save-status"]');
+    return !!el && Object.keys(el).some((k) => k.startsWith("__reactFiber"));
+  });
+}
+
+/** Tell the page the person came back to it (what switching tabs does). */
+async function comeBack(page: Page) {
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+}
+
+const freshToast = (page: Page) =>
+  page.getByRole("status").filter({ hasText: /changed somewhere else|cambi\u00f3 en otro lugar/ });
+
+test("(e) a clean editor shows a change made elsewhere when it gets focus", async ({
+  page,
+  request,
+}) => {
+  const id = await createForm(request, `fresh-e-${RUN}`);
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await hydrated(page);
+  const flushes: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().includes(`/admin/forms/${id}/flush`)) flushes.push(req.url());
+  });
+
+  const write = await request.put(`${API}/v1/forms/${id}`, { data: { name: "From Dapti" } });
+  expect(write.ok()).toBeTruthy();
+
+  await comeBack(page);
+  await expect(nameInput(page)).toHaveValue("From Dapti");
+  await expect(freshToast(page)).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+
+  // The adopted version is the one this editor now saves on top of.
+  await rename(page, "From Dapti, edited here");
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await expect(banner(page)).toHaveCount(0);
+  await expect.poll(() => serverName(request, id)).toBe("From Dapti, edited here");
+  expect(flushes).toEqual([]);
+});
+
+test("(e) a clean editor shows a change made elsewhere within 30 seconds", async ({
+  page,
+  request,
+}) => {
+  await page.clock.install();
+  const id = await createForm(request, `fresh-e30-${RUN}`);
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await hydrated(page);
+
+  const write = await request.put(`${API}/v1/forms/${id}`, { data: { name: "From Dapti" } });
+  expect(write.ok()).toBeTruthy();
+
+  await page.clock.runFor(29_000);
+  await expect(nameInput(page)).toHaveValue(`fresh-e30-${RUN}`);
+  await page.clock.runFor(1_500);
+  await expect(nameInput(page)).toHaveValue("From Dapti");
+  await expect(banner(page)).toHaveCount(0);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+});
+
+test("(f) an editor with unsaved edits gets the conflict banner as soon as it learns of the change", async ({
+  page,
+  request,
+}) => {
+  const res = await request.post(`${API}/v1/forms`, {
+    data: {
+      name: `fresh-f-${RUN}`,
+      config: {
+        version: 1,
+        steps: [{ key: "agree", type: "checkbox", question: "I agree", required: false }],
+      },
+    },
+  });
+  expect(res.ok()).toBeTruthy();
+  const id = (await res.json()).id as string;
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await hydrated(page);
+
+  // Past the 500 character cap: the autosave refuses to send it and waits.
+  const text = page.locator("textarea.canvas-title").first();
+  await text.fill("x".repeat(501));
+  await expect(status(page)).toHaveAttribute("data-status", "error");
+  const mine = await text.inputValue();
+  expect(mine.length).toBeGreaterThan(500);
+
+  const write = await request.put(`${API}/v1/forms/${id}`, { data: { name: "From Dapti" } });
+  expect(write.ok()).toBeTruthy();
+
+  await comeBack(page);
+  await expect(banner(page)).toBeVisible();
+  // Nothing on screen was replaced: this tab's edit is still there.
+  await expect(text).toHaveValue(mine);
+  await expect(nameInput(page)).toHaveValue(`fresh-f-${RUN}`);
+  await expect(freshToast(page)).toHaveCount(0);
+  expect(await serverName(request, id)).toBe("From Dapti");
+});
+
+test("(h) own slug rename and a same content write elsewhere: no toast, no banner", async ({
+  page,
+  request,
+}) => {
+  const id = await createForm(request, `fresh-h-${RUN}`);
+  await page.goto(`/admin/forms/${id}/edit`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await hydrated(page);
+
+  // This tab renames the public link (moves the row's stamp).
+  const slug = `fresh-h-${RUN}-new`;
+  await page.getByTestId("editor-rename-link").click();
+  await page.getByTestId("form-slug-input").fill(slug);
+  await page.getByTestId("form-slug-save").click();
+  await expect(page.getByTestId("editor-open-form")).toHaveAttribute("href", new RegExp(`${slug}$`));
+  await page.keyboard.press("Escape");
+
+  // A write elsewhere with the same content (what a mapping save does to the row).
+  const bump = await request.put(`${API}/v1/forms/${id}`, { data: { name: `fresh-h-${RUN}` } });
+  expect(bump.ok()).toBeTruthy();
+
+  await comeBack(page);
+  // Give the read time to land, then check nothing showed.
+  await page.waitForTimeout(1_000);
+  await expect(freshToast(page)).toHaveCount(0);
+  await expect(banner(page)).toHaveCount(0);
+  await expect(nameInput(page)).toHaveValue(`fresh-h-${RUN}`);
+
+  // The stamp was taken quietly: the next edit saves with no conflict.
+  await rename(page, `fresh-h-${RUN} edited`);
+  await expect(status(page)).toHaveAttribute("data-status", "saved");
+  await expect(banner(page)).toHaveCount(0);
+  await expect.poll(() => serverName(request, id)).toBe(`fresh-h-${RUN} edited`);
 });

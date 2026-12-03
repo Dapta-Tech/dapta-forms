@@ -11,7 +11,9 @@
  * - `beforeunload` while dirty → (1) fire the caller's `beacon` (a keepalive
  *   POST to a same-origin flush route — it survives the tab closing), and
  *   (2) `preventDefault()` so the browser asks before discarding work. Both:
- *   the beacon is best-effort, the dialog is the guarantee.
+ *   the beacon is best-effort, the dialog is the guarantee. While a save
+ *   conflict is open the beacon is skipped (the server can only refuse it);
+ *   the controller's `unloadPlan()` decides.
  * - unmount (SPA nav) → flush through the server action.
  *
  * Callers provide snapshot/validate/save via a ref-read options object, so the
@@ -54,11 +56,18 @@ export interface Autosave {
   /** Save pending edits now; resolves once the server holds them (or with the
    *  first failure). Publish awaits this so it never publishes a stale draft. */
   flush: () => Promise<FlushResult>;
+  /** The screen now matches the server (the editor loaded the saved version):
+   *  drop pending saves and report `saved`, without writing anything. */
+  markClean: () => void;
+  /** The status as of now, not as of the last render: a reader on the same
+   *  tick as an edit (a freshness check) already sees `saving`. */
+  getStatus: () => AutosaveStatus;
 }
 
 export function useAutosave<T>(options: UseAutosaveOptions<T>): Autosave {
   const [status, setStatus] = useState<AutosaveStatus>('saved');
   const [detail, setDetail] = useState<string | null>(null);
+  const statusRef = useRef<AutosaveStatus>('saved');
 
   // Latest options every controller callback reads through — one controller
   // instance per mounted life, zero stale closures.
@@ -76,6 +85,7 @@ export function useAutosave<T>(options: UseAutosaveOptions<T>): Autosave {
           return optsRef.current.save(s);
         },
         onStatus: (next, d) => {
+          statusRef.current = next;
           setStatus(next);
           setDetail(d);
         },
@@ -105,11 +115,12 @@ export function useAutosave<T>(options: UseAutosaveOptions<T>): Autosave {
       }
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!controller.dirty) return;
+      const plan = controller.unloadPlan();
+      if (!plan.prompt) return;
       const snapshot = optsRef.current.getSnapshot();
-      // Backup first — synchronous, survives even a cancelled dialog.
+      // Backup first: synchronous, survives even a cancelled dialog.
       optsRef.current.backup?.write(snapshot);
-      if (optsRef.current.validate(snapshot).ok) optsRef.current.beacon?.(snapshot);
+      if (plan.beacon && optsRef.current.validate(snapshot).ok) optsRef.current.beacon?.(snapshot);
       // Ask before discarding: the beacon is fire-and-forget, not a guarantee.
       e.preventDefault();
       e.returnValue = '';
@@ -132,5 +143,7 @@ export function useAutosave<T>(options: UseAutosaveOptions<T>): Autosave {
     () => controllerRef.current?.flush() ?? Promise.resolve<FlushResult>({ ok: true }),
     [],
   );
-  return { status, detail, markDirty, flush };
+  const markClean = useCallback(() => controllerRef.current?.markClean(), []);
+  const getStatus = useCallback(() => statusRef.current, []);
+  return { status, detail, markDirty, flush, markClean, getStatus };
 }
