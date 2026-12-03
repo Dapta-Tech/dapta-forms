@@ -105,8 +105,9 @@ function browserTimezone(): string | null {
  * (Dapti closed it, a limit included), `cut` (the stream ended or dropped
  * with nothing left to look for), `stopped` (the person pressed Stop),
  * `refused` (the route answered with an error, or sent the person to sign
- * in), `dropped` (the connection dropped and the chat looks for the stored
- * reply; `onRecovery` says how that ended) and `detached` (the chat went away
+ * in), `dropped` (the connection dropped, or Dapti's side ended the stream
+ * without its last event, and the chat looks for the stored reply;
+ * `onRecovery` says how that ended) and `detached` (the chat went away
  * mid answer: a reload, a link followed, another conversation opened).
  */
 export type DaptiTurnOutcome = 'finished' | 'cut' | 'stopped' | 'refused' | 'dropped' | 'detached';
@@ -467,6 +468,8 @@ export function DaptiChat({
         void refreshUsage();
       } else {
         patch(target.assistantId, (msg) => ({ ...msg, status: 'lost' }));
+        // The turn may still have spent a message: the counter catches up.
+        void refreshUsage();
       }
       onRecovery?.(found);
     },
@@ -531,6 +534,34 @@ export function DaptiChat({
       let lost: Recovery | null = null;
       // The answer as the stream folds it, to read how the turn ended.
       let answer: DaptiChatMessage = { id: assistantId, role: 'assistant', text: '', tools: [], status: 'streaming' };
+      /**
+       * The turn ended with no answer: the connection dropped (`drop`) or
+       * Dapti's side closed the stream without its last event (`server`).
+       * Either way Dapti may have run it and stored it: look for the stored
+       * reply instead of offering to send the question again (a step still
+       * open may have run upstream). Before Dapti named the conversation
+       * there is nothing to look in: the retry stays, saying the request may
+       * have run. Answers the turn to look for, if any.
+       */
+      const lose = (by: 'drop' | 'server'): Recovery | null => {
+        if (conversationId.current) {
+          patch(assistantId, (msg) =>
+            msg.status === 'streaming' ? { ...msg, status: 'recovering', lostBy: by, tools: closeOpenTools(msg.tools, 'unknown') } : msg,
+          );
+          return { assistantId, conversationId: conversationId.current, question, sentAt };
+        }
+        patch(assistantId, (msg) =>
+          msg.status === 'streaming'
+            ? {
+                ...msg,
+                status: msg.text || msg.tools.length ? 'interrupted' : 'unavailable',
+                lostBy: by,
+                tools: closeOpenTools(msg.tools, 'unknown'),
+              }
+            : msg,
+        );
+        return null;
+      };
       try {
         const res = await fetch(DAPTI_STREAM_PATH, {
           method: 'POST',
@@ -592,8 +623,20 @@ export function DaptiChat({
           if (limitGate) setGate(limitGate);
           finished = finished || meta.finished;
         }
-        patch(assistantId, (msg) => settleMessage(msg, finished));
-        outcome = finished ? 'finished' : 'cut';
+        if (finished) {
+          patch(assistantId, (msg) => settleMessage(msg, true));
+          outcome = 'finished';
+        } else if (controller.signal.aborted) {
+          // Stop (or the chat going away) won the race with the stream's end.
+          outcome = stopped.current ? 'stopped' : 'detached';
+          patch(assistantId, (msg) => settleMessage(msg, true));
+        } else {
+          // The stream closed without Dapti's last event (or with this app's
+          // `dforms_turn_cut`): Dapti's side ended the turn, not this
+          // browser's connection. Same recovery, its own words.
+          lost = lose('server');
+          if (lost) outcome = 'dropped';
+        }
       } catch {
         if (controller.signal.aborted) {
           outcome = stopped.current ? 'stopped' : 'detached';
@@ -602,30 +645,10 @@ export function DaptiChat({
           // Dapti already closed the turn: only the tail of the stream was lost.
           outcome = 'finished';
           patch(assistantId, (msg) => settleMessage(msg, true));
-        } else if (conversationId.current) {
-          // The connection dropped, not Dapti: it keeps running the turn and
-          // stores it. Look for the stored reply instead of offering to send
-          // the question again; a step still open may have run upstream.
-          outcome = 'dropped';
-          lost = { assistantId, conversationId: conversationId.current, question, sentAt };
-          patch(assistantId, (msg) =>
-            msg.status === 'streaming'
-              ? { ...msg, status: 'recovering', lostBy: 'drop', tools: closeOpenTools(msg.tools, 'unknown') }
-              : msg,
-          );
         } else {
-          // Dropped before Dapti named the conversation: nothing to look in.
-          // The retry stays, saying the request may have run.
-          patch(assistantId, (msg) =>
-            msg.status === 'streaming'
-              ? {
-                  ...msg,
-                  status: msg.text || msg.tools.length ? 'interrupted' : 'unavailable',
-                  lostBy: 'drop',
-                  tools: closeOpenTools(msg.tools, 'unknown'),
-                }
-              : msg,
-          );
+          // The connection dropped, not Dapti.
+          lost = lose('drop');
+          if (lost) outcome = 'dropped';
         }
       } finally {
         if (abort.current === controller) abort.current = null;
@@ -1158,7 +1181,13 @@ function AssistantMessage({
       <DaptiAttachments documents={message.documents} artifacts={message.artifacts} m={m} />
       {message.status === 'unavailable' ? (
         <div className="rounded-2xl border border-border bg-background p-4 text-sm text-foreground" data-testid="dapti-unavailable" role="alert">
-          <p>{message.lostBy === 'drop' ? m.recovery.droppedMayHaveRun : m.unavailable}</p>
+          <p>
+            {message.lostBy === 'drop'
+              ? m.recovery.droppedMayHaveRun
+              : message.lostBy === 'server'
+                ? m.recovery.endedMayHaveRun
+                : m.unavailable}
+          </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link
               href={builderHref}
@@ -1181,7 +1210,13 @@ function AssistantMessage({
       {message.status === 'error' || message.status === 'interrupted' ? (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="alert" data-testid="dapti-error">
           <i aria-hidden className="pi pi-exclamation-circle" style={{ fontSize: 12 }} />
-          {message.status === 'error' ? m.error : message.lostBy === 'drop' ? m.recovery.droppedMayHaveRun : m.interrupted}
+          {message.status === 'error'
+            ? m.error
+            : message.lostBy === 'drop'
+              ? m.recovery.droppedMayHaveRun
+              : message.lostBy === 'server'
+                ? m.recovery.endedMayHaveRun
+                : m.interrupted}
           <button type="button" onClick={onRetry} disabled={busy} className="font-semibold text-foreground underline underline-offset-2 disabled:opacity-60">
             {m.retry}
           </button>
@@ -1194,12 +1229,22 @@ function AssistantMessage({
           data-testid={message.status === 'recovering' ? 'dapti-recovering' : 'dapti-still-working'}
         >
           <i aria-hidden className="pi pi-spinner pi-spin" style={{ fontSize: 12 }} />
-          {message.status === 'recovering' ? m.recovery.checking : m.recovery.stillWorking}
+          {message.status === 'recovering'
+            ? message.lostBy === 'server'
+              ? m.recovery.checkingEnded
+              : m.recovery.checking
+            : m.recovery.stillWorking}
         </p>
       ) : null}
       {message.status === 'lost' ? (
         <div className="rounded-2xl border border-border bg-background p-4 text-sm text-foreground" data-testid="dapti-lost" role="alert">
-          <p>{message.lostBy === 'reload' ? m.recovery.lostReload : m.recovery.lostDrop}</p>
+          <p>
+            {message.lostBy === 'reload'
+              ? m.recovery.lostReload
+              : message.lostBy === 'server'
+                ? m.recovery.lostEnded
+                : m.recovery.lostDrop}
+          </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"

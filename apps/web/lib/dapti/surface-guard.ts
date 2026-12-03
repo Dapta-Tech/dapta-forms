@@ -9,6 +9,17 @@ import { parseSseChunk } from './sse';
  */
 export const DFORMS_FIRST_EVENTS: ReadonlySet<string> = new Set(['usage', 'credits_optin_required', 'credits_exhausted', 'error']);
 
+/**
+ * The event this route adds when Dapti's stream fails after the turn started
+ * (its connection to this server reset): the stream ends cleanly with it, so
+ * the browser reads "Dapti's side ended the turn" instead of a network error
+ * of its own. It carries nothing else.
+ */
+export const DFORMS_TURN_CUT = 'dforms_turn_cut';
+
+/** What is sent for it. The blank line first ends any half frame already passed through. */
+const TURN_CUT_FRAME = new TextEncoder().encode(`\n\ndata: {"type":"${DFORMS_TURN_CUT}"}\n\n`);
+
 /** How much of the stream may arrive before its first data event (comments and pings only). */
 const MAX_PREFIX_BYTES = 64 * 1024;
 
@@ -17,7 +28,8 @@ const MAX_PREFIX_BYTES = 64 * 1024;
  * dForms turn starts with, answer a stream with every byte, the ones already
  * read included, in order. Otherwise (another event, no event at all, a read
  * that fails, too much before the first event) cancel the upstream body and
- * answer null.
+ * answer null. A read that fails after that ends the stream with
+ * `DFORMS_TURN_CUT` instead of an error.
  */
 export async function guardDformsTurn(body: ReadableStream<Uint8Array>): Promise<ReadableStream<Uint8Array> | null> {
   const reader = body.getReader();
@@ -61,8 +73,9 @@ export async function guardDformsTurn(body: ReadableStream<Uint8Array>): Promise
         const { done, value } = await reader.read();
         if (done) controller.close();
         else controller.enqueue(value);
-      } catch (err) {
-        controller.error(err);
+      } catch {
+        controller.enqueue(TURN_CUT_FRAME);
+        controller.close();
       }
     },
     cancel(reason) {

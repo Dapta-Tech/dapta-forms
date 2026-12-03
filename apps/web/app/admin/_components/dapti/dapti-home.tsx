@@ -341,6 +341,8 @@ export function DaptiHome({
   startedRef.current = started;
   const [touched, setTouched] = useState<TouchedForm[]>([]);
   const [activeFormId, setActiveFormId] = useState<string | null>(null);
+  /** The form Dapti edited (not created) in the running turn: its first read opens on what the draft changed. */
+  const [editedFormId, setEditedFormId] = useState<string | null>(null);
   const activeFormRef = useRef(activeFormId);
   activeFormRef.current = activeFormId;
   /**
@@ -431,6 +433,8 @@ export function DaptiHome({
     changedThisTurn.current = false;
     wroteThisTurn.current = false;
     shownThisTurn.current = false;
+    // Only a form this turn edits opens on what its draft changed.
+    setEditedFormId(null);
     // Any message answers the question Dapti waited on; one sent from Preview
     // shows Dapti working on Chat (the turn's end decides where it lands).
     setWaiting(false);
@@ -455,6 +459,7 @@ export function DaptiHome({
 
       const change = previewChangeFor(event);
       if (change?.kind === 'form') {
+        if (!change.created) setEditedFormId(change.formId);
         showForm(change.formId);
         changedThisTurn.current = true;
         shownThisTurn.current = true;
@@ -590,6 +595,7 @@ export function DaptiHome({
     const ordered = next?.formIds ?? [];
     setTouched(ordered.map((id) => ({ id, name: null })));
     setActiveFormId(ordered[ordered.length - 1] ?? null);
+    setEditedFormId(null);
     setPreviewAside(Boolean(next?.previewAside));
     setVersion((n) => n + 1);
     setTab('chat');
@@ -650,13 +656,18 @@ export function DaptiHome({
       if (!live || acted.current) return;
       if (!flight) {
         if (stored === 'gone') forgetConversation(workspace);
-        else if (stored) resetRef.current(resumedFrom(stored));
+        else if (stored) {
+          resetRef.current(resumedFrom(stored));
+          // As when it opens from the history: the chat comes up to fill the window.
+          setBringUp((n) => n + 1);
+        }
         return;
       }
       // A turn in flight is looked for even when its conversation is not
       // listed yet: it may be too new for the history.
       const conversation = stored === 'gone' ? null : stored;
       resetRef.current(resumedInFlight(flight, conversation));
+      setBringUp((n) => n + 1);
       // Its answer landed before the page came back: the turn ends here.
       const found = conversation ? storedReplyFor(conversation.messages, flight.question, flight.sentAt) : null;
       if (found?.kind === 'reply') endRecoveredRef.current(found.reply, flight.created ?? 0);
@@ -678,9 +689,10 @@ export function DaptiHome({
   // Dapti waits for an answer and the person is looking at the form instead.
   const waitingAside = waiting && showTabs && tab === 'preview';
 
-  // The first message (and a conversation opened from the history) brings
-  // the chat up under the top bar on a phone, and to the top of the page on a
-  // desktop, so it fills the screen; the dashboard below stays a scroll away.
+  // The first message (and a conversation opened from the history, or
+  // reopened by a reload) brings the chat up under the top bar on a phone, and
+  // to the top of the page on a desktop, so it fills the screen; the
+  // dashboard below stays a scroll away.
   useEffect(() => {
     if (bringUp) sectionRef.current?.scrollIntoView({ block: 'start' });
   }, [bringUp]);
@@ -876,6 +888,7 @@ export function DaptiHome({
               <DaptiPreview
               formId={activeFormId}
               version={version}
+              editedFormId={editedFormId}
               touched={touched}
               onSelect={(id) => {
                 setActiveFormId(id);

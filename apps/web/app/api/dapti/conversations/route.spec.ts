@@ -186,7 +186,7 @@ describe('GET /api/dapti/conversations/:id', () => {
 });
 
 describe('GET /api/dapti/forms/:id', () => {
-  it('answers the draft the builder would open', async () => {
+  it('answers the draft the builder would open, with the live config beside it to tell what the draft changed', async () => {
     const res = await form(new Request('https://forms.example.com/api/dapti/forms/frm_1'), params('frm_1'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -195,13 +195,14 @@ describe('GET /api/dapti/forms/:id', () => {
       slug: 'leads-q1',
       config: { version: 1, steps: [{ key: 'draft' }] },
       hasDraft: true,
+      liveConfig: { version: 1, steps: [{ key: 'live' }] },
       updatedAt: 5,
     });
   });
 
   it('answers the live config when nothing waits to be published', async () => {
     const res = await form(new Request('https://forms.example.com/x'), params('frm_live'));
-    expect(await res.json()).toMatchObject({ config: { steps: [{ key: 'live' }] }, hasDraft: false });
+    expect(await res.json()).toMatchObject({ config: { steps: [{ key: 'live' }] }, hasDraft: false, liveConfig: null });
   });
 
   it('says when the form is gone, and is off with the chat', async () => {

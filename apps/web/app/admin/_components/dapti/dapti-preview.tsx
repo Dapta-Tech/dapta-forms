@@ -32,7 +32,10 @@ export const builderPathFor = (id: string) => `/admin/forms/${encodeURIComponent
  *
  * `version` goes up with every write Dapti makes: the same form id read again.
  * A new read of a form already drawn opens the frame on the step that changed
- * (`changedStepKey`); a first read starts where the preview always starts.
+ * (`changedStepKey`). A first read starts where the preview always starts,
+ * except for the form Dapti just edited (`editedFormId`): with a draft
+ * pending, it opens on the first step the draft changed against the
+ * published form, when that is not the first step.
  *
  * On a phone (`narrow`) the frame takes the panel's own size (`fit="panel"`):
  * the panel is already a phone screen, so the form shows at its real size with
@@ -41,6 +44,7 @@ export const builderPathFor = (id: string) => `/admin/forms/${encodeURIComponent
 export function DaptiPreview({
   formId,
   version,
+  editedFormId = null,
   touched,
   onSelect,
   onLoaded,
@@ -54,6 +58,8 @@ export function DaptiPreview({
 }: {
   formId: string;
   version: number;
+  /** The form Dapti edited in this conversation (not one it created), or null. */
+  editedFormId?: string | null;
   /** Every form this conversation touched; a switcher shows when there are several. */
   touched: TouchedForm[];
   onSelect: (id: string) => void;
@@ -76,6 +82,8 @@ export function DaptiPreview({
   const drawn = useRef(new Map<string, DaptiPreviewForm['config']>());
   const [focus, setFocus] = useState<{ key: string; tick: number } | undefined>(undefined);
   const [copied, setCopied] = useState(false);
+  const edited = useRef(editedFormId);
+  edited.current = editedFormId;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,7 +100,13 @@ export function DaptiPreview({
       }
       const previous = drawn.current.get(result.id);
       drawn.current.set(result.id, result.config);
-      const key = previous ? changedStepKey(previous, result.config) : null;
+      let key = previous ? changedStepKey(previous, result.config) : null;
+      if (!previous && result.id === edited.current && result.liveConfig) {
+        // The first read after Dapti edited the form: what its draft changed
+        // against the published form. Step 1 is where the preview starts anyway.
+        const changed = changedStepKey(result.liveConfig, result.config);
+        if (changed !== null && changed !== result.config.steps[0]?.key) key = changed;
+      }
       if (key !== null) setFocus((f) => ({ key, tick: (f?.tick ?? 0) + 1 }));
       setForm(result);
       setState('ready');

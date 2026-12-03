@@ -177,7 +177,9 @@ describe('DaptiChat', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body).question).toBe('Confirmo: Publicar');
     const last = qa('[data-testid="dapti-assistant-message"]').at(-1)!;
     expect(last.getAttribute('data-status')).toBe('interrupted');
-    expect(last.querySelector('[data-testid="dapti-error"]')?.textContent).toContain('La respuesta se cortó.');
+    // The stream closed without Dapti's last event: its side ended the turn.
+    expect(last.querySelector('[data-testid="dapti-error"]')?.textContent).toContain(es.recovery.endedMayHaveRun);
+    expect(last.querySelector('[data-testid="dapti-error"]')?.textContent).not.toContain(es.recovery.droppedMayHaveRun);
   });
 
   it('shows a step as soon as Dapti picks the tool, and stops its spinner when the tool fails', async () => {
@@ -893,6 +895,65 @@ describe('DaptiChat, a dropped connection', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  /** A turn whose stream Dapti's side closes cleanly, after naming the conversation, without its last event. */
+  async function startAndEnd(extra: { data: Record<string, unknown> }[] = [], onTurnEnd?: (...a: unknown[]) => void) {
+    const frames = [
+      USAGE_FREE,
+      { data: { type: 'conversation_id', conversation_id: 'conv-9' } },
+      toolPending('dforms_delete_response'),
+      { data: { type: 'tool_started', data: { tool: 'dforms_delete_response' } } },
+      ...extra,
+    ];
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/dapti/stream') return sseResponse(sseText(frames));
+      if (url === '/api/dapti/conversations/conv-9') return json(pending());
+      return json({ error: 'NOT_FOUND' }, 404);
+    });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} onTurnEnd={onTurnEnd} />);
+    });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+  }
+
+  it.each([
+    ['closes the stream with no last event', []],
+    ['cuts the stream upstream (dforms_turn_cut)', [{ data: { type: 'dforms_turn_cut' } }]],
+  ])('says Dapti ended the turn, not the connection, when its side %s, and looks for the answer the same way', async (_name, extra) => {
+    const onTurnEnd = vi.fn();
+    await startAndEnd(extra, onTurnEnd);
+    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false });
+    expect(status()).toBe('recovering');
+    const checking = q('[data-testid="dapti-recovering"]')!.textContent;
+    expect(checking).toContain(es.recovery.checkingEnded);
+    expect(checking).not.toContain(es.recovery.checking);
+    await waitFor(() => status() === 'lost');
+    const lost = q('[data-testid="dapti-lost"]')!;
+    expect(lost.textContent).toContain(es.recovery.lostEnded);
+    // The turn may have spent a message: the counter is read again.
+    expect(usageMock).toHaveBeenCalled();
+    expect(lost.textContent).not.toContain(es.recovery.lostDrop);
+    expect(lost.textContent).not.toContain(es.retry);
+    expect(q('[data-testid="dapti-check-again"]')).not.toBeNull();
+    // It looked for the stored answer; it never sent the question again.
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/dapti/conversations/conv-9')).toBe(true);
+    expect(streamPosts()).toHaveLength(1);
+  });
+
+  it('keeps saying the connection was lost when the browser\'s own stream fails', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/dapti/conversations/conv-9') return json(pending());
+      return json({ error: 'NOT_FOUND' }, 404);
+    });
+    await startAndCut('conv-9');
+    expect(q('[data-testid="dapti-recovering"]')!.textContent).toContain(es.recovery.checking);
+    await waitFor(() => status() === 'lost');
+    expect(q('[data-testid="dapti-lost"]')!.textContent).toContain(es.recovery.lostDrop);
+  });
+
   it('reports how each turn ended, and leaves a cut one open while it looks', async () => {
     fetchMock.mockImplementation(async () => json(answered()));
     const onTurnEnd = vi.fn();
@@ -995,7 +1056,8 @@ describe('DaptiChat, the end of a turn', () => {
     await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
     await settle();
     expect(onTurnEnd).toHaveBeenCalledTimes(1);
-    expect(onTurnEnd).toHaveBeenLastCalledWith('cut', { waiting: false });
+    // Dapti named the conversation: the chat looks for the stored answer.
+    expect(onTurnEnd).toHaveBeenLastCalledWith('dropped', { waiting: false });
     expect(scrolled).toHaveLength(0);
   });
 
@@ -1544,6 +1606,50 @@ describe('DaptiChat, links in an answer', () => {
     await act(async () => viewRoot.render(<DaptiMarkdown text="https://forms.example.com/ab12cd/f/evento-demo" />));
     expect(view.querySelector('[data-testid="dapti-link-chip"]')).toBeNull();
     expect(view.querySelector('a')!.getAttribute('href')).toBe('https://forms.example.com/ab12cd/f/evento-demo');
+    await act(async () => viewRoot.unmount());
+    view.remove();
+  });
+
+  it('keeps a chip inside the sentence: the brackets and punctuation around it wrap with it, never alone', async () => {
+    const view = document.createElement('div');
+    document.body.appendChild(view);
+    const viewRoot = createRoot(view);
+    const links = { origin: 'https://forms.example.com', open: es.polish.linkOpen, copy: es.polish.linkCopy, copied: es.polish.linkCopied };
+    const text = 'Para verlo en el enlace público (https://forms.example.com/ab12cd/f/evento-demo), hay que publicarlo.';
+    await act(async () => viewRoot.render(<DaptiMarkdown text={text} links={links} />));
+    const group = view.querySelector('[data-testid="dapti-link-chip-group"]') as HTMLElement;
+    expect(group).not.toBeNull();
+    expect(group.className).toContain('whitespace-nowrap');
+    expect(group.querySelector('[data-testid="dapti-link-chip"]')).not.toBeNull();
+    expect(group.firstChild!.textContent).toBe('(');
+    expect(group.lastChild!.textContent).toBe('),');
+    const paragraph = group.parentElement!;
+    expect(paragraph.firstChild!.textContent).toBe('Para verlo en el enlace público ');
+    expect(paragraph.lastChild!.textContent).toBe(' hay que publicarlo.');
+
+    // A chip with nothing glued to it, and an ordinary link, stay as they were.
+    await act(async () => viewRoot.render(<DaptiMarkdown text="Enlace: https://forms.example.com/ab12cd/f/evento-demo y [guía](https://docs.example.com/x)." links={links} />));
+    const plain = view.querySelector('[data-testid="dapti-link-chip-group"]')!;
+    expect(plain.childNodes).toHaveLength(1);
+    expect(view.querySelector('a[href="https://docs.example.com/x"]')!.closest('[data-testid="dapti-link-chip-group"]')).toBeNull();
+    expect(view.textContent).toContain(' y guía.');
+    await act(async () => viewRoot.unmount());
+    view.remove();
+  });
+
+  it('gives an opening quote between two chips to the second one', async () => {
+    const view = document.createElement('div');
+    document.body.appendChild(view);
+    const viewRoot = createRoot(view);
+    const links = { origin: 'https://forms.example.com', open: es.polish.linkOpen, copy: es.polish.linkCopy, copied: es.polish.linkCopied };
+    const text = 'Los dos: "https://forms.example.com/ab12cd/f/uno","https://forms.example.com/ab12cd/f/dos".';
+    await act(async () => viewRoot.render(<DaptiMarkdown text={text} links={links} />));
+    const groups = [...view.querySelectorAll('[data-testid="dapti-link-chip-group"]')];
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.firstChild!.textContent).toBe('"');
+    expect(groups[0]!.lastChild!.textContent).toBe('",');
+    expect(groups[1]!.firstChild!.textContent).toBe('"');
+    expect(groups[1]!.lastChild!.textContent).toBe('".');
     await act(async () => viewRoot.unmount());
     view.remove();
   });

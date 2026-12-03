@@ -14,7 +14,9 @@ function fail(status: number, error: string): Response {
 
 /**
  * The form a chat turn just wrote, as the builder would open it (the pending
- * draft, else the live config), read with the person's own session. The chat
+ * draft, else the live config), read with the person's own session. With a
+ * draft pending it also carries the live config, so the preview can open on
+ * what the draft changed. The chat
  * posts it into the same `/preview` frame the builder uses. Off (404) unless
  * the deployment turned the chat on.
  *
@@ -45,6 +47,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     slug: form.slug,
     config: form.draftConfig ?? form.config,
     hasDraft: form.draftConfig != null,
+    liveConfig: form.draftConfig != null ? form.config : null,
     updatedAt: form.updatedAt,
   };
   return Response.json(body, { headers: { 'cache-control': 'no-store' } });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CREDITS_EXHAUSTED_PAYWALL, CREDITS_OPTIN, createFormTurn, gatedTurn, sseText, USAGE_FREE } from './fixtures';
-import { guardDformsTurn } from './surface-guard';
+import { parseSseChunk } from './sse';
+import { DFORMS_TURN_CUT, guardDformsTurn } from './surface-guard';
 
 const encoder = new TextEncoder();
 
@@ -79,5 +80,24 @@ describe('guardDformsTurn', () => {
       },
     });
     expect(await guardDformsTurn(stream)).toBeNull();
+  });
+
+  it('ends a turn whose upstream read fails after the first event with its own cut event, never a stream error', async () => {
+    const text = sseText([USAGE_FREE, { data: { type: 'conversation_id', conversation_id: 'conv-1' } }]);
+    let sent = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sent) {
+          sent = true;
+          // Half a frame, then the upstream connection resets.
+          controller.enqueue(encoder.encode(`${text}data: {"type":"llm_to`));
+        } else controller.error(new Error('reset'));
+      },
+    });
+    const guarded = await guardDformsTurn(stream);
+    const out = await readAll(guarded!);
+    expect(out.startsWith(text)).toBe(true);
+    const events = parseSseChunk(out).events.map((e) => e.type);
+    expect(events).toEqual(['usage', 'conversation_id', DFORMS_TURN_CUT]);
   });
 });
