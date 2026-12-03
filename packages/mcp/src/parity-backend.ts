@@ -192,7 +192,10 @@ export interface LinkPageView {
 export interface LinkPageListItem {
   id: string;
   slug: string;
+  /** The page's name in the dForms list; visitors never see it. */
   name: string;
+  /** The title visitors see (the stored `page.name`), null when blank. Absent from a backend that does not report it. */
+  title?: string | null;
   isDefault: boolean;
   live: boolean;
   buttons: number;

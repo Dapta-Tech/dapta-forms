@@ -589,6 +589,53 @@ describe('link page', () => {
   });
 });
 
+describe('link pages, name and title', () => {
+  type Row = { page_id: string; name: string; title: string | null };
+  type PageView = { page_id: string; name: string | null; title: string | null; page: { name?: string } | null };
+
+  it('lists and reads the title visitors see next to the name in the dForms list', async () => {
+    const c = await owner();
+    const made = structured<PageView>(
+      await c.callTool({ name: 'create_link_page', arguments: { name: 'Expo list', page: { name: 'Expo 2026' } } }),
+    );
+    expect(made).toMatchObject({ name: 'Expo list', title: 'Expo 2026' });
+    const blank = structured<PageView>(await c.callTool({ name: 'create_link_page', arguments: { name: 'No heading', page: { name: '  ' } } }));
+    expect(blank.title).toBeNull();
+
+    const rows = structured<{ pages: Row[] }>(await member.callTool({ name: 'list_link_pages', arguments: {} })).pages;
+    expect(rows.find((r) => r.page_id === made.page_id)).toMatchObject({ name: 'Expo list', title: 'Expo 2026' });
+    expect(rows.find((r) => r.page_id === blank.page_id)).toMatchObject({ name: 'No heading', title: null });
+
+    const read = structured<PageView>(await member.callTool({ name: 'get_link_page', arguments: { page_id: made.page_id } }));
+    expect(read).toMatchObject({ name: 'Expo list', title: 'Expo 2026', page: { name: 'Expo 2026' } });
+  });
+
+  it('names a copy "<original> (copy)" when no name is given, and keeps a blank name blank', async () => {
+    const c = await owner();
+    const named = structured<PageView>(await c.callTool({ name: 'create_link_page', arguments: { name: 'Fair 2026' } }));
+    const copy = structured<PageView>(await c.callTool({ name: 'duplicate_link_page', arguments: { page_id: named.page_id } }));
+    expect(copy.name).toBe('Fair 2026 (copy)');
+    const chosen = structured<PageView>(
+      await c.callTool({ name: 'duplicate_link_page', arguments: { page_id: named.page_id, name: 'Fair 2027' } }),
+    );
+    expect(chosen.name).toBe('Fair 2027');
+    const unnamed = structured<PageView>(await c.callTool({ name: 'create_link_page', arguments: {} }));
+    const unnamedCopy = structured<PageView>(await c.callTool({ name: 'duplicate_link_page', arguments: { page_id: unnamed.page_id } }));
+    expect(unnamedCopy.name ?? '').toBe('');
+  });
+
+  it("tells the two names apart in the tool text: the list name versus the heading visitors see", async () => {
+    const { tools } = await member.listTools();
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    const update = byName.get('update_link_page')!;
+    expect(update.description).toMatch(/"title" or "heading" is page\.name/);
+    expect(JSON.stringify(update.inputSchema)).toMatch(/name in the dForms list/);
+    expect(JSON.stringify(update.inputSchema)).toMatch(/title visitors see at the top of the page/);
+    expect(byName.get('list_link_pages')!.description).toMatch(/title/);
+    expect(JSON.stringify(byName.get('duplicate_link_page')!.inputSchema)).toMatch(/\(copy\)/);
+  });
+});
+
 describe('notifications', () => {
   it('lists, edits and resets the workspace emails, for owners and admins only', async () => {
     const c = await owner();
@@ -610,6 +657,24 @@ describe('notifications', () => {
     );
     expect(reset.setting.subject).toBeNull();
     forbidden(errorText(await member.callTool({ name: 'reset_notification', arguments: { email_key: 'submission_received' } })));
+  });
+
+  it('reset_notification puts the default copy back and leaves the email off when it was off, as its text says', async () => {
+    const c = await owner();
+    structured(await c.callTool({ name: 'update_notification', arguments: { email_key: 'submission_received', enabled: false, subject: 'Off' } }));
+    const reset = structured<{ setting: { enabled: boolean; subject: string | null } }>(
+      await c.callTool({ name: 'reset_notification', arguments: { email_key: 'submission_received' } }),
+    );
+    expect(reset.setting).toMatchObject({ enabled: false, subject: null });
+    const { tools } = await c.listTools();
+    const text = (name: string) => tools.find((t) => t.name === name)!.description ?? '';
+    expect(text('reset_notification')).toMatch(/default of enabled is on/);
+    expect(text('reset_notification')).toMatch(/update_notification with enabled true/);
+    expect(text('list_notifications')).toMatch(/default of enabled is on/);
+    const input = JSON.stringify(tools.find((t) => t.name === 'update_notification')!.inputSchema);
+    expect(input).toMatch(/null brings back the default recipients/);
+    // Back on, so later cases start from the default.
+    structured(await c.callTool({ name: 'update_notification', arguments: { email_key: 'submission_received', enabled: true } }));
   });
 
   it("edits and resets one form's override, never another workspace's", async () => {
@@ -792,6 +857,8 @@ describe('destinations and integrations the workspace has not connected, over th
     expect(out.provider).toBe('dcal');
     expect(out.enabled).toBe(false);
     expect(out.reason).toMatch(/dCal|dForms deployment has no dCal/);
+    // Never a claim about the person's sign-in: a client would repeat it to a signed-in user.
+    expect(out.reason).not.toMatch(/session|signed/i);
     const integrations = structured<{ not_connected: string[]; unavailable: string[] }>(
       await member.callTool({ name: 'list_integrations', arguments: {} }),
     );

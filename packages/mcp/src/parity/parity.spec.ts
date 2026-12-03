@@ -446,3 +446,21 @@ describe('what the tools carry back', () => {
     expect(writes).not.toContain('export_responses_csv');
   });
 });
+
+describe('tool text that points to the right tool', () => {
+  const text = (name: string) => CATALOG.find((t) => t.name === name)!.description;
+  const input = async (name: string) => JSON.stringify((await owner.listTools()).tools.find((t) => t.name === name)!.inputSchema);
+
+  it('sends one response in full to get_response, and get_response back to list_responses for the id', () => {
+    expect(text('list_responses')).toMatch(/To show one response in full, pass its id to get_response\./);
+    expect(text('get_response')).toMatch(/Find the id with list_responses \(newest first\)\./);
+  });
+
+  it('says get_my_profile is the public page, and whoami answers who the member is', () => {
+    expect(text('get_my_profile')).toMatch(/not who they are: whoami answers that/);
+  });
+
+  it('asks set_form_slug for the slug the user asked for, hyphenated, with every word kept', async () => {
+    expect(await input('set_form_slug')).toMatch(/every word kept/);
+  });
+});

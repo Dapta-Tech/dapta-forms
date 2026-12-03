@@ -76,6 +76,13 @@ describe('formGuide', () => {
     expect(scheduler?.use_for).toMatch(/list_event_types/);
   });
 
+  it('says when a choice is multiple_choice and when it is a dropdown, by the number of options', () => {
+    const types = formGuide('rules').step_types!;
+    expect(types.find((t) => t.type === 'multiple_choice')?.use_for).toMatch(/up to 8 options/);
+    expect(types.find((t) => t.type === 'dropdown')?.use_for).toMatch(/9 options or more/);
+    expect(types.find((t) => t.type === 'dropdown')?.use_for).toMatch(/countries/);
+  });
+
   it('tells an agent that a destination of a provider not connected is refused, with a page to connect it', () => {
     const rules = formGuide('rules').rules!.join(' ');
     expect(rules).toContain('INTEGRATION_NOT_CONNECTED');

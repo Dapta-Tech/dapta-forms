@@ -16,7 +16,9 @@ const setFormSlugInput = z.object({
     .string()
     .min(1)
     .max(80)
-    .describe('The new last segment of the public link: lowercase letters, numbers and hyphens, up to 80 characters.'),
+    .describe(
+      'The new last segment of the public link: lowercase letters, numbers and hyphens, up to 80 characters. Send the slug the user asked for, hyphenated, with every word kept ("qa s1 con espacios" is qa-s1-con-espacios), never shortened. SLUG_INVALID answers a shape it refuses; nothing is rewritten.',
+    ),
 });
 
 export const setFormSlug: ToolDef = {
