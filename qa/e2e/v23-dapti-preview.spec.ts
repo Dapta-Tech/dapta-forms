@@ -91,7 +91,12 @@ async function openHome(page: Page) {
 }
 
 async function send(page: Page, text: string) {
-  await page.getByTestId('dapti-input').fill(text);
+  // Typed before the page hydrates, the text is in the box but not in the
+  // chat's state, and Send stays off: type it again until Send takes it.
+  await expect(async () => {
+    await page.getByTestId('dapti-input').fill(text);
+    await expect(page.getByTestId('dapti-send')).toBeEnabled({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await page.getByTestId('dapti-send').click();
   await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
 }
@@ -488,11 +493,78 @@ test('a turn about a folder or a link page puts the preview aside, and "Show the
   const show = page.getByTestId('dapti-preview-show');
   await expect(show).toBeVisible();
   if (isPhone(page)) expect((await show.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // From `md` up the label shows beside the icon (a phone gets the icon alone).
+  else expect((await show.boundingBox())!.width).toBeGreaterThan(80);
 
   await show.click();
   await expect(page.getByTestId('dapti-preview')).toHaveAttribute('data-form-id', formId);
   await expect(page.frameLocator('[data-testid="preview-iframe"]').getByText('Pregunta de carpetas')).toBeVisible();
   if (isPhone(page)) await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'preview');
+});
+
+// The row above the chat holds up to three buttons. On a phone they are icons
+// with their names kept for screen readers, so the row fits at 375 px in
+// either language, labels never wrap out of their pills, and the panel height
+// the home reserves for the row stays true.
+const ACTION_NAMES = {
+  en: ['Show the form', 'Conversations', 'New conversation'],
+  es: ['Ver el form', 'Conversaciones', 'Nueva conversación'],
+} as const;
+for (const locale of ['en', 'es'] as const) {
+  test(`at 375 px the row above the chat fits with "Show the form" in it (${locale})`, async ({ page, context }) => {
+    test.skip(!isPhone(page), 'phone layout');
+    await context.addCookies([{ name: 'quill_locale', value: locale, domain: 'localhost', path: '/' }]);
+    const formId = await createForm(`Fila ${locale} e2e`, 'Pregunta de la fila');
+    await setTurns([
+      { tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' },
+      { tool: 'dforms_delete_folder', input: { folder_id: 'fld_e2e' }, answer: 'Borré la carpeta.' },
+    ]);
+    await openHome(page);
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await send(page, 'Arma el form');
+    await page.getByTestId('dapti-tab-chat').click();
+    await send(page, 'Borra la carpeta vieja');
+    await expect(page.getByTestId('dapti-preview-show')).toBeVisible();
+
+    const row = page.getByTestId('dapti-actions');
+    const buttons = row.getByRole('button');
+    await expect(buttons).toHaveCount(3);
+    for (const [i, name] of ACTION_NAMES[locale].entries()) await expect(buttons.nth(i)).toHaveAccessibleName(name);
+
+    const width = page.viewportSize()!.width;
+    for (const button of await buttons.all()) {
+      const box = (await button.boundingBox())!;
+      const name = (await button.getAttribute('data-testid')) ?? 'button';
+      expect(box.x, `${name} left`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${name} right`).toBeLessThanOrEqual(width);
+      expect(box.width, `${name} width`).toBeGreaterThanOrEqual(44);
+      expect(box.height, `${name} height`).toBeGreaterThanOrEqual(44);
+      const fit = await button.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth }));
+      expect(fit.sh, `${name} content height`).toBeLessThanOrEqual(fit.ch);
+      expect(fit.sw, `${name} content width`).toBeLessThanOrEqual(fit.cw);
+    }
+    // One line of 44 px buttons: the room the phone panel leaves for the row.
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(45);
+  });
+}
+
+test('on a desktop a later message leaves the page where the person scrolled it', async ({ page }) => {
+  test.skip(isPhone(page), 'desktop layout');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await setTurns([{ answer: 'Hola, ¿qué revisamos?' }, { answer: 'Sigo aquí.' }]);
+  await openHome(page);
+  await send(page, 'Hola');
+  // The first message brings the chat to the top of the page.
+  await expect(page.getByTestId('dapti-panels')).toBeInViewport();
+  const top = await page.evaluate(() => window.scrollY);
+  expect(top).toBeGreaterThan(0);
+  // The person scrolls on toward the dashboard (the composer stays on screen,
+  // so typing does not move the page); the next message leaves it there.
+  await page.evaluate((y) => window.scrollTo(0, y + 120), top);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top + 120);
+  await expect(page.getByTestId('dapti-input')).toBeInViewport({ ratio: 1 });
+  await send(page, 'Y ahora');
+  expect(await page.evaluate(() => window.scrollY)).toBe(top + 120);
 });
 
 test('on a 1280x800 desktop a reply with a 5 row table reads whole without scrolling the page', async ({ page }) => {

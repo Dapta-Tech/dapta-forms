@@ -63,12 +63,24 @@ export const DAPTI_TABS_QUERY = '(max-width: 767px)';
  * What sits above the chat panel on a phone, in px, so the panel fills the
  * rest of the screen down to the docked composer: the dashboard's mobile top
  * bar (a 44 px button, 8 px of padding above and below, a 1 px border), the
- * row with Conversations and New conversation (44 px and the 12 px gap), and
- * the Chat and Preview tabs (44 px, 4 px of padding, 1 px borders, the gap).
+ * row of icon buttons (Show the form, Conversations, New conversation: 44 px
+ * and the 12 px gap), and the Chat and Preview tabs (44 px, 4 px of padding,
+ * 1 px borders, the gap).
  */
 export const PHONE_TOP_BAR_PX = 61;
 const PHONE_ACTIONS_ROW_PX = 56;
 const PHONE_TABS_ROW_PX = 66;
+
+/**
+ * The buttons in the row above the chat (Show the form, Conversations, New
+ * conversation). Three labelled pills need about 420 px and a 375 px phone
+ * leaves 343, so below `md` each is a 44x44 icon whose name stays in the
+ * button for screen readers; from `md` up the label shows beside the icon.
+ * One line of 44 px buttons is what PHONE_ACTIONS_ROW_PX reserves.
+ */
+const ACTION_BUTTON =
+  'inline-flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-full border border-border bg-background text-sm font-medium text-foreground hover:bg-accent md:h-9 md:w-auto md:px-3';
+const ACTION_LABEL = 'sr-only whitespace-nowrap md:not-sr-only';
 
 /**
  * What a desktop keeps around the chat panel once the chat is going, in px,
@@ -673,7 +685,7 @@ export function DaptiHome({
       className="mb-10 flex flex-col gap-3"
       style={{ scrollMarginTop: narrow ? PHONE_TOP_BAR_PX : DESKTOP_PAGE_TOP_PX }}
     >
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex items-center justify-end gap-2" data-testid="dapti-actions">
         {canShowPreview ? (
           <button
             type="button"
@@ -683,10 +695,10 @@ export function DaptiHome({
               if (narrowNow(narrowRef.current)) setTab('preview');
             }}
             data-testid="dapti-preview-show"
-            className="inline-flex h-11 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent md:h-9"
+            className={ACTION_BUTTON}
           >
             <i aria-hidden className="pi pi-eye" style={{ fontSize: 13 }} />
-            {home.aside.show}
+            <span className={ACTION_LABEL}>{home.aside.show}</span>
           </button>
         ) : null}
         {/* The panel floats over the chat, anchored to its button: opening it
@@ -698,10 +710,10 @@ export function DaptiHome({
             aria-expanded={historyOpen}
             aria-haspopup="dialog"
             data-testid="dapti-history-toggle"
-            className="inline-flex h-11 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent md:h-9"
+            className={ACTION_BUTTON}
           >
             <i aria-hidden className="pi pi-history" style={{ fontSize: 13 }} />
-            {home.history}
+            <span className={ACTION_LABEL}>{home.history}</span>
           </button>
           {historyOpen ? (
             <DaptiHistory
@@ -721,10 +733,10 @@ export function DaptiHome({
             type="button"
             onClick={() => reset(null)}
             data-testid="dapti-new-chat"
-            className="inline-flex h-11 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent md:h-9"
+            className={ACTION_BUTTON}
           >
             <i aria-hidden className="pi pi-plus" style={{ fontSize: 12 }} />
-            {home.newChat}
+            <span className={ACTION_LABEL}>{home.newChat}</span>
           </button>
         ) : null}
       </div>
