@@ -10,13 +10,14 @@ import { publicLinkOf, type DaptiPublicLink } from '@/lib/dapti/public-link';
  * never interpreted and a link only becomes one when it points at `https:`,
  * `http:` or a path of this app. Hanken Grotesk throughout, inline code
  * included; a fenced code block alone takes the system's monospaced face, so
- * its columns line up. A table or a code block that scrolls takes the focus,
- * so it scrolls from the keyboard too.
+ * its columns line up. A table that scrolls takes the focus, so it scrolls
+ * from the keyboard too.
  *
  * Laid out for reading in the chat's column: 16 px text with room between
  * paragraphs, lists indented with a quiet marker, small headings (never page
- * sized), links in the signal ink, and a table or a code block that is wider
- * than the column scrolls inside it instead of widening the page.
+ * sized), links in the signal ink, a table wider than the column scrolls
+ * inside its box instead of widening the page, and a code block's long line
+ * wraps in its box, so nothing is cut at the edge.
  *
  * Bare `https://` addresses are links too (`autolink`), and a link to a public
  * form or page of this app (`lib/dapti/public-link.ts`) is drawn as a chip
@@ -161,11 +162,110 @@ const HEADING: Record<1 | 2 | 3 | 4, { tag: 'h3' | 'h4'; className: string }> = 
   4: { tag: 'h4', className: 'text-base' },
 };
 
+/** Which sides of a scrolling box have more to show: the side to fade. */
+export type ScrollFade = 'none' | 'start' | 'end' | 'both';
+
 /**
- * A scrolling table or code block keeps the app's focus ring, drawn inside its
- * edge so the chat's scroller does not clip it.
+ * The fade of a box scrolled `left` px, `client` px wide, with `scroll` px of
+ * content. A pixel of slack: iOS stops a scroll at the end a fraction short.
  */
-const SCROLL_FOCUS = 'focus-visible:outline-offset-[-2px]';
+export function scrollFade(left: number, client: number, scroll: number): ScrollFade {
+  const start = left > 1;
+  const end = left + client < scroll - 1;
+  return start && end ? 'both' : start ? 'start' : end ? 'end' : 'none';
+}
+
+/** The mask of each fade: the content itself fades, so it works on any background. */
+const FADE_MASK: Record<ScrollFade, string> = {
+  none: '',
+  end: '[mask-image:linear-gradient(to_right,black_calc(100%_-_2.5rem),transparent)]',
+  start: '[mask-image:linear-gradient(to_left,black_calc(100%_-_2.5rem),transparent)]',
+  both: '[mask-image:linear-gradient(to_right,transparent,black_2.5rem,black_calc(100%_-_2.5rem),transparent)]',
+};
+
+/**
+ * A table: as wide as its cells, scrolling inside its box when that is wider
+ * than the column, and fading at the side that has more, so a cut column
+ * reads as "scroll" and never as the end of the table.
+ */
+function TableView({ header, rows }: { header: string[]; rows: string[][] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [fade, setFade] = useState<ScrollFade>('none');
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const sync = () => setFade(scrollFade(el.scrollLeft, el.clientWidth, el.scrollWidth));
+    sync();
+    el.addEventListener('scroll', sync, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync);
+    observer?.observe(el);
+    if (el.firstElementChild) observer?.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener('scroll', sync);
+      observer?.disconnect();
+    };
+  }, []);
+  const numeric = numericColumns(header, rows);
+  const align = (col: number) => (numeric[col] ? 'text-right tabular-nums' : 'text-left');
+  // The fade masks the scrolling box, focus ring included, so the ring is
+  // drawn on a wrapper the mask does not touch, inside its edge so the chat's
+  // scroller does not clip it.
+  return (
+    <div className="mt-3 max-w-full rounded-sm first:mt-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-[var(--focus)] has-[:focus-visible]:outline-solid">
+      <div
+        ref={box}
+        data-testid="dapti-table"
+        data-fade={fade}
+        tabIndex={0}
+        // Inline, because the global :focus-visible rule is unlayered and
+        // beats any Tailwind utility; the ring belongs to the wrapper alone.
+        style={{ outline: 'none' }}
+        className={`max-w-full overflow-x-auto ${FADE_MASK[fade]}`}
+      >
+        <table className="min-w-full border-collapse text-sm leading-6">
+          <thead>
+            <tr>
+              {header.map((h, i) => (
+                <th
+                  key={i}
+                  scope="col"
+                  className={`border-b border-border px-3 py-2 align-bottom font-semibold text-muted-foreground first:pl-0 last:pr-0 ${align(i)}`}
+                >
+                  <Cell text={h} />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={i} className="border-b border-border last:border-b-0">
+                {row.map((cell, j) => (
+                  <td key={j} className={`px-3 py-2 align-top first:pl-0 last:pr-0 ${align(j)} ${numeric[j] ? 'whitespace-nowrap' : ''}`}>
+                    <Cell text={cell} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A table cell's text: on one line while it is short, wrapped between words
+ * past 16 rem (20 on a desktop). The table is as wide as its cells and scrolls
+ * inside its box when that is wider than the column, so a phone never squeezes
+ * a header or a name until it breaks mid word ("Últi-ma", "QA-|S").
+ */
+function Cell({ text }: { text: string }) {
+  return (
+    <span data-testid="dapti-cell" className="inline-block w-max max-w-[16rem] align-top md:max-w-[20rem]">
+      <Text text={text} />
+    </span>
+  );
+}
 
 function BlockView({ block }: { block: Block }): ReactNode {
   switch (block.kind) {
@@ -214,46 +314,13 @@ function BlockView({ block }: { block: Block }): ReactNode {
       return (
         <pre
           data-testid="dapti-code"
-          tabIndex={0}
-          className={`mt-3 max-w-full overflow-x-auto whitespace-pre rounded-xl border border-border bg-muted/60 px-4 py-3 font-mono text-sm leading-6 text-foreground first:mt-0 sm:text-[13px] ${SCROLL_FOCUS}`}
+          className={`mt-3 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl border border-border bg-muted/60 px-4 py-3 font-mono text-sm leading-6 text-foreground first:mt-0 sm:text-[13px]`}
         >
           <code>{block.text}</code>
         </pre>
       );
-    case 'table': {
-      const numeric = numericColumns(block.header, block.rows);
-      const align = (col: number) => (numeric[col] ? 'text-right tabular-nums' : 'text-left');
-      return (
-        <div data-testid="dapti-table" tabIndex={0} className={`mt-3 max-w-full overflow-x-auto first:mt-0 ${SCROLL_FOCUS}`}>
-          <table className="w-full border-collapse text-base leading-6 sm:text-sm">
-            <thead>
-              <tr>
-                {block.header.map((h, i) => (
-                  <th
-                    key={i}
-                    scope="col"
-                    className={`border-b border-border px-3 py-2 align-bottom font-semibold text-muted-foreground first:pl-0 last:pr-0 ${align(i)}`}
-                  >
-                    <Text text={h} />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((row, i) => (
-                <tr key={i} className="border-b border-border last:border-b-0">
-                  {row.map((cell, j) => (
-                    <td key={j} className={`px-3 py-2 align-top first:pl-0 last:pr-0 ${align(j)} ${numeric[j] ? 'whitespace-nowrap' : ''}`}>
-                      <Text text={cell} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-    }
+    case 'table':
+      return <TableView header={block.header} rows={block.rows} />;
     case 'rule':
       return <hr className="my-5 border-border" />;
     case 'media':

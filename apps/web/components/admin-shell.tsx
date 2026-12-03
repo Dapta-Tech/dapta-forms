@@ -30,6 +30,7 @@ import { ProfileMenu } from '@/components/profile-menu';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
 import { McpLogos } from '@/components/mcp-logos';
+import { MOBILE_TOP_BAR_ACTIONS_ID } from '@/components/mobile-top-bar';
 import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { IntegrationLogos } from '@/components/integration-logos';
 import {
@@ -1433,10 +1434,21 @@ export function AdminShell({
         </button>
         {/* Under 360px the hamburger plus the wordmark crowds the bar, so the
             mark takes over. Done in CSS rather than JS so there is no flash on
-            first paint and no resize listener. Only the visible one is display:
-            block, so only one accessible name reaches the a11y tree. */}
-        <BrandWordmark className="hidden h-6 w-auto text-foreground min-[360px]:block" labelled />
-        <BrandMark className="h-6 w-auto text-foreground min-[360px]:hidden" labelled />
+            first paint and no resize listener. Only the visible one is
+            displayed, so only one accessible name reaches the a11y tree. The
+            switch sits on a wrapper of each: a build without the Dapta brand
+            draws a fallback chip that does not take the class, and both used
+            to show side by side. */}
+        <span className="hidden items-center min-[360px]:flex">
+          <BrandWordmark className="h-6 w-auto text-foreground" labelled />
+        </span>
+        <span className="flex items-center min-[360px]:hidden">
+          <BrandMark className="h-6 w-auto text-foreground" labelled />
+        </span>
+        {/* A page's own actions on a phone, beside the title instead of on a
+            row of their own (the home's chat portals Conversations and New
+            conversation here). Empty on every other page. */}
+        <div id={MOBILE_TOP_BAR_ACTIONS_ID} className="ml-auto flex items-center gap-1 empty:hidden" />
       </header>
 
       {/* Desktop sidebar — flush, bordered, collapsible rail.
