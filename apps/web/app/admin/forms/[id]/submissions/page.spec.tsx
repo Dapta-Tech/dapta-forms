@@ -589,6 +589,23 @@ describe('response panel', () => {
     expect(viewer(await tree({ response: 's1' }))?.props.initialId).toBe('s1');
   });
 
+  // The MCP's admin_url is `/admin/forms/<id>/submissions?response=<id>` and
+  // nothing else. Its tool text says the page opens that response only while
+  // it is among the form's 25 newest: this pins the page half of that claim.
+  // The address reads as the first page of the default size, unfiltered, and
+  // the viewer is handed an id it then ignores when the response is not on
+  // that page (response-panel.spec: "ignores a ?response= that is not on this page").
+  it('reads a bare ?response= link as the 25 newest, unfiltered, whatever response it names', async () => {
+    const v = viewer(await tree({ response: 's_older' }));
+    expect(listSubmissions).toHaveBeenCalledTimes(1);
+    const [formId, query] = listSubmissions.mock.calls[0] as [string, Record<string, unknown>];
+    expect(formId).toBe(FORM_ID);
+    expect(query).toMatchObject({ limit: 25, offset: 0 });
+    expect(Object.entries(query).filter(([k, val]) => k !== 'limit' && k !== 'offset' && val !== undefined)).toEqual([]);
+    expect(v?.props.items.map((i) => i.id)).not.toContain('s_older');
+    expect(v?.props.initialId).toBe('s_older');
+  });
+
   it('opens the full-screen sheet from ?view=sheet, and only from that value', async () => {
     const sheet = (t: unknown) => (viewer(t)?.props as { initialSheet?: boolean }).initialSheet;
     expect(sheet(await tree({ view: 'sheet' }))).toBe(true);

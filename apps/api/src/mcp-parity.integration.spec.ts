@@ -1066,7 +1066,7 @@ describe('identity', () => {
   });
 });
 
-describe('the lasting link to a response', () => {
+describe('the dashboard link to a response', () => {
   it('get_response and list_responses carry admin_url: the Submissions page on PUBLIC_APP_URL with that response open', async () => {
     const c = await owner();
     const formId = await newForm(c, 'Response links');
