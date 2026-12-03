@@ -15,6 +15,7 @@ import type { DaptiRecoveryTarget } from './recovery';
 const PREFIX = 'dapti:';
 const convKey = (workspace: string) => `${PREFIX}conv:${workspace}`;
 const flightKey = (workspace: string) => `${PREFIX}inflight:${workspace}`;
+const onboardingKey = (workspace: string) => `${PREFIX}onboarding:${workspace}`;
 
 /** A marker older than this is a turn long over: the conversation reopens as stored. */
 export const INFLIGHT_MAX_AGE_MS = 10 * 60_000;
@@ -22,8 +23,12 @@ export const INFLIGHT_MAX_AGE_MS = 10 * 60_000;
 /** A conversation id as Dapti makes them (the same rule as the chat routes). */
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
-/** The in-flight marker of a turn. */
-export type DaptiInflight = DaptiRecoveryTarget;
+/**
+ * The in-flight marker of a turn. `created` counts the forms the page already
+ * reported created in it, so the answer found again after a drop or a reload
+ * reports only the rest.
+ */
+export type DaptiInflight = DaptiRecoveryTarget & { created?: number };
 
 function storage(): Storage | null {
   try {
@@ -77,7 +82,13 @@ export function readInflight(workspace: string, now: number = Date.now()): Dapti
     write(flightKey(workspace), null);
     return null;
   }
-  return { conversationId, question: value!.question!, sentAt: value!.sentAt! };
+  const created = value!.created;
+  return {
+    conversationId,
+    question: value!.question!,
+    sentAt: value!.sentAt!,
+    ...(typeof created === 'number' && Number.isInteger(created) && created > 0 ? { created } : {}),
+  };
 }
 
 /** Keep (or with null, clear) the in-flight marker of this workspace. */
@@ -85,10 +96,30 @@ export function storeInflight(workspace: string, inflight: DaptiInflight | null)
   write(flightKey(workspace), inflight ? JSON.stringify(inflight) : null);
 }
 
-/** Forget this workspace's conversation and marker ("New conversation", `?start=chat`). */
+/** Forget this workspace's conversation and marker ("New conversation", the first `?start=chat`). */
 export function forgetConversation(workspace: string): void {
   storeConversation(workspace, null);
   storeInflight(workspace, null);
+}
+
+/**
+ * Whether this arrival from the onboarding wizard may start the chat empty:
+ * true the first time per workspace in the tab, false after. The page can
+ * mount again with the arrival still in its props (a reload before the address
+ * dropped it, a back navigation the router restores from its cache), and that
+ * must reopen the chat the person started, not wipe it and its running turn.
+ * Without storage it is always true: there is nothing kept to wipe.
+ */
+export function claimOnboardingStart(workspace: string): boolean {
+  const s = storage();
+  if (!s) return true;
+  try {
+    if (s.getItem(onboardingKey(workspace))) return false;
+    s.setItem(onboardingKey(workspace), '1');
+  } catch {
+    // Blocked storage: nothing was kept to wipe either.
+  }
+  return true;
 }
 
 /** Drop the keys every other workspace left in this tab: a switch never reopens their chat. */

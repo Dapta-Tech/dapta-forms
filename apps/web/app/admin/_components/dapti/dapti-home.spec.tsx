@@ -424,10 +424,10 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
   }
 
   /** The page goes away (a reload, a link followed in the same tab) and comes back. */
-  async function remount(accountId = 'acme') {
+  async function remount(accountId = 'acme', context: Partial<DaptiAnalyticsContext> = {}) {
     await act(async () => root!.unmount());
     host?.remove();
-    await mountIn(accountId);
+    await mountIn(accountId, context);
   }
 
   async function waitFor(check: () => boolean) {
@@ -681,6 +681,114 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     await mountIn('acme', { fromOnboarding: true });
     expect(userTexts()).toEqual([]);
     expect(sessionStorage.getItem('dapti:conv:acme')).toBeNull();
+  });
+
+  const createdEvents = () => capture.mock.calls.filter(([name]) => name === 'forms_form_created_in_chat');
+
+  it('reports the form a recovered answer created and, on a phone, ends on Preview', async () => {
+    narrow = true;
+    sessionStorage.setItem('dapti:conv:acme', 'c-fly');
+    inflight('c-fly');
+    const flight = serveFlight(Number.POSITIVE_INFINITY);
+    await mountIn();
+    expect(createdEvents()).toHaveLength(0);
+
+    flight.land();
+    await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'done');
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
+    expect(createdEvents()).toEqual([
+      [
+        'forms_form_created_in_chat',
+        { device: 'mobile', signup_cohort: '2026-11', first_form: true, from_onboarding: false, form_id: 'frm_1', recovered: true },
+      ],
+    ]);
+  });
+
+  it('reports the form of an answer that landed before the page came back', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-fly');
+    inflight('c-fly');
+    serveFlight(0);
+    await mountIn();
+    expect(lastAnswer()!.getAttribute('data-status')).toBe('done');
+    expect(createdEvents()).toHaveLength(1);
+    expect(createdEvents()[0]![1]).toMatchObject({ form_id: 'frm_1', recovered: true });
+  });
+
+  it('never reports twice a form the page saw created before it went away', async () => {
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    streams.push(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            ctrl = c;
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      ),
+    );
+    await mountIn();
+    await ask(QUESTION);
+    await act(async () =>
+      ctrl.enqueue(
+        encoder.encode(
+          sseText([
+            USAGE_FREE,
+            { data: { type: 'conversation_id', conversation_id: 'c-fly' } },
+            { data: { type: 'tool_started', conversation_id: 'c-fly', data: { tool: 'dforms_create_form' } } },
+            { data: { type: 'tool_result', data: { tool: 'dforms_create_form', success: true, output: 'Created "Leads Q1" (frm_1).' } } },
+          ]),
+        ),
+      ),
+    );
+    await settle();
+    expect(createdEvents()).toHaveLength(1);
+
+    serveFlight(1);
+    await remount();
+    await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'done');
+    expect(lastAnswer()!.textContent).toContain('Listo, creé Leads Q1.');
+    expect(createdEvents()).toHaveLength(1);
+  });
+
+  it('clears the chat from the onboarding wizard only once: a reload mid answer keeps the turn', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-old');
+    window.history.replaceState(null, '', '/admin?start=chat');
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    streams.push(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            ctrl = c;
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      ),
+    );
+    try {
+      await mountIn('acme', { fromOnboarding: true });
+      expect(userTexts()).toEqual([]);
+      // The arrival is spent: a reload of the address does not say it again.
+      expect(new URL(window.location.href).searchParams.has('start')).toBe(false);
+
+      await ask(QUESTION);
+      await act(async () =>
+        ctrl.enqueue(encoder.encode(sseText([USAGE_FREE, { data: { type: 'conversation_id', conversation_id: 'c-fly' } }]))),
+      );
+      await settle();
+
+      // The page comes back with the props it was first rendered with (a back
+      // navigation restores them from the router's cache).
+      serveFlight(Number.POSITIVE_INFINITY);
+      await remount('acme', { fromOnboarding: true });
+      expect(userTexts()).toEqual(['Hola', QUESTION]);
+      expect(lastAnswer()!.getAttribute('data-status')).toBe('still_working');
+      expect(JSON.parse(sessionStorage.getItem('dapti:inflight:acme')!)).toMatchObject({ conversationId: 'c-fly', question: QUESTION });
+      expect(streamPosts()).toHaveLength(1);
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('forgets a stored conversation the history no longer has', async () => {

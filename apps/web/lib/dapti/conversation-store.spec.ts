@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   INFLIGHT_MAX_AGE_MS,
+  claimOnboardingStart,
   forgetConversation,
   forgetOtherWorkspaces,
   readInflight,
@@ -55,5 +56,15 @@ describe('the chat kept in the tab', () => {
     expect(sessionStorage.getItem('dapti:conv:otra')).toBeNull();
     expect(sessionStorage.getItem('dapti:inflight:otra')).toBeNull();
     expect(sessionStorage.getItem('unrelated')).toBe('keep');
+  });
+
+  it('lets the onboarding arrival clear the chat once per workspace and tab', () => {
+    expect(claimOnboardingStart('acme')).toBe(true);
+    // A reload or a back navigation that still carries the arrival is not a new one.
+    expect(claimOnboardingStart('acme')).toBe(false);
+    expect(claimOnboardingStart('otra')).toBe(true);
+    // Switching workspace keeps it: coming back is not a new arrival either.
+    forgetOtherWorkspaces('otra');
+    expect(claimOnboardingStart('acme')).toBe(false);
   });
 });

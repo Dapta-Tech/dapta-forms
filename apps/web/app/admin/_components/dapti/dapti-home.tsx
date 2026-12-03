@@ -5,6 +5,7 @@ import type { FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
 import {
+  claimOnboardingStart,
   forgetConversation,
   forgetOtherWorkspaces,
   readInflight,
@@ -15,9 +16,10 @@ import {
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
 import { storedReplyFor, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
-import { resumedChatMessages, resumedFormIds, type DaptiResumedConversation } from '@/lib/dapti/resume';
+import { resumedChatMessages, resumedFormIds, type DaptiResumedConversation, type DaptiStoredAssistantMessage } from '@/lib/dapti/resume';
 import type { DaptiStreamEvent } from '@/lib/dapti/sse';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
+import { bareDformsTool } from '@/lib/dapti/write-tools';
 import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
 import { DaptiChat, type DaptiChatCarry, type DaptiTurnOutcome } from './dapti-chat';
@@ -26,6 +28,23 @@ import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
+
+/**
+ * Take the wizard's `?start=chat` out of the address once the home has read
+ * it, so a reload does not arrive from the wizard again. `null` as the state,
+ * like the builder's tabs: Next syncs its router to a replaceState only when
+ * the state is not one of its own.
+ */
+function dropOnboardingParam(): void {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('start')) return;
+    url.searchParams.delete('start');
+    window.history.replaceState(null, '', url);
+  } catch {
+    // The address stays as it was: the one-time claim still holds.
+  }
+}
 
 /** Below this width the chat and the preview are two tabs (Tailwind's `md`). */
 export const DAPTI_TABS_QUERY = '(max-width: 767px)';
@@ -93,6 +112,19 @@ function resumedInFlight(flight: DaptiRecoveryTarget, stored: DaptiResumedConver
     formIds: resumedFormIds(before),
     recovery: { ...flight, conversationId: stored?.conversationId ?? flight.conversationId },
   };
+}
+
+/**
+ * Whether the screen is a phone's right now. Read from the query, not only
+ * from the last render: a turn recovered on mount ends before the first
+ * render has read it.
+ */
+function narrowNow(rendered: boolean): boolean {
+  try {
+    return window.matchMedia(DAPTI_TABS_QUERY).matches;
+  } catch {
+    return rendered;
+  }
 }
 
 function useNarrow(): boolean {
@@ -196,7 +228,7 @@ export function DaptiHome({
 
   const props = useCallback(
     () => ({
-      device: narrowRef.current ? 'mobile' : 'desktop',
+      device: narrowNow(narrowRef.current) ? 'mobile' : 'desktop',
       signup_cohort: analytics.signupCohort,
       first_form: analytics.firstForm,
       from_onboarding: analytics.fromOnboarding,
@@ -255,7 +287,12 @@ export function DaptiHome({
       }
 
       const tool = toolAnalyticsFor(event);
-      if (tool?.event === 'form_created_in_chat') captureEvent('form_created_in_chat', { ...props(), form_id: tool.formId });
+      if (tool?.event === 'form_created_in_chat') {
+        captureEvent('form_created_in_chat', { ...props(), form_id: tool.formId });
+        // The answer found again after a drop or a reload does not report it twice.
+        const flight = readInflight(workspace);
+        if (flight) storeInflight(workspace, { ...flight, created: (flight.created ?? 0) + 1 });
+      }
       if (tool?.event === 'dapta_action_in_chat') captureEvent('dapta_action_in_chat', { ...props(), tool: tool.tool });
 
       // The turn is over: on a phone, show what it changed.
@@ -277,16 +314,34 @@ export function DaptiHome({
     [workspace],
   );
 
+  // A stored answer stands in for a turn whose stream was lost: what the
+  // stream would have done when it ended. The forms it created that the page
+  // did not report yet are reported, and a phone shows the form it touched.
+  // The stored trace keeps no tool output: the form id is the answer's one
+  // form when it has exactly one, and null otherwise.
+  const endRecoveredTurn = useCallback(
+    (reply: DaptiStoredAssistantMessage, reported: number) => {
+      const created = reply.tools.filter((t) => t.status === 'done' && bareDformsTool(t.name) === 'create_form').length;
+      const formId = reply.formIds.length === 1 ? reply.formIds[0]! : null;
+      for (let i = reported; i < created; i++) captureEvent('form_created_in_chat', { ...props(), form_id: formId, recovered: true });
+      changedThisTurn.current = false;
+      if (reply.formIds.length && narrowNow(narrowRef.current)) setTab('preview');
+    },
+    [props],
+  );
+
   // A lost turn was found again (or not in time): the marker goes, and the
   // forms the stored answer touched show in the preview.
   const onRecovery = useCallback(
     (found: DaptiRecovered | null) => {
+      const reported = readInflight(workspace)?.created ?? 0;
       storeInflight(workspace, null);
       if (!found) return;
       if (found.conversationId !== conversationRef.current) keepConversation(found.conversationId);
       found.reply.formIds.forEach(showForm);
+      endRecoveredTurn(found.reply, reported);
     },
-    [workspace, keepConversation, showForm],
+    [workspace, keepConversation, showForm, endRecoveredTurn],
   );
 
   // A deleted form leaves the last other one on screen, if there is one.
@@ -341,14 +396,22 @@ export function DaptiHome({
 
   // On mount: reopen the conversation this tab had open in this workspace,
   // and a turn the page left mid answer. Coming from the onboarding wizard
-  // starts empty; what other workspaces left in the tab is dropped.
+  // starts empty, once: the arrival leaves the address, and a later mount that
+  // still carries it (a back navigation restored from the router's cache)
+  // reopens the chat like any other. What other workspaces left in the tab is
+  // dropped.
   const resetRef = useRef(reset);
   resetRef.current = reset;
+  const endRecoveredRef = useRef(endRecoveredTurn);
+  endRecoveredRef.current = endRecoveredTurn;
   useEffect(() => {
     forgetOtherWorkspaces(workspace);
     if (analytics.fromOnboarding) {
-      forgetConversation(workspace);
-      return;
+      dropOnboardingParam();
+      if (claimOnboardingStart(workspace)) {
+        forgetConversation(workspace);
+        return;
+      }
     }
     const flight = readInflight(workspace);
     const id = flight ? flight.conversationId : readStoredConversation(workspace);
@@ -365,7 +428,11 @@ export function DaptiHome({
       }
       // A turn in flight is looked for even when its conversation is not
       // listed yet: it may be too new for the history.
-      resetRef.current(resumedInFlight(flight, stored === 'gone' ? null : stored));
+      const conversation = stored === 'gone' ? null : stored;
+      resetRef.current(resumedInFlight(flight, conversation));
+      // Its answer landed before the page came back: the turn ends here.
+      const found = conversation ? storedReplyFor(conversation.messages, flight.question, flight.sentAt) : null;
+      if (found?.kind === 'reply') endRecoveredRef.current(found.reply, flight.created ?? 0);
     })();
     return () => {
       live = false;
