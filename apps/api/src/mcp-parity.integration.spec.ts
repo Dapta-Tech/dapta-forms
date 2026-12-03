@@ -105,6 +105,74 @@ describe('forms', () => {
   });
 });
 
+describe('list_forms, who created each form', () => {
+  type Creator = { member_id: string; name: string | null; email: string | null; is_you: boolean; staff: boolean } | null;
+  type Listed = { forms: Array<{ id: string; name: string; created_by: Creator }>; total: number };
+  const text = (result: unknown) => (result as { content: Array<{ text: string }> }).content[0]!.text;
+
+  it('says who created each form, which ones are yours, and null when dForms does not know', async () => {
+    const ownerKey = await h.key('admin');
+    const memberKey = await h.key('member');
+    const a = await h.connect(ownerKey.key);
+    const b = await h.connect(memberKey.key);
+    const tag = `Creators ${randomUUID().slice(0, 6)}`;
+    const byA = await newForm(a, `${tag} by A`);
+    const byB = await newForm(b, `${tag} by B`);
+    // A form from before authorship was recorded, and one whose creator row is in another workspace.
+    const unknown = await newForm(a, `${tag} unknown`);
+    await h.db.run(sql`UPDATE form SET created_by = NULL WHERE id = ${unknown}`);
+    const foreign = await newForm(a, `${tag} foreign`);
+    const otherMember = (await h.db.get<{ id: string }>(sql`SELECT id FROM member WHERE account_id = ${h.other.accountId}`))!.id;
+    await h.db.run(sql`UPDATE form SET created_by = ${otherMember} WHERE id = ${foreign}`);
+
+    const asA = structured<Listed>(await a.callTool({ name: 'list_forms', arguments: { query: tag } }));
+    const row = (l: Listed, id: string) => l.forms.find((f) => f.id === id)!;
+    expect(asA.total).toBe(4);
+    expect(row(asA, byA).created_by).toEqual({ member_id: ownerKey.memberId, name: 'Spec Member', email: expect.stringContaining('@example.com'), is_you: true, staff: false });
+    expect(row(asA, byB).created_by).toMatchObject({ member_id: memberKey.memberId, is_you: false, staff: false });
+    expect(row(asA, unknown).created_by).toBeNull();
+    expect(row(asA, foreign).created_by).toBeNull();
+
+    const asB = structured<Listed>(await b.callTool({ name: 'list_forms', arguments: { query: tag } }));
+    expect(row(asB, byA).created_by).toMatchObject({ is_you: false });
+    expect(row(asB, byB).created_by).toMatchObject({ is_you: true });
+  });
+
+  it('created_by "me" keeps only the forms you created, and says how many have no known creator', async () => {
+    const ownerKey = await h.key('admin');
+    const a = await h.connect(ownerKey.key);
+    const tag = `Mine ${randomUUID().slice(0, 6)}`;
+    const mine = await newForm(a, `${tag} mine`);
+    await newForm(member, `${tag} theirs`);
+    const unknown = await newForm(a, `${tag} unknown`);
+    await h.db.run(sql`UPDATE form SET created_by = NULL WHERE id = ${unknown}`);
+
+    const res = await a.callTool({ name: 'list_forms', arguments: { query: tag, created_by: 'me' } });
+    const out = structured<Listed>(res);
+    expect(out.forms.map((f) => f.id)).toEqual([mine]);
+    expect(out.total).toBe(1);
+    expect(text(res)).toMatch(/1 form .* no known creator/);
+
+    // Without the filter, every form of the workspace that matches, whoever made it.
+    expect(structured<Listed>(await a.callTool({ name: 'list_forms', arguments: { query: tag } })).total).toBe(3);
+    expect((await a.callTool({ name: 'list_forms', arguments: { created_by: 'someone' } })).isError).toBe(true);
+  });
+
+  it('marks a form created through a staff access grant as created by staff', async () => {
+    const a = await owner();
+    const tag = `Staff made ${randomUUID().slice(0, 6)}`;
+    const id = await newForm(a, tag);
+    const grant = randomUUID();
+    await h.db.run(
+      sql`INSERT INTO member (id, account_id, handle, display_name, email, role, status, access_grant, created_at)
+          VALUES (${grant}, ${h.accountId}, ${`g-${grant.slice(0, 8)}`}, ${'Support'}, ${'support@example.com'}, ${'admin'}, ${'active'}, ${'staff'}, ${Date.now()})`,
+    );
+    await h.db.run(sql`UPDATE form SET created_by = ${grant} WHERE id = ${id}`);
+    const out = structured<Listed>(await a.callTool({ name: 'list_forms', arguments: { query: tag } }));
+    expect(out.forms[0]!.created_by).toEqual({ member_id: grant, name: 'Support', email: 'support@example.com', is_you: false, staff: true });
+  });
+});
+
 describe('folders', () => {
   it('creates, lists, files a form in, renames and deletes a folder, leaving its forms alive', async () => {
     const c = await owner();

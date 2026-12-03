@@ -17,7 +17,14 @@ import { GUIDE_PARTS, formGuide, type GuidePart } from './guide/guide';
 import { LEAD_CONFIG } from './guide/examples';
 import { markInherited, reviewConfig, splitInherited } from './config-check';
 import { ToolFailure, untrusted, validationFailure } from './support';
-import { STAFF_SEARCH_MAX_RESULTS, STAFF_SEARCH_MIN_CHARS, normalizeWorkspaceId, normalizeWorkspaceSearch, openDFormsOnce } from './workspace';
+import {
+  STAFF_SEARCH_MAX_RESULTS,
+  STAFF_SEARCH_MIN_CHARS,
+  normalizeWorkspaceId,
+  normalizeWorkspaceSearch,
+  openDFormsOnce,
+  shownWorkspaceId,
+} from './workspace';
 
 /**
  * The tool catalog. Small and task-shaped on purpose: what an agent needs to
@@ -133,7 +140,8 @@ type WorkspaceItem = z.infer<typeof workspaceItem>;
 
 function workspacesOf(credential: McpCredential): WorkspaceItem[] {
   const callers = isConnection(credential) ? credential.workspaces : [credential];
-  return callers.map((c) => ({ id: c.accountId, name: c.workspaceName, account_name: null, role: c.role, access: c.access ?? 'member' }));
+  // Under the id the caller knows each workspace by (its alias, when the host set one).
+  return callers.map((c) => ({ id: shownWorkspaceId(c), name: c.workspaceName, account_name: null, role: c.role, access: c.access ?? 'member' }));
 }
 
 const listed = (workspaces: Array<{ name: string; role: string; account_name?: string | null; access?: string }>): string =>
@@ -344,7 +352,8 @@ const whoami: ToolDef = {
     }
     const me = await backend.whoami(caller);
     const throughGrant = caller.access === 'staff';
-    const others = workspaces.filter((w) => w.id !== me.accountId);
+    const here = shownWorkspaceId(caller);
+    const others = workspaces.filter((w) => w.id !== me.accountId && w.id !== here);
     const nextStep = staff
       ? 'Confirm with the user that this is the workspace they mean before reading or changing anything in it, and send this workspace_id on every call.'
       : isConnection(credential)
@@ -354,7 +363,7 @@ const whoami: ToolDef = {
       data: {
         // The id the agent sent, like every other tool's `workspace.id`.
         workspace: {
-          id: args.workspace_id === undefined ? me.accountId : normalizeWorkspaceId(args.workspace_id),
+          id: args.workspace_id === undefined ? here : normalizeWorkspaceId(args.workspace_id),
           name: me.accountName,
           code: me.accountCode,
           time_zone: me.timezone,
@@ -530,35 +539,71 @@ const listFormsInput = z.object({
     .max(200)
     .optional()
     .describe('Only forms whose name contains this text, ignoring case and accents ("contactanos" finds "Contáctanos").'),
+  created_by: z
+    .enum(['me'])
+    .optional()
+    .describe(
+      'me: only the forms you created (created_by.is_you). The way to answer "my forms": a workspace is shared, and a name never says who made a form. Forms with no known creator are left out and counted in the summary.',
+    ),
   limit: z.number().int().min(1).max(200).default(50),
   offset: z.number().int().min(0).default(0),
 });
+
+const formCreator = z
+  .object({
+    member_id: z.string(),
+    name: z.string().nullable(),
+    email: z.string().nullable(),
+    is_you: z.boolean().describe('True when you created this form (the member this call acts as).'),
+    staff: z.boolean().describe('True when it was created through a staff access grant: by staff of this deployment, not a member.'),
+  })
+  .nullable()
+  .describe(
+    'The workspace member who created the form. Null when dForms does not know (forms older than this record, or a creator no longer in the workspace): say so rather than guess from the name.',
+  );
+
+const formListItem = formSummary.extend({ created_by: formCreator });
+
+/** The creator of a listed form as the tool shows it, `is_you` judged against the member this call acts as. */
+function creatorOf(f: FormListItem, caller: McpCaller): z.infer<typeof formCreator> {
+  const c = f.createdBy;
+  if (!c) return null;
+  return { member_id: c.memberId, name: c.name, email: c.email, is_you: c.memberId === caller.memberId, staff: c.staff };
+}
 
 const listForms: ToolDef = {
   name: 'list_forms',
   title: 'List forms',
   description:
-    "The workspace's forms, most recently updated first, each with its id, public_url and whether it has unpublished edits. It finds a form's id, and shows whether a create_form that failed or timed out went through.",
+    "The workspace's forms, most recently updated first, each with its id, public_url, whether it has unpublished edits and who created it (created_by). It finds a form's id, and shows whether a create_form that failed or timed out went through. A workspace is shared by its members, so this lists everyone's forms: for \"my forms\" pass created_by: \"me\", never a name pattern.",
   write: false,
   workspace: 'required',
   annotations: READ,
   input: listFormsInput,
   output: z.object({
-    forms: z.array(formSummary),
-    total: z.number().describe('Forms matching the query, before limit and offset.'),
+    forms: z.array(formListItem),
+    total: z.number().describe('Forms matching the query (and created_by), before limit and offset.'),
     next_offset: z.number().nullable().describe('Pass as offset to read the next page; null on the last page.'),
   }),
   async run(args: z.infer<typeof listFormsInput>, ctx) {
     const caller = actingAs(ctx);
     const { backend } = ctx;
     const needle = args.query ? fold(args.query.trim()) : '';
-    const all = (await backend.listForms(caller)).filter((f) => !needle || fold(f.name).includes(needle));
+    const matching = (await backend.listForms(caller)).filter((f) => !needle || fold(f.name).includes(needle));
+    const mine = args.created_by === 'me';
+    const all = mine ? matching.filter((f) => f.createdBy?.memberId === caller.memberId) : matching;
+    // Forms whose creator dForms does not know: "my forms" cannot include or exclude them.
+    const unknown = mine ? matching.filter((f) => !f.createdBy).length : 0;
     const page = all.slice(args.offset, args.offset + args.limit);
     const next = args.offset + page.length < all.length ? args.offset + page.length : null;
     const empty = page.filter((f) => liveStepsOf(f) === 0).map((f) => `"${f.name}"`);
     return {
-      data: { forms: page.map(summaryOf), total: all.length, next_offset: next },
-      summary: `${all.length} form${all.length === 1 ? '' : 's'}${needle ? ` matching "${args.query}"` : ''}; showing ${page.length}.${
+      data: { forms: page.map((f) => ({ ...summaryOf(f), created_by: creatorOf(f, caller) })), total: all.length, next_offset: next },
+      summary: `${all.length} form${all.length === 1 ? '' : 's'}${mine ? ' you created' : ''}${needle ? ` matching "${args.query}"` : ''}; showing ${page.length}.${
+        unknown
+          ? ` ${unknown} more form${unknown === 1 ? ' has' : 's have'} no known creator, so dForms cannot tell whether ${unknown === 1 ? 'it is' : 'they are'} yours.`
+          : ''
+      }${
         empty.length
           ? ` Never published with a step, so their public link opens an empty form (do not share it): ${empty.join(', ')}.`
           : ''

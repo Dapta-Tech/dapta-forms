@@ -119,7 +119,7 @@ owners and admins see such keys marked as created by Dapta staff.
 |---|---|---|
 | `whoami` | read | Who is connected (the key prefix, or the person signed in), every workspace it can act in with the role there, whether the person is `staff`, `next_step`, and, when a workspace applies, that workspace (with its `access`) and the member it acts as (every field `GET /v1/me` documents, `status` and `locale` included). |
 | `list_my_workspaces` | read | The workspaces this connection can act in: id, name, account name, role and access, plus what to do next. `search` filters them by name; for staff it searches every workspace dForms knows (see [Staff](#staff)). `limit` caps the list (default: all); `truncated` says when more applied. With a key, the key's one workspace. |
-| `list_forms` | read | Forms, most recently updated first, with id, `public_url`, whether edits are unpublished and `is_live` (false when the live version has no steps, so the link opens an empty form). Filter by name, ignoring case and accents; page with `limit`/`offset`. |
+| `list_forms` | read | Forms, most recently updated first, with id, `public_url`, whether edits are unpublished, `is_live` (false when the live version has no steps, so the link opens an empty form) and `created_by` (the member who created it, with `is_you` and `staff`; null when unknown). Filter by name, ignoring case and accents, and with `created_by: "me"` to the forms you created; page with `limit`/`offset`. |
 | `get_form` | read | One form: `public_url`, publish state, `is_live` and the config to edit (the pending draft when there is one). `destinations` are left out of the config and listed apart (the live form's, with their ids, secrets masked): the list `set_destinations` starts from. |
 | `create_form` | write | Creates a form from a full config. It is live at once; the result carries its `public_url`, and a warning when dForms filled `branding` in. Not idempotent. An enabled Google Sheets, Salesforce or HighLevel destination whose provider is not connected is refused with `INTEGRATION_NOT_CONNECTED`, as on `set_destinations`. |
 | `update_form` | write | Saves a new config as an unpublished draft (and can rename). Requires `expected_updated_at`; a form saved elsewhere since answers `STALE`. |
@@ -484,7 +484,12 @@ fork), both answer 404 as if they did not exist.
   runs the tool as the person's active member in that workspace, found by the
   identity service's ids (`account.external_id`, `member.external_id`), and
   answers the tool result exactly as the MCP endpoint would. A `workspace_id`
-  inside `args` is ignored: the workspace is always the one in `scope`.
+  inside `args` is ignored: the workspace is always the one in `scope`. Every
+  tool that acts in a workspace names it by `scope.iam_workspace_id` (lower
+  cased), so every result's `workspace.id`, `whoami` included, and the list of
+  `list_my_workspaces`, carry that id, never the local `account.id`: the
+  assistant sees one workspace under one id. Other MCP connections and API
+  keys keep the ids they had.
 
 Both take the key in `x-dapta-service-token` (401 without it). A call answers
 404 for an unknown tool or workspace, 400 for a malformed body and 403 when the

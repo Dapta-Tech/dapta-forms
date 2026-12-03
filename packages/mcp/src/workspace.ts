@@ -127,6 +127,22 @@ export function normalizeWorkspaceId(id: string): string {
   return id.trim().toLowerCase();
 }
 
+/** True when `wanted` (normalized) names this caller's workspace, by its own id or its alias. */
+function names(caller: McpCaller, wanted: string): boolean {
+  return (
+    normalizeWorkspaceId(caller.accountId) === wanted ||
+    (caller.workspaceAlias !== undefined && normalizeWorkspaceId(caller.workspaceAlias) === wanted)
+  );
+}
+
+/**
+ * The id a workspace of the caller is shown under: its alias when the host
+ * set one (the caller knows the workspace by that id), else its own id.
+ */
+export function shownWorkspaceId(caller: McpCaller): string {
+  return caller.workspaceAlias !== undefined ? normalizeWorkspaceId(caller.workspaceAlias) : caller.accountId;
+}
+
 /**
  * The caller a tool call acts as, or a `ToolFailure` the model can act on.
  * `required` false (whoami): null instead of a failure when the call does not
@@ -140,7 +156,7 @@ export async function resolveWorkspace(
 ): Promise<McpCaller | null> {
   const wanted = workspaceId === undefined ? undefined : normalizeWorkspaceId(workspaceId);
   if (!isConnection(credential)) {
-    if (wanted !== undefined && wanted !== normalizeWorkspaceId(credential.accountId)) {
+    if (wanted !== undefined && !names(credential, wanted)) {
       throw new ToolFailure(
         'WORKSPACE_MISMATCH',
         'This API key belongs to one workspace and cannot act in another.',
@@ -151,7 +167,7 @@ export async function resolveWorkspace(
   }
   const { workspaces, staff } = credential;
   if (wanted !== undefined) {
-    const named = workspaces.find((w) => normalizeWorkspaceId(w.accountId) === wanted);
+    const named = workspaces.find((w) => names(w, wanted));
     if (named) return named;
     if (staff) {
       const entered = await staff.enter(wanted);
@@ -205,7 +221,7 @@ export function bucketOf(credential: McpCredential, body: unknown): string {
   const named = workspaceIdOf(body);
   const caller =
     named !== undefined
-      ? credential.workspaces.find((w) => w.accountId === named)
+      ? credential.workspaces.find((w) => names(w, normalizeWorkspaceId(named)))
       : credential.workspaces.length === 1 && credential.workspaces[0]!.access !== 'staff'
         ? credential.workspaces[0]
         : undefined;

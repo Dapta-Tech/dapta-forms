@@ -130,6 +130,18 @@ describe('list_forms', () => {
   });
 });
 
+describe('list_forms, who created each form', () => {
+  it('answers created_by null on every form when the host records no authorship, and "me" then finds none and says why', async () => {
+    const { c } = await client();
+    const all = structured<{ forms: Array<{ created_by: unknown }> }>(await c.callTool({ name: 'list_forms', arguments: {} }));
+    expect(all.forms.length).toBeGreaterThan(0);
+    expect(all.forms.every((f) => f.created_by === null)).toBe(true);
+    const res = await c.callTool({ name: 'list_forms', arguments: { created_by: 'me' } });
+    expect(structured<{ forms: unknown[]; total: number }>(res)).toMatchObject({ forms: [], total: 0 });
+    expect((res as { content: Array<{ text: string }> }).content[0]!.text).toMatch(/2 more forms have no known creator/);
+  });
+});
+
 describe('get_form', () => {
   it('returns the live config to edit when there is no draft, with its link and publish state', async () => {
     const { c } = await client();

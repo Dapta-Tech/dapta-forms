@@ -414,6 +414,24 @@ describe('one workspace, or none', () => {
   });
 });
 
+describe('the ids an MCP connection sees for a workspace the identity service also names', () => {
+  it('keeps the local id in every result, whoami and list_my_workspaces included, and does not take the other id', async () => {
+    const h = await boot();
+    const upstream = randomUUID();
+    await h.db.run(sql`UPDATE account SET external_id = ${upstream} WHERE id = ${h.other.accountId}`);
+    const p = newPerson();
+    await join(h, p, h.other.accountId, 'admin');
+    const c = await signIn(h, p.subject);
+    const listed = structured<Listed>(await c.callTool({ name: 'list_my_workspaces', arguments: {} }));
+    expect(listed.workspaces.map((w) => w.id)).toEqual([h.other.accountId]);
+    const who = structured<{ workspace: { id: string } }>(await c.callTool({ name: 'whoami', arguments: {} }));
+    expect(who.workspace.id).toBe(h.other.accountId);
+    const forms = structured<{ workspace: { id: string } }>(await c.callTool({ name: 'list_forms', arguments: {} }));
+    expect(forms.workspace.id).toBe(h.other.accountId);
+    expect(errorText(await c.callTool({ name: 'list_forms', arguments: { workspace_id: upstream } }))).toMatch(/^NOT_FOUND: /);
+  });
+});
+
 describe('with an API key', () => {
   it("refuses a workspace_id other than the key's, and takes the key's own or none as before", async () => {
     const h = await boot();
