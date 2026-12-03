@@ -44,7 +44,9 @@ function readDismissed(accountId: string, keys: readonly string[]): Set<string> 
  * running announcement), each with a close button: under the chat's empty
  * home and above the Forms list. The same components and look as the home's
  * top row (`home-banner.tsx`): two side by side when the row is at least
- * 60rem wide, stacked below that, the agents banner first.
+ * 60rem wide, stacked below that, the agents banner first. One alone keeps
+ * the same stacked frame across the row (not the home's wide agents banner,
+ * whose logos have no room left beside the title and button at these widths).
  *
  * A close is kept in the browser per workspace under one key for both pages,
  * so closing it on one hides it on the other; nothing stored (an older

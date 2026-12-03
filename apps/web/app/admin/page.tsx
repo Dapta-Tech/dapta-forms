@@ -74,7 +74,9 @@ export default async function AdminHome({
     const daptiAllowance = loadDaptiUsageSetup({ workspaceId: me.daptaWorkspaceId, locale }).catch(() => null);
     const start = h.daptiStart;
     return (
-      <div data-testid="admin-home" className="mx-auto max-w-[1520px] px-4 py-8 sm:px-8 sm:py-10">
+      // `md:py-10`, not `sm:`: the phone's start page counts on `py-8` for as
+      // long as the composer is docked (below 768 px, dapti-home.tsx).
+      <div data-testid="admin-home" className="mx-auto max-w-[1520px] px-4 py-8 sm:px-8 md:py-10">
         {/* The page's heading whatever the chat shows (the greeting leaves with the
             first message): the home is the chat. */}
         <h1 className="sr-only">{h.dapti.label}</h1>

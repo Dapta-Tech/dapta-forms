@@ -329,6 +329,9 @@ describe('StartBanners', () => {
     await render(banners('acme', null));
     expect(qa('[data-testid="start-banners"] section')).toHaveLength(1);
     expect(q('[data-testid="home-announcement-banner"]')).toBeNull();
+    // Alone, the same frame across the row, its logos sliding.
+    expect(q('[data-testid="home-agent-banner"]')!.getAttribute('data-layout')).toBe('split');
+    expect(q('[data-testid="home-agent-marquee"]')).not.toBeNull();
     await act(async () => (q('[data-testid="start-banner-agent-dismiss"]') as HTMLButtonElement).click());
     expect(q('[data-testid="start-banners"]')).toBeNull();
   });
