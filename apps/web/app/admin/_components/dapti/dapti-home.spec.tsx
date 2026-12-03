@@ -7,6 +7,9 @@
  *    frame, and the next write updates that same frame without reloading it;
  *  - on a phone the chat and the preview are tabs, and a turn that changed a
  *    form ends on Preview;
+ *  - on a phone the preview draws the form at the panel's size, with Copy link
+ *    and Open in its header;
+ *  - a new read of the same form opens the preview on the step that changed;
  *  - "Open in the builder" points at the form's editor;
  *  - the history lists dForms conversations and opening one resumes it;
  *  - chat_started, form_created_in_chat and dapta_action_in_chat go out with
@@ -16,6 +19,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
+import { PREVIEW_CHANNEL } from '@/app/preview/protocol';
 import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { DaptiHome, type DaptiAnalyticsContext } from './dapti-home';
@@ -52,6 +56,28 @@ const FORMS: Record<string, { id: string; name: string; slug: string; config: un
   frm_1: { id: 'frm_1', name: 'Leads Q1', slug: 'leads-q1', config: { version: 1, steps: [{ key: 'a', type: 'text', question: 'Uno' }] }, hasDraft: true, updatedAt: 1 },
   frm_2: { id: 'frm_2', name: 'Encuesta', slug: 'encuesta', config: { version: 1, steps: [] }, hasDraft: false, updatedAt: 2 },
 };
+
+const FORMS_AT_START = structuredClone(FORMS);
+
+/**
+ * Stands in for the preview document: records every config posted into the
+ * frame, and says `ready` as the real one does on load.
+ */
+async function listenToFrame(): Promise<{ screen?: unknown; config?: { steps: unknown[] } }[]> {
+  const frame = q('[data-testid="preview-iframe"]') as HTMLIFrameElement;
+  const posted: { screen?: unknown; config?: { steps: unknown[] } }[] = [];
+  const target = { postMessage: (data: unknown) => posted.push(data as { screen?: unknown }) } as unknown as Window;
+  Object.defineProperty(frame, 'contentWindow', { configurable: true, get: () => target });
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent('message', { data: { channel: PREVIEW_CHANNEL, type: 'ready' }, origin: window.location.origin, source: target }),
+    );
+  });
+  return posted;
+}
+
+/** Steps of `frm_1` as Dapti rewrites it: `a` keeps the question it started with. */
+const stepsOf = (...keys: string[]) => keys.map((key) => ({ key, type: 'text', question: key === 'a' ? 'Uno' : `Pregunta ${key}` }));
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
@@ -103,6 +129,7 @@ const q = (sel: string) => host!.querySelector(sel);
 const qa = (sel: string) => [...host!.querySelectorAll(sel)];
 
 beforeEach(() => {
+  for (const id of Object.keys(FORMS)) FORMS[id] = structuredClone(FORMS_AT_START[id]!);
   fetchMock.mockReset();
   capture.mockReset();
   streams = [];
@@ -204,6 +231,68 @@ describe('DaptiHome', () => {
     await act(async () => (q('[data-testid="dapti-tab-chat"]') as HTMLButtonElement).click());
     await ask('¿Cuántos forms tengo?');
     expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+  });
+
+  it('on a phone, draws the form at the panel size, with Copy link and Open in the preview header', async () => {
+    narrow = true;
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
+    // No address bar and no device switch: Copy link and Open live in the header.
+    expect(q('[data-testid="preview-copy-link"]')).toBeNull();
+    expect(q('[data-testid="preview-device-mobile"]')).toBeNull();
+    expect(q('[data-testid="dapti-preview-copy-link"]')!.getAttribute('aria-label')).toBe(messages.editor.preview.copyLink);
+    const open = q('[data-testid="dapti-preview-open"]')!;
+    expect(open.getAttribute('href')).toBe('/acme/f/leads-q1');
+    expect(open.getAttribute('target')).toBe('_blank');
+    expect(q('[data-testid="dapti-open-builder"]')!.getAttribute('href')).toBe('/admin/forms/frm_1/edit');
+    // The form at its real size, and the short position.
+    expect((q('[data-testid="preview-iframe"]') as HTMLElement).style.transform).toBe('scale(1)');
+    expect(q('[data-testid="preview-position"]')!.textContent).toBe('1/1');
+  });
+
+  it('keeps the framed preview with its address bar on a desktop', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    expect(q('[data-testid="preview-copy-link"]')).not.toBeNull();
+    expect(q('[data-testid="preview-device-mobile"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-preview-copy-link"]')).toBeNull();
+    expect(q('[data-testid="dapti-preview-open"]')).toBeNull();
+  });
+
+  it('opens the preview on the step a write added, and keeps the place on a style change', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Crea el form');
+    // A first read starts where the preview always starts.
+    expect(q('[data-testid="preview-position"]')!.textContent).toBe(`${messages.editor.preview.step} 1 ${messages.editor.preview.of} 1`);
+    const posted = await listenToFrame();
+
+    // Dapti adds a third question after two: the preview opens on it.
+    FORMS.frm_1!.config = { version: 1, steps: stepsOf('a', 'b', 'c') };
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await ask('Agrega dos preguntas');
+    expect(q('[data-testid="preview-position"]')!.textContent).toBe(`${messages.editor.preview.step} 2 ${messages.editor.preview.of} 3`);
+    expect(posted.at(-1)!.screen).toBe(1);
+    expect(posted.filter((p) => p.config?.steps.length === 3).map((p) => p.screen)).toEqual([1]);
+
+    // Edit the third: the preview opens on it.
+    FORMS.frm_1!.config = { version: 1, steps: [...stepsOf('a', 'b'), { key: 'c', type: 'text', question: 'Cambiada' }] };
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await ask('Cambia la tercera');
+    expect(posted.at(-1)!.screen).toBe(2);
+
+    // The person walks back to the first step; a colour change keeps them there.
+    await act(async () => (q('[data-testid="preview-prev"]') as HTMLButtonElement).click());
+    await act(async () => (q('[data-testid="preview-prev"]') as HTMLButtonElement).click());
+    expect(posted.at(-1)!.screen).toBe(0);
+    FORMS.frm_1!.config = { ...(FORMS.frm_1!.config as object), theme: { primary: '#3DDC84' } };
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await ask('Ponlo verde');
+    expect(posted.at(-1)!.screen).toBe(0);
+    expect((posted.at(-1)!.config as unknown as { theme?: unknown }).theme).toEqual({ primary: '#3DDC84' });
   });
 
   it('drops a deleted form from the preview', async () => {

@@ -2,9 +2,12 @@
  * The preview's stepper counts screens (#200): a screen of several questions
  * is one stop, and the frame is asked to start on that screen's first step.
  * A form without screens keeps the step numbers it always had.
+ *
+ * `stepIndexForKey` maps a changed step to where the frame is asked to start,
+ * so the chat's preview opens on what Dapti just added or changed.
  */
 import { describe, expect, it } from 'vitest';
-import { previewNav } from './preview-frame';
+import { previewNav, stepIndexForKey } from './preview-frame';
 
 /** Screens as their sizes: `[3, 1, 2]` is a screen of three, one alone, then two. */
 const screensOf = (sizes: number[]) => sizes.map((n) => Array.from({ length: n }, (_, i) => i));
@@ -42,5 +45,29 @@ describe('previewNav', () => {
   it('has nothing to walk on an empty form', () => {
     expect(previewNav([], 0, true)).toMatchObject({ total: 0, effectiveScreen: 'cover', canNext: false });
     expect(previewNav([], 0, false)).toMatchObject({ total: 0, effectiveScreen: 0, canNext: false });
+  });
+});
+
+/** Screens of keyed steps: `[['a'], ['b', 'c']]` is `a` alone, then `b` and `c` together. */
+const keyed = (screens: string[][]) => screens.map((keys) => keys.map((key) => ({ key })));
+
+describe('stepIndexForKey', () => {
+  it('maps a key to its step index on a form without screens', () => {
+    const screens = keyed([['a'], ['b'], ['c'], ['d'], ['e']]);
+    expect(stepIndexForKey(screens, 'a')).toBe(0);
+    expect(stepIndexForKey(screens, 'e')).toBe(4);
+  });
+
+  it('opens the whole screen that holds a question of a multi question screen', () => {
+    const screens = keyed([['a'], ['b', 'c', 'd'], ['e']]);
+    expect(stepIndexForKey(screens, 'c')).toBe(1);
+    expect(stepIndexForKey(screens, 'd')).toBe(1);
+    expect(stepIndexForKey(screens, 'e')).toBe(4);
+  });
+
+  it('keeps the current screen for a key off the default path or unknown', () => {
+    // A step hidden by logic is not in the screens of an empty walk.
+    expect(stepIndexForKey(keyed([['a'], ['c']]), 'b')).toBeNull();
+    expect(stepIndexForKey([], 'a')).toBeNull();
   });
 });

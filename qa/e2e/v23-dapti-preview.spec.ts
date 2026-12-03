@@ -9,14 +9,17 @@ import { test, expect, type Page } from '@playwright/test';
  *    updates the same preview document, without reloading it;
  *  - on a phone the view jumps to the Preview tab after a turn that changed
  *    the form, and the composer sits at the bottom of the screen;
+ *  - on a phone the preview draws the form at its real size (no address bar,
+ *    no bezel, scale 1) with 44 px controls and the short "n/total" position;
+ *  - a write that adds a step opens the preview on it, phone and desktop;
  *  - "Open in the builder" opens the editor on the fresh draft;
  *  - the history lists only conversations born in dForms, and opening one
  *    resumes it.
  */
 
-const MOCK = process.env.QA_DAPTI_PREVIEW_MOCK_URL ?? 'http://localhost:4498';
+const MOCK = process.env.QA_DAPTI_PREVIEW_MOCK_URL ?? `http://localhost:${process.env.QA_DAPTI_PREVIEW_MOCK_PORT ?? '4498'}`;
 // The API of this instance: its local sign-in acts as the seeded workspace.
-const API = process.env.QA_DAPTI_PREVIEW_API_URL ?? 'http://localhost:4420';
+const API = process.env.QA_DAPTI_PREVIEW_API_URL ?? `http://localhost:${process.env.QA_DAPTI_PREVIEW_API_PORT ?? '4420'}`;
 
 interface Turn {
   tool?: string;
@@ -29,11 +32,12 @@ async function setTurns(turns: Turn[]) {
   await fetch(`${MOCK}/__turns`, { method: 'POST', body: JSON.stringify(turns) });
 }
 
-function config(question: string) {
-  return { version: 1, steps: [{ key: 'q1', type: 'text', question }] };
+function config(question: string | string[]) {
+  const questions = Array.isArray(question) ? question : [question];
+  return { version: 1, steps: questions.map((q, i) => ({ key: `q${i + 1}`, type: 'text', question: q })) };
 }
 
-async function createForm(name: string, question: string): Promise<string> {
+async function createForm(name: string, question: string | string[]): Promise<string> {
   const res = await fetch(`${API}/v1/forms`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -43,7 +47,7 @@ async function createForm(name: string, question: string): Promise<string> {
   return ((await res.json()) as { id: string }).id;
 }
 
-async function saveDraft(id: string, question: string) {
+async function saveDraft(id: string, question: string | string[]) {
   const res = await fetch(`${API}/v1/forms/${id}`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
@@ -152,6 +156,76 @@ test('on a phone the composer sits at the bottom of the screen once the chat is 
   // No horizontal scroll at 375 px.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('on a phone the preview draws the form at its real size, with 44 px controls', async ({ page }) => {
+  test.skip(!isPhone(page), 'phone layout');
+  const formId = await createForm('Talla e2e', ['¿Cuál es tu nombre completo?', '¿Cuál es tu correo?']);
+  await setTurns([{ tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' }]);
+  await openHome(page);
+  await send(page, 'Arma el form');
+  await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'preview');
+
+  const iframe = page.getByTestId('preview-iframe');
+  const frame = page.frameLocator('[data-testid="preview-iframe"]');
+  await expect(frame.getByText('¿Cuál es tu nombre completo?')).toBeVisible();
+
+  // The form fills the panel at scale 1: no bezel, no address bar, no phone inside the phone.
+  const stage = (await iframe.locator('xpath=../..').boundingBox())!;
+  const box = (await iframe.boundingBox())!;
+  expect(Math.abs(box.width - stage.width)).toBeLessThanOrEqual(1);
+  expect(box.width).toBeGreaterThan(280);
+  const transform = await iframe.evaluate((el) => getComputedStyle(el).transform);
+  expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(transform);
+  await expect(page.getByTestId('preview-copy-link')).toHaveCount(0);
+  await expect(page.getByTestId('preview-device-mobile')).toHaveCount(0);
+  // The input reads at a respondent's size.
+  const fontSize = await frame.locator('input, textarea').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(fontSize).toBeGreaterThanOrEqual(16);
+
+  // The position reads in full.
+  const position = page.getByTestId('preview-position');
+  await expect(position).toHaveText('1/2');
+  expect(await position.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.getByTestId('preview-next').click();
+  await expect(position).toHaveText('2/2');
+  await expect(frame.getByText('¿Cuál es tu correo?')).toBeVisible();
+
+  // Every control a thumb taps is at least 44x44.
+  for (const id of ['preview-prev', 'preview-next', 'preview-restart', 'preview-inert', 'dapti-preview-copy-link', 'dapti-preview-open']) {
+    const control = (await page.getByTestId(id).boundingBox())!;
+    expect(control.width, `${id} width`).toBeGreaterThanOrEqual(44);
+    expect(control.height, `${id} height`).toBeGreaterThanOrEqual(44);
+  }
+  expect((await page.getByTestId('dapti-open-builder').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(page.getByTestId('dapti-preview-open')).toHaveAttribute('href', /\/f\//);
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('a write that adds a step opens the preview on it', async ({ page }) => {
+  const formId = await createForm('Evento e2e', ['¿Cuál es tu nombre completo?', '¿Cuál es tu correo?']);
+  await setTurns([
+    { tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' },
+    { tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Agregué la talla.' },
+  ]);
+  await openHome(page);
+  await send(page, 'Arma el form');
+  const position = page.getByTestId('preview-position');
+  // A first read starts on the first step, as always.
+  await expect(position).toHaveText(isPhone(page) ? '1/2' : /1\D+2$/);
+  if (!isPhone(page)) {
+    // The desktop keeps its framed preview.
+    await expect(page.getByTestId('preview-device-mobile')).toBeVisible();
+    await expect(page.getByTestId('preview-copy-link')).toBeVisible();
+  }
+
+  await saveDraft(formId, ['¿Cuál es tu nombre completo?', '¿Cuál es tu correo?', '¿Cuál es tu talla de camiseta?']);
+  if (isPhone(page)) await page.getByTestId('dapti-tab-chat').click();
+  await send(page, 'Agrega una pregunta de talla de camiseta');
+  await expect(position).toHaveText(isPhone(page) ? '3/3' : /3\D+3$/);
+  await expect(page.frameLocator('[data-testid="preview-iframe"]').getByText('¿Cuál es tu talla de camiseta?')).toBeVisible();
 });
 
 test('the history lists only dForms conversations and opening one resumes it', async ({ page }) => {

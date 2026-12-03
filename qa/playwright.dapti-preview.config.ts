@@ -12,9 +12,12 @@ const configDir = path.dirname(fileURLToPath(import.meta.url));
  *
  * Run from the repo root:  pnpm exec playwright test -c qa/playwright.dapti-preview.config.ts
  * PW_CHANNEL=chrome runs it on the installed Chrome when Playwright's own
- * browser build is not downloaded.
+ * browser build is not downloaded. QA_DAPTI_PREVIEW_WEB_PORT,
+ * QA_DAPTI_PREVIEW_API_PORT and QA_DAPTI_PREVIEW_MOCK_PORT move the three
+ * ports (the boot script and the spec read them too).
  */
 const channel = process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {};
+const webPort = process.env.QA_DAPTI_PREVIEW_WEB_PORT ?? '3420';
 export default defineConfig({
   testDir: './e2e',
   testMatch: /v23-dapti-preview\.spec\.ts/,
@@ -23,7 +26,7 @@ export default defineConfig({
   workers: 1,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:3420',
+    baseURL: `http://localhost:${webPort}`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -34,7 +37,7 @@ export default defineConfig({
   webServer: {
     command: 'bash dev-dapti-preview.sh',
     cwd: configDir,
-    url: 'http://localhost:3420/admin',
+    url: `http://localhost:${webPort}/admin`,
     reuseExistingServer: true,
     timeout: 600_000,
   },
