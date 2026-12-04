@@ -824,7 +824,11 @@ export interface FormsMessages {
           elapsed: string; // {seconds}
           /** Under a step running for more than 10 seconds. */
           slow: string;
+          /** Beside "Thinking" when nothing has come from Dapti for a while: the turn is still on. */
+          quiet: string;
         };
+        /** Screen reader text while a conversation kept in the tab is read again. */
+        restoring: string;
         unavailable: string;
         builderLink: string;
         error: string;
@@ -966,6 +970,18 @@ export interface FormsMessages {
           lostEnded: string;
           /** Dapti's side ended the turn before the conversation had an id: only a retry is left. */
           endedMayHaveRun: string;
+          /** Nothing came from Dapti for too long; the chat stopped waiting and looks for the stored reply. */
+          checkingStalled: string;
+          /** No reply turned up after Dapti stopped responding. */
+          lostStalled: string;
+          /** Dapti stopped responding before the conversation had an id: only a retry is left. */
+          stalledMayHaveRun: string;
+          /** A stored conversation whose last question has no stored answer. */
+          lostHistory: string;
+          /** A stored question with no answer, followed by more of the conversation. */
+          noAnswer: string;
+          /** Puts the unanswered question back in the composer; never sends it by itself. */
+          askAgain: string;
         };
         /**
          * Another tab switched dForms to another workspace after this tab
@@ -4265,7 +4281,9 @@ export const en: FormsMessages = {
           writing: 'Writing the answer',
           elapsed: '{seconds} s',
           slow: 'Big forms take up to a minute',
+          quiet: 'Taking longer than usual',
         },
+        restoring: 'Opening your conversation',
         unavailable: 'Dapti is not available right now. Keep going in the builder.',
         builderLink: 'Open the builder',
         error: 'Dapti ran into a problem with this answer.',
@@ -4357,6 +4375,12 @@ export const en: FormsMessages = {
           checkingEnded: 'Dapti ended this turn without an answer. Checking whether it saved one…',
           lostEnded: 'Dapti ended this turn without an answer. Your request may still have run. Check the form before trying again.',
           endedMayHaveRun: 'Dapti ended this turn before answering. Your request may have run: check the form before trying again.',
+          checkingStalled: 'Dapti stopped responding. Checking whether it saved an answer…',
+          lostStalled: 'Dapti stopped responding and saved no answer. Your request may still have run. Check the form before trying again.',
+          stalledMayHaveRun: 'Dapti stopped responding before answering. Your request may have run: check the form before trying again.',
+          lostHistory: 'Dapti has no saved answer to this message. Check again, or ask it again if it never arrived.',
+          noAnswer: 'No answer was saved for this message.',
+          askAgain: 'Ask again',
         },
         workspace: {
           changed: 'This tab is on {tab}. Another tab switched dForms to {current}.',
@@ -7619,7 +7643,9 @@ export const es: FormsMessages = {
           writing: 'Escribiendo la respuesta',
           elapsed: '{seconds} s',
           slow: 'Los formularios grandes tardan hasta un minuto',
+          quiet: 'Está tardando más de lo normal',
         },
+        restoring: 'Abriendo tu conversación',
         unavailable: 'Dapti no está disponible, sigue en el builder.',
         builderLink: 'Ir al builder',
         error: 'Dapti tuvo un problema con esta respuesta.',
@@ -7711,6 +7737,12 @@ export const es: FormsMessages = {
           checkingEnded: 'Dapti terminó este turno sin responder. Revisando si guardó una respuesta…',
           lostEnded: 'Dapti terminó este turno sin responder. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
           endedMayHaveRun: 'Dapti terminó este turno antes de responder. Tu pedido pudo haberse ejecutado: revisa el form antes de intentarlo de nuevo.',
+          checkingStalled: 'Dapti dejó de responder. Revisando si guardó una respuesta…',
+          lostStalled: 'Dapti dejó de responder y no guardó una respuesta. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
+          stalledMayHaveRun: 'Dapti dejó de responder antes de contestar. Tu pedido pudo haberse ejecutado: revisa el form antes de intentarlo de nuevo.',
+          lostHistory: 'Dapti no tiene una respuesta guardada para este mensaje. Revisa de nuevo, o vuelve a preguntarlo si nunca llegó.',
+          noAnswer: 'No se guardó una respuesta para este mensaje.',
+          askAgain: 'Preguntar de nuevo',
         },
         workspace: {
           changed: 'Esta pestaña está en {tab}. Otra pestaña cambió dForms a {current}.',
