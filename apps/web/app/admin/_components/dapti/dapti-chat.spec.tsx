@@ -1723,6 +1723,10 @@ describe('DaptiChat, a turn that goes silent', () => {
     expect(status()).toBe('lost');
     expect(q('[data-testid="dapti-lost"]')!.textContent).toContain(es.recovery.lostStalled);
     expect(streamPosts()).toHaveLength(1);
+    // Ask again only puts the question back in the composer.
+    await act(async () => (q('[data-testid="dapti-ask-again"]') as HTMLButtonElement).click());
+    expect((q('[data-testid="dapti-input"]') as HTMLTextAreaElement).value).toBe(QUESTION);
+    expect(streamPosts()).toHaveLength(1);
     // The request was aborted, which cancels the turn upstream too.
     expect((streamPosts()[0]![1] as RequestInit).signal?.aborted).toBe(true);
   });
@@ -1740,6 +1744,32 @@ describe('DaptiChat, a turn that goes silent', () => {
     expect(status()).toBe('unavailable');
     expect(q('[data-testid="dapti-unavailable"]')!.textContent).toContain(es.recovery.stalledMayHaveRun);
     expect(streamPosts()).toHaveLength(1);
+  });
+
+  it('ends as finished when the last event came but the stream never closed', async () => {
+    const onTurnEnd = vi.fn();
+    const encoder = new TextEncoder();
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(encoder.encode(sseText([USAGE_FREE, { data: { type: 'final_response', content: 'Listo.' } }, { data: { type: 'done' } }])));
+          init.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} onTurnEnd={onTurnEnd} />);
+    });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    await act(async () => vi.advanceTimersByTime(121_000));
+    await settle();
+    expect(status()).toBe('done');
+    expect(onTurnEnd).toHaveBeenCalledWith('finished', expect.anything());
   });
 
   it('never gives up on a turn that keeps sending events, however long', async () => {
@@ -1816,15 +1846,15 @@ describe('DaptiChat, a stored question with no answer', () => {
     expect(q('[data-testid="dapti-lost"]')).toBeNull();
   });
 
-  it('marks an unanswered question in the middle of a conversation with a quiet line only', async () => {
+  it('leaves an unanswered question in the middle of a conversation as it is (a stopped turn may store only its question)', async () => {
     await mountResumed([
       { role: 'user', text: 'Primero' },
       { role: 'user', text: 'Hy' },
       { role: 'assistant', text: 'Hola.' },
     ]);
     expect(q('[data-testid="dapti-lost"]')).toBeNull();
-    expect(q('[data-testid="dapti-no-answer"]')!.textContent).toContain(es.recovery.noAnswer);
     expect(qa('[data-testid="dapti-user-message"]')).toHaveLength(2);
+    expect(qa('[data-testid="dapti-assistant-message"]')).toHaveLength(1);
   });
 });
 

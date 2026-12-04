@@ -225,11 +225,13 @@ export function readConversationMessages(body: unknown): DaptiStoredMessage[] {
 /**
  * The chat's own messages for a resumed conversation, every one finished.
  *
- * A question stored with no answer after it (the next message is another
- * question, or there is none) is a turn that never ended upstream: Dapti
- * saved the question and nothing else. It gets an answer of its own, `lost`
- * with `lostBy: 'history'`, so the conversation says so instead of showing a
- * question nobody answered.
+ * A conversation that ENDS on a question with no stored answer is a turn that
+ * never ended upstream: Dapti saved the question and nothing else. It gets an
+ * answer of its own, `lost` with `lostBy: 'history'`, so the conversation says
+ * so (with "Check again" and "Ask again") instead of showing a question
+ * nobody answered. A question in the middle with no answer after it is left
+ * as it is: a turn the person stopped, or one a limit screen refused, may
+ * store only its question, and nothing can be done about it there.
  */
 export function resumedChatMessages(messages: DaptiStoredMessage[]): DaptiChatMessage[] {
   const out: DaptiChatMessage[] = [];
@@ -237,7 +239,7 @@ export function resumedChatMessages(messages: DaptiStoredMessage[]): DaptiChatMe
     const base: DaptiChatMessage = { id: `h${i}`, role: msg.role, text: msg.text, tools: [], status: 'done' };
     if (msg.role !== 'assistant') {
       out.push(base);
-      if (messages[i + 1]?.role !== 'assistant') {
+      if (i === messages.length - 1) {
         out.push({ id: `h${i}-unanswered`, role: 'assistant', text: '', tools: [], status: 'lost', lostBy: 'history' });
       }
       return;

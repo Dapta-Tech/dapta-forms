@@ -25,9 +25,19 @@ const snapshots = new Map<string, DaptiHomeSnapshot>();
 /** Statuses of a turn that is not over: such a conversation is never kept. */
 const OPEN: ReadonlySet<DaptiChatMessage['status']> = new Set(['streaming', 'recovering', 'still_working']);
 
+/**
+ * A turn the chat lost and may still find (its "Check again" needs what only
+ * that chat knew): coming back reads the stored conversation instead, which
+ * may hold the answer by now. A stored question with no answer (`history`) is
+ * found again from the conversation itself.
+ */
+function unsettled(m: DaptiChatMessage): boolean {
+  return OPEN.has(m.status) || (m.status === 'lost' && m.lostBy !== 'history');
+}
+
 /** Keep (or with null, forget) what the home shows for this workspace. */
 export function keepHomeSnapshot(workspace: string, snapshot: DaptiHomeSnapshot | null): void {
-  if (!snapshot || !snapshot.messages.length || snapshot.messages.some((m) => OPEN.has(m.status))) {
+  if (!snapshot || !snapshot.messages.length || snapshot.messages.some(unsettled)) {
     snapshots.delete(workspace);
     return;
   }

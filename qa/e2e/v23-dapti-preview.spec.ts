@@ -806,11 +806,17 @@ test('a hard reload of another page and back to the home never paints the empty 
   });
   // From the start of every document: count frames that paint the start page.
   await page.addInitScript(() => {
-    const w = window as unknown as { __startSeen: number };
+    const w = window as unknown as { __startSeen: number; __rail: number[] };
     w.__startSeen = 0;
+    w.__rail = [];
     const tick = () => {
       const greeting = document.querySelector<HTMLElement>('[data-testid="dapti-greeting"]');
       if (greeting && greeting.checkVisibility({ visibilityProperty: true } as CheckVisibilityOptions)) w.__startSeen += 1;
+      const aside = document.querySelector('[data-testid="rail-toggle"]')?.closest('aside');
+      if (aside && location.pathname === '/admin') {
+        const width = Math.round(aside.getBoundingClientRect().width);
+        if (w.__rail.at(-1) !== width) w.__rail.push(width);
+      }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -824,6 +830,10 @@ test('a hard reload of another page and back to the home never paints the empty 
   await page.reload();
   await expect(page.getByTestId('dapti-user-message').first()).toContainText('Hola', { timeout: 10_000 });
   expect(await page.evaluate(() => (window as unknown as { __startSeen: number }).__startSeen)).toBe(0);
+  // The rail folds as the page hydrates, not after the conversation is read
+  // (the server's markup, painted before any script, is the saved preference).
+  const rail = await page.evaluate(() => (window as unknown as { __rail: number[] }).__rail);
+  expect(rail.at(-1)).toBe(64);
 });
 
 test('"New conversation" moves nothing on the page', async ({ page }) => {

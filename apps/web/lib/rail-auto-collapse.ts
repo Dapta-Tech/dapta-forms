@@ -51,9 +51,10 @@ export function railAutoCollapsed(): boolean {
 }
 
 /**
- * The server never collapses on a page's behalf: the first paint is the saved
- * preference (the client collapses in the hydration commit, before the next
- * paint, when the home restores a conversation).
+ * The server never collapses on a page's behalf: the server's markup is the
+ * saved preference, and on a reload of the home with a conversation kept in
+ * the tab the rail folds as the page hydrates (the home asks from its first
+ * layout effect, before the conversation is read).
  */
 export function railAutoCollapsedOnServer(): boolean {
   return false;

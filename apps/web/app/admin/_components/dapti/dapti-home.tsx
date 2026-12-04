@@ -948,9 +948,14 @@ export function DaptiHome({
   // Layout effects: the rail folds and unfolds in the same frame as the
   // layout that asks for it, and leaving the home never paints the next page
   // with the rail still folded.
+  // On a reload with a conversation kept in the tab, the hydration render is
+  // the server's (no conversation yet): the rail is asked from here, in the
+  // hydration commit and before its first paint, by reading the tab directly.
   useLayoutEffect(() => {
-    setRailAutoCollapse(desktopFull);
-  }, [desktopFull]);
+    const restoringNow =
+      restoring && !resumed && !started && !analytics.fromOnboarding && !narrowNow(narrow) && hasConversationToRestore(workspace);
+    setRailAutoCollapse(desktopFull || restoringNow);
+  }, [desktopFull, restoring]);
   useLayoutEffect(() => () => setRailAutoCollapse(false), []);
 
   // A phone, once the chat is going: the panel fills the screen between the

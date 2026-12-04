@@ -717,12 +717,13 @@ export function DaptiChat({
         if (stalled && !finished) {
           lost = lose('stall');
           if (lost) outcome = 'dropped';
+        } else if (finished && !stopped.current) {
+          // Dapti already closed the turn: only the tail of the stream was lost
+          // (or never closed, and the watchdog gave up on it).
+          outcome = 'finished';
+          patch(assistantId, (msg) => settleMessage(msg, true));
         } else if (controller.signal.aborted) {
           outcome = stopped.current ? 'stopped' : 'detached';
-          patch(assistantId, (msg) => settleMessage(msg, true));
-        } else if (finished) {
-          // Dapti already closed the turn: only the tail of the stream was lost.
-          outcome = 'finished';
           patch(assistantId, (msg) => settleMessage(msg, true));
         } else {
           // The connection dropped, not Dapti.
@@ -897,6 +898,23 @@ export function DaptiChat({
     el.style.height = `${Math.min(full, COMPOSER_MAX_PX)}px`;
     el.style.overflowY = full > COMPOSER_MAX_PX ? 'auto' : 'hidden';
   }, [draft]);
+  // The column can change width under a draft (the preview opens, the rail
+  // folds, the window resizes): its lines wrap again, so it is sized again.
+  useEffect(() => {
+    const el = input.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      el.style.height = 'auto';
+      const full = el.scrollHeight + (el.offsetHeight - el.clientHeight);
+      el.style.height = `${Math.min(full, COMPOSER_MAX_PX)}px`;
+      el.style.overflowY = full > COMPOSER_MAX_PX ? 'auto' : 'hidden';
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // A conversation still loading is drawn as one (its placeholders), not as the empty chat.
   const restoringView = loading && messages.length === 0;
@@ -1412,14 +1430,7 @@ function AssistantMessage({
             : m.recovery.stillWorking}
         </p>
       ) : null}
-      {message.status === 'lost' && message.lostBy === 'history' && !last ? (
-        // A stored question with no answer, and the conversation went on after it.
-        <p className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="dapti-no-answer">
-          <i aria-hidden className="pi pi-info-circle" style={{ fontSize: 12 }} />
-          {m.recovery.noAnswer}
-        </p>
-      ) : null}
-      {message.status === 'lost' && (message.lostBy !== 'history' || last) ? (
+      {message.status === 'lost' ? (
         <div
           className="rounded-2xl border border-border bg-background p-4 text-sm text-foreground"
           data-testid="dapti-lost"
@@ -1438,7 +1449,7 @@ function AssistantMessage({
                     : m.recovery.lostDrop}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {message.lostBy === 'history' ? (
+            {message.lostBy === 'history' || message.lostBy === 'stall' ? (
               <button
                 type="button"
                 onClick={onAskAgain}

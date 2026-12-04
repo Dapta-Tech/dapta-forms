@@ -978,8 +978,6 @@ export interface FormsMessages {
           stalledMayHaveRun: string;
           /** A stored conversation whose last question has no stored answer. */
           lostHistory: string;
-          /** A stored question with no answer, followed by more of the conversation. */
-          noAnswer: string;
           /** Puts the unanswered question back in the composer; never sends it by itself. */
           askAgain: string;
         };
@@ -4379,7 +4377,6 @@ export const en: FormsMessages = {
           lostStalled: 'Dapti stopped responding and saved no answer. Your request may still have run. Check the form before trying again.',
           stalledMayHaveRun: 'Dapti stopped responding before answering. Your request may have run: check the form before trying again.',
           lostHistory: 'Dapti has no saved answer to this message. Check again, or ask it again if it never arrived.',
-          noAnswer: 'No answer was saved for this message.',
           askAgain: 'Ask again',
         },
         workspace: {
@@ -7741,7 +7738,6 @@ export const es: FormsMessages = {
           lostStalled: 'Dapti dejó de responder y no guardó una respuesta. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
           stalledMayHaveRun: 'Dapti dejó de responder antes de contestar. Tu pedido pudo haberse ejecutado: revisa el form antes de intentarlo de nuevo.',
           lostHistory: 'Dapti no tiene una respuesta guardada para este mensaje. Revisa de nuevo, o vuelve a preguntarlo si nunca llegó.',
-          noAnswer: 'No se guardó una respuesta para este mensaje.',
           askAgain: 'Preguntar de nuevo',
         },
         workspace: {
