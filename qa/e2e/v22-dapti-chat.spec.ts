@@ -313,7 +313,24 @@ test('a public form link in a sentence stays on the line, alone on its line it i
       return [-20, 20].map((dy) => el.contains(document.elementFromPoint(x, y + dy)));
     });
     expect(hit).toEqual([true, true]);
+    // The target reaches back over the link's own external-link icon: a tap
+    // there still opens the form.
+    const icon = await inline.getByRole('link').evaluate((a) => {
+      const r = a.querySelector('i')!.getBoundingClientRect();
+      return a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    });
+    expect(icon).toBe(true);
   }
+
+  // Every public link, inline or a card, stays inside its column: none is cut
+  // at the edge (a clip would hide that from the scroll widths below).
+  const outside = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid="dapti-link-inline"], [data-testid="dapti-link-card"]')].flatMap((el) => {
+      const column = (el.parentElement!.closest('td, dd, p, li, [data-testid="dapti-markdown"]') ?? document.body).getBoundingClientRect();
+      return [...el.getClientRects()].filter((r) => r.right > column.right + 0.5 || r.left < column.left - 0.5).map(() => el.textContent);
+    }),
+  );
+  expect(outside).toEqual([]);
 
   // The message list and the page never scroll sideways.
   const overflow = await page.evaluate(() => {

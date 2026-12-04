@@ -1725,6 +1725,7 @@ describe('DaptiChat, links in an answer', () => {
     open: es.polish.linkOpen,
     copy: es.polish.linkCopy,
     copied: es.polish.linkCopied,
+    copyFailed: es.polish.linkCopyFailed,
     copyLink: es.polish.linkCopyLink,
     newTab: es.polish.linkNewTab,
   };
@@ -1898,6 +1899,79 @@ describe('DaptiChat, links in an answer', () => {
     expect(qa('[data-testid="dapti-link-inline"]').map((c) => c.getAttribute('data-kind'))).toEqual(['page']);
     expect(q('[data-testid="dapti-markdown"] a[href="/admin/forms/frm_1/edit"]')).not.toBeNull();
     expect(q('a[href^="javascript"]')).toBeNull();
+  });
+
+  it('draws a public link alone as a card in bold too, and with a closing question mark', async () => {
+    for (const text of ['**[Evento](https://forms.example.com/ab12cd/f/evento-demo)**', '[Evento](https://forms.example.com/ab12cd/f/evento-demo)?']) {
+      const r = await renderAlone(text);
+      expect(r.view.querySelector('[data-testid="dapti-link-card-label"]')!.textContent).toBe('Evento');
+      expect(r.view.querySelector('[data-testid="dapti-link-inline"]')).toBeNull();
+      await r.done();
+    }
+  });
+
+  it('keeps a public link that opens the last paragraph in the text while the answer is still arriving', async () => {
+    const view = document.createElement('div');
+    document.body.appendChild(view);
+    const viewRoot = createRoot(view);
+    const draw = (text: string, growing: boolean) =>
+      act(async () => viewRoot.render(<DaptiMarkdown text={text} links={LINKS} growing={growing} />));
+    const link = '[Evento](https://forms.example.com/ab12cd/f/evento-demo)';
+    // Its sentence may go on: no card that would turn back into a link.
+    await draw(`Listo.\n\n${link}`, true);
+    expect(view.querySelector('[data-testid="dapti-link-card"]')).toBeNull();
+    expect(view.querySelector('[data-testid="dapti-link-inline"]')).not.toBeNull();
+    // A paragraph with more after it is whole: alone, it is a card already.
+    await draw(`${link}\n\nY sigue`, true);
+    expect(view.querySelector('[data-testid="dapti-link-card"]')).not.toBeNull();
+    // The answer ended: the last paragraph is whole too.
+    await draw(`Listo.\n\n${link}`, false);
+    expect(view.querySelector('[data-testid="dapti-link-card"]')).not.toBeNull();
+    await act(async () => viewRoot.unmount());
+    view.remove();
+  });
+
+  it('keeps a public link in a heading a plain link, so the heading reads as its own words', async () => {
+    const r = await renderAlone('## Tu form [Evento](https://forms.example.com/ab12cd/f/evento-demo)');
+    const heading = r.view.querySelector('h3')!;
+    expect(heading.querySelector('[data-testid="dapti-link-inline"]')).toBeNull();
+    expect(heading.querySelector('a')!.getAttribute('href')).toBe('https://forms.example.com/ab12cd/f/evento-demo');
+    expect(heading.textContent).toBe('Tu form Evento');
+    await r.done();
+  });
+
+  it('copies through the page when the clipboard refuses, and says so when that fails too', async () => {
+    const r = await renderAlone('Mira https://forms.example.com/ab12cd/f/evento-demo hoy');
+    const copy = r.view.querySelector('[data-testid="dapti-link-inline-copy"]') as HTMLButtonElement;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn(async () => Promise.reject(new Error('denied'))) },
+    });
+    const execCommand = vi.fn(() => true);
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
+    await act(async () => copy.click());
+    await settle();
+    expect(execCommand).toHaveBeenCalledWith('copy');
+    expect(copy.getAttribute('title')).toBe(es.polish.linkCopied);
+    // No textarea left behind.
+    expect(document.querySelector('textarea[readonly]')).toBeNull();
+
+    execCommand.mockReturnValue(false);
+    await act(async () => copy.click());
+    await settle();
+    expect(copy.getAttribute('title')).toBe(es.polish.linkCopyFailed);
+    expect(copy.textContent).toBe(es.polish.linkCopyFailed);
+    expect(copy.hasAttribute('data-copy-failed')).toBe(true);
+    await r.done();
+  });
+
+  it('keeps the brackets and punctuation around a public address in a card with it', async () => {
+    const url = `${window.location.origin}/ab12cd/f/evento-demo`;
+    await answerWith(`\`\`\`dcb-confirm\ntitle: Publicar\ndescription: Se publica (${url}).\nconfirm: Publicar\ncancel: Cancelar\n\`\`\``);
+    const inline = q('[data-dcb-type="dcb-confirm"] [data-testid="dapti-link-inline"]')!;
+    expect(inline.firstChild!.textContent).toBe('(');
+    expect(inline.lastChild!.textContent).toBe(').');
+    expect(inline.parentElement!.textContent).toBe(`Se publica (evento-demo (${es.polish.linkNewTab})${es.polish.linkCopyLink}).`);
   });
 });
 

@@ -951,6 +951,7 @@ export function DaptiChat({
       open: m.polish.linkOpen,
       copy: m.polish.linkCopy,
       copied: m.polish.linkCopied,
+      copyFailed: m.polish.linkCopyFailed,
       copyLink: m.polish.linkCopyLink,
       newTab: m.polish.linkNewTab,
     }),
@@ -1359,6 +1360,8 @@ function AssistantMessage({
   workspaceNote?: string | null;
 }) {
   const segments = splitDaptiSegments(message.text);
+  // The text may still get more words: its last paragraph is not final yet.
+  const growing = message.status === 'streaming' || message.status === 'recovering' || message.status === 'still_working';
   let confirmIndex = 0;
   // The person's next message answers one block at most: the one whose button
   // sent it, or the last that takes a typed answer. The rest stay unanswered,
@@ -1386,7 +1389,7 @@ function AssistantMessage({
             {segments.map((seg, i) => {
               switch (seg.kind) {
                 case 'markdown':
-                  return <DaptiMarkdown key={i} text={seg.text} links={linkChips} />;
+                  return <DaptiMarkdown key={i} text={seg.text} links={linkChips} growing={growing && i === segments.length - 1} />;
                 case 'text':
                   return <DaptiRawBlock key={i} type={seg.type} text={seg.text} />;
                 case 'pending':

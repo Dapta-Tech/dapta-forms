@@ -24,6 +24,8 @@ export interface DaptiLinkChipSetup {
   copy: string;
   /** After a copy. */
   copied: string;
+  /** After a copy the browser refused. */
+  copyFailed: string;
   /** The copy icon of a link in the text: its tooltip and its name. */
   copyLink: string;
   /** Read after the link's name: it opens in a new tab. */
@@ -39,9 +41,42 @@ export function useDaptiLinks(): DaptiLinkChipSetup | null {
   return useContext(DaptiLinks);
 }
 
-/** Copies `url`; `copied` is true for 2 s after a copy. A blocked clipboard leaves Open working. */
-function useCopyLink(url: string) {
-  const [copied, setCopied] = useState(false);
+/** Opening brackets and quotes that belong to a public link right after them. */
+export const LINK_LEAD = /[([{«"'“‘¿¡]+$/;
+/** Closing brackets, quotes and punctuation that belong to a public link right before them. */
+export const LINK_TRAIL = /^[)\]}»"'”’.,;:!?…]+/;
+
+/**
+ * Copies through a hidden text box, for a page the clipboard API refuses
+ * (no secure context, no permission). The focus goes back where it was.
+ */
+function copyByCommand(text: string): boolean {
+  const before = document.activeElement as HTMLElement | null;
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  try {
+    area.select();
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+    before?.focus({ preventScroll: true });
+  }
+}
+
+export type CopyState = 'idle' | 'copied' | 'failed';
+
+/**
+ * Copies `url`. `state` is "copied" or "failed" for 2 s after a try, so an
+ * icon-only button still says what happened (its name is read out).
+ */
+export function useCopyLink(url: string) {
+  const [state, setState] = useState<CopyState>('idle');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -50,17 +85,21 @@ function useCopyLink(url: string) {
     [],
   );
   const copy = async () => {
+    let ok: boolean;
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 2000);
+      ok = true;
     } catch {
-      // The clipboard is blocked: Open still works.
+      ok = copyByCommand(url);
     }
+    setState(ok ? 'copied' : 'failed');
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState('idle'), 2000);
   };
-  return { copied, copy };
+  return { state, copy };
 }
+
+const COPY_ICON: Record<CopyState, string> = { idle: 'pi pi-copy', copied: 'pi pi-check', failed: 'pi pi-exclamation-circle' };
 
 function plainText(nodes: Inline[]): string {
   return nodes
@@ -118,9 +157,9 @@ export function DaptiInlineLink({
   lead?: string;
   trail?: string;
 }) {
-  const { copied, copy } = useCopyLink(link.url);
+  const { state, copy } = useCopyLink(link.url);
   const [head, tail] = splitLabel(label);
-  const copyName = copied ? setup.copied : setup.copyLink;
+  const copyName = state === 'copied' ? setup.copied : state === 'failed' ? setup.copyFailed : setup.copyLink;
   return (
     <span data-testid="dapti-link-inline" data-kind={link.kind} className="whitespace-nowrap">
       {lead}
@@ -130,13 +169,15 @@ export function DaptiInlineLink({
         rel="noopener noreferrer"
         title={link.url}
         data-testid="dapti-link-inline-open"
-        className="relative whitespace-nowrap font-medium text-signal-ink underline decoration-signal-ink/40 underline-offset-2 hover:decoration-signal-ink"
+        className="relative z-[1] whitespace-nowrap font-medium text-signal-ink underline decoration-signal-ink/40 underline-offset-2 hover:decoration-signal-ink"
       >
         {/* Positioned: the screen reader note below (absolute) takes the link
             as its box, so inside a table it scrolls with the table instead of
             widening the message list. Only the head wraps. The link itself is nowrap: Chrome decides a
             break right after an element by that element's own white-space,
-            so a wrapping link let the copy icon start a line alone. */}
+            so a wrapping link let the copy icon start a line alone. Above
+            the copy icon (z-index): on a touch screen the icon's 44 px target
+            reaches back over the external-link icon, and a tap there opens. */}
         <span className="whitespace-normal">{head}</span>
         {tail}
         <i aria-hidden className="pi pi-external-link ml-[0.2em]" style={{ fontSize: '0.75em', verticalAlign: '0' }} />
@@ -147,11 +188,12 @@ export function DaptiInlineLink({
         onClick={() => void copy()}
         title={copyName}
         data-testid="dapti-link-inline-copy"
-        data-copied={copied || undefined}
+        data-copied={state === 'copied' || undefined}
+        data-copy-failed={state === 'failed' || undefined}
         aria-live="polite"
         className="relative ml-[0.05em] inline-flex h-[1.25em] w-[1.25em] items-center justify-center rounded-[0.3em] align-[-0.2em] text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:after:absolute pointer-coarse:after:left-1/2 pointer-coarse:after:top-1/2 pointer-coarse:after:size-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
       >
-        <i aria-hidden className={copied ? 'pi pi-check' : 'pi pi-copy'} style={{ fontSize: '0.8em' }} />
+        <i aria-hidden className={COPY_ICON[state]} style={{ fontSize: '0.8em' }} />
         <span className="sr-only">{copyName}</span>
       </button>
       {trail}
@@ -168,7 +210,7 @@ const CARD_BUTTON =
  * Open and Copy. On a narrow screen the buttons go under the name.
  */
 export function DaptiLinkCard({ link, label, setup }: { link: DaptiPublicLink; label: string; setup: DaptiLinkChipSetup }) {
-  const { copied, copy } = useCopyLink(link.url);
+  const { state, copy } = useCopyLink(link.url);
   const address = link.url.replace(/^https?:\/\//i, '');
   return (
     <div
@@ -196,8 +238,8 @@ export function DaptiLinkCard({ link, label, setup }: { link: DaptiPublicLink; l
           <span className="sr-only"> ({setup.newTab})</span>
         </a>
         <button type="button" onClick={() => void copy()} data-testid="dapti-link-card-copy" className={CARD_BUTTON} aria-live="polite">
-          <i aria-hidden className={copied ? 'pi pi-check' : 'pi pi-copy'} style={{ fontSize: 12 }} />
-          {copied ? setup.copied : setup.copy}
+          <i aria-hidden className={COPY_ICON[state]} style={{ fontSize: 12 }} />
+          {state === 'copied' ? setup.copied : state === 'failed' ? setup.copyFailed : setup.copy}
         </button>
       </span>
     </div>

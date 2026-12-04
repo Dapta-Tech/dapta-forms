@@ -7,6 +7,8 @@ import {
   DaptiInlineLink,
   DaptiLinkCard,
   DaptiLinksProvider,
+  LINK_LEAD,
+  LINK_TRAIL,
   publicLinkLabel,
   useDaptiLinks,
   type DaptiLinkChipSetup,
@@ -36,11 +38,6 @@ export type { DaptiLinkChipSetup } from './dapti-public-link';
  * and Copy (`DaptiLinkCard`).
  */
 
-/** Opening brackets and quotes that belong to the chip right after them. */
-const CHIP_LEAD = /[([{«"'“‘¿¡]+$/;
-/** Closing brackets, quotes and punctuation that belong to the chip right before them. */
-const CHIP_TRAIL = /^[)\]}»"'”’.,;:!?…]+/;
-
 /**
  * The public links of a run and the text around them: the brackets and
  * punctuation touching one ("(", "),") go with it, so the line never breaks
@@ -54,13 +51,13 @@ function chipLayout(nodes: Inline[], chips: DaptiLinkChipSetup | null) {
   chipAt.forEach((chip, i) => {
     if (!chip) return;
     const before = text[i - 1];
-    const opening = before != null ? CHIP_LEAD.exec(before)?.[0] : undefined;
+    const opening = before != null ? LINK_LEAD.exec(before)?.[0] : undefined;
     if (before != null && opening) {
       lead[i] = opening;
       text[i - 1] = before.slice(0, -opening.length);
     }
     const after = text[i + 1];
-    let closing = after != null ? CHIP_TRAIL.exec(after)?.[0] : undefined;
+    let closing = after != null ? LINK_TRAIL.exec(after)?.[0] : undefined;
     // Text that is only punctuation between two chips: an opening quote at
     // its end belongs to the next chip, not this one.
     if (closing && closing === after && chipAt[i + 2]) closing = closing.replace(/["'“‘]+$/, '') || undefined;
@@ -281,8 +278,10 @@ function Cell({ text }: { text: string }) {
  */
 export function standaloneLink(text: string, origin: string | null | undefined): { link: DaptiPublicLink; label: string } | null {
   if (!origin) return null;
-  const nodes = parseInline(text, { autolink: true }).filter((n) => !(n.kind === 'text' && /^[\s.,;:!]*$/.test(n.text)));
-  const only = nodes.length === 1 ? nodes[0]! : null;
+  const nodes = parseInline(text, { autolink: true }).filter((n) => !(n.kind === 'text' && /^[\s.,;:!?…]*$/.test(n.text)));
+  let only = nodes.length === 1 ? nodes[0]! : null;
+  // "**[the form](…)**": the emphasis of a link alone changes nothing.
+  while (only && (only.kind === 'strong' || only.kind === 'em') && only.children.length === 1) only = only.children[0]!;
   if (!only || only.kind !== 'link') return null;
   const link = publicLinkOf(only.href, origin);
   return link ? { link, label: publicLinkLabel(only.children, link) } : null;
@@ -300,19 +299,28 @@ function Paragraph({ text, nested }: { text: string; nested: boolean }) {
   );
 }
 
-/** `nested`: inside a list item or a quote, where a public link stays in the text. */
-function BlockView({ block, nested = false }: { block: Block; nested?: boolean }): ReactNode {
+/**
+ * `nested`: inside a list item or a quote, where a public link stays in the
+ * text. `growing`: the last block of an answer still arriving, whose
+ * paragraph may get more words, so a link that opens it stays in the text
+ * until the answer ends (a card that turned into a link would jump).
+ */
+function BlockView({ block, nested = false, growing = false }: { block: Block; nested?: boolean; growing?: boolean }): ReactNode {
   switch (block.kind) {
     case 'heading': {
       const { tag: Tag, className } = HEADING[block.level];
+      // A plain link in a heading: the copy icon's name and the new tab note
+      // would read as part of the heading's name.
       return (
         <Tag className={`mt-5 font-semibold leading-snug tracking-tight text-foreground first:mt-0 ${className}`}>
-          <Text text={block.text} />
+          <DaptiLinksProvider value={null}>
+            <Text text={block.text} />
+          </DaptiLinksProvider>
         </Tag>
       );
     }
     case 'paragraph':
-      return <Paragraph text={block.text} nested={nested} />;
+      return <Paragraph text={block.text} nested={nested || growing} />;
     case 'list': {
       const Tag = block.ordered ? 'ol' : 'ul';
       return (
@@ -362,17 +370,31 @@ function BlockView({ block, nested = false }: { block: Block; nested?: boolean }
 /**
  * `links`: draw public forms and pages of this app as such (a link with a copy
  * icon in the text, a card alone on its line); without it every link is plain.
+ * `growing`: the text is still arriving (its last paragraph may get more words).
  */
-export function DaptiMarkdown({ text, links = null }: { text: string; links?: DaptiLinkChipSetup | null }) {
+export function DaptiMarkdown({
+  text,
+  links = null,
+  growing = false,
+}: {
+  text: string;
+  links?: DaptiLinkChipSetup | null;
+  growing?: boolean;
+}) {
   const blocks = parseMarkdown(text);
   return (
     <DaptiLinksProvider value={links}>
-      {/* Clipped side to side, never up and down: on a touch screen the copy
-          icon of a link at the column's edge reaches 44 px past it, and the
-          message list must not grow wider for it. */}
-      <div className="min-w-0 overflow-x-clip [overflow-wrap:anywhere] text-base leading-[1.65] text-foreground/90" data-testid="dapti-markdown">
+      {/* On a touch screen only, clipped side to side, never up and down: the
+          copy icon of a link at the column's edge reaches past it to take a
+          44 px tap, and the message list must not grow wider for it. Not with
+          a mouse, where nothing reaches past and the clip would cut the focus
+          ring of a link at the edge (Safari has no overflow-clip-margin). */}
+      <div
+        className="min-w-0 [overflow-wrap:anywhere] text-base leading-[1.65] text-foreground/90 pointer-coarse:overflow-x-clip"
+        data-testid="dapti-markdown"
+      >
         {blocks.map((b, i) => (
-          <BlockView key={i} block={b} />
+          <BlockView key={i} block={b} growing={growing && i === blocks.length - 1} />
         ))}
       </div>
     </DaptiLinksProvider>

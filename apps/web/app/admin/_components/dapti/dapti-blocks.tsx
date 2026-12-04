@@ -10,7 +10,7 @@ import { copyHandoffPrompt, requestDaptaHandoff } from '@/lib/dapti/handoff-clie
 import { cn } from '@/lib/cn';
 import { DaptaMark } from '@/components/brand/dapta-logo';
 import { useToast } from '@/components/toast';
-import { DaptiInlineLink, useDaptiLinks } from './dapti-public-link';
+import { DaptiInlineLink, LINK_LEAD, LINK_TRAIL, useDaptiLinks } from './dapti-public-link';
 
 export type DaptiMessages = FormsMessages['admin']['home']['dapti'];
 
@@ -210,33 +210,50 @@ function trimUrl(raw: string): string {
  */
 function Linkified({ text }: { text: string }) {
   const links = useDaptiLinks();
-  const parts: ReactNode[] = [];
+  // The text between the addresses, and each address with where it starts.
+  const pieces: (string | { url: string; start: number })[] = [];
   let last = 0;
   for (const match of text.matchAll(URL_IN_TEXT)) {
     const start = match.index ?? 0;
     const url = trimUrl(match[0]);
-    if (start > last) parts.push(text.slice(last, start));
-    const publicLink = links ? publicLinkOf(url, links.origin) : null;
-    parts.push(
-      publicLink && links ? (
-        <DaptiInlineLink key={start} link={publicLink} label={publicLink.slug} setup={links} />
-      ) : (
-        <a
-          key={start}
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={url}
-          data-testid="dapti-card-link"
-          className="inline-block max-w-full truncate align-bottom font-medium text-signal-ink underline decoration-signal-ink/40 underline-offset-2 hover:decoration-signal-ink"
-        >
-          {url}
-        </a>
-      ),
-    );
+    pieces.push(text.slice(last, start), { url, start });
     last = start + url.length;
   }
-  if (last < text.length) parts.push(text.slice(last));
+  pieces.push(text.slice(last));
+  const parts: ReactNode[] = [];
+  pieces.forEach((piece, i) => {
+    if (typeof piece === 'string') {
+      if (piece) parts.push(piece);
+      return;
+    }
+    const { url, start } = piece;
+    const publicLink = links ? publicLinkOf(url, links.origin) : null;
+    if (publicLink && links) {
+      // The brackets and punctuation touching it ("(", ").") go with it, so
+      // the line never breaks between them, as in the answer's text.
+      const before = parts.length && typeof parts[parts.length - 1] === 'string' ? (parts[parts.length - 1] as string) : '';
+      const lead = LINK_LEAD.exec(before)?.[0];
+      if (lead) parts[parts.length - 1] = before.slice(0, -lead.length);
+      const after = pieces[i + 1];
+      const trail = typeof after === 'string' ? LINK_TRAIL.exec(after)?.[0] : undefined;
+      if (trail) pieces[i + 1] = (after as string).slice(trail.length);
+      parts.push(<DaptiInlineLink key={start} link={publicLink} label={publicLink.slug} setup={links} lead={lead} trail={trail} />);
+      return;
+    }
+    parts.push(
+      <a
+        key={start}
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={url}
+        data-testid="dapti-card-link"
+        className="inline-block max-w-full truncate align-bottom font-medium text-signal-ink underline decoration-signal-ink/40 underline-offset-2 hover:decoration-signal-ink"
+      >
+        {url}
+      </a>,
+    );
+  });
   return <>{parts}</>;
 }
 
