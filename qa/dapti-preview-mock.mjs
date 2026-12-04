@@ -5,9 +5,10 @@
  * detail, following the Dapti in dForms contract (C4, C7).
  *
  * Test controls, on the same port:
- *   POST /__turns          [{ "tool": "dforms_update_form", "input": {...}, "output": "...", "usage": {...} }, ...]
+ *   POST /__turns          [{ "tool": "dforms_update_form", "input": {...}, "output": "...", "usage": {...}, "final": {...} }, ...]
  *                          the next turns, one per chat message (a turn with no tool only answers;
- *                          `usage` replaces the turn's counter event)
+ *                          `usage` replaces the turn's counter event; `final` adds keys to the
+ *                          final answer, e.g. `research_docs` or `artifact_data`)
  *   POST /__conversations  { "list": [...rows as Dapti sends them], "detail": { "<id>": [...messages] }, "detailDelayMs": 0 }
  *                          (`detailDelayMs` holds each conversation's detail that long, as a real Dapti may)
  *   GET  /__requests       every request received (method, path, query, headers)
@@ -51,7 +52,7 @@ async function stream(res, conversationId, turn) {
     res.write(frame({ type: 'llm_token', data: { token } }));
     await sleep(10);
   }
-  res.write(frame({ type: 'final_response', conversation_id: conversationId, content: text }));
+  res.write(frame({ type: 'final_response', conversation_id: conversationId, content: text, ...(turn?.final ?? {}) }));
   res.write(frame({ type: 'done' }));
   res.end();
 }

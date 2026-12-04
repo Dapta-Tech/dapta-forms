@@ -209,6 +209,8 @@ export class DaptiToolsController {
     const credential = internalRouteConnection(
       { id: iamUserId, email: member.email ?? null },
       { accountId: account.id, accountName: account.name, memberId: member.id, role: member.role, workspaceAlias: workspaceId },
+      // Staff acting as a member of their own: results say so (`staff: true`), nothing more.
+      { isStaff: Boolean(iamUserEmail && isStaffEmail(iamUserEmail, this.env.IAM_STAFF_DOMAINS)) },
     );
     return { credential, pinned: workspaceId };
   }

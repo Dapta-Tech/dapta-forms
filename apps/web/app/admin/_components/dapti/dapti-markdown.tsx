@@ -267,7 +267,10 @@ function TableView({ header, rows }: { header: string[]; rows: string[][] }) {
         style={{ outline: 'none' }}
         className={`max-w-full overflow-x-auto ${FADE_MASK[fade]}`}
       >
-        <table className="min-w-full border-collapse text-sm leading-6">
+        {/* `break-word`, not the column's inherited `anywhere`: the cells keep
+            their words whole, so a wide table scrolls in its own box instead
+            of squeezing its columns until words break mid letter. */}
+        <table className="min-w-full border-collapse text-sm leading-6 [overflow-wrap:break-word]">
           <thead>
             <tr>
               {header.map((h, i) => (
@@ -379,7 +382,7 @@ export function DaptiMarkdown({ text, links = null }: { text: string; links?: Da
   const blocks = parseMarkdown(text);
   return (
     <LinkChips.Provider value={links}>
-      <div className="min-w-0 break-words text-base leading-[1.65] text-foreground/90" data-testid="dapti-markdown">
+      <div className="min-w-0 [overflow-wrap:anywhere] text-base leading-[1.65] text-foreground/90" data-testid="dapti-markdown">
         {blocks.map((b, i) => (
           <BlockView key={i} block={b} />
         ))}

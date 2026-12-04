@@ -64,6 +64,7 @@ const CASES: Case[] = [
   { tool: 'update_brand_kit', ok: { kit: { primaryColor: '#000000' } }, adminOnly: true, invalid: { kit: 'red' } },
   { tool: 'apply_brand_kit', ok: { form_ids: ['form-1'] }, adminOnly: true, invalid: { form_ids: [] } },
   { tool: 'revert_brand_kit', ok: { form_ids: ['form-1'] }, adminOnly: true, invalid: { form_ids: [] } },
+  { tool: 'get_website_branding', ok: { url: 'https://acme.example' }, invalid: { url: '' } },
   { tool: 'get_link_page', ok: {}, invalid: { workspace_id: 3 } },
   { tool: 'get_link_page', ok: { page_id: 'page-2' }, missing: { page_id: 'nope' }, invalid: { page_id: '' } },
   {
@@ -462,5 +463,51 @@ describe('tool text that points to the right tool', () => {
 
   it('asks set_form_slug for the slug the user asked for, hyphenated, with every word kept', async () => {
     expect(await input('set_form_slug')).toMatch(/every word kept/);
+  });
+});
+
+describe('get_website_branding', () => {
+  it('passes what the site shows, with its own text cleaned as untrusted', async () => {
+    const out = structured<{
+      site_name: string;
+      logos: Array<{ url: string; confidence: string }>;
+      colors: { primary: string };
+      fonts: { font_family: string };
+      suggested: Record<string, string>;
+    }>(await member.callTool({ name: 'get_website_branding', arguments: { url: 'acme.example' } }));
+    expect(out.site_name).toBe('Acme Corp');
+    expect(out.logos[0]).toMatchObject({ url: 'https://acme.example/logo.svg', confidence: 'high' });
+    expect(out.colors.primary).toBe('#ff5500');
+    expect(out.fonts.font_family).toBe('inter');
+    expect(out.suggested).toEqual({
+      logo: 'https://acme.example/logo.svg',
+      primaryColor: '#ff5500',
+      background: '#ffffff',
+      foreground: '#111111',
+      fontFamily: 'inter',
+    });
+  });
+
+  it('says what to ask for when the site shows nothing', async () => {
+    const r = (await owner.callTool({ name: 'get_website_branding', arguments: { url: 'https://nothing.example' } })) as {
+      structuredContent: { logos: unknown[]; notes: string[] };
+      content: { text: string }[];
+    };
+    expect(r.structuredContent.logos).toEqual([]);
+    expect(r.structuredContent.notes.join(' ')).toMatch(/No logo was found/);
+    expect(r.content[0]!.text).toMatch(/no logo, no brand colour/);
+  });
+
+  it('passes a refused address through with its code', async () => {
+    expect(errorText(await owner.callTool({ name: 'get_website_branding', arguments: { url: 'http://internal.example' } }))).toMatch(
+      /^URL_NOT_ALLOWED/,
+    );
+  });
+
+  it('is described as the tool for "use the branding of a website", and the brand kit as having no background image', () => {
+    const text = (name: string) => CATALOG.find((t) => t.name === name)!.description;
+    expect(text('get_website_branding')).toMatch(/use the branding of https/);
+    expect(text('get_brand_kit')).toMatch(/no background image/);
+    expect(text('update_form')).toMatch(/backgroundStyle "image"/);
   });
 });

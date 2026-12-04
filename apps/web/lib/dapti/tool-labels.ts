@@ -54,6 +54,7 @@ export const DFORMS_TOOL_GROUPS = {
   update_brand_kit: 'changeBrandKit',
   apply_brand_kit: 'changeBrandKit',
   revert_brand_kit: 'changeBrandKit',
+  get_website_branding: 'readWebsite',
   // Notifications
   list_notifications: 'readNotifications',
   list_form_notifications: 'readNotifications',

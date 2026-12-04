@@ -89,6 +89,7 @@ export function WorkspaceSwitcher({
   currentAccountId,
   collapsed = false,
   staff = false,
+  currentFallback,
   m,
 }: {
   workspaces: Workspace[];
@@ -96,6 +97,8 @@ export function WorkspaceSwitcher({
   collapsed?: boolean;
   /** Staff of the deployment: the search box is always shown and reaches the whole estate. */
   staff?: boolean;
+  /** The current workspace as the session knows it, when `workspaces` lacks it (the list failed to load). */
+  currentFallback?: { accountName: string; accessGrant: 'staff' | null };
   m: Messages;
 }) {
   const [open, setOpen] = useState(false);
@@ -163,14 +166,20 @@ export function WorkspaceSwitcher({
   // panel `visibility: hidden` until it has measured and placed itself, and a
   // hidden input ignores `.focus()` without a word, so this retries for a few
   // frames instead of firing once into the void.
+  // Not on a touch screen: there the caret opens the keyboard over the list
+  // the person came to tap, and iOS zooms in on the box (the zoom stayed on the
+  // page after a switch, shifted and without the chat's composer). There focus
+  // goes to the first row instead, so VoiceOver and a keyboard still land
+  // inside the menu, and no keyboard opens.
   useEffect(() => {
     if (!open || !showSearch) return;
+    const touch = typeof window.matchMedia === 'function' && !window.matchMedia('(pointer: fine)').matches;
     let frame = 0;
     let tries = 0;
     const attempt = () => {
-      const el = inputRef.current;
+      const el = touch ? listRef.current?.querySelector<HTMLElement>('[role="menuitem"]') : inputRef.current;
       if (el) {
-        el.focus();
+        el.focus({ preventScroll: touch });
         if (document.activeElement === el) return;
       }
       if (++tries < 10) frame = requestAnimationFrame(attempt);
@@ -179,7 +188,8 @@ export function WorkspaceSwitcher({
     return () => cancelAnimationFrame(frame);
   }, [open, showSearch]);
 
-  const current = workspaces.find((w) => w.accountId === currentAccountId);
+  const current: { accountName: string; accessGrant: 'staff' | null } | undefined =
+    workspaces.find((w) => w.accountId === currentAccountId) ?? currentFallback;
   const label = current?.accountName ?? m.unknown;
 
   // Own workspaces first (the prop list, filtered client-side, plus any own row
@@ -372,7 +382,7 @@ export function WorkspaceSwitcher({
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={pending}
-        title={collapsed ? label : undefined}
+        title={collapsed ? (current?.accessGrant === 'staff' ? `${label} (${m.staff})` : label) : undefined}
         className={`flex w-full items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
           collapsed ? 'justify-center' : ''
         }`}
@@ -388,6 +398,17 @@ export function WorkspaceSwitcher({
             <span className="min-w-0 flex-1 truncate text-foreground" data-testid="workspace-current">
               {label}
             </span>
+            {/* In this one by the staff grant: said on the trigger too, so a
+                customer workspace left open from another day never passes
+                for one of your own. */}
+            {current?.accessGrant === 'staff' ? (
+              <span
+                className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground"
+                data-testid="workspace-current-staff"
+              >
+                {m.staff}
+              </span>
+            ) : null}
             <i
               aria-hidden
               className={`pi ${pending ? 'pi-spinner pi-spin' : 'pi-chevron-down'} text-muted-foreground`}
@@ -431,7 +452,7 @@ export function WorkspaceSwitcher({
                 autoComplete="off"
                 spellCheck={false}
                 data-testid="workspace-search-input"
-                className="w-full rounded-md border border-input bg-background py-1.5 pl-7 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-md border border-input bg-background py-1.5 pl-7 pr-8 text-base pointer-fine:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
               <SearchClearButton
                 query={query}

@@ -222,13 +222,13 @@ describe('POST /internal/dapti/tools/:name', () => {
     const result = (await res.json()) as ToolResult;
     expect(result.isError).toBeUndefined();
     expect(result.content).toHaveLength(2);
-    expect(result.content[0]!.text).toMatch(/^In workspace "Acme Inc\.":/);
+    expect(result.content[0]!.text).toMatch(/^In workspace "Acme Inc\." \(owner\):/);
     expect(JSON.parse(result.content[1]!.text)).toEqual(result.structuredContent);
     const forms = (result.structuredContent!.forms as Array<{ id: string }>).map((f) => f.id);
     expect(forms).toContain(h.formId);
     expect(forms).not.toContain(h.other.formId);
     // Named by the identity service's id, the one the caller pinned, in lower case.
-    expect(result.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'member' });
+    expect(result.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'owner', staff: false });
 
     const line = JSON.parse(h.audit.at(-1)!) as Record<string, unknown>;
     expect(line).toMatchObject({
@@ -361,7 +361,7 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
     expect(res.status).toBe(200);
     const result = (await res.json()) as ToolResult;
     expect(result.isError, result.content[0]?.text).toBeUndefined();
-    expect(result.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'staff' });
+    expect(result.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'staff', staff: true });
     expect((result.structuredContent!.forms as Array<{ id: string }>).map((f) => f.id)).toContain(h.formId);
 
     const rows = await grantsOf(h, p.id);
@@ -487,6 +487,9 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
     const listed = (await (await callTool(h, 'list_my_workspaces', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
     expect(listed.isError, listed.content[0]?.text).toBeUndefined();
     expect(listed.structuredContent!.staff).toBe(true);
+    // Pinned to this one workspace: never told it can search the estate.
+    expect(listed.structuredContent!.can_search).toBe(false);
+    expect(String(listed.structuredContent!.next_step)).not.toMatch(/search=/);
 
     const found = (await (await callTool(h, 'list_my_workspaces', { args: { search: 'Acme' }, scope: staffScope(p) })).json()) as ToolResult;
     expect(found.isError, found.content[0]?.text).toBeUndefined();
@@ -497,6 +500,10 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
     // Listing and searching enter nothing.
     expect(await rowsOf(h, p.id)).toHaveLength(0);
     expect(h.staffLog).toHaveLength(0);
+    // whoami acts in the pinned workspace (it enters it) and never offers a search either.
+    const first = (await (await callTool(h, 'whoami', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+    expect(first.structuredContent!.staff).toBe(true);
+    expect(String(first.structuredContent!.next_step)).not.toMatch(/search=/);
 
     // whoami, which acts in the workspace, says staff too.
     const who = (await (await callTool(h, 'whoami', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
@@ -527,12 +534,20 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
     );
     const result = (await (await callTool(h, 'list_forms', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
     expect(result.isError, result.content[0]?.text).toBeUndefined();
-    expect(result.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'member' });
+    // Their own role there, and still staff of the deployment (no grant, no staff audit).
+    expect(result.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'member', staff: true });
     const line = JSON.parse(h.audit.at(-1)!) as Record<string, unknown>;
     expect(line).toMatchObject({ channel: 'dapti', memberId });
     expect(line.via).toBeUndefined();
     expect(h.staffLog).toHaveLength(0);
     expect(await rowsOf(h, p.id)).toHaveLength(1);
+    const listed = (await (await callTool(h, 'list_my_workspaces', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+    expect(listed.structuredContent).toMatchObject({ staff: true, can_search: false });
+    // An owner reads as owner (it used to say member, and brand kit changes were refused).
+    await h.db.run(sql`UPDATE member SET role = ${'owner'} WHERE id = ${memberId}`);
+    const owned = (await (await callTool(h, 'get_brand_kit', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+    expect(owned.isError, owned.content[0]?.text).toBeUndefined();
+    expect(owned.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'owner', staff: true });
   });
 
   it('never replaces a disabled membership or a pending invitation: 403 and nothing created', async () => {
@@ -689,7 +704,7 @@ describe('the workspace id on POST /internal/dapti/tools/:name', () => {
       const res = (await (await callTool(h, 'whoami', { args, scope: { ...scope, iam_workspace_id: IAM_WORKSPACE.toUpperCase() } })).json()) as ToolResult;
       expect(res.isError, `${JSON.stringify(args)}: ${res.content[0]?.text}`).toBeUndefined();
       const who = res.structuredContent as unknown as Who;
-      expect(who.workspace, JSON.stringify(args)).toMatchObject({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'member' });
+      expect(who.workspace, JSON.stringify(args)).toMatchObject({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'owner' });
       expect(who.member!.id).toBe(h.ownerId);
       // The one workspace, under the one id: never listed again as another workspace.
       expect(who.workspaces.map((w) => w.id)).toEqual([IAM_WORKSPACE]);
@@ -702,12 +717,12 @@ describe('the workspace id on POST /internal/dapti/tools/:name', () => {
     const h = await boot();
     const listed = (await (await callTool(h, 'list_forms', { args: { workspace_id: OTHER_IAM_WORKSPACE }, scope })).json()) as ToolResult;
     expect(listed.isError, listed.content[0]?.text).toBeUndefined();
-    expect(listed.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'member' });
+    expect(listed.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'owner', staff: false });
     expect((listed.structuredContent!.forms as Array<{ id: string }>).map((f) => f.id)).toContain(h.formId);
 
     const made = (await (await callTool(h, 'create_folder', { args: { name: 'Echoed', workspace_id: h.other.accountId }, scope })).json()) as ToolResult;
     expect(made.isError, made.content[0]?.text).toBeUndefined();
-    expect(made.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'member' });
+    expect(made.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'owner', staff: false });
     expect(await h.db.get(sql`SELECT account_id FROM form_folder WHERE name = 'Echoed'`)).toEqual({ account_id: h.accountId });
   });
 
@@ -721,7 +736,7 @@ describe('the workspace id on POST /internal/dapti/tools/:name', () => {
 
     const made = (await (await callTool(h, 'create_folder', { args: { name: 'Staff echo', workspace_id: OTHER_IAM_WORKSPACE }, scope: staffScope(p) })).json()) as ToolResult;
     expect(made.isError, made.content[0]?.text).toBeUndefined();
-    expect(made.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'staff' });
+    expect(made.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'staff', staff: true });
     expect(await h.db.get(sql`SELECT account_id FROM form_folder WHERE name = 'Staff echo'`)).toEqual({ account_id: h.accountId });
     expect((await rowsOf(h, p.id)).map((r) => r.account_id)).toEqual([h.accountId]);
   });
@@ -732,7 +747,7 @@ describe('the workspace id on POST /internal/dapti/tools/:name', () => {
     const mine = (await (await callTool(h, 'get_my_profile', { args: {}, scope: m.scope })).json()) as ToolResult;
     expect(mine.isError, mine.content[0]?.text).toBeUndefined();
     expect(mine.structuredContent).toMatchObject({ profile: null, workspace: { id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'member' } });
-    expect(mine.content[0]!.text).toMatch(/^In workspace "Acme Inc\.": This member has no public page\./);
+    expect(mine.content[0]!.text).toMatch(/^In workspace "Acme Inc\." \(member\): This member has no public page\./);
 
     const p = staffPerson();
     const staff = (await (await callTool(h, 'get_my_profile', { args: {}, scope: staffScope(p) })).json()) as ToolResult;

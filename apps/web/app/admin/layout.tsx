@@ -122,6 +122,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         accountNav={adminMessages.account.nav}
         workspaces={workspaces}
         currentAccountId={me.accountId}
+        currentWorkspace={{ accountName: me.accountName, accessGrant: me.accessGrant }}
         staff={me.staff}
         announcement={
           announcement

@@ -44,10 +44,13 @@ keep working.
 ## Choosing a workspace
 
 Every tool that acts in a workspace takes an optional `workspace_id`, and every
-result names the workspace it acted in: `workspace: { id, name, access }` in the
-structured content (`access` is `member`, or `staff` through a staff access
-grant; an API key always says `member`), and `In workspace "<name>":` at the
-start of the text summary.
+result names the workspace it acted in: `workspace: { id, name, access, staff }`
+in the structured content, and `In workspace "<name>" (<access>):` at the start
+of the text summary. `access` is the role the call acts with: `owner`, `admin`
+or `member` (the member's own role; an API key acts with its creator's role),
+or `staff` through a staff access grant. `staff` is true when the person is
+staff of the deployment, through a grant or as a member of their own
+workspace.
 
 - **API key:** one workspace, the key's. Leave `workspace_id` out.
 - **Signed in as a person:** the person may be a member of several workspaces.
@@ -90,7 +93,7 @@ email comes from AuthKit's JWT template, which the deployment configures with:
 ```
 
 Only `email_verified: true` counts. Such a person, next to an active
-membership of their own, gets `staff: true`: `list_my_workspaces(search=...)`
+membership of their own, gets `staff: true` and `can_search: true`: `list_my_workspaces(search=...)`
 finds the workspaces dForms already knows (by name, a member's email or a
 form's name; at least 3 letters or digits, at most 20), and naming one in
 `workspace_id` acts there as an `admin` through a staff access grant, minted
@@ -161,6 +164,7 @@ its REST route, with the same role rule and the same masking.
 | Brand kit | `PUT /v1/branding` | `update_brand_kit` | write, owners and admins |
 | Brand kit | `POST /v1/branding/apply` | `apply_brand_kit` | **destructive**, owners and admins |
 | Brand kit | `POST /v1/branding/revert` | `revert_brand_kit` | **destructive**, owners and admins |
+| Brand kit | `GET /v1/branding/website` | `get_website_branding` | read, open world (reads a public website's logo candidates, colours, typeface and name; any member; stores nothing; the fetch reaches public addresses only, ports 80 and 443, each redirect checked again; a burst of 10 reads per member, then one every 6 seconds) |
 | Link pages | `GET /v1/link-page` | `get_link_page` | read (the default page, or the one `page_id` names: the stored page or null, the workspace's forms, the brand kit, `public_url` and `live`) |
 | Link pages | `GET /v1/link-pages/:id` | `get_link_page` (with `page_id`) | read |
 | Link pages | `PUT /v1/link-page` | `update_link_page` | **destructive**, open world (replaces the whole default page; `page: null` deletes it when it is the only page; any member) |

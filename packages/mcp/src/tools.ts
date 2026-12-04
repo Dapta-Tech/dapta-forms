@@ -113,16 +113,43 @@ export const workspaceId = z
     'The workspace this call acts in: an id from list_my_workspaces. Required for a person signed in with several workspaces and for staff of this deployment; optional with an API key or with only one workspace.',
   );
 
+/** How a call reaches a workspace: the member's own role there, or `staff` through a staff access grant. */
+export type WorkspaceAccess = 'owner' | 'admin' | 'member' | 'staff';
+
+/**
+ * The `access` every result reports: `staff` through a staff access grant,
+ * otherwise the member's own role (an API key acts with its creator's role).
+ * A role this package does not know reads as `member`, the narrowest one.
+ */
+export function accessOf(role: string, grant: 'member' | 'staff' | undefined): WorkspaceAccess {
+  if (grant === 'staff') return 'staff';
+  return role === 'owner' || role === 'admin' ? role : 'member';
+}
+
+const workspaceAccess = z
+  .enum(['owner', 'admin', 'member', 'staff'])
+  .describe(
+    'How you act in this workspace. owner, admin or member: your own role as a member here. Every role can create, edit and publish forms; owner and admin (and staff) also manage the brand kit, integrations and workspace settings, as in the web app. staff: through a staff access grant, as an admin who is not a member here (staff of this deployment).',
+  );
+
+/**
+ * True when the person signed in is staff of the deployment on this request:
+ * with staff access to other workspaces (`staff`), or judged staff by the host
+ * on a connection pinned to one workspace (`isStaff`).
+ */
+export function isStaffPerson(credential: McpCredential): boolean {
+  return isConnection(credential) && (credential.staff !== undefined || credential.isStaff === true);
+}
+
 /** The workspace a result acted in. The server adds it to every tool that acts in one. */
 export const actedIn = z
   .object({
     id: z.string(),
     name: z.string(),
-    access: z
-      .enum(['member', 'staff'])
-      .describe(
-        'member: you acted as a member of this workspace (an API key always does). staff: you acted through a staff access grant, as an admin who is not a member here.',
-      ),
+    access: workspaceAccess,
+    staff: z
+      .boolean()
+      .describe('True when the person is staff of this deployment (Dapta team), here as a member or through a staff access grant.'),
   })
   .describe('The workspace this call acted in, to compare with the one the user means.');
 
@@ -134,9 +161,7 @@ const workspaceItem = z.object({
     .nullable()
     .describe('The account the workspace belongs to, when known. Workspace names repeat, so this tells them apart for the user.'),
   role: z.string().describe('Your role there: owner, admin or member.'),
-  access: z
-    .enum(['member', 'staff'])
-    .describe('member: you are a member there. staff: you would act there as an admin through a staff access grant.'),
+  access: workspaceAccess,
   matched_on: z
     .enum(['name', 'account_name', 'member_email', 'form_name'])
     .optional()
@@ -150,7 +175,13 @@ type WorkspaceItem = z.infer<typeof workspaceItem>;
 function workspacesOf(credential: McpCredential): WorkspaceItem[] {
   const callers = isConnection(credential) ? credential.workspaces : [credential];
   // Under the id the caller knows each workspace by (its alias, when the host set one).
-  return callers.map((c) => ({ id: shownWorkspaceId(c), name: c.workspaceName, account_name: null, role: c.role, access: c.access ?? 'member' }));
+  return callers.map((c) => ({
+    id: shownWorkspaceId(c),
+    name: c.workspaceName,
+    account_name: null,
+    role: c.role,
+    access: accessOf(c.role, c.access),
+  }));
 }
 
 const listed = (workspaces: Array<{ name: string; role: string; account_name?: string | null; access?: string }>): string =>
@@ -161,9 +192,9 @@ const listed = (workspaces: Array<{ name: string; role: string; account_name?: s
     )
     .join(', ');
 
-/** True for a person signed in who is staff of the deployment on this request. */
+/** True for a staff connection that can search and enter any workspace (staff access not pinned to one). */
 function isStaffConnection(credential: McpCredential): boolean {
-  return isConnection(credential) && credential.staff !== undefined;
+  return isConnection(credential) && credential.staff !== undefined && credential.staff.pinned !== true;
 }
 
 
@@ -299,9 +330,7 @@ const whoami: ToolDef = {
         name: z.string(),
         code: z.string().describe('The first segment of every public form link of this workspace.'),
         time_zone: z.string().nullable(),
-        access: z
-          .enum(['member', 'staff'])
-          .describe('member: you act as a member here (an API key always does). staff: through a staff access grant, as an admin who is not a member.'),
+        access: workspaceAccess,
       })
       .nullable()
       .describe('The workspace this call acts in. Null when you signed in with several workspaces (or none) and named none.'),
@@ -331,7 +360,7 @@ const whoami: ToolDef = {
     staff: z
       .boolean()
       .describe(
-        'True when the person signed in is staff of this deployment: they can act in any workspace, their calls carry workspace_id, and the workspace is confirmed with the user ahead of the first read or change in it.',
+        'True when the person signed in is staff of this deployment. A staff connection that can act in any workspace sends workspace_id on every call and confirms the workspace with the user ahead of the first read or change in it; a staff person pinned to one workspace (no search in next_step) acts only there.',
       ),
     next_step: z.string().describe('The suggested next step.'),
   }),
@@ -339,18 +368,21 @@ const whoami: ToolDef = {
     const workspaces = workspacesOf(credential);
     const person = isConnection(credential) ? { id: credential.personId, email: credential.email } : null;
     const key = isConnection(credential) ? null : { prefix: credential.label };
-    const staff = isStaffConnection(credential);
+    // Staff of the deployment, and whether this connection may search and
+    // enter other workspaces (a connection pinned to one workspace may not).
+    const staff = isStaffPerson(credential);
+    const canSearch = isStaffConnection(credential);
     if (!caller) {
       // A sign-in that reaches no workspace yet names nobody the user would know by its id.
       const who = person?.email ?? (workspaces.length > 0 ? person?.id : undefined) ?? 'this person';
-      const nextStep = staff
+      const nextStep = canSearch
         ? 'Before the first call that reads or changes anything, find the workspace the user means with list_my_workspaces(search=<part of its name>), confirm it with the user by name and account (even when only one matches), and send its id as workspace_id on every call, even for a workspace of your own.'
         : workspaces.length === 0
           ? `Ask the user to ${openDFormsOnce(appUrl)}`
           : 'Ask the user which workspace to use, by name, and pass its id as workspace_id on every call.';
       return {
         data: { workspace: null, member: null, key, person, workspaces, staff, next_step: nextStep },
-        summary: staff
+        summary: canSearch
           ? `Signed in as ${who}, staff of this deployment: you can act in any workspace.${
               workspaces.length > 0 ? ` Your own: ${listed(workspaces)}.` : ''
             } ${nextStep}`
@@ -363,7 +395,7 @@ const whoami: ToolDef = {
     const throughGrant = caller.access === 'staff';
     const here = shownWorkspaceId(caller);
     const others = workspaces.filter((w) => w.id !== me.accountId && w.id !== here);
-    const nextStep = staff
+    const nextStep = canSearch
       ? 'Confirm with the user that this is the workspace they mean before reading or changing anything in it, and send this workspace_id on every call.'
       : isConnection(credential)
         ? 'Use this workspace. Send its id as workspace_id on every call when you have several.'
@@ -376,7 +408,7 @@ const whoami: ToolDef = {
           name: me.accountName,
           code: me.accountCode,
           time_zone: me.timezone,
-          access: throughGrant ? 'staff' : 'member',
+          access: accessOf(me.role, caller.access),
         },
         member: { id: me.memberId, name: me.displayName, email: me.email, role: me.role, status: me.status, locale: me.locale },
         key,
@@ -387,8 +419,8 @@ const whoami: ToolDef = {
       },
       summary: `Connected to workspace "${me.accountName}" as ${me.displayName ?? me.email ?? me.memberId} (${me.role}${
         throughGrant ? ', staff access: you are not a member here' : ''
-      }).${others.length > 0 ? ` You can also act in: ${listed(others)}.` : ''}${
-        staff ? ' Confirm with the user that this is the workspace they mean before reading or changing anything in it.' : ''
+      }).${staff && !throughGrant ? ' You are staff of this deployment.' : ''}${others.length > 0 ? ` You can also act in: ${listed(others)}.` : ''}${
+        canSearch ? ' Confirm with the user that this is the workspace they mean before reading or changing anything in it.' : ''
       }`,
     };
   },
@@ -424,7 +456,10 @@ const listMyWorkspaces: ToolDef = {
   input: listMyWorkspacesInput,
   output: z.object({
     workspaces: z.array(workspaceItem),
-    staff: z.boolean().describe('True when you are staff of this deployment and can act in any workspace.'),
+    staff: z.boolean().describe('True when you are staff of this deployment (as in whoami), whether or not this connection can reach other workspaces.'),
+    can_search: z
+      .boolean()
+      .describe('True when this connection can search and act in any workspace (staff access): search with list_my_workspaces(search=...). False for every other connection, staff pinned to one workspace included.'),
     truncated: z
       .boolean()
       .describe('True when more workspaces apply than were returned (the limit, or the staff search cap): refine the search, or raise limit.'),
@@ -433,7 +468,10 @@ const listMyWorkspaces: ToolDef = {
   async run(args: z.infer<typeof listMyWorkspacesInput>, { credential, appUrl }) {
     const own = workspacesOf(credential);
     const staffAccess = isConnection(credential) ? credential.staff : undefined;
-    const staff = staffAccess !== undefined;
+    // Can search the estate and enter other workspaces (staff access); `staff`
+    // in the result says whether the person is staff, as whoami does.
+    const canSearch = isStaffConnection(credential);
+    const staff = isStaffPerson(credential);
     const limit = args.limit;
     const query = args.search?.trim() ?? '';
     const cut = (list: WorkspaceItem[], max = limit) => (max === undefined ? list : list.slice(0, max));
@@ -443,27 +481,29 @@ const listMyWorkspaces: ToolDef = {
       const more = own.length - workspaces.length;
       const nextStep = !isConnection(credential)
         ? 'This API key acts in this workspace only: leave workspace_id out.'
-        : staff
+        : canSearch
           ? 'These are only your own workspaces. You are staff of this deployment: to act in a customer\'s workspace, search with list_my_workspaces(search=<part of its name>) and confirm the result with the user. Send workspace_id on every call, even with one workspace.'
-          : own.length === 0
+          : staffAccess
+            ? 'This connection acts in one workspace only, through staff access chosen by the app: keep acting there, and never offer another workspace.'
+            : own.length === 0
             ? `Ask the user to ${openDFormsOnce(appUrl)}`
             : own.length === 1
               ? 'Use this workspace without asking: workspace_id is optional while it is the only one.'
               : 'Ask the user which workspace to use, by name, then pass its id as workspace_id on every call. If the user switches, use the new id from then on and say so.';
       const step = more > 0 ? `${nextStep} ${more} more not shown: raise limit, or search by name.` : nextStep;
       return {
-        data: { workspaces, staff, truncated: more > 0, next_step: step },
+        data: { workspaces, staff, can_search: canSearch, truncated: more > 0, next_step: step },
         summary:
           workspaces.length === 0
-            ? `No workspace${staff ? ' of your own' : ' yet'}. ${step}`
+            ? `No workspace${canSearch ? ' of your own' : ' yet'}. ${step}`
             : `${workspaces.length} workspace${workspaces.length === 1 ? '' : 's'}: ${listed(workspaces)}. ${step}`,
       };
     }
 
     // No workspace at all: the step to take, whatever was searched.
-    if (isConnection(credential) && !staff && own.length === 0) {
+    if (isConnection(credential) && !staffAccess && own.length === 0) {
       const step = `Ask the user to ${openDFormsOnce(appUrl)}`;
-      return { data: { workspaces: [], staff, truncated: false, next_step: step }, summary: `No workspace yet. ${step}` };
+      return { data: { workspaces: [], staff, can_search: canSearch, truncated: false, next_step: step }, summary: `No workspace yet. ${step}` };
     }
 
     const needle = normalizeWorkspaceSearch(query);
@@ -502,7 +542,7 @@ const listMyWorkspaces: ToolDef = {
                 name: hit.name,
                 account_name: hit.accountName,
                 role: hit.role,
-                access: hit.access,
+                access: accessOf(hit.role, hit.access),
                 ...(hit.matchedOn ? { matched_on: hit.matchedOn } : {}),
               },
         );
@@ -514,20 +554,20 @@ const listMyWorkspaces: ToolDef = {
       workspaces = cut(mine);
     }
     const refine = truncated
-      ? staff
+      ? canSearch
         ? ` More workspaces matched than the ${workspaces.length} shown: ask the user for more of the name (or the account name) and search again.`
         : ' More matched than shown: raise limit, or search with more of the name.'
       : '';
     const nextStep =
       (workspaces.length === 0
-        ? staff
+        ? canSearch
           ? 'Nothing matched. Ask the user for another part of the workspace name, a member email or a form name.'
           : 'None of your workspaces matched. Call list_my_workspaces without search to see them all.'
-        : staff
+        : canSearch
           ? 'Show these to the user by name and account, and ask which one they mean (matched_on says why each one matched). Confirm it even when only one matched; never pick one yourself. Then send its id as workspace_id on every call.'
           : 'Ask the user which workspace to use, by name, then pass its id as workspace_id on every call.') + refine;
     return {
-      data: { workspaces, staff, truncated, next_step: nextStep },
+      data: { workspaces, staff, can_search: canSearch, truncated, next_step: nextStep },
       summary:
         workspaces.length === 0
           ? `No workspace matched. ${nextStep}`
@@ -839,7 +879,7 @@ const updateForm: ToolDef = {
   name: 'update_form',
   title: 'Edit a form (save a draft)',
   description:
-    'Save a new config as an unpublished draft (and optionally rename the form). The public form does not change until publish_form. It typically follows get_form, with that updated_at as expected_updated_at: if someone saved the form since, this answers STALE instead of overwriting their work. The config replaces the whole draft, so it carries every step, not only the changed one, and `branding` as read (leaving it out is refused when the form has one; null removes it). Destinations (webhooks, HubSpot, Google Sheets and Salesforce) are not changed here. discard_draft throws a draft away instead.',
+    'Save a new config as an unpublished draft (and optionally rename the form). The public form does not change until publish_form. It typically follows get_form, with that updated_at as expected_updated_at: if someone saved the form since, this answers STALE instead of overwriting their work. The config replaces the whole draft, so it carries every step, not only the changed one, and `branding` as read (leaving it out is refused when the form has one; null removes it). Destinations (webhooks, HubSpot, Google Sheets and Salesforce) are not changed here. A background image goes in branding: backgroundStyle "image" with backgroundImage (an https URL) and backgroundOverlay. discard_draft throws a draft away instead.',
   write: true,
   workspace: 'required',
   // Replaces the whole draft: steps left out of the config are gone from it.

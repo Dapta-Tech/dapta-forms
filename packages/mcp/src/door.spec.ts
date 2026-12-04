@@ -468,6 +468,51 @@ describe('audit', () => {
   });
 });
 
+describe('the access a result reports', () => {
+  it('names the role it acts with, and says staff for a staff person pinned to one workspace', async () => {
+    const acme = workspaceCaller();
+    const h = await boot({ door: { oauth: oauthSide({ t: { ...connection([acme]), isStaff: true } }).oauth } });
+    const c = await h.connect('t');
+    const res = await c.callTool({ name: 'list_forms', arguments: {} });
+    expect(structured<{ workspace: unknown }>(res).workspace).toEqual({ id: 'acct-1', name: 'Acme', access: 'owner', staff: true });
+    expect((res as { content: Array<{ text: string }> }).content[0]!.text).toMatch(/^In workspace "Acme" \(owner\): /);
+    const who = structured<{ staff: boolean; workspace: { access: string }; next_step: string }>(
+      await c.callTool({ name: 'whoami', arguments: {} }),
+    );
+    expect(who.staff).toBe(true);
+    expect(who.workspace.access).toBe('owner');
+    // Pinned to one workspace: it never offers to search for another.
+    expect(who.next_step).not.toMatch(/search=/);
+    expect(JSON.parse(h.audit.at(-1)!)).not.toHaveProperty('via');
+  });
+
+  it('a staff person pinned to one workspace can search nothing and enter nothing else', async () => {
+    const acme = workspaceCaller();
+    const h = await boot({ door: { oauth: oauthSide({ t: { ...connection([acme]), isStaff: true } }).oauth } });
+    const c = await h.connect('t');
+    const found = structured<{ staff: boolean; can_search: boolean; workspaces: unknown[]; next_step: string }>(
+      await c.callTool({ name: 'list_my_workspaces', arguments: { search: 'initech' } }),
+    );
+    expect(found.staff).toBe(true);
+    expect(found.can_search).toBe(false);
+    expect(found.workspaces).toEqual([]);
+    expect(found.next_step).toMatch(/None of your workspaces matched/);
+    expect(errorText(await c.callTool({ name: 'list_forms', arguments: { workspace_id: 'acct-7' } }))).toMatch(/^NOT_FOUND/);
+    const who = await c.callTool({ name: 'whoami', arguments: {} });
+    expect((who as { content: Array<{ text: string }> }).content[0]!.text).toMatch(/You are staff of this deployment\./);
+  });
+
+  it('says admin and member for those roles, and staff false for anyone else', async () => {
+    const admin = workspaceCaller({ role: 'admin' });
+    const h = await boot({ door: { oauth: oauthSide({ t: connection([admin]) }).oauth } });
+    const c = await h.connect('t');
+    const res = await c.callTool({ name: 'list_forms', arguments: {} });
+    expect(structured<{ workspace: unknown }>(res).workspace).toEqual({ id: 'acct-1', name: 'Acme', access: 'admin', staff: false });
+    const who = structured<{ staff: boolean }>(await c.callTool({ name: 'whoami', arguments: {} }));
+    expect(who.staff).toBe(false);
+  });
+});
+
 describe('an MCP connection with several workspaces', () => {
   const acme = workspaceCaller();
   const globex = workspaceCaller({ accountId: 'acct-2', workspaceName: 'Globex', memberId: 'member-g', role: 'member', credentialId: 'member:member-g' });
@@ -488,12 +533,12 @@ describe('an MCP connection with several workspaces', () => {
     const listed = structured<{ workspace: { id: string; name: string } }>(
       await c.callTool({ name: 'list_forms', arguments: { workspace_id: 'acct-2' } }),
     );
-    expect(listed.workspace).toEqual({ id: 'acct-2', name: 'Globex', access: 'member' });
+    expect(listed.workspace).toEqual({ id: 'acct-2', name: 'Globex', access: 'member', staff: false });
     expect(h.calls[0]).toMatchObject({ method: 'listForms', caller: { accountId: 'acct-2', memberId: 'member-g' } });
     expect(errorText(await c.callTool({ name: 'list_forms', arguments: { workspace_id: 'acct-9' } }))).toMatch(/^NOT_FOUND/);
     const mine = structured<{ workspaces: unknown[] }>(await c.callTool({ name: 'list_my_workspaces', arguments: {} }));
     expect(mine.workspaces).toEqual([
-      { id: 'acct-1', name: 'Acme', account_name: null, role: 'owner', access: 'member' },
+      { id: 'acct-1', name: 'Acme', account_name: null, role: 'owner', access: 'owner' },
       { id: 'acct-2', name: 'Globex', account_name: null, role: 'member', access: 'member' },
     ]);
   });
@@ -597,7 +642,7 @@ describe('an MCP connection of staff', () => {
     );
     expect(found.staff).toBe(true);
     expect(found.workspaces).toEqual([
-      { id: 'acct-1', name: 'Acme', account_name: null, role: 'owner', access: 'member' },
+      { id: 'acct-1', name: 'Acme', account_name: null, role: 'owner', access: 'owner' },
       { id: 'acct-7', name: 'Initech', account_name: 'Initech Corp', role: 'admin', access: 'staff' },
     ]);
     expect(found.next_step).toMatch(/Confirm it even when only one matched/);
@@ -617,7 +662,7 @@ describe('an MCP connection of staff', () => {
     const h = await boot({ door: { oauth: oauthSide({ t: conn }).oauth } });
     const c = await h.connect('t');
     const res = await c.callTool({ name: 'list_forms', arguments: { workspace_id: 'acct-7' } });
-    expect(structured<{ workspace: unknown }>(res).workspace).toEqual({ id: 'acct-7', name: 'Initech', access: 'staff' });
+    expect(structured<{ workspace: unknown }>(res).workspace).toEqual({ id: 'acct-7', name: 'Initech', access: 'staff', staff: true });
     expect((res as { content: Array<{ text: string }> }).content[0]!.text).toMatch(/^In workspace "Initech" \(staff access\): /);
     expect(h.calls[0]).toMatchObject({ method: 'listForms', caller: { accountId: 'acct-7', memberId: 'grant-7' } });
     expect(JSON.parse(h.audit.at(-1)!)).toMatchObject({ tool: 'list_forms', accountId: 'acct-7', via: 'staff_grant', personId: 'person-1' });
@@ -644,7 +689,8 @@ describe('an MCP connection of staff', () => {
     const mine = structured<{ workspace: { access: string }; next_step: string }>(
       await c.callTool({ name: 'whoami', arguments: { workspace_id: 'acct-1' } }),
     );
-    expect(mine.workspace.access).toBe('member');
+    // Its own workspace says the role it acts with there, never a bare "member".
+    expect(mine.workspace.access).toBe('owner');
     expect(mine.next_step).toMatch(/Confirm with the user/);
     const theirs = structured<{ workspace: { access: string } }>(await c.callTool({ name: 'whoami', arguments: { workspace_id: 'acct-7' } }));
     expect(theirs.workspace.access).toBe('staff');
@@ -680,7 +726,7 @@ describe('an MCP connection of staff', () => {
       await c.callTool({ name: 'list_my_workspaces', arguments: { search: 'bulk' } }),
     );
     expect(found.workspaces).toHaveLength(20);
-    expect(found.workspaces[0]).toEqual({ id: 'acct-1', name: 'Acme', account_name: null, role: 'owner', access: 'member', matched_on: 'member_email' });
+    expect(found.workspaces[0]).toEqual({ id: 'acct-1', name: 'Acme', account_name: null, role: 'owner', access: 'owner', matched_on: 'member_email' });
     expect(found.workspaces.filter((w) => w.name === 'Acme')).toHaveLength(1);
     expect(found.workspaces[1]).toMatchObject({ id: 'iam-0', matched_on: 'name', access: 'staff' });
     expect(found.truncated).toBe(true);

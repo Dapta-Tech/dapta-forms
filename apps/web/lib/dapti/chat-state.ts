@@ -1,4 +1,4 @@
-import { splitDaptiSegments } from './dcb';
+import { splitDaptiSegments, type DaptiBlock } from './dcb';
 import type { DaptiStreamEvent } from './sse';
 import { usageFromJson } from './usage';
 import { isDformsWriteTool } from './write-tools';
@@ -344,6 +344,50 @@ export function answerAfter(messages: DaptiChatMessage[], index: number): string
   return next?.role === 'user' ? next.text : null;
 }
 
+/** A phone number as the phone card sends it: the dial code and the digits. */
+const SENT_PHONE = /^\+\d{6,18}$/;
+/** A phone number as a person types it. */
+const TYPED_PHONE = /^\+?[\d\s().-]{6,24}$/;
+
+/**
+ * Which block of an assistant message the person's next message answers, as
+ * an index into its blocks (in order), or null for none. Only that block is
+ * drawn as answered: the others of the message never borrow the reply (a
+ * phone card never shows "Confirmo: ..." from the confirm card beside it).
+ *
+ * A block's own button wins: an option label of a select or a template pick,
+ * the number a phone card sends, the message the upgrade card's Lite button
+ * sends (`liteMessages`: its default words). The protocol words of a confirm
+ * card answer only that card, which keeps its own state. Anything else was
+ * typed: a number goes to the last phone card, anything else (or a number
+ * with no phone card) to the last block that takes a typed answer, a select
+ * or a template pick. The upgrade card is answered only by its own button.
+ */
+export function answeredBlock(blocks: readonly DaptiBlock[], reply: string | null, liteMessages: readonly string[]): number | null {
+  if (reply === null) return null;
+  const v = reply.trim();
+  if (blocks.some((b) => b.type === 'dcb-confirm') && confirmAnswer(v, true)) return null;
+  const own = (b: DaptiBlock): boolean => {
+    switch (b.type) {
+      case 'dcb-select':
+      case 'dcb-template-select':
+        return b.options.some((o) => o.label === v);
+      case 'dcb-phone-input':
+        return SENT_PHONE.test(v);
+      case 'dcb-upgrade':
+        return v === b.continueMessage.trim() || liteMessages.some((msg) => msg.trim() === v);
+      default:
+        return false;
+    }
+  };
+  const typedPhone = (b: DaptiBlock): boolean => b.type === 'dcb-phone-input' && TYPED_PHONE.test(v);
+  const typed = (b: DaptiBlock): boolean => b.type === 'dcb-select' || b.type === 'dcb-template-select';
+  for (const test of [own, typedPhone, typed]) {
+    for (let i = blocks.length - 1; i >= 0; i--) if (test(blocks[i]!)) return i;
+  }
+  return null;
+}
+
 /**
  * What the buttons of a `dcb-confirm` send. Dapti's skills key on these exact
  * words in every language (they are part of its block protocol, not copy), so
@@ -360,9 +404,24 @@ export const EDIT_MESSAGE = 'Quiero editar';
  * answered it with one of its buttons (or typed the same protocol words).
  * `open`: no answer yet, and it can still run. `stale`: no answer, and it can
  * no longer run: a newer card replaced it, or a later turn already ran a
- * dForms change.
+ * dForms change. After a yes, the turn that answers it decides what the card
+ * says: `running` while it works (no reply yet, streaming, or being checked
+ * after a lost connection), `confirmed` once it finished or its change ran,
+ * `uncertain` when it stopped while its change may have run (a write the
+ * chat lost track of), `failed` when it stopped and ran no change.
  */
-export type DaptiConfirmState = 'open' | 'confirmed' | 'cancelled' | 'stale';
+export type DaptiConfirmState = 'open' | 'confirmed' | 'cancelled' | 'stale' | 'running' | 'uncertain' | 'failed';
+
+/** How a turn ends when it did not finish what it was asked: a confirmed card is not "done" after one. */
+const UNFINISHED: ReadonlySet<DaptiMessageStatus> = new Set([
+  'error',
+  'interrupted',
+  'unavailable',
+  'lost',
+  'limit',
+  'workspace_changed',
+  'too_long',
+]);
 
 /**
  * What a person's message says to a confirm card, or null when it says
@@ -380,6 +439,24 @@ function confirmAnswer(text: string, first: boolean): 'confirmed' | 'cancelled' 
 /** A turn ran a dForms change, or may have (the chat stopped listening while it ran). */
 function ranWrite(message: DaptiChatMessage): boolean {
   return message.tools.some((tool) => (tool.status === 'done' || tool.status === 'unknown') && isDformsWriteTool(tool.name));
+}
+
+/** A reply still working: nothing is known about the change yet. */
+const WORKING: ReadonlySet<DaptiMessageStatus> = new Set(['streaming', 'recovering', 'still_working']);
+
+/** What a confirmed card says, from the turn that answered its yes. */
+function afterYes(reply: DaptiChatMessage | undefined): DaptiConfirmState {
+  if (!reply || (reply.role === 'assistant' && WORKING.has(reply.status))) return 'running';
+  // The person spoke again with no reply in between (a stored conversation
+  // keeps a question whose turn never ended): nobody knows what ran.
+  if (reply.role !== 'assistant') return 'uncertain';
+  if (!UNFINISHED.has(reply.status)) return 'confirmed';
+  const writes = reply.tools.filter((tool) => isDformsWriteTool(tool.name));
+  // It stopped while a change may have run: say so, never "not finished" nor
+  // "done" (a retry could run it twice). It stopped after every change ran: done.
+  if (writes.some((tool) => tool.status === 'unknown' || tool.status === 'running')) return 'uncertain';
+  if (writes.some((tool) => tool.status === 'done')) return 'confirmed';
+  return 'failed';
 }
 
 /**
@@ -405,13 +482,14 @@ export function daptiConfirmStates(messages: DaptiChatMessage[]): DaptiConfirmSt
     const next = cards[k + 1];
     const end = next ? next.message : messages.length;
     let first = true;
-    let answer: 'confirmed' | 'cancelled' | null = null;
+    let answer: DaptiConfirmState | null = null;
     let wrote = false;
     for (let j = message + 1; j < end && !answer; j++) {
       const msg = messages[j]!;
       if (msg.role === 'user') {
         answer = confirmAnswer(msg.text, first);
         first = false;
+        if (answer === 'confirmed') answer = afterYes(messages[j + 1]);
       } else if (ranWrite(msg)) {
         wrote = true;
       }

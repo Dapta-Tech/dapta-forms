@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
 import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmState } from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
@@ -184,6 +184,108 @@ function TemplateSelectBlock({ block, onSend, answer, disabled }: BlockProps & {
   );
 }
 
+/** A web address in a card's text: http(s), up to the next space. */
+const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/g;
+
+/** An address without the punctuation that ends the sentence around it (a closing bracket only when unbalanced). */
+function trimUrl(raw: string): string {
+  let url = raw;
+  for (;;) {
+    const last = url.slice(-1);
+    if (/[.,;:!?'"]/.test(last)) url = url.slice(0, -1);
+    else if (last === ')' && url.split('(').length < url.split(')').length) url = url.slice(0, -1);
+    else if (last === ']' && url.split('[').length < url.split(']').length) url = url.slice(0, -1);
+    else if (last === '}' && url.split('{').length < url.split('}').length) url = url.slice(0, -1);
+    else return url;
+  }
+}
+
+/**
+ * A card's text with its web addresses as links, each on one line that ends
+ * in an ellipsis when it is wider than the card. A trailing period or comma
+ * stays text.
+ */
+function Linkified({ text }: { text: string }) {
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(URL_IN_TEXT)) {
+    const start = match.index ?? 0;
+    const url = trimUrl(match[0]);
+    if (start > last) parts.push(text.slice(last, start));
+    parts.push(
+      <a
+        key={start}
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={url}
+        data-testid="dapti-card-link"
+        className="inline-block max-w-full truncate align-bottom font-medium text-signal-ink underline decoration-signal-ink/40 underline-offset-2 hover:decoration-signal-ink"
+      >
+        {url}
+      </a>,
+    );
+    last = start + url.length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return <>{parts}</>;
+}
+
+/**
+ * When a card's button was last clicked, or when the status line holding
+ * keyboard focus was last taken away. The card is drawn again after a click
+ * (the message stops being the last one, so its box changes), its state is
+ * lost with it, and the status line drawn in its place reads this to know it
+ * should take keyboard focus.
+ */
+let answeredAt = 0;
+const markAnswered = () => {
+  answeredAt = Date.now();
+};
+
+/**
+ * What became of a card the person already answered: one quiet line where its
+ * buttons were, on the card text's left edge and at its size. Nothing on it
+ * looks like a button, so nothing reads as still clickable.
+ */
+function StatusRow({ icon, children, tone, claimFocus = false }: { icon: string; children: ReactNode; tone?: 'danger'; claimFocus?: boolean }) {
+  const ref = useRef<HTMLParagraphElement | null>(null);
+  // The clicked button is gone: keyboard focus lands here, not on the page.
+  // Only a confirm card's line claims it: every other card of the same
+  // message reads as answered too, and must not take it first. Decided in a
+  // layout effect, not while rendering: when the card is drawn again, the
+  // cleanup of the line it replaces (below) runs first, in the same commit,
+  // and hands the focus over through `answeredAt`.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!claimFocus || !el) return;
+    if (Date.now() - answeredAt < 3000) {
+      answeredAt = 0;
+      const active = document.activeElement;
+      if (!active || active === document.body) {
+        el.tabIndex = -1;
+        el.focus({ preventScroll: true });
+      }
+    }
+    // Taken away while it holds focus: the line drawn in its place takes it
+    // over. A layout cleanup runs while the line is still on the page.
+    return () => {
+      if (document.activeElement === el) markAnswered();
+    };
+  }, [claimFocus]);
+  return (
+    <p
+      ref={ref}
+      role="status"
+      data-testid="dapti-confirm-outcome"
+      className={cn('mt-3 flex items-start gap-2 text-sm', tone === 'danger' ? 'text-destructive' : 'text-muted-foreground')}
+    >
+      <i aria-hidden className={cn('pi mt-[0.3em] shrink-0', icon)} style={{ fontSize: 12 }} />
+      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+    </p>
+  );
+}
+
 function Fields({ fields }: { fields: { label: string; value: string }[] }) {
   if (!fields.length) return null;
   return (
@@ -191,7 +293,9 @@ function Fields({ fields }: { fields: { label: string; value: string }[] }) {
       {fields.map((f, i) => (
         <div key={i} className="contents">
           <dt className="text-muted-foreground">{f.label}</dt>
-          <dd className="break-words text-foreground">{f.value}</dd>
+          <dd className="min-w-0 [overflow-wrap:anywhere] text-foreground">
+            <Linkified text={f.value} />
+          </dd>
         </div>
       ))}
     </dl>
@@ -202,67 +306,77 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open' }: Blo
   const confirm = block.confirm || m.confirmDefault;
   const cancel = block.cancel || m.confirmCard.cancel;
   const danger = block.tone === 'danger';
-  const confirmed = confirmState === 'confirmed';
-  const cancelled = confirmState === 'cancelled';
-  // Once answered, only the chosen button stays. A stale card keeps both,
-  // disabled, with neither looking chosen.
-  const confirmButton = cancelled ? null : (
+  // The button the person chose, named only when Dapti gave it a name.
+  const chosen = block.confirm.trim();
+  const say = (plain: string, named: string) => (chosen ? t(named, { label: chosen }) : plain);
+  const c = m.confirmCard;
+  // Answered: the buttons give way to one line that says what became of it.
+  const outcome =
+    confirmState === 'running' ? (
+      <StatusRow claimFocus icon="pi-spinner pi-spin">{say(c.running, c.runningWith)}</StatusRow>
+    ) : confirmState === 'confirmed' ? (
+      <StatusRow claimFocus icon="pi-check">{say(c.done, c.doneWith)}</StatusRow>
+    ) : confirmState === 'cancelled' ? (
+      <StatusRow claimFocus icon="pi-times">{c.cancelled}</StatusRow>
+    ) : confirmState === 'uncertain' ? (
+      <StatusRow claimFocus icon="pi-exclamation-circle">{say(c.uncertain, c.uncertainWith)}</StatusRow>
+    ) : confirmState === 'failed' ? (
+      <StatusRow claimFocus icon="pi-exclamation-circle" tone="danger">
+        {say(c.failed, c.failedWith)}
+      </StatusRow>
+    ) : null;
+  const confirmButton = (
     <button
       key="confirm"
       type="button"
       disabled={disabled}
-      aria-pressed={confirmed}
       data-testid="dapti-confirm-accept"
-      onClick={() => onSend(`${CONFIRM_PREFIX}${confirm}`)}
+      onClick={() => {
+        markAnswered();
+        onSend(`${CONFIRM_PREFIX}${confirm}`);
+      }}
       className={cn(
         'inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold sm:h-10',
-        confirmed
-          ? danger
-            ? 'border border-destructive text-destructive'
-            : 'bg-signal text-signal-foreground'
-          : danger
-            ? 'border border-destructive text-destructive enabled:hover:bg-destructive/10 disabled:border-border disabled:text-muted-foreground'
-            : 'bg-primary text-primary-foreground disabled:bg-muted disabled:text-muted-foreground',
+        danger
+          ? 'border border-destructive text-destructive enabled:hover:bg-destructive/10 disabled:border-border disabled:text-muted-foreground'
+          : 'bg-primary text-primary-foreground disabled:bg-muted disabled:text-muted-foreground',
       )}
     >
-      {confirmed ? <i aria-hidden className="pi pi-check" style={{ fontSize: 12 }} /> : null}
       {confirm}
     </button>
   );
-  const cancelButton = confirmed ? null : (
+  const cancelButton = (
     <button
       key="cancel"
       type="button"
       disabled={disabled}
-      aria-pressed={cancelled}
       data-testid="dapti-confirm-cancel"
-      onClick={() => onSend(CANCEL_MESSAGE)}
-      className={cn(
-        'inline-flex h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold sm:h-10',
-        cancelled ? 'border-foreground text-foreground' : 'border-border text-foreground enabled:hover:bg-accent disabled:opacity-60',
-      )}
+      onClick={() => {
+        markAnswered();
+        onSend(CANCEL_MESSAGE);
+      }}
+      className="inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground enabled:hover:bg-accent disabled:opacity-60 sm:h-10"
     >
-      {cancelled ? <i aria-hidden className="pi pi-times" style={{ fontSize: 12 }} /> : null}
       {cancel}
     </button>
   );
   return (
     <Frame type={block.type} confirmState={confirmState} tone={danger ? 'danger' : undefined}>
-      <p className="font-semibold text-foreground">{block.title}</p>
+      <p className="font-semibold text-foreground [overflow-wrap:anywhere]">{block.title}</p>
       {block.description ? (
-        <p className="mt-1 text-sm text-muted-foreground">{block.description}</p>
+        <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          <Linkified text={block.description} />
+        </p>
       ) : (
         <Fields fields={block.fields} />
       )}
-      {/* A destructive card puts Cancel first, and keeps the two apart for a thumb. */}
-      <div className={cn('mt-4 flex flex-wrap', danger ? 'gap-3' : 'gap-2')}>
-        {danger ? [cancelButton, confirmButton] : [confirmButton, cancelButton]}
-      </div>
-      {confirmed || cancelled ? (
-        <p className="mt-2 text-sm text-muted-foreground" data-testid="dapti-confirm-outcome">
-          {confirmed ? m.confirmCard.done : m.confirmCard.cancelled}
-        </p>
-      ) : null}
+      {outcome ?? (
+        // Open, or stale (both buttons, disabled, neither chosen). A
+        // destructive card puts Cancel first, and keeps the two apart for a thumb.
+        <div className={cn('mt-4 flex flex-wrap', danger ? 'gap-3' : 'gap-2')}>
+          {danger ? [cancelButton, confirmButton] : [confirmButton, cancelButton]}
+        </div>
+      )}
     </Frame>
   );
 }
@@ -284,10 +398,12 @@ function CardBlock({ block, m, origin }: BlockProps & { block: Extract<DaptiBloc
   const href = inAppPath(block.link, origin);
   return (
     <Frame type={block.type}>
-      <p className="font-semibold text-foreground">{block.title}</p>
-      {block.subtitle ? <p className="text-sm text-muted-foreground">{block.subtitle}</p> : null}
+      <p className="font-semibold text-foreground [overflow-wrap:anywhere]">{block.title}</p>
+      {block.subtitle ? <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{block.subtitle}</p> : null}
       {block.description ? (
-        <p className="mt-2 text-sm text-foreground/90">{block.description}</p>
+        <p className="mt-2 text-sm text-foreground/90 [overflow-wrap:anywhere]">
+          <Linkified text={block.description} />
+        </p>
       ) : (
         <Fields fields={block.fields} />
       )}
@@ -313,10 +429,7 @@ function PhoneInputBlock({ block, m, onSend, answer, disabled }: BlockProps & { 
     <Frame type={block.type}>
       <p className="mb-3 font-semibold text-foreground">{block.label || m.phoneLabel}</p>
       {answer !== null ? (
-        <p className="flex items-center gap-2 text-sm text-foreground">
-          <i aria-hidden className="pi pi-check" style={{ fontSize: 12 }} />
-          {answer}
-        </p>
+        <StatusRow icon="pi-check">{answer}</StatusRow>
       ) : (
         <form
           className="flex gap-2"
@@ -390,8 +503,8 @@ function UpgradeBlock({ block, m, onSend, answer, disabled, daptaUrl }: BlockPro
         {m.upgradeTitle}
       </p>
       <p className="mt-1 text-sm text-muted-foreground">{m.upgradeBody}</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {daptaUrl ? (
+      <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+        {daptaUrl && answer === null ? (
           <a
             href={daptaUrl}
             target="_blank"
@@ -401,18 +514,19 @@ function UpgradeBlock({ block, m, onSend, answer, disabled, daptaUrl }: BlockPro
             {m.upgradeMax}
           </a>
         ) : null}
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => onSend(block.continueMessage || m.upgradeLiteMessage, { liteUpgradeAck: true })}
-          className={cn(
-            'inline-flex h-11 items-center rounded-full border px-4 text-sm font-semibold sm:h-10',
-            answer !== null ? 'border-foreground text-foreground' : 'border-border text-foreground enabled:hover:bg-accent disabled:opacity-60',
-          )}
-        >
-          {m.upgradeLite}
-        </button>
+        {answer !== null ? null : (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onSend(block.continueMessage || m.upgradeLiteMessage, { liteUpgradeAck: true })}
+            className="inline-flex h-11 items-center rounded-full border border-border px-4 text-sm font-semibold text-foreground enabled:hover:bg-accent disabled:opacity-60 sm:h-10"
+          >
+            {m.upgradeLite}
+          </button>
+        )}
       </div>
+      {/* Chosen: the line says so, where a pressed-looking button stayed before. */}
+      {answer !== null ? <StatusRow icon="pi-check">{m.upgradeChosen}</StatusRow> : null}
     </Frame>
   );
 }
