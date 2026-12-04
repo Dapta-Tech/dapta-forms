@@ -563,7 +563,7 @@ export const openapiSpec = {
         description:
           'Each item is { id, name, slug, brandAppliedAt, folderId, hasDraft, createdAt, updatedAt, publicUrl, editorUrl }. `hasDraft` is true while the form holds edits that have not been published; the public form keeps serving the last published config until then. `publicUrl` is the form\u2019s public link (the same one the dashboard copies, with the workspace\u2019s current code and the form\u2019s current slug) and `editorUrl` opens it in the builder; both are absolute URLs on PUBLIC_APP_URL, and null when the deployment does not set it. Every route that returns a form (create, get, update, slug, duplicate, publish) carries the same two fields. Optional `counts` (1 or true), `from`/`to` (epoch ms, ISO date-time, or YYYY-MM-DD read in `tz`, else the workspace time zone) and `sort` (updated|responses): with any of them each item also carries `responses` { total, completed, partial, lastAt, inRange }, where `inRange` is the same counts for responses started in the window (null without one), all counted in one query. `sort=responses` puts the most responses first (in the window when one is given), the most recently updated first among equals. Without these parameters the answer is unchanged.',
         security: [{ hostSession: [] }],
-        responses: { '200': { description: 'Forms' } },
+        responses: { '200': { description: 'Forms' }, '400': { description: 'A from or to that is not a date, or sent twice' } },
       },
       post: {
         summary: 'Create a form (host)',

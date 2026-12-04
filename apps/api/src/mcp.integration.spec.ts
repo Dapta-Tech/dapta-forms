@@ -572,6 +572,12 @@ describe('GET /v1/forms with response counts, over a public API key', () => {
     const then = await list(h, key, '?from=2020-01-01&to=2020-01-31&tz=UTC');
     expect(then.find((f) => f.id === quiet)!.responses!.inRange!.total).toBe(1);
     expect(then.find((f) => f.id === busy)!.responses!.inRange!.total).toBe(0);
+
+    // A window that cannot be read is a 400, never a silent all-time ranking.
+    for (const q of ['?sort=responses&from=yesterday', '?to=2026-13-45', '?from=2026-01-01&from=2026-02-01']) {
+      const res = await fetch(`${h.base}/v1/forms${q}`, { headers: { authorization: `Bearer ${key}` } });
+      expect(res.status, q).toBe(400);
+    }
   });
 });
 

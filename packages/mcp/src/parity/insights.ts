@@ -92,7 +92,7 @@ const formSummaryRow = z.object({
   questions_cut: z.number().describe('Choice questions of this form not shown (max_questions).'),
   other_questions: z
     .number()
-    .describe('Written, scale, file and booking questions, not summarized across forms: get_form_summary with this form_id reads them.'),
+    .describe('Every other answering question of this form (written, contact, scale, date, file, booking and the rest), not summarized across forms: get_form_summary with this form_id reads them.'),
 });
 
 export const getFormSummary: ToolDef = {

@@ -373,7 +373,9 @@ export class AnalyticsService {
       const r = funnel.get(f.id) ?? empty;
       return { id: f.id, name: f.name, folderId: f.folderId, ...metricsOf(r, r.durationsMs) };
     });
-    rows.sort((a, b) => b.submissions - a.submissions || b.views - a.views || a.name.localeCompare(b.name));
+    rows.sort(
+      (a, b) => b.submissions - a.submissions || b.views - a.views || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    );
     const sum: GroupedFunnelRow = { ...empty, durationsMs: [] };
     const durations: number[] = [];
     for (const f of forms) {
@@ -416,7 +418,10 @@ export class AnalyticsService {
     ]);
     const ordered = forms
       .map((f) => ({ form: f, counts: totals.get(f.id) }))
-      .sort((a, b) => (b.counts?.total ?? 0) - (a.counts?.total ?? 0) || a.form.name.localeCompare(b.form.name));
+      .sort(
+        (a, b) =>
+          (b.counts?.total ?? 0) - (a.counts?.total ?? 0) || a.form.name.localeCompare(b.form.name) || a.form.id.localeCompare(b.form.id),
+      );
     const shown = ordered.slice(page.offset, page.offset + page.limit);
     const configs = await liveConfigsOf(this.db, scope.accountId, shown.map((s) => s.form.id));
     const stepsOf = (id: string): FormStep[] => ((configs.get(id) as FormConfig | undefined)?.steps ?? []) as FormStep[];
@@ -446,10 +451,12 @@ export class AnalyticsService {
           key: step.key,
           type: step.type,
           label: stepLabel(step),
-          answered: answered[step.key]?.answered ?? 0,
+          answered: (Object.hasOwn(answered, step.key) ? answered[step.key]?.answered : undefined) ?? 0,
           multiple: step.type === 'multiple_choice' && step.selectionMode === 'multiple',
           // Most chosen first; the sort is stable, so ties keep the form's order (the Summary's rule).
-          options: [...(facets.choices[step.key] ?? [])].sort((a, b) => b.count - a.count),
+          options: [...((Object.hasOwn(facets.choices, step.key) ? facets.choices[step.key] : undefined) ?? [])].sort(
+            (a, b) => b.count - a.count,
+          ),
         }));
         return {
           id: form.id,

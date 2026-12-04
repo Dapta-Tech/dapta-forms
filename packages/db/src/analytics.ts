@@ -720,8 +720,10 @@ export async function submissionFacetCounts(
               GROUP BY field.key`,
         ),
   ]);
-  const choices: SubmissionFacetCounts['choices'] = {};
-  for (const key of keys) choices[key] = { answered: 0, values: {} };
+  // Keys are form-authored and values respondent-supplied: maps without a
+  // prototype, so a key such as `__proto__` or `toString` is only data.
+  const choices: SubmissionFacetCounts['choices'] = Object.create(null) as SubmissionFacetCounts['choices'];
+  for (const key of keys) choices[key] = { answered: 0, values: Object.create(null) as Record<string, number> };
   for (const r of answered) choices[r.key]!.answered = Number(r.n);
   for (const r of values) choices[r.key]!.values[r.value] = Number(r.n);
   return {
@@ -1250,8 +1252,9 @@ export async function groupedSummaryCounts(
   const out = new Map<string, SubmissionFacetCounts>();
   for (const t of totals) {
     const formId = String(t.form_id);
-    const choices: SubmissionFacetCounts['choices'] = {};
-    for (const key of keysByForm.get(formId) ?? []) choices[key] = { answered: 0, values: {} };
+    // Maps without a prototype: a key such as `__proto__` or `toString` is only data.
+    const choices: SubmissionFacetCounts['choices'] = Object.create(null) as SubmissionFacetCounts['choices'];
+    for (const key of keysByForm.get(formId) ?? []) choices[key] = { answered: 0, values: Object.create(null) as Record<string, number> };
     out.set(formId, {
       total: Number(t.total ?? 0),
       completed: Number(t.completed ?? 0),
@@ -1260,11 +1263,13 @@ export async function groupedSummaryCounts(
     });
   }
   for (const r of answered) {
-    const c = out.get(String(r.form_id))?.choices[r.key];
+    const choices = out.get(String(r.form_id))?.choices;
+    const c = choices && Object.hasOwn(choices, r.key) ? choices[r.key] : undefined;
     if (c) c.answered = Number(r.n);
   }
   for (const r of values) {
-    const c = out.get(String(r.form_id))?.choices[r.key];
+    const choices = out.get(String(r.form_id))?.choices;
+    const c = choices && Object.hasOwn(choices, r.key) ? choices[r.key] : undefined;
     if (c) c.values[r.value] = Number(r.n);
   }
   return out;

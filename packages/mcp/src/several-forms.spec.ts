@@ -87,17 +87,32 @@ describe('list_forms with response counts', () => {
     expect(h.calls.some((x) => x.method === 'listForms')).toBe(false);
   });
 
-  it('carries a whole ranking of 85+ forms in one page when the call counts, and says how to read the rest', async () => {
+  it('ranks a big workspace: the first page is the top, the totals cover every form, and 200 lists them all', async () => {
     const many = Array.from({ length: 230 }, (_, i) => counted(`f-${i}`, `Form ${i}`, 230 - i, null));
     const { c } = await client({ backend: { listForms: async () => many } });
-    const ranked = await c.callTool({ name: 'list_forms', arguments: { sort: 'responses' } });
-    const out = structured<{ forms: unknown[]; next_offset: number | null }>(ranked);
-    expect(out.forms).toHaveLength(200);
-    expect(out.next_offset).toBe(200);
-    expect((ranked.content as Array<{ text: string }>)[0]!.text).toContain('30 more not shown: call again with offset 200.');
-    // Without counting, the page stays at its old default.
-    const plain = structured<{ forms: unknown[] }>(await c.callTool({ name: 'list_forms', arguments: {} }));
-    expect(plain.forms).toHaveLength(50);
+    const ranked = await c.callTool({ name: 'list_forms', arguments: { sort: 'responses', limit: 10 } });
+    const top = structured<{ forms: Array<{ id: string }>; total: number; next_offset: number | null }>(ranked);
+    expect(top.forms.map((f) => f.id)).toEqual(many.slice(0, 10).map((f) => f.id));
+    expect(top.total).toBe(230);
+    const text = (ranked.content as Array<{ text: string }>)[0]!.text;
+    expect(text).toContain(`${(230 * 231) / 2} responses across these 230 forms`);
+    expect(text).toContain('220 more not shown: call again with offset 10.');
+    const all = structured<{ forms: unknown[]; next_offset: number | null }>(
+      await c.callTool({ name: 'list_forms', arguments: { sort: 'responses', limit: 200 } }),
+    );
+    expect(all.forms).toHaveLength(200);
+    // The default page is unchanged, and so is the plain summary text.
+    const plainResult = await c.callTool({ name: 'list_forms', arguments: {} });
+    expect(structured<{ forms: unknown[] }>(plainResult).forms).toHaveLength(50);
+    expect((plainResult.content as Array<{ text: string }>)[0]!.text).not.toContain('more not shown');
+  });
+
+  it('echoes the window it counted in', async () => {
+    const { c } = await client({ backend: { listForms: async () => [counted('f-1', 'One', 2, 1)] } });
+    const out = structured<{ window?: unknown }>(await c.callTool({ name: 'list_forms', arguments: { from: '2026-10-12' } }));
+    expect(out.window).toEqual({ from: '2026-10-12', to: null, time_zone: null });
+    const none = structured<{ window?: unknown }>(await c.callTool({ name: 'list_forms', arguments: { counts: true } }));
+    expect(none.window).toBeUndefined();
   });
 
   it('tells a model to rank in one call', async () => {
@@ -273,6 +288,8 @@ describe('get_form_summary over several forms', () => {
     const { c, h } = await client();
     for (const name of ['get_form_summary', 'get_form_analytics']) {
       expect(errorText(await c.callTool({ name, arguments: { folder_id: '   ' } }))).toMatch(/folder_id|VALIDATION|too_small|>=1/i);
+      // A comma would split one id into two once it reaches the REST list.
+      expect(errorText(await c.callTool({ name, arguments: { form_ids: ['a,b'] } }))).toMatch(/comma/i);
     }
     expect(h.calls).toEqual([]);
   });

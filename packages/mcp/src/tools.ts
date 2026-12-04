@@ -582,13 +582,10 @@ const listFormsInput = z.object({
     .max(200)
     .optional()
     .describe(
-      'Forms per page. Default 50, or 200 (the most) with counts, a from/to window or sort: "responses", so one call carries a whole ranking.',
+      'Forms per page, default 50, at most 200. With sort: "responses" the first page is already the top of the ranking, and total plus the summary give the whole workspace; pass 200 only when every form must be listed.',
     ),
   offset: z.number().int().min(0).default(0),
 });
-
-/** list_forms' page size when the call counts responses: the most a page holds, so one call ranks the workspace. */
-const COUNTED_PAGE = 200;
 
 const responseCounts = z
   .object({
@@ -645,6 +642,10 @@ const listForms: ToolDef = {
     forms: z.array(formListItem),
     total: z.number().describe('Forms matching the query (and created_by), before limit and offset.'),
     next_offset: z.number().nullable().describe('Pass as offset to read the next page; null on the last page.'),
+    window: z
+      .object({ from: z.string().nullable(), to: z.string().nullable(), time_zone: z.string().nullable() })
+      .optional()
+      .describe('With from/to: the window as asked. time_zone null means the workspace time zone, the one a YYYY-MM-DD day was read in.'),
   }),
   async run(args: z.infer<typeof listFormsInput>, ctx) {
     checkWindow(args);
@@ -667,7 +668,7 @@ const listForms: ToolDef = {
     const all = mine ? matching.filter((f) => f.createdBy?.memberId === caller.memberId) : matching;
     // Forms whose creator dForms does not know: "my forms" cannot include or exclude them.
     const unknown = mine ? matching.filter((f) => !f.createdBy).length : 0;
-    const limit = args.limit ?? (counted ? COUNTED_PAGE : 50);
+    const limit = args.limit ?? 50;
     const page = all.slice(args.offset, args.offset + limit);
     const next = args.offset + page.length < all.length ? args.offset + page.length : null;
     const empty = page.filter((f) => liveStepsOf(f) === 0).map((f) => `"${f.name}"`);
@@ -687,10 +688,11 @@ const listForms: ToolDef = {
         }),
         total: all.length,
         next_offset: next,
+        ...(windowed ? { window: { from: args.from ?? null, to: args.to ?? null, time_zone: args.time_zone ?? null } } : {}),
       },
       summary: `${all.length} form${all.length === 1 ? '' : 's'}${mine ? ' you created' : ''}${needle ? ` matching "${args.query}"` : ''}; showing ${page.length}${
         args.sort === 'responses' ? `, most responses${windowed ? ' in the window' : ''} first` : ''
-      }.${ranking}${next != null ? ` ${all.length - next} more not shown: call again with offset ${next}.` : ''}${
+      }.${ranking}${counted && next != null ? ` ${all.length - next} more not shown: call again with offset ${next}.` : ''}${
         unknown
           ? ` ${unknown} more form${unknown === 1 ? ' has' : 's have'} no known creator, so dForms cannot tell whether ${unknown === 1 ? 'it is' : 'they are'} yours.`
           : ''

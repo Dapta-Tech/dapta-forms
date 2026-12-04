@@ -262,6 +262,30 @@ describe('groupedSummaryCounts', () => {
     expect(counts.get(two)).toEqual({ total: 1, completed: 1, partial: 0, choices: {} });
   });
 
+  it('treats question keys and picks named like object members as plain data', async () => {
+    const acc = await account();
+    const one = await form(acc, { config: choiceConfig('toString') });
+    const two = await form(acc, { config: choiceConfig('__proto__') });
+    // A response of another form that carries the first form's key, and picks named like members.
+    await sub(one, 's1', { startedAt: D1, completedAt: D1 + 1, data: { toString: 'constructor' } });
+    await sub(two, 's1', { startedAt: D1, completedAt: D1 + 1, data: JSON.parse('{"__proto__":"a","toString":"b"}') });
+    const counts = await groupedSummaryCounts(
+      db,
+      { accountId: acc },
+      {},
+      new Map([
+        [one, ['toString']],
+        [two, ['__proto__']],
+      ]),
+    );
+    expect(counts.get(one)?.choices['toString']).toEqual({ answered: 1, values: { constructor: 1 } });
+    expect(Object.hasOwn(counts.get(two)!.choices, '__proto__')).toBe(true);
+    expect(counts.get(two)!.choices['__proto__']!.answered).toBe(1);
+    expect(Object.hasOwn(counts.get(two)!.choices, 'toString')).toBe(false);
+    // Nothing leaked into every object of the process.
+    expect(({} as Record<string, unknown>).answered).toBeUndefined();
+  });
+
   it('reads the live configs of the account only', async () => {
     const acc = await account();
     const other = await account();

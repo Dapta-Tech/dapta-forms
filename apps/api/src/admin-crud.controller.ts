@@ -629,6 +629,9 @@ export class AdminCrudController {
     const p = await this.auth.resolveHost(req);
     const link = await this.linker(p.accountId);
     const forms = (await listForms(this.db, p.accountId)).map(link);
+    if (Array.isArray(query.from) || Array.isArray(query.to)) {
+      throw new BadRequestException({ error: 'BAD_REQUEST', message: 'Send from and to once each.' });
+    }
     const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
     const from = str(query.from);
     const to = str(query.to);
@@ -642,6 +645,13 @@ export class AdminCrudController {
           )
         : 'UTC';
     const range = { from: parseBound(from, false, zone), to: parseBound(to, true, zone) };
+    // A window that cannot be read must not turn into all time without a word.
+    if ((from !== undefined && range.from == null) || (to !== undefined && range.to == null)) {
+      throw new BadRequestException({
+        error: 'BAD_REQUEST',
+        message: 'from and to take epoch milliseconds, an ISO date-time or YYYY-MM-DD.',
+      });
+    }
     const byForm = await formResponseCounts(this.db, p.accountId, range);
     const windowed = range.from != null || range.to != null;
     const withCounts = forms.map((f) => {
