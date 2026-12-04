@@ -38,6 +38,7 @@ import { DaptiBlockView, DaptiPendingBlock, DaptiRawBlock, type DaptiMessages } 
 import { DaptiAttachments } from './dapti-files';
 import { DAPTI_COLUMN } from './dapti-layout';
 import { DaptiMarkdown, type DaptiLinkChipSetup } from './dapti-markdown';
+import { DaptiLinksProvider } from './dapti-public-link';
 import { DaptiSteps } from './dapti-steps';
 import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter, formatCount } from './dapti-usage';
 import { DaptiWorkspaceChanged } from './dapti-workspace';
@@ -945,7 +946,14 @@ export function DaptiChat({
   const draftTooLong = isTooLong(draftLength);
   const tooLongLine = t(m.polish.tooLong, { limit: formatCount(DAPTI_MAX_QUESTION_CHARS, setup?.locale) });
   const linkChips = useMemo<DaptiLinkChipSetup>(
-    () => ({ origin, open: m.polish.linkOpen, copy: m.polish.linkCopy, copied: m.polish.linkCopied }),
+    () => ({
+      origin,
+      open: m.polish.linkOpen,
+      copy: m.polish.linkCopy,
+      copied: m.polish.linkCopied,
+      copyLink: m.polish.linkCopyLink,
+      newTab: m.polish.linkNewTab,
+    }),
     [origin, m.polish],
   );
   // A confirm card is answered by its own buttons only: typing something else
@@ -1372,47 +1380,50 @@ function AssistantMessage({
       </span>
       <DaptiSteps message={message} m={m} quiet={quiet} />
       {segments.length ? (
-        <div className="w-full min-w-0">
-          {segments.map((seg, i) => {
-            switch (seg.kind) {
-              case 'markdown':
-                return <DaptiMarkdown key={i} text={seg.text} links={linkChips} />;
-              case 'text':
-                return <DaptiRawBlock key={i} type={seg.type} text={seg.text} />;
-              case 'pending':
-                return <DaptiPendingBlock key={i} type={seg.type} m={m} />;
-              case 'block': {
-                // A confirm card has its own state; every other block is
-                // answered only when the next message is its answer.
-                const confirmState = seg.block.type === 'dcb-confirm' ? (confirmStates[confirmIndex++] ?? 'stale') : undefined;
-                const own = blockIndex++ === owner ? answer : null;
-                const view = (
-                  <DaptiBlockView
-                    key={i}
-                    block={seg.block}
-                    m={m}
-                    onSend={onSend}
-                    answer={own}
-                    confirmState={confirmState}
-                    disabled={busy || (confirmState ? confirmState !== 'open' : answer !== null)}
-                    daptaUrl={daptaUrl}
-                    daptaHandoff={daptaHandoff}
-                    origin={origin}
-                  />
-                );
-                // On a phone the docked composer covers the bottom of the
-                // screen: the block stops above it.
-                return i === waitingAt ? (
-                  <div key={i} data-dapti-waiting="" className="scroll-mb-[calc(var(--dapti-dock-h,0px)+0.75rem)]">
-                    {view}
-                  </div>
-                ) : (
-                  view
-                );
+        // The cards beside the text draw this app's public links as the text does.
+        <DaptiLinksProvider value={linkChips}>
+          <div className="w-full min-w-0">
+            {segments.map((seg, i) => {
+              switch (seg.kind) {
+                case 'markdown':
+                  return <DaptiMarkdown key={i} text={seg.text} links={linkChips} />;
+                case 'text':
+                  return <DaptiRawBlock key={i} type={seg.type} text={seg.text} />;
+                case 'pending':
+                  return <DaptiPendingBlock key={i} type={seg.type} m={m} />;
+                case 'block': {
+                  // A confirm card has its own state; every other block is
+                  // answered only when the next message is its answer.
+                  const confirmState = seg.block.type === 'dcb-confirm' ? (confirmStates[confirmIndex++] ?? 'stale') : undefined;
+                  const own = blockIndex++ === owner ? answer : null;
+                  const view = (
+                    <DaptiBlockView
+                      key={i}
+                      block={seg.block}
+                      m={m}
+                      onSend={onSend}
+                      answer={own}
+                      confirmState={confirmState}
+                      disabled={busy || (confirmState ? confirmState !== 'open' : answer !== null)}
+                      daptaUrl={daptaUrl}
+                      daptaHandoff={daptaHandoff}
+                      origin={origin}
+                    />
+                  );
+                  // On a phone the docked composer covers the bottom of the
+                  // screen: the block stops above it.
+                  return i === waitingAt ? (
+                    <div key={i} data-dapti-waiting="" className="mt-3 scroll-mb-[calc(var(--dapti-dock-h,0px)+0.75rem)] first:mt-0">
+                      {view}
+                    </div>
+                  ) : (
+                    view
+                  );
+                }
               }
-            }
-          })}
-        </div>
+            })}
+          </div>
+        </DaptiLinksProvider>
       ) : null}
       <DaptiAttachments documents={message.documents} artifacts={message.artifacts} m={m} />
       {message.status === 'unavailable' ? (

@@ -1045,12 +1045,16 @@ export interface FormsMessages {
           charCount: string;
           /** Past the limit: Send is off, and the same line when the server refused the length. // {limit} */
           tooLong: string;
-          /** The link chip of a public form or page: opens it in a new tab. */
+          /** A public form or page alone on its line, drawn as a card: opens it in a new tab. */
           linkOpen: string;
-          /** Copies its address. */
+          /** The card's Copy: copies its address. */
           linkCopy: string;
-          /** After a copy. */
+          /** After a copy, on the card and on the copy icon of a link in the text. */
           linkCopied: string;
+          /** The copy icon right after a public link in the text: its tooltip and its name for a screen reader. */
+          linkCopyLink: string;
+          /** Read after a public link's name by a screen reader: the link opens in a new tab. */
+          linkNewTab: string;
         };
       };
     };
@@ -4438,6 +4442,8 @@ export const en: FormsMessages = {
           linkOpen: 'Open',
           linkCopy: 'Copy',
           linkCopied: 'Copied',
+          linkCopyLink: 'Copy link',
+          linkNewTab: 'opens in a new tab',
         },
       },
     },
@@ -7829,6 +7835,8 @@ export const es: FormsMessages = {
           linkOpen: 'Abrir',
           linkCopy: 'Copiar',
           linkCopied: 'Copiado',
+          linkCopyLink: 'Copiar link',
+          linkNewTab: 'se abre en una pestaña nueva',
         },
       },
     },

@@ -4,11 +4,13 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
 import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmState } from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
+import { publicLinkOf } from '@/lib/dapti/public-link';
 import type { DcbType } from '@/lib/dapti/dcb-types';
 import { copyHandoffPrompt, requestDaptaHandoff } from '@/lib/dapti/handoff-client';
 import { cn } from '@/lib/cn';
 import { DaptaMark } from '@/components/brand/dapta-logo';
 import { useToast } from '@/components/toast';
+import { DaptiInlineLink, useDaptiLinks } from './dapti-public-link';
 
 export type DaptiMessages = FormsMessages['admin']['home']['dapti'];
 
@@ -203,27 +205,34 @@ function trimUrl(raw: string): string {
 /**
  * A card's text with its web addresses as links, each on one line that ends
  * in an ellipsis when it is wider than the card. A trailing period or comma
- * stays text.
+ * stays text. A public form or page of this app is the same link as in the
+ * answer's text (`DaptiInlineLink`): its slug, a copy icon after it.
  */
 function Linkified({ text }: { text: string }) {
+  const links = useDaptiLinks();
   const parts: ReactNode[] = [];
   let last = 0;
   for (const match of text.matchAll(URL_IN_TEXT)) {
     const start = match.index ?? 0;
     const url = trimUrl(match[0]);
     if (start > last) parts.push(text.slice(last, start));
+    const publicLink = links ? publicLinkOf(url, links.origin) : null;
     parts.push(
-      <a
-        key={start}
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={url}
-        data-testid="dapti-card-link"
-        className="inline-block max-w-full truncate align-bottom font-medium text-signal-ink underline decoration-signal-ink/40 underline-offset-2 hover:decoration-signal-ink"
-      >
-        {url}
-      </a>,
+      publicLink && links ? (
+        <DaptiInlineLink key={start} link={publicLink} label={publicLink.slug} setup={links} />
+      ) : (
+        <a
+          key={start}
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={url}
+          data-testid="dapti-card-link"
+          className="inline-block max-w-full truncate align-bottom font-medium text-signal-ink underline decoration-signal-ink/40 underline-offset-2 hover:decoration-signal-ink"
+        >
+          {url}
+        </a>
+      ),
     );
     last = start + url.length;
   }

@@ -1,8 +1,18 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { parseInline, parseMarkdown, type Block, type Inline } from '@/lib/markdown';
 import { publicLinkOf, type DaptiPublicLink } from '@/lib/dapti/public-link';
+import {
+  DaptiInlineLink,
+  DaptiLinkCard,
+  DaptiLinksProvider,
+  publicLinkLabel,
+  useDaptiLinks,
+  type DaptiLinkChipSetup,
+} from './dapti-public-link';
+
+export type { DaptiLinkChipSetup } from './dapti-public-link';
 
 /**
  * Dapti's markdown in the chat's size. The text is parsed into plain data
@@ -19,66 +29,12 @@ import { publicLinkOf, type DaptiPublicLink } from '@/lib/dapti/public-link';
  * inside its box instead of widening the page, and a code block's long line
  * wraps in its box, so nothing is cut at the edge.
  *
- * Bare `https://` addresses are links too (`autolink`), and a link to a public
- * form or page of this app (`lib/dapti/public-link.ts`) is drawn as a chip
- * with Open and Copy, each a 44 px target on a phone, so it can be tapped and
- * shared instead of breaking mid slug.
+ * Bare `https://` addresses are links too (`autolink`). A link to a public
+ * form or page of this app (`lib/dapti/public-link.ts`) stays a link of the
+ * text inside a sentence, a list item or a table, with a small copy icon
+ * after it (`DaptiInlineLink`); alone in its paragraph it is a card with Open
+ * and Copy (`DaptiLinkCard`).
  */
-
-/** What a link chip needs: this app's origin and the chip's words. */
-export interface DaptiLinkChipSetup {
-  origin: string | null | undefined;
-  open: string;
-  copy: string;
-  copied: string;
-}
-
-const LinkChips = createContext<DaptiLinkChipSetup | null>(null);
-
-const CHIP_BUTTON =
-  'inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-foreground hover:bg-accent md:min-h-8';
-
-/** A public form or page: its slug, Open in a new tab, Copy its address. */
-function LinkChip({ link, setup }: { link: DaptiPublicLink; setup: DaptiLinkChipSetup }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link.url);
-      setCopied(true);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // The clipboard is blocked: Open still works.
-    }
-  };
-  return (
-    <span
-      data-testid="dapti-link-chip"
-      data-kind={link.kind}
-      className="my-1 inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-border bg-background py-0.5 pl-3 pr-1 align-middle"
-    >
-      <i aria-hidden className={link.kind === 'form' ? 'pi pi-file' : 'pi pi-globe'} style={{ fontSize: 12 }} />
-      <span data-testid="dapti-link-chip-label" className="min-w-0 truncate text-sm font-medium text-foreground" title={link.url}>
-        {link.slug}
-      </span>
-      <a href={link.url} target="_blank" rel="noopener noreferrer" data-testid="dapti-link-chip-open" className={CHIP_BUTTON}>
-        <i aria-hidden className="pi pi-external-link" style={{ fontSize: 11 }} />
-        {setup.open}
-      </a>
-      <button type="button" onClick={() => void copy()} data-testid="dapti-link-chip-copy" className={CHIP_BUTTON} aria-live="polite">
-        <i aria-hidden className={copied ? 'pi pi-check' : 'pi pi-copy'} style={{ fontSize: 11 }} />
-        {copied ? setup.copied : setup.copy}
-      </button>
-    </span>
-  );
-}
 
 /** Opening brackets and quotes that belong to the chip right after them. */
 const CHIP_LEAD = /[([{«"'“‘¿¡]+$/;
@@ -86,9 +42,9 @@ const CHIP_LEAD = /[([{«"'“‘¿¡]+$/;
 const CHIP_TRAIL = /^[)\]}»"'”’.,;:!?…]+/;
 
 /**
- * The chips of a run and the text around them: the brackets and punctuation
- * touching a chip ("(", "),") go with it, so the line never breaks between
- * them and a ")" never starts a line alone.
+ * The public links of a run and the text around them: the brackets and
+ * punctuation touching one ("(", "),") go with it, so the line never breaks
+ * between them and a ")" never starts a line alone.
  */
 function chipLayout(nodes: Inline[], chips: DaptiLinkChipSetup | null) {
   const chipAt = nodes.map((n) => (chips && n.kind === 'link' ? publicLinkOf(n.href, chips.origin) : null));
@@ -117,7 +73,7 @@ function chipLayout(nodes: Inline[], chips: DaptiLinkChipSetup | null) {
 }
 
 function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
-  const chips = useContext(LinkChips);
+  const chips = useDaptiLinks();
   const { chipAt, text, lead, trail } = chipLayout(nodes, chips);
   return nodes.map((n, i) => {
     switch (n.kind) {
@@ -145,11 +101,14 @@ function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
         const chip = chipAt[i];
         if (chip && chips) {
           return (
-            <span key={i} data-testid="dapti-link-chip-group" className="inline-flex max-w-full items-center whitespace-nowrap align-middle">
-              {lead[i]}
-              <LinkChip link={chip} setup={chips} />
-              {trail[i]}
-            </span>
+            <DaptiInlineLink
+              key={i}
+              link={chip}
+              label={publicLinkLabel(n.children, chip)}
+              setup={chips}
+              lead={lead[i]}
+              trail={trail[i]}
+            />
           );
         }
         const external = /^https?:/i.test(n.href);
@@ -315,7 +274,34 @@ function Cell({ text }: { text: string }) {
   );
 }
 
-function BlockView({ block }: { block: Block }): ReactNode {
+/**
+ * The public link a paragraph holds alone (spaces and the punctuation that
+ * ends it aside), to draw as a card; null when the paragraph has anything
+ * else, or links are not drawn as such here.
+ */
+export function standaloneLink(text: string, origin: string | null | undefined): { link: DaptiPublicLink; label: string } | null {
+  if (!origin) return null;
+  const nodes = parseInline(text, { autolink: true }).filter((n) => !(n.kind === 'text' && /^[\s.,;:!]*$/.test(n.text)));
+  const only = nodes.length === 1 ? nodes[0]! : null;
+  if (!only || only.kind !== 'link') return null;
+  const link = publicLinkOf(only.href, origin);
+  return link ? { link, label: publicLinkLabel(only.children, link) } : null;
+}
+
+/** A paragraph: a card when it is one public link alone, at the top of the answer; text otherwise. */
+function Paragraph({ text, nested }: { text: string; nested: boolean }) {
+  const chips = useDaptiLinks();
+  const alone = !nested && chips ? standaloneLink(text, chips.origin) : null;
+  if (alone && chips) return <DaptiLinkCard link={alone.link} label={alone.label} setup={chips} />;
+  return (
+    <p className="mt-3 first:mt-0">
+      <Text text={text} />
+    </p>
+  );
+}
+
+/** `nested`: inside a list item or a quote, where a public link stays in the text. */
+function BlockView({ block, nested = false }: { block: Block; nested?: boolean }): ReactNode {
   switch (block.kind) {
     case 'heading': {
       const { tag: Tag, className } = HEADING[block.level];
@@ -326,11 +312,7 @@ function BlockView({ block }: { block: Block }): ReactNode {
       );
     }
     case 'paragraph':
-      return (
-        <p className="mt-3 first:mt-0">
-          <Text text={block.text} />
-        </p>
-      );
+      return <Paragraph text={block.text} nested={nested} />;
     case 'list': {
       const Tag = block.ordered ? 'ol' : 'ul';
       return (
@@ -343,7 +325,7 @@ function BlockView({ block }: { block: Block }): ReactNode {
           {block.items.map((item, i) => (
             <li key={i} className="pl-1 [&>*:first-child]:mt-0 [&>ol]:mt-1.5 [&>p]:mt-1.5 [&>ul]:mt-1.5">
               {item.map((b, j) => (
-                <BlockView key={j} block={b} />
+                <BlockView key={j} block={b} nested />
               ))}
             </li>
           ))}
@@ -354,7 +336,7 @@ function BlockView({ block }: { block: Block }): ReactNode {
       return (
         <blockquote className="mt-3 border-l-[3px] border-border pl-4 text-muted-foreground first:mt-0">
           {block.blocks.map((b, i) => (
-            <BlockView key={i} block={b} />
+            <BlockView key={i} block={b} nested />
           ))}
         </blockquote>
       );
@@ -377,16 +359,22 @@ function BlockView({ block }: { block: Block }): ReactNode {
   }
 }
 
-/** `links`: draw public forms and pages of this app as chips; without it every link is inline. */
+/**
+ * `links`: draw public forms and pages of this app as such (a link with a copy
+ * icon in the text, a card alone on its line); without it every link is plain.
+ */
 export function DaptiMarkdown({ text, links = null }: { text: string; links?: DaptiLinkChipSetup | null }) {
   const blocks = parseMarkdown(text);
   return (
-    <LinkChips.Provider value={links}>
-      <div className="min-w-0 [overflow-wrap:anywhere] text-base leading-[1.65] text-foreground/90" data-testid="dapti-markdown">
+    <DaptiLinksProvider value={links}>
+      {/* Clipped side to side, never up and down: on a touch screen the copy
+          icon of a link at the column's edge reaches 44 px past it, and the
+          message list must not grow wider for it. */}
+      <div className="min-w-0 overflow-x-clip [overflow-wrap:anywhere] text-base leading-[1.65] text-foreground/90" data-testid="dapti-markdown">
         {blocks.map((b, i) => (
           <BlockView key={i} block={b} />
         ))}
       </div>
-    </LinkChips.Provider>
+    </DaptiLinksProvider>
   );
 }

@@ -1720,91 +1720,182 @@ describe('DaptiChat, links in an answer', () => {
     expect(q('[data-testid="dapti-markdown"]')!.textContent).toBe('La guía está en https://docs.example.com/dapti.');
   });
 
-  it('draws a link to a public form of this app as a chip with Open and Copy', async () => {
+  const LINKS = {
+    origin: 'https://forms.example.com',
+    open: es.polish.linkOpen,
+    copy: es.polish.linkCopy,
+    copied: es.polish.linkCopied,
+    copyLink: es.polish.linkCopyLink,
+    newTab: es.polish.linkNewTab,
+  };
+  const renderAlone = async (text: string, links: typeof LINKS | null = LINKS) => {
+    const view = document.createElement('div');
+    document.body.appendChild(view);
+    const viewRoot = createRoot(view);
+    await act(async () => viewRoot.render(<DaptiMarkdown text={text} links={links} />));
+    return {
+      view,
+      rerender: async (next: string, nextLinks: typeof LINKS | null = LINKS) =>
+        act(async () => viewRoot.render(<DaptiMarkdown text={next} links={nextLinks} />)),
+      done: async () => {
+        await act(async () => viewRoot.unmount());
+        view.remove();
+      },
+    };
+  };
+
+  it('keeps a public form link inside a sentence as a link of the text, with a copy icon after it', async () => {
     const url = `${window.location.origin}/ab12cd/f/evento-demo`;
-    await answerWith(`Enlace público: [Abre el formulario](${url})`);
-    const chip = q('[data-testid="dapti-link-chip"]')!;
-    expect(chip.getAttribute('data-kind')).toBe('form');
-    expect(chip.querySelector('[data-testid="dapti-link-chip-label"]')!.textContent).toBe('evento-demo');
-    const open = chip.querySelector('[data-testid="dapti-link-chip-open"]') as HTMLAnchorElement;
+    // The test page is served over http, which is never autolinked: the
+    // address as its own text is what a bare https address becomes.
+    await answerWith(`El primer form está en [${url}](${url}). Su diseño es:`);
+    expect(q('[data-testid="dapti-link-card"]')).toBeNull();
+    const inline = q('[data-testid="dapti-link-inline"]')!;
+    expect(inline.getAttribute('data-kind')).toBe('form');
+    // In the paragraph, never a block of its own.
+    expect(inline.parentElement!.tagName).toBe('P');
+    const open = inline.querySelector('[data-testid="dapti-link-inline-open"]') as HTMLAnchorElement;
     expect(open.getAttribute('href')).toBe(url);
     expect(open.getAttribute('target')).toBe('_blank');
-    expect(open.textContent).toContain(es.polish.linkOpen);
+    expect(open.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(open.textContent).toBe(`evento-demo (${es.polish.linkNewTab})`);
+    // The period stays glued to it, not alone at the start of a line.
+    expect(inline.lastChild!.textContent).toBe('.');
+    expect(q('[data-testid="dapti-markdown"] p')!.textContent).toBe(
+      `El primer form está en evento-demo (${es.polish.linkNewTab})${es.polish.linkCopyLink}. Su diseño es:`,
+    );
 
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    const copy = chip.querySelector('[data-testid="dapti-link-chip-copy"]') as HTMLButtonElement;
-    expect(copy.textContent).toContain(es.polish.linkCopy);
+    const copy = inline.querySelector('[data-testid="dapti-link-inline-copy"]') as HTMLButtonElement;
+    expect(copy.getAttribute('title')).toBe(es.polish.linkCopyLink);
+    expect(copy.textContent).toBe(es.polish.linkCopyLink);
     await act(async () => copy.click());
     await settle();
     expect(writeText).toHaveBeenCalledWith(url);
+    expect(copy.getAttribute('title')).toBe(es.polish.linkCopied);
+    expect(copy.textContent).toBe(es.polish.linkCopied);
+  });
+
+  it('names a public link with its own text when it has one, and with its slug when the text is the address', async () => {
+    const r = await renderAlone('Mira [el formulario de eventos](https://forms.example.com/ab12cd/f/evento-demo) y https://forms.example.com/ab12cd/p/links.');
+    const opens = [...r.view.querySelectorAll('[data-testid="dapti-link-inline-open"]')].map((a) => a.textContent);
+    expect(opens).toEqual([`el formulario de eventos (${es.polish.linkNewTab})`, `links (${es.polish.linkNewTab})`]);
+    expect([...r.view.querySelectorAll('[data-testid="dapti-link-inline"]')].map((e) => e.getAttribute('data-kind'))).toEqual(['form', 'page']);
+    await r.done();
+  });
+
+  it('draws a public link alone in its paragraph as a card with Open and Copy', async () => {
+    const r = await renderAlone('Aquí está:\n\nhttps://forms.example.com/ab12cd/f/evento-demo\n\nY nada más.');
+    const card = r.view.querySelector('[data-testid="dapti-link-card"]')!;
+    expect(card).not.toBeNull();
+    expect(card.getAttribute('data-kind')).toBe('form');
+    expect(card.querySelector('[data-testid="dapti-link-card-label"]')!.textContent).toBe('evento-demo');
+    expect(card.textContent).toContain('forms.example.com/ab12cd/f/evento-demo');
+    const open = card.querySelector('[data-testid="dapti-link-card-open"]') as HTMLAnchorElement;
+    expect(open.getAttribute('href')).toBe('https://forms.example.com/ab12cd/f/evento-demo');
+    expect(open.getAttribute('target')).toBe('_blank');
+    expect(open.textContent).toContain(es.polish.linkOpen);
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const copy = card.querySelector('[data-testid="dapti-link-card-copy"]') as HTMLButtonElement;
+    expect(copy.textContent).toContain(es.polish.linkCopy);
+    await act(async () => copy.click());
+    await settle();
+    expect(writeText).toHaveBeenCalledWith('https://forms.example.com/ab12cd/f/evento-demo');
     expect(copy.textContent).toContain(es.polish.linkCopied);
+    // The paragraphs around it are text, without any public link in them.
+    expect(r.view.querySelectorAll('[data-testid="dapti-link-inline"]')).toHaveLength(0);
+    // A closing period alone does not keep it from being a card; a word does.
+    await r.rerender('https://forms.example.com/ab12cd/f/evento-demo.');
+    expect(r.view.querySelector('[data-testid="dapti-link-card"]')).not.toBeNull();
+    await r.rerender('Abre https://forms.example.com/ab12cd/f/evento-demo');
+    expect(r.view.querySelector('[data-testid="dapti-link-card"]')).toBeNull();
+    expect(r.view.querySelector('[data-testid="dapti-link-inline"]')).not.toBeNull();
+    await r.done();
   });
 
-  it('draws a bare https address of a public form as the same chip', async () => {
-    const view = document.createElement('div');
-    document.body.appendChild(view);
-    const viewRoot = createRoot(view);
-    const links = { origin: 'https://forms.example.com', open: es.polish.linkOpen, copy: es.polish.linkCopy, copied: es.polish.linkCopied };
-    await act(async () => viewRoot.render(<DaptiMarkdown text="Enlace público: https://forms.example.com/ab12cd/f/evento-demo." links={links} />));
-    const chip = view.querySelector('[data-testid="dapti-link-chip"]')!;
-    expect(chip.querySelector('[data-testid="dapti-link-chip-open"]')!.getAttribute('href')).toBe('https://forms.example.com/ab12cd/f/evento-demo');
-    expect(view.textContent).toContain('evento-demo');
-    // Without the chip setup, the same address is a plain link.
-    await act(async () => viewRoot.render(<DaptiMarkdown text="https://forms.example.com/ab12cd/f/evento-demo" />));
-    expect(view.querySelector('[data-testid="dapti-link-chip"]')).toBeNull();
-    expect(view.querySelector('a')!.getAttribute('href')).toBe('https://forms.example.com/ab12cd/f/evento-demo');
-    await act(async () => viewRoot.unmount());
-    view.remove();
+  it('keeps a public link in a list item, a quote or a table cell inline, even when it is all the item holds', async () => {
+    const text = [
+      '- https://forms.example.com/ab12cd/f/uno',
+      '- Otro: https://forms.example.com/ab12cd/f/dos',
+      '',
+      '> https://forms.example.com/ab12cd/f/tres',
+      '',
+      '| Form | Link |',
+      '| --- | --- |',
+      '| Cuatro | https://forms.example.com/ab12cd/f/cuatro |',
+    ].join('\n');
+    const r = await renderAlone(text);
+    expect(r.view.querySelector('[data-testid="dapti-link-card"]')).toBeNull();
+    const inline = [...r.view.querySelectorAll('[data-testid="dapti-link-inline"]')];
+    expect(inline.map((e) => e.querySelector('a')!.getAttribute('href')!.split('/').pop())).toEqual(['uno', 'dos', 'tres', 'cuatro']);
+    expect(inline[3]!.closest('td')).not.toBeNull();
+    await r.done();
   });
 
-  it('keeps a chip inside the sentence: the brackets and punctuation around it wrap with it, never alone', async () => {
-    const view = document.createElement('div');
-    document.body.appendChild(view);
-    const viewRoot = createRoot(view);
-    const links = { origin: 'https://forms.example.com', open: es.polish.linkOpen, copy: es.polish.linkCopy, copied: es.polish.linkCopied };
-    const text = 'Para verlo en el enlace público (https://forms.example.com/ab12cd/f/evento-demo), hay que publicarlo.';
-    await act(async () => viewRoot.render(<DaptiMarkdown text={text} links={links} />));
-    const group = view.querySelector('[data-testid="dapti-link-chip-group"]') as HTMLElement;
-    expect(group).not.toBeNull();
+  it('draws a bare address of a public form as the same link, and as a plain link without the setup', async () => {
+    const r = await renderAlone('Enlace público: https://forms.example.com/ab12cd/f/evento-demo.');
+    const inline = r.view.querySelector('[data-testid="dapti-link-inline"]')!;
+    expect(inline.querySelector('a')!.getAttribute('href')).toBe('https://forms.example.com/ab12cd/f/evento-demo');
+    expect(r.view.textContent).toContain('evento-demo');
+    await r.rerender('Enlace: https://forms.example.com/ab12cd/f/evento-demo', null);
+    expect(r.view.querySelector('[data-testid="dapti-link-inline"]')).toBeNull();
+    await r.rerender('https://forms.example.com/ab12cd/f/evento-demo', null);
+    expect(r.view.querySelector('[data-testid="dapti-link-card"]')).toBeNull();
+    expect(r.view.querySelector('a')!.getAttribute('href')).toBe('https://forms.example.com/ab12cd/f/evento-demo');
+    await r.done();
+  });
+
+  it('keeps a public link inside the sentence: the brackets and punctuation around it wrap with it, never alone', async () => {
+    const r = await renderAlone('Para verlo en el enlace público (https://forms.example.com/ab12cd/f/evento-demo), hay que publicarlo.');
+    const group = r.view.querySelector('[data-testid="dapti-link-inline"]') as HTMLElement;
     expect(group.className).toContain('whitespace-nowrap');
-    expect(group.querySelector('[data-testid="dapti-link-chip"]')).not.toBeNull();
     expect(group.firstChild!.textContent).toBe('(');
     expect(group.lastChild!.textContent).toBe('),');
+    // Only the head of the name wraps; its last characters stay with the icons.
+    const link = group.querySelector('a')!;
+    expect(link.className).toContain('whitespace-nowrap');
+    expect(link.firstElementChild!.className).toContain('whitespace-normal');
+    expect(link.firstElementChild!.textContent).toBe('evento-');
     const paragraph = group.parentElement!;
     expect(paragraph.firstChild!.textContent).toBe('Para verlo en el enlace público ');
     expect(paragraph.lastChild!.textContent).toBe(' hay que publicarlo.');
 
-    // A chip with nothing glued to it, and an ordinary link, stay as they were.
-    await act(async () => viewRoot.render(<DaptiMarkdown text="Enlace: https://forms.example.com/ab12cd/f/evento-demo y [guía](https://docs.example.com/x)." links={links} />));
-    const plain = view.querySelector('[data-testid="dapti-link-chip-group"]')!;
-    expect(plain.childNodes).toHaveLength(1);
-    expect(view.querySelector('a[href="https://docs.example.com/x"]')!.closest('[data-testid="dapti-link-chip-group"]')).toBeNull();
-    expect(view.textContent).toContain(' y guía.');
-    await act(async () => viewRoot.unmount());
-    view.remove();
+    // Nothing glued to it, and an ordinary link, stay as they were.
+    await r.rerender('Enlace: https://forms.example.com/ab12cd/f/evento-demo y [guía](https://docs.example.com/x).');
+    const plain = r.view.querySelector('[data-testid="dapti-link-inline"]')!;
+    expect(plain.firstChild!.nodeName).toBe('A');
+    expect(plain.lastChild!.nodeName).toBe('BUTTON');
+    expect(r.view.querySelector('a[href="https://docs.example.com/x"]')!.closest('[data-testid="dapti-link-inline"]')).toBeNull();
+    expect(r.view.textContent).toContain(' y guía.');
+    await r.done();
   });
 
-  it('gives an opening quote between two chips to the second one', async () => {
-    const view = document.createElement('div');
-    document.body.appendChild(view);
-    const viewRoot = createRoot(view);
-    const links = { origin: 'https://forms.example.com', open: es.polish.linkOpen, copy: es.polish.linkCopy, copied: es.polish.linkCopied };
-    const text = 'Los dos: "https://forms.example.com/ab12cd/f/uno","https://forms.example.com/ab12cd/f/dos".';
-    await act(async () => viewRoot.render(<DaptiMarkdown text={text} links={links} />));
-    const groups = [...view.querySelectorAll('[data-testid="dapti-link-chip-group"]')];
+  it('gives an opening quote between two public links to the second one', async () => {
+    const r = await renderAlone('Los dos: "https://forms.example.com/ab12cd/f/uno","https://forms.example.com/ab12cd/f/dos".');
+    const groups = [...r.view.querySelectorAll('[data-testid="dapti-link-inline"]')];
     expect(groups).toHaveLength(2);
     expect(groups[0]!.firstChild!.textContent).toBe('"');
     expect(groups[0]!.lastChild!.textContent).toBe('",');
     expect(groups[1]!.firstChild!.textContent).toBe('"');
     expect(groups[1]!.lastChild!.textContent).toBe('".');
-    await act(async () => viewRoot.unmount());
-    view.remove();
+    await r.done();
   });
 
-  it('keeps a markdown link to a public page as a chip too, and every other link inline', async () => {
+  it('draws a public form address in a confirm card as the same link of the text', async () => {
+    const url = `${window.location.origin}/ab12cd/f/evento-demo`;
+    await answerWith(`\`\`\`dcb-confirm\ntitle: Publicar\nfields:\n  - label: Link\n    value: ${url}\nconfirm: Publicar\ncancel: Cancelar\n\`\`\``);
+    const card = q('[data-dcb-type="dcb-confirm"]')!;
+    const inline = card.querySelector('[data-testid="dapti-link-inline"]')!;
+    expect(inline.querySelector('a')!.getAttribute('href')).toBe(url);
+    expect(inline.querySelector('a')!.textContent).toBe(`evento-demo (${es.polish.linkNewTab})`);
+    expect(card.querySelector('[data-testid="dapti-card-link"]')).toBeNull();
+  });
+
+  it('keeps a markdown link to a public page as a public link too, and every other link plain', async () => {
     await answerWith(`[Abre la página](/acme/p/links) o [el builder](/admin/forms/frm_1/edit), y javascript:alert(1)`);
-    expect(qa('[data-testid="dapti-link-chip"]').map((c) => c.getAttribute('data-kind'))).toEqual(['page']);
+    expect(qa('[data-testid="dapti-link-inline"]').map((c) => c.getAttribute('data-kind'))).toEqual(['page']);
     expect(q('[data-testid="dapti-markdown"] a[href="/admin/forms/frm_1/edit"]')).not.toBeNull();
     expect(q('a[href^="javascript"]')).toBeNull();
   });
