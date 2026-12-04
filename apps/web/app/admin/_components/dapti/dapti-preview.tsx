@@ -138,18 +138,10 @@ export function DaptiPreview({
     : shown.hasDraft
       ? !shown.liveConfig || (shown.liveConfig.steps?.length ?? 0) > 0
       : shown.config.steps.length > 0;
-  // A form never published with its draft waiting says "Not published": it is
-  // not an edit pending over a live form.
+  // A form never published says "Not published", draft or not, as the forms
+  // list and the builder do: it is not an edit pending over a live form.
   const status =
-    shown && state === 'ready'
-      ? shown.hasDraft
-        ? live
-          ? m.draftPending
-          : m.notPublished
-        : shown.config.steps.length === 0
-          ? m.draft
-          : m.published
-      : null;
+    shown && state === 'ready' ? (!live ? m.notPublished : shown.hasDraft ? m.draftPending : m.published) : null;
 
   async function copyLink() {
     if (!publicPath) return;

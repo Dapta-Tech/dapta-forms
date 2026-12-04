@@ -266,6 +266,8 @@ export interface FormsMessages {
       allFormsAdded: string;
       empty: string;
       formTag: string;
+      /** Beside a form never published: its button stays off the public page until it is published. */
+      formNotPublished: string;
       linkTag: string;
       linkLabel: string;
       linkLabelPlaceholder: string;
@@ -3937,6 +3939,7 @@ export const en: FormsMessages = {
       allFormsAdded: 'Every form is already on the page.',
       empty: 'No buttons yet. Add a form or a link.',
       formTag: 'Form',
+      formNotPublished: 'Not published: hidden on the page until you publish it',
       linkTag: 'Link',
       linkLabel: 'Label',
       linkLabelPlaceholder: 'Our website',
@@ -6762,7 +6765,7 @@ export const en: FormsMessages = {
       },
       endpoints: {
         'GET /v1/forms':
-          'Lists the workspace’s forms, most recently updated first, with their `publicUrl` and `editorUrl`. With `counts=1`, a `from`/`to` window or `sort=responses`, each form also carries `responses`: `total`, `completed`, `partial`, `lastAt` and `inRange` (the same counts for responses started in the window, `null` without one).',
+          'Lists the workspace’s forms, most recently updated first, with their `publicUrl` and `editorUrl`, and `liveStepCount`: how many steps the live version has (`0`: never published, its link shows only a not published notice). With `counts=1`, a `from`/`to` window or `sort=responses`, each form also carries `responses`: `total`, `completed`, `partial`, `lastAt` and `inRange` (the same counts for responses started in the window, `null` without one).',
         'POST /v1/forms':
           'Creates a form. The config is live at once, unless you send `publish: false`: then it is saved as the draft of an unpublished form (its public link says it is not published yet) until you publish it. It is not idempotent: if a call fails or times out, list the forms before you try again. With an API key, an enabled Google Sheets or Salesforce destination in the config whose provider is not connected answers 400 `INTEGRATION_NOT_CONNECTED`, and `warnings` lists a spreadsheet destination with no sheet yet.',
         'GET /v1/forms/:id':
@@ -7337,6 +7340,7 @@ export const es: FormsMessages = {
       allFormsAdded: 'Todos los formularios ya están en la página.',
       empty: 'Todavía no hay botones. Agrega un formulario o un enlace.',
       formTag: 'Formulario',
+      formNotPublished: 'Sin publicar: no sale en la página hasta que lo publiques',
       linkTag: 'Enlace',
       linkLabel: 'Texto',
       linkLabelPlaceholder: 'Nuestro sitio web',
@@ -10174,7 +10178,7 @@ export const es: FormsMessages = {
       },
       endpoints: {
         'GET /v1/forms':
-          'Lista los forms del workspace, el último editado primero, con su `publicUrl` y su `editorUrl`. Con `counts=1`, una ventana `from`/`to` o `sort=responses`, cada form trae también `responses`: `total`, `completed`, `partial`, `lastAt` e `inRange` (lo mismo para las respuestas iniciadas en la ventana, `null` si no hay ventana).',
+          'Lista los forms del workspace, el último editado primero, con su `publicUrl` y su `editorUrl`, y `liveStepCount`: cuántos pasos tiene la versión publicada (`0`: nunca se publicó y su enlace solo avisa que no está publicado). Con `counts=1`, una ventana `from`/`to` o `sort=responses`, cada form trae también `responses`: `total`, `completed`, `partial`, `lastAt` e `inRange` (lo mismo para las respuestas iniciadas en la ventana, `null` si no hay ventana).',
         'POST /v1/forms':
           'Crea un form. La config queda publicada de inmediato, salvo que mandes `publish: false`: entonces queda como borrador de un form sin publicar (su link público dice que aún no está publicado) hasta que lo publiques. No es idempotente: si una llamada falla o se demora demasiado, lista los forms antes de volver a intentar. Con una API key, un destino activo de Google Sheets o Salesforce en la config cuyo proveedor no está conectado responde 400 `INTEGRATION_NOT_CONNECTED`, y `warnings` lista un destino de hoja que todavía no tiene hoja.',
         'GET /v1/forms/:id':

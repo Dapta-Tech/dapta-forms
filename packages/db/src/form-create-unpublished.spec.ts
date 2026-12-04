@@ -79,12 +79,13 @@ async function createUnpublished() {
 }
 
 describe("unpublishedShell", () => {
-  it("keeps language, layout and destinations around no steps, never the look, and nothing else", () => {
+  it("keeps language, layout, look and destinations around no steps, and nothing else", () => {
     expect(unpublishedShell(config)).toEqual({
       version: 1,
       steps: [],
       language: "es",
       layout: "vertical",
+      branding: config.branding,
       destinations: config.destinations,
     });
     expect(unpublishedShell(undefined)).toEqual({ version: 1, steps: [] });

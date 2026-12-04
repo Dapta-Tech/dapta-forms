@@ -475,15 +475,11 @@ export async function listLinkPageForms(
   const all = await db.all<Record<string, unknown>>(
     sql`SELECT id, slug, name, config FROM form WHERE account_id = ${accountId} ORDER BY created_at ASC`,
   );
-  const rows = opts.liveOnly
-    ? all.filter((r) => {
-        const steps = parseJsonColumn<{ steps?: unknown }>(r.config, {}).steps;
-        return Array.isArray(steps) && steps.length > 0;
-      })
-    : all;
-  return rows.map((r) => {
-    const config = parseJsonColumn<{ title?: unknown }>(r.config, {});
+  const refs = all.map((r) => {
+    const config = parseJsonColumn<{ title?: unknown; steps?: unknown }>(r.config, {});
     const title = typeof config.title === 'string' && config.title.trim() ? config.title.trim() : null;
-    return { id: String(r.id), slug: String(r.slug), name: String(r.name), title };
+    const live = Array.isArray(config.steps) && config.steps.length > 0;
+    return { id: String(r.id), slug: String(r.slug), name: String(r.name), title, live };
   });
+  return opts.liveOnly ? refs.filter((f) => f.live) : refs;
 }

@@ -108,6 +108,25 @@ describe('POST /v1/forms with publish: false', () => {
     ]);
   });
 
+  it('the public read of it serves only its language: no name, no look', async () => {
+    const created = await controller.createForm(asOwner(), { name: 'Encuesta privada', config: CONFIG, publish: false });
+    const submissions = new SubmissionService(
+      db,
+      new EmailEffects(new SubmissionNotifier(new LogOnlyEmailProvider()), db),
+    );
+    const pub = await submissions.publicForm('acme', created.slug);
+    expect(pub).not.toBeNull();
+    expect(pub!.name).toBe('');
+    expect(pub!.config).toEqual({ version: 1, steps: [], language: 'es' });
+    expect(JSON.stringify(pub)).not.toContain('Encuesta privada');
+
+    // Once published, the read is the full form again.
+    await controller.publishForm(asOwner(), created.id, { expectedUpdatedAt: created.updatedAt });
+    const live = await submissions.publicForm('acme', created.slug);
+    expect(live!.name).toBe('Encuesta privada');
+    expect(steps(live!.config).map((s) => s.key)).toEqual(['name', 'email']);
+  });
+
   it('publish makes the draft live at the public link', async () => {
     const created = await controller.createForm(asOwner(), { name: 'Encuesta', config: CONFIG, publish: false });
     const published = await controller.publishForm(asOwner(), created.id, { expectedUpdatedAt: created.updatedAt });

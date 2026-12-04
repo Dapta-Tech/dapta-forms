@@ -168,6 +168,18 @@ export class SubmissionService {
   async publicForm(accountCode: string, slug: string): Promise<PublicForm | null> {
     const f = await getPublishedForm(this.db, accountCode, slug);
     if (!f) return null;
+    // Never published: the page shows only a notice, in the form's language.
+    // So the public read serves only that: no private name, no look, nothing
+    // else of the shell.
+    if (!hasLiveSteps(f.config)) {
+      const language = (f.config as { language?: unknown }).language;
+      return {
+        slug: f.slug,
+        name: '',
+        config: { version: 1, steps: [], ...(typeof language === 'string' ? { language } : {}) } as PublicForm['config'],
+        showAttribution: true,
+      };
+    }
     // Decided here, from the workspace row, and handed down as a plain boolean:
     // the web never re-derives it.
     const showAttribution = this.attribution ? await this.attribution.showFor(f.accountId) : true;

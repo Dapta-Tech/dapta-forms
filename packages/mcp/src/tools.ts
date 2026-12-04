@@ -990,7 +990,7 @@ const publishForm: ToolDef = {
   name: 'publish_form',
   title: 'Publish a form',
   description:
-    "Make the form's unpublished draft live at its public_url, replacing what respondents see now (for a form created with publish: false, this is its first publish: nobody could answer it before). The replaced version is kept: revert_form brings it back. With no draft pending this changes nothing and says so (nothing_published true), so a retry after a timeout is safe. Returns the public_url to give the user.",
+    "Make the form's unpublished draft live at its public_url, replacing what respondents see now (for a form created with publish: false, this is its first publish: nobody could answer it before). The replaced version is kept: revert_form brings it back (except on the first publish of a form never published: nothing was live, so there is nothing to revert to). With no draft pending this changes nothing and says so (nothing_published true), so a retry after a timeout is safe. Returns the public_url to give the user.",
   write: true,
   workspace: 'required',
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
@@ -1049,7 +1049,11 @@ const publishForm: ToolDef = {
     }
     return {
       data: { form: summaryOf(f), ...publishStateOf(f) },
-      summary: `"${f.name}" is live. ${linkLine(f)}`,
+      // A draft with no step published: still nothing to answer.
+      summary:
+        liveStepsOf(f) === 0
+          ? `"${f.name}": the draft had no steps, so the form is still not published. ${linkLine(f)}`
+          : `"${f.name}" is live. ${linkLine(f)}`,
       affected: [f.id],
     };
   },

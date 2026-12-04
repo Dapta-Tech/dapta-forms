@@ -243,7 +243,8 @@ export interface FormSummary {
 function liveStepCountSql(db: Db): SQL {
   return db.dialect === 'postgres'
     ? sql`CASE WHEN jsonb_typeof(config -> 'steps') = 'array' THEN jsonb_array_length(config -> 'steps') ELSE 0 END`
-    : sql`CASE WHEN json_type(config, '$.steps') = 'array' THEN json_array_length(config, '$.steps') ELSE 0 END`;
+    : // json_valid first: one malformed TEXT row must not fail the whole list.
+      sql`CASE WHEN json_valid(config) THEN (CASE WHEN json_type(config, '$.steps') = 'array' THEN json_array_length(config, '$.steps') ELSE 0 END) ELSE 0 END`;
 }
 
 function mapForm(r: Record<string, unknown>): FormRow {
@@ -503,12 +504,12 @@ export type FormCreatedVia = 'web' | 'api' | 'mcp' | 'chat';
 /**
  * The keys of a config that a form born UNPUBLISHED keeps live, around an
  * empty `steps`: its language (the notice its public link shows is in it),
- * its layout, and its destinations (they apply to the live form only; a draft
- * never holds them). Never its look: the public link serves the live config,
- * and nothing of the draft's branding (logo, share image) is public before it
- * is published.
+ * its layout and look (so a discard of the draft, which leaves this shell,
+ * keeps the form on brand), and its destinations (they apply to the live form
+ * only; a draft never holds them). None of it is public: the public read of a
+ * form with no live step serves only its language (see `publicForm`).
  */
-const UNPUBLISHED_SHELL_KEYS = ['language', 'layout', 'destinations'] as const;
+const UNPUBLISHED_SHELL_KEYS = ['language', 'layout', 'branding', 'destinations'] as const;
 
 /**
  * The live config of a form created unpublished (`createForm` with
@@ -932,9 +933,9 @@ export async function publishForm(
   // A live config with no step was never published (created unpublished, or
   // blank): there is no version to go back to, so the first publish keeps no
   // previous one. A revert would otherwise "unpublish" the form back to an
-  // empty shell, dated the day it was created.
-  const liveSteps = live && Array.isArray(live.steps) ? live.steps.length : 0;
-  const keepPrevious = liveSteps > 0;
+  // empty shell, dated the day it was created. Decided in SQL on the row as
+  // it is written, so a revert landing between the read and this write is
+  // never lost.
   // RETURNING, so the caller LEARNS whether this call is the one that published
   // rather than inferring it. `draft_config IS NOT NULL` in the WHERE already
   // makes the write exactly-once; without a row back, two concurrent publishes
@@ -951,8 +952,9 @@ export async function publishForm(
   const fired = await db.get<{ id: string }>(
     sql`UPDATE form
         SET config = ${jsonParam(next)}, draft_config = NULL,
-            previous_config = ${keepPrevious ? sql`config` : sql`NULL`},
-            previous_published_at_ms = ${keepPrevious ? sql`COALESCE(published_at, created_at)` : sql`NULL`},
+            previous_config = CASE WHEN ${liveStepCountSql(db)} > 0 THEN config ELSE NULL END,
+            previous_published_at_ms = CASE WHEN ${liveStepCountSql(db)} > 0
+                                            THEN COALESCE(published_at, created_at) ELSE NULL END,
             published_at = ${now}, updated_at = ${now}
         WHERE account_id = ${accountId} AND id = ${id} AND draft_config IS NOT NULL
           ${staleGuard(expectedUpdatedAt)}
