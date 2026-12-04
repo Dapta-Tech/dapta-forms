@@ -766,3 +766,95 @@ describe('the workspace id on POST /internal/dapti/tools/:name', () => {
     expect(miss.content[0]!.text).toMatch(/^NOT_FOUND: /);
   });
 });
+
+describe('reading many forms at once through the internal route', () => {
+  type Tool = ToolResult & { structuredContent: Record<string, unknown> };
+  async function run(h: Harness, name: string, args: Record<string, unknown>): Promise<Tool> {
+    const res = await callTool(h, name, { args, scope });
+    expect(res.status, name).toBe(200);
+    const out = (await res.json()) as Tool;
+    expect(out.isError, out.content[0]?.text).toBeUndefined();
+    return out;
+  }
+
+  it('publishes the new arguments in the manifest', async () => {
+    const h = await boot();
+    const manifest = (await (await getManifest(h)).json()) as DaptiManifest;
+    const props = (name: string) => Object.keys((manifest.tools.find((t) => t.name === name)!.inputSchema as { properties: object }).properties);
+    expect(props('list_forms')).toEqual(expect.arrayContaining(['counts', 'from', 'to', 'time_zone', 'sort']));
+    expect(props('get_form_analytics')).toEqual(expect.arrayContaining(['form_id', 'form_ids', 'folder_id', 'limit', 'offset']));
+    expect(props('get_form_summary')).toEqual(expect.arrayContaining(['form_id', 'form_ids', 'folder_id', 'max_questions', 'max_options']));
+  });
+
+  it('ranks, compares and summarizes the workspace in one call each, and never reads another workspace', async () => {
+    const h = await boot();
+    const quiet = (await run(h, 'create_form', { name: 'Quiet form', config: LEAD })).structuredContent as { form: { id: string } };
+    const quietId = quiet.form.id;
+    for (const role of ['founder', 'founder', 'lead']) {
+      await upsertSubmission(h.db, { formId: h.formId, sessionId: randomUUID(), data: { role, email: 'a@example.org' }, score: 0 });
+    }
+    await upsertSubmission(h.db, { formId: h.formId, sessionId: randomUUID(), data: { role: 'individual' }, score: 0, partial: true });
+    // Another workspace's busy form: never counted here.
+    for (let i = 0; i < 5; i++) {
+      await upsertSubmission(h.db, { formId: h.other.formId, sessionId: randomUUID(), data: {}, score: 0 });
+    }
+    const today = new Date().toISOString().slice(0, 10);
+
+    // list_forms: the ranking in one call.
+    const ranked = (await run(h, 'list_forms', { sort: 'responses', from: today, to: today, time_zone: 'UTC', limit: 10 })).structuredContent as {
+      forms: Array<{ id: string; responses: { total: number; completed: number; partial: number; in_window: { total: number } } }>;
+    };
+    expect(ranked.forms[0]!.id).toBe(h.formId);
+    expect(ranked.forms[0]!.responses).toMatchObject({ total: 4, completed: 3, partial: 1, in_window: { total: 4 } });
+    expect(ranked.forms.find((f) => f.id === quietId)!.responses).toMatchObject({ total: 0, in_window: { total: 0 } });
+    expect(ranked.forms.some((f) => f.id === h.other.formId)).toBe(false);
+    // Without any of the new arguments, the list is what it was.
+    const plain = (await run(h, 'list_forms', {})).structuredContent as { forms: Array<Record<string, unknown>> };
+    expect(plain.forms.every((f) => !('responses' in f))).toBe(true);
+
+    // get_form_analytics over ids: another workspace's id is reported missing, never read.
+    const compared = (await run(h, 'get_form_analytics', { form_ids: [h.formId, quietId, h.other.formId] })).structuredContent as {
+      forms: Array<{ form_id: string; submissions: number; completion_rate: number | null }>;
+      totals: { forms: number; submissions: number };
+      missing_form_ids: string[];
+    };
+    expect(compared.forms.map((f) => f.form_id)).toEqual([h.formId, quietId]);
+    expect(compared.forms[0]!.submissions).toBe(3);
+    // A form with no traffic stays at zero, its rate null (nobody started), never 0.
+    expect(compared.forms[1]).toMatchObject({ submissions: 0, completion_rate: null });
+    expect(compared.totals).toMatchObject({ forms: 2, submissions: 3 });
+    expect(compared.missing_form_ids).toEqual([h.other.formId]);
+
+    // The whole workspace, no scope named.
+    const whole = (await run(h, 'get_form_analytics', {})).structuredContent as { scope: { kind: string }; totals: { forms: number; submissions: number } };
+    expect(whole.scope.kind).toBe('workspace');
+    expect(whole.totals.submissions).toBe(3);
+
+    // A folder: filed forms only; an empty folder is an empty list.
+    const folder = (await run(h, 'create_folder', { name: 'Campaigns' })).structuredContent as { folder: { id: string } };
+    const empty = (await run(h, 'create_folder', { name: 'Empty' })).structuredContent as { folder: { id: string } };
+    await run(h, 'move_form', { form_id: h.formId, folder_id: folder.folder.id });
+    const filed = (await run(h, 'get_form_summary', { folder_id: folder.folder.id })).structuredContent as {
+      forms: Array<{ form_id: string; total: number; questions: Array<{ step_key: string; options: Array<{ value: string; count: number }> }> }>;
+      totals: { total: number };
+    };
+    expect(filed.forms.map((f) => f.form_id)).toEqual([h.formId]);
+    expect(filed.totals.total).toBe(4);
+    const role = filed.forms[0]!.questions.find((q) => q.step_key === 'role')!;
+    expect(role.options[0]).toMatchObject({ value: 'founder', count: 2 });
+    const none = (await run(h, 'get_form_summary', { folder_id: empty.folder.id })).structuredContent as { forms: unknown[]; totals: { forms: number } };
+    expect(none).toMatchObject({ forms: [], totals: { forms: 0 } });
+
+    // Another workspace's folder is not found, like one that never existed.
+    const theirs = await h.db.get<{ id: string }>(sql`SELECT id FROM form_folder WHERE account_id = ${h.accountId} LIMIT 1`);
+    expect(theirs).toBeDefined();
+    const foreignFolder = randomUUID();
+    const now = Date.now();
+    await h.db.run(
+      sql`INSERT INTO form_folder (id, account_id, name, created_at, updated_at) VALUES (${foreignFolder}, ${h.other.accountId}, ${'Theirs'}, ${now}, ${now})`,
+    );
+    const miss = (await (await callTool(h, 'get_form_analytics', { args: { folder_id: foreignFolder }, scope })).json()) as ToolResult;
+    expect(miss.isError).toBe(true);
+    expect(miss.content[0]!.text).toMatch(/^NOT_FOUND: Folder not found/);
+  });
+});

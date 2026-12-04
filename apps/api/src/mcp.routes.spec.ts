@@ -45,6 +45,7 @@ describe('the handlers the MCP calls', () => {
       'POST /v1/forms/:id/discard-draft',
       'GET /v1/forms/:id/submissions',
       'GET /v1/forms/:id/analytics',
+      'GET /v1/analytics/forms',
     ]);
   });
 });

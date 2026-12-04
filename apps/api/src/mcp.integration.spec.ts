@@ -524,3 +524,53 @@ describe('config', () => {
     expect(blank).toMatchObject({ MCP_ENABLED: true, MCP_RATE_LIMIT_CAPACITY: 120, MCP_WRITE_RATE_LIMIT_REFILL_PER_SEC: 0.2, MCP_TOOL_TIMEOUT_MS: 20_000 });
   });
 });
+
+describe('GET /v1/forms with response counts, over a public API key', () => {
+  type Listed = { id: string; name: string; responses?: { total: number; completed: number; partial: number; lastAt: number | null; inRange: { total: number } | null } };
+  async function list(h: Harness, key: string, query = ''): Promise<Listed[]> {
+    const res = await fetch(`${h.base}/v1/forms${query}`, { headers: { authorization: `Bearer ${key}` } });
+    expect(res.status, query).toBe(200);
+    return (await res.json()) as Listed[];
+  }
+
+  it('keeps the plain list unchanged, and counts, windows and ranks on request without another workspace', async () => {
+    const h = await boot();
+    const { key } = await h.key();
+    const c = await h.connect(key);
+    const busy = structured<FormOut>(await c.callTool({ name: 'create_form', arguments: { name: 'Busy', config: LEAD } })).form.id;
+    // Created last, so first by default: the ranking has to move it.
+    const quiet = structured<FormOut>(await c.callTool({ name: 'create_form', arguments: { name: 'Quiet', config: LEAD } })).form.id;
+    const old = Date.UTC(2020, 0, 15);
+    await upsertSubmission(h.db, { formId: busy, sessionId: 'b1', data: { name: 'A' }, score: 0 });
+    await upsertSubmission(h.db, { formId: busy, sessionId: 'b2', data: { name: 'B' }, score: 0 });
+    await upsertSubmission(h.db, { formId: busy, sessionId: 'b3', data: { name: 'C' }, score: 0, partial: true });
+    await upsertSubmission(h.db, { formId: quiet, sessionId: 'q1', data: { name: 'D' }, score: 0 });
+    await h.db.run(sql`UPDATE submission SET started_at = ${old}, completed_at = ${old} WHERE form_id = ${quiet}`);
+    for (let i = 0; i < 4; i++) {
+      await upsertSubmission(h.db, { formId: h.other.formId, sessionId: `o${i}`, data: {}, score: 0 });
+    }
+
+    const plain = await list(h, key);
+    expect(plain.every((f) => !('responses' in f))).toBe(true);
+    expect(plain.map((f) => f.id).slice(0, 2)).toEqual([quiet, busy]);
+    expect(plain.some((f) => f.id === h.other.formId)).toBe(false);
+
+    const counted = await list(h, key, '?counts=1');
+    expect(counted.map((f) => f.id)).toEqual(plain.map((f) => f.id));
+    expect(counted.find((f) => f.id === busy)!.responses).toMatchObject({ total: 3, completed: 2, partial: 1, inRange: null });
+    expect(counted.find((f) => f.id === quiet)!.responses).toMatchObject({ total: 1, completed: 1, partial: 0, lastAt: old });
+
+    const ranked = await list(h, key, '?sort=responses');
+    expect(ranked.map((f) => f.id).slice(0, 2)).toEqual([busy, quiet]);
+
+    // A window counts only responses started inside it, and ranks by that.
+    const today = new Date().toISOString().slice(0, 10);
+    const week = await list(h, key, `?sort=responses&from=${today}&to=${today}&tz=UTC`);
+    expect(week[0]!.id).toBe(busy);
+    expect(week[0]!.responses!.inRange).toMatchObject({ total: 3, completed: 2, partial: 1 });
+    expect(week.find((f) => f.id === quiet)!.responses).toMatchObject({ total: 1, inRange: { total: 0, completed: 0, partial: 0 } });
+    const then = await list(h, key, '?from=2020-01-01&to=2020-01-31&tz=UTC');
+    expect(then.find((f) => f.id === quiet)!.responses!.inRange!.total).toBe(1);
+    expect(then.find((f) => f.id === busy)!.responses!.inRange!.total).toBe(0);
+  });
+});
