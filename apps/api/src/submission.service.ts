@@ -45,6 +45,18 @@ import { CAPTCHA, DB } from './tokens';
 
 export type ServiceError = { error: string; message: string; status: number };
 
+/**
+ * A form whose LIVE config has no step was never published (created with
+ * `publish: false`, or blank from the dashboard): its public page shows only a
+ * not published notice, so nothing may be answered, counted or booked on it.
+ */
+const NOT_PUBLISHED: ServiceError = { error: 'NOT_PUBLISHED', message: 'This form is not published yet.', status: 404 };
+
+function hasLiveSteps(config: unknown): boolean {
+  const steps = config && typeof config === 'object' ? (config as { steps?: unknown }).steps : undefined;
+  return Array.isArray(steps) && steps.length > 0;
+}
+
 /** What the public controller knows about the request that the body cannot say. */
 export interface SubmitContext {
   /** The visitor's address as the rate limiter resolved it (see `clientKey`). */
@@ -198,6 +210,7 @@ export class SubmissionService {
     const input = submissionSchema.parse(raw);
     const form = await getPublishedForm(this.db, accountCode, slug);
     if (!form) return { error: 'NOT_FOUND', message: 'Form not found.', status: 404 };
+    if (!hasLiveSteps(form.config)) return NOT_PUBLISHED;
 
     const config = form.config as FormConfig;
 
@@ -568,6 +581,7 @@ export class SubmissionService {
     const input = formEventSchema.parse(raw);
     const form = await getPublishedForm(this.db, accountCode, slug);
     if (!form) return { error: 'NOT_FOUND', message: 'Form not found.', status: 404 };
+    if (!hasLiveSteps(form.config)) return NOT_PUBLISHED;
 
     await recordFormEvent(this.db, {
       formId: form.id,
@@ -627,6 +641,7 @@ export class SubmissionService {
     const input = bookingCallbackSchema.parse(raw);
     const form = await getPublishedForm(this.db, accountCode, slug);
     if (!form) return { error: 'NOT_FOUND', message: 'Form not found.', status: 404 };
+    if (!hasLiveSteps(form.config)) return NOT_PUBLISHED;
     const row = await insertBookingEvent(this.db, {
       formId: form.id,
       sessionId: input.sessionId,

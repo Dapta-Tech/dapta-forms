@@ -13,9 +13,13 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createDb, type Db } from "./client";
 import { migrate } from "./migrate";
+import { revertForm } from "./form-revert";
+import { listLinkPageForms } from "./link-page";
+import { listPublishedFormsForAccount } from "./members";
 import {
   createForm,
   discardDraft,
+  duplicateForm,
   getFormById,
   getPublishedForm,
   listForms,
@@ -75,13 +79,12 @@ async function createUnpublished() {
 }
 
 describe("unpublishedShell", () => {
-  it("keeps language, layout, branding and destinations around no steps, and nothing else", () => {
+  it("keeps language, layout and destinations around no steps, never the look, and nothing else", () => {
     expect(unpublishedShell(config)).toEqual({
       version: 1,
       steps: [],
       language: "es",
       layout: "vertical",
-      branding: config.branding,
       destinations: config.destinations,
     });
     expect(unpublishedShell(undefined)).toEqual({ version: 1, steps: [] });
@@ -118,8 +121,44 @@ describe("createForm with draftConfig", () => {
     expect(out.published).toBe(true);
     expect(out.value.config).toEqual(config);
     expect(out.value.draftConfig).toBeNull();
-    // What a revert would bring back is the never-published shell.
-    expect(out.value.previousPublishedAt).toBe(row.createdAt);
+    // The first publish keeps no previous version: there is nothing to go
+    // back to, and a revert must never "unpublish" it to the empty shell.
+    expect(out.value.previousPublishedAt).toBeNull();
+    expect(await revertForm(db, accountId, row.id)).toMatchObject({ ok: false, reason: "NOTHING_TO_REVERT" });
+  });
+
+  it("a later publish keeps the first published version for a revert", async () => {
+    const row = await createUnpublished();
+    const first = await publishForm(db, accountId, row.id);
+    if (!first.ok) throw new Error(first.reason);
+    await db.run(
+      sql`UPDATE form SET draft_config = ${JSON.stringify({ ...config, steps: [config.steps[0]] })} WHERE id = ${row.id}`,
+    );
+    const second = await publishForm(db, accountId, row.id);
+    if (!second.ok) throw new Error(second.reason);
+    expect(second.value.previousPublishedAt).not.toBeNull();
+    const back = await revertForm(db, accountId, row.id);
+    if (!back.ok) throw new Error(back.reason);
+    expect((back.value.config as { steps: unknown[] }).steps).toHaveLength(2);
+  });
+
+  it("is duplicated as an unpublished copy that keeps the draft", async () => {
+    const row = await createUnpublished();
+    const copy = await duplicateForm(db, accountId, row.id);
+    if (!copy.ok) throw new Error(copy.reason);
+    expect(copy.value.config).toEqual(unpublishedShell(config));
+    const { destinations: _destinations, ...withoutDestinations } = config;
+    expect(copy.value.draftConfig).toEqual(withoutDestinations);
+  });
+
+  it("is left off the public profile and the public link page until published", async () => {
+    const row = await createUnpublished();
+    expect((await listPublishedFormsForAccount(db, accountCode)).map((f) => f.slug)).not.toContain(row.slug);
+    expect((await listLinkPageForms(db, accountId, { liveOnly: true })).map((f) => f.id)).not.toContain(row.id);
+    // The editor still lists it, so the author can place it ahead of time.
+    expect((await listLinkPageForms(db, accountId)).map((f) => f.id)).toContain(row.id);
+    await publishForm(db, accountId, row.id);
+    expect((await listPublishedFormsForAccount(db, accountCode)).map((f) => f.slug)).toContain(row.slug);
   });
 
   it("discarded, leaves the empty shell", async () => {

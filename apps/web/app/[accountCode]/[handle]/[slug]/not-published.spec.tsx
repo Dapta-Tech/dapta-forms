@@ -7,6 +7,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { PublicForm } from '@quill/types';
+import { getMessages } from '@quill/shared';
 
 vi.mock('next/font/google', () => {
   const font = () => ({ className: 'font', variable: '--font', style: { fontFamily: 'font' } });
@@ -39,7 +40,7 @@ vi.mock('next/navigation', () => ({
   },
 }));
 
-import PublicFormPage from './page';
+import PublicFormPage, { generateMetadata } from './page';
 
 function request(query: Record<string, string> = {}) {
   return {
@@ -57,15 +58,28 @@ describe('a form never published', () => {
   it('says it is not published, in the form language, and draws no form', async () => {
     const out = await html({ config: { version: 1, language: 'es', steps: [], tracking: { gtmId: 'GTM-XXXX' } } });
     expect(out).toContain('data-testid="form-not-published"');
-    expect(out).toContain('Este formulario aún no está publicado');
+    expect(out).toContain(getMessages('es').renderer.notPublishedTitle);
     expect(out).not.toContain('class="pf');
     expect(out).not.toContain('GTM-XXXX');
   });
 
   it('says it in English for an English form, embedded or not', async () => {
     const out = await html({ config: { version: 1, steps: [] } }, { embed: '1' });
-    expect(out).toContain('This form is not published yet');
+    expect(out).toContain(getMessages('en').renderer.notPublishedTitle);
     expect(out).toContain('pf-embed-root');
+  });
+
+  it('names nothing of the form in its metadata: no private name, no share card', async () => {
+    current = {
+      slug: 'encuesta',
+      name: 'Private dashboard name',
+      config: { version: 1, steps: [], branding: { ogImage: 'https://cdn.example.com/card.png' } },
+    } as unknown as PublicForm;
+    const meta = await generateMetadata(request());
+    expect(meta.title).toBe(getMessages('en').renderer.notPublishedTitle);
+    expect(meta.openGraph).toBeUndefined();
+    expect(meta.twitter).toBeUndefined();
+    expect(JSON.stringify(meta)).not.toContain('Private dashboard name');
   });
 
   it('draws the form as soon as its live version has a step', async () => {

@@ -701,6 +701,8 @@ export interface FormsMessages {
         published: string;
         /** The preview draws edits that are not published yet. */
         draftPending: string;
+        /** The status of a form never published (its live version has no steps). */
+        notPublished: string;
         /** The preview's close button. */
         closePreview: string;
         /** The dot on a phone's Preview tab when a turn changed or opened the form. */
@@ -3819,8 +3821,8 @@ export const en: FormsMessages = {
     notFoundTitle: 'Not found',
     notFoundBody: 'This page doesn\u2019t exist.',
     notFoundHome: 'Go home',
-    notPublishedTitle: 'This form is not published yet',
-    notPublishedBody: 'Its author has not published it, so it cannot be answered yet. Try again later.',
+    notPublishedTitle: 'This form is not available yet',
+    notPublishedBody: 'It cannot be answered right now. Try again later.',
     schedulerUnconfigured: 'This scheduler has not been set up yet.',
     schedulerSkip: 'Skip for now',
     booking: {
@@ -4237,6 +4239,7 @@ export const en: FormsMessages = {
         draft: 'Draft',
         published: 'Published',
         draftPending: 'Unpublished draft',
+        notPublished: 'Not published',
         closePreview: 'Close preview',
         previewUpdated: 'Preview updated',
         formsTouched: 'Forms in this chat',
@@ -6768,7 +6771,7 @@ export const en: FormsMessages = {
           'Saves a new config as a draft; the public form does not change until you publish. The config replaces the whole draft, so send every step.',
         'POST /v1/forms/:id/publish': 'Makes the draft live. With no draft pending, it answers the form unchanged.',
         'POST /v1/forms/:id/discard-draft':
-          'Throws away the pending draft, so the form goes back to its live config. What the public sees does not change. With no draft pending, it answers the form unchanged.',
+          'Throws away the pending draft, so the form goes back to its live config. What the public sees does not change. With no draft pending, it answers the form unchanged. On a form never published, it leaves the form empty and still unpublished; delete it to remove it.',
         'POST /v1/forms/:id/revert':
           'Puts the previously published version back live. Calling it again undoes the revert. The pending draft and the destinations stay as they are.',
         'PUT /v1/forms/:id/slug':
@@ -7216,8 +7219,8 @@ export const es: FormsMessages = {
     notFoundTitle: 'No encontrado',
     notFoundBody: 'Esta página no existe.',
     notFoundHome: 'Ir al inicio',
-    notPublishedTitle: 'Este formulario aún no está publicado',
-    notPublishedBody: 'Quien lo creó todavía no lo ha publicado, así que aún no se puede responder. Vuelve a intentarlo más tarde.',
+    notPublishedTitle: 'Este formulario aún no está disponible',
+    notPublishedBody: 'Por ahora no se puede responder. Vuelve a intentarlo más tarde.',
     schedulerUnconfigured: 'Este agendador aún no está configurado.',
     schedulerSkip: 'Omitir por ahora',
     booking: {
@@ -7636,6 +7639,7 @@ export const es: FormsMessages = {
         draft: 'Borrador',
         published: 'Publicado',
         draftPending: 'Borrador sin publicar',
+        notPublished: 'Sin publicar',
         closePreview: 'Cerrar vista previa',
         previewUpdated: 'Vista previa actualizada',
         formsTouched: 'Forms de este chat',
@@ -8286,7 +8290,7 @@ export const es: FormsMessages = {
       statusUnpublished: 'Cambios sin publicar',
       statusUnpublishedHint: 'Tiene cambios que el público aún no ve.',
       statusNotPublished: 'Sin publicar',
-      statusNotPublishedHint: 'Nadie puede responderlo aún: su link dice que no está publicado. Publícalo para compartirlo.',
+      statusNotPublishedHint: 'Nadie puede responderlo aún: su enlace dice que no está publicado. Publícalo para compartirlo.',
       noCompletion: 'Sin datos',
     },
     editor: {
@@ -10179,7 +10183,7 @@ export const es: FormsMessages = {
           'Guarda una config nueva como borrador; el form público no cambia hasta que publiques. La config reemplaza el borrador entero, así que manda todos los pasos.',
         'POST /v1/forms/:id/publish': 'Publica el borrador. Si no hay borrador pendiente, responde el form sin cambios.',
         'POST /v1/forms/:id/discard-draft':
-          'Descarta el borrador pendiente, así el form vuelve a su config publicada. Lo que ve el público no cambia. Si no hay borrador pendiente, responde el form sin cambios.',
+          'Descarta el borrador pendiente, así el form vuelve a su config publicada. Lo que ve el público no cambia. Si no hay borrador pendiente, responde el form sin cambios. En un form que nunca se publicó, lo deja vacío y sin publicar; para quitarlo, bórralo.',
         'POST /v1/forms/:id/revert':
           'Vuelve a publicar la versión anterior. Si la llamas otra vez, deshaces el cambio. El borrador pendiente y los destinos se quedan como están.',
         'PUT /v1/forms/:id/slug':

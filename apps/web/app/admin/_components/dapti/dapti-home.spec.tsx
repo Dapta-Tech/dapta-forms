@@ -379,7 +379,7 @@ describe('DaptiHome', () => {
     await mount();
     await ask('Agrega una pregunta');
     await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
-    expect(q('[data-testid="dapti-preview-status"]')!.textContent).toBe(messages.home.daptiHome.draftPending);
+    expect(q('[data-testid="dapti-preview-status"]')!.textContent).toBe(messages.home.daptiHome.notPublished);
     expect(q('[data-testid="dapti-preview-copy-link"]')).toBeNull();
     expect(q('[data-testid="dapti-preview-open"]')).toBeNull();
     expect(q('[data-testid="dapti-open-builder"]')).not.toBeNull();

@@ -786,7 +786,7 @@ export const openapiSpec = {
       post: {
         summary: 'Throw away the pending draft (host)',
         description:
-          'Body { expectedUpdatedAt? }. Drops the unpublished draft, so the editor and the next publish start from the live config again. The live config, the version kept for a revert and the publish dates do not change. A no-op without a draft. Allowed with an API key.',
+          'Body { expectedUpdatedAt? }. Drops the unpublished draft, so the editor and the next publish start from the live config again. The live config, the version kept for a revert and the publish dates do not change. A no-op without a draft. On a form never published (created with publish false) the draft is all there is: it is left empty and still unpublished; DELETE removes the form. Allowed with an API key.',
         security: [{ hostSession: [] }],
         responses: {
           '200': { description: 'The form, with draftConfig null' },

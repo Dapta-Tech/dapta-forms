@@ -868,7 +868,9 @@ const createForm: ToolDef = {
       data: { form: summaryOf(f), ...publishStateOf(f), ...(warnings.length ? { warnings } : {}) },
       summary: `Created "${f.name}" (${f.id})${
         unpublished
-          ? ' unpublished: the config is saved as its draft and nobody can answer it yet. Show it to the user, then publish_form makes it live.'
+          ? ` unpublished: the config is saved as its draft and nobody can answer it yet. Show it to the user${
+              f.editorUrl ? ` (it opens in the builder at ${f.editorUrl})` : ''
+            }, then publish_form makes it live.`
           : `.${liveStepsOf(f) === 0 ? '' : ' It is live now.'} ${linkLine(f)}`
       }${
         warnings.length ? ` Note: ${warnings.join(' ')}` : ''

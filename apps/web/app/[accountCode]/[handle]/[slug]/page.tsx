@@ -28,6 +28,12 @@ export async function generateMetadata({
   if (!form) return { robots: PUBLIC_FORM_ROBOTS };
   const query = await searchParams;
   const lang = typeof query.lang === 'string' ? query.lang : undefined;
+  // Never published (no live step): the page says only that, so the metadata
+  // names nothing of the form either (not its private name, not its card).
+  if (!Array.isArray(form.config.steps) || form.config.steps.length === 0) {
+    const locale = await publicLocale(lang, form.config.language ?? null);
+    return { title: getMessages(locale).renderer.notPublishedTitle, robots: PUBLIC_FORM_ROBOTS };
+  }
   // NOTE: this function deliberately does NOT redirect, even though it runs
   // before the page and looks like the earlier, better place to do it. Next 16
   // has already begun streaming by the time either one resolves, so a redirect
@@ -164,9 +170,6 @@ export default async function PublicFormPage({
   // the correction to that tag (see `canonicalFor`).
   redirectToCanonical({ accountCode, handle, slug }, form.slug, query);
 
-  // Third-party tags for the PUBLIC page only (admin renders none): per-form
-  // config.tracking over NEXT_PUBLIC_* env defaults; nothing configured
-  // renders nothing (zero third-party requests).
   // Never published: the live version has no steps (the form was created
   // unpublished, or is still blank). Its draft is never read here, so nothing
   // of it can leak; the link says the form is not published instead of
@@ -187,6 +190,9 @@ export default async function PublicFormPage({
     );
   }
 
+  // Third-party tags for the PUBLIC page only (admin renders none): per-form
+  // config.tracking over NEXT_PUBLIC_* env defaults; nothing configured
+  // renders nothing (zero third-party requests).
   const tracking = resolveTracking(form.config.tracking);
 
   // The config decides the presentation: slides (the original one-question-per-

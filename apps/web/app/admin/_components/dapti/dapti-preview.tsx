@@ -127,14 +127,6 @@ export function DaptiPreview({
   // draft and says so; once published (or the draft discarded) it draws the
   // live form. Only for a read that answered: while the next read is in
   // flight the last label could be stale (a "Published" over a new draft).
-  const status =
-    shown && state === 'ready'
-      ? shown.hasDraft
-        ? m.draftPending
-        : shown.config.steps.length === 0
-          ? m.draft
-          : m.published
-      : null;
   const publicPath = shown ? publicFormPath(accountCode, shown.slug) : null;
   // Never published: the live version has no steps (a form Dapti created
   // unpublished, or one never published from the builder). Its link only says
@@ -146,6 +138,18 @@ export function DaptiPreview({
     : shown.hasDraft
       ? !shown.liveConfig || (shown.liveConfig.steps?.length ?? 0) > 0
       : shown.config.steps.length > 0;
+  // A form never published with its draft waiting says "Not published": it is
+  // not an edit pending over a live form.
+  const status =
+    shown && state === 'ready'
+      ? shown.hasDraft
+        ? live
+          ? m.draftPending
+          : m.notPublished
+        : shown.config.steps.length === 0
+          ? m.draft
+          : m.published
+      : null;
 
   async function copyLink() {
     if (!publicPath) return;

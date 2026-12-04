@@ -11,6 +11,9 @@ With `publish: false` the config, after every check a live create runs, is store
 
 - **Public link of a form never published**: it now says the form is not published yet, in the form's language, instead of drawing an empty form, and loads none of its tracking. The draft is never read there.
 - **Status everywhere**: the forms list, the header of a form's screens, the builder's link, embed and QR controls, the preview's address bar and the chat preview say "Not published" for a form whose live version has no steps. `GET /v1/forms` reports `liveStepCount` for that.
+- **Nothing reaches a form never published**: its public link refuses answers, funnel events and booking callbacks (404 `NOT_PUBLISHED`), so nothing is stored, delivered or counted; its metadata and share card name nothing of it; the member profile page and the public link page leave it out until it goes live (the link page editor still lists it). Its live shell keeps no branding.
+- **First publish** of a form never published keeps no previous version, so there is nothing to revert it back to (a revert used to empty it again).
+- **Duplicate** of a form never published is unpublished too and keeps its draft (it used to copy an empty form).
 - **Discard on a form never published** leaves it empty and still unpublished (there is no live version to go back to); `discard_draft` says so and points at `delete_form`.
-- `@quill/db`: `createForm` takes `draftConfig`; `unpublishedShell`; `FormSummary.liveStepCount`.
-- i18n: `admin.forms.statusNotPublished*`, `admin.editor.preview.notLive*`, `renderer.notPublished*`, `admin.apiDocs.params.formPublish` (EN + ES).
+- `@quill/db`: `createForm` takes `draftConfig`; `unpublishedShell`; `FormSummary.liveStepCount`; `listLinkPageForms(db, accountId, { liveOnly })`.
+- i18n: `admin.forms.statusNotPublished*`, `admin.editor.preview.notLive*`, `renderer.notPublished*`, `home.daptiHome.notPublished`, `admin.apiDocs.params.formPublish` (EN + ES).

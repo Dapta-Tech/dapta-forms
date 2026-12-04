@@ -503,11 +503,12 @@ export type FormCreatedVia = 'web' | 'api' | 'mcp' | 'chat';
 /**
  * The keys of a config that a form born UNPUBLISHED keeps live, around an
  * empty `steps`: its language (the notice its public link shows is in it),
- * its look and layout (so a revert to the never-published version stays on
- * brand), and its destinations (they apply to the live form only; a draft
- * never holds them).
+ * its layout, and its destinations (they apply to the live form only; a draft
+ * never holds them). Never its look: the public link serves the live config,
+ * and nothing of the draft's branding (logo, share image) is public before it
+ * is published.
  */
-const UNPUBLISHED_SHELL_KEYS = ['language', 'layout', 'branding', 'destinations'] as const;
+const UNPUBLISHED_SHELL_KEYS = ['language', 'layout', 'destinations'] as const;
 
 /**
  * The live config of a form created unpublished (`createForm` with
@@ -928,6 +929,12 @@ export async function publishForm(
   if (live && live.destinations !== undefined) next.destinations = live.destinations;
   else delete next.destinations;
   const now = Date.now();
+  // A live config with no step was never published (created unpublished, or
+  // blank): there is no version to go back to, so the first publish keeps no
+  // previous one. A revert would otherwise "unpublish" the form back to an
+  // empty shell, dated the day it was created.
+  const liveSteps = live && Array.isArray(live.steps) ? live.steps.length : 0;
+  const keepPrevious = liveSteps > 0;
   // RETURNING, so the caller LEARNS whether this call is the one that published
   // rather than inferring it. `draft_config IS NOT NULL` in the WHERE already
   // makes the write exactly-once; without a row back, two concurrent publishes
@@ -944,8 +951,8 @@ export async function publishForm(
   const fired = await db.get<{ id: string }>(
     sql`UPDATE form
         SET config = ${jsonParam(next)}, draft_config = NULL,
-            previous_config = config,
-            previous_published_at_ms = COALESCE(published_at, created_at),
+            previous_config = ${keepPrevious ? sql`config` : sql`NULL`},
+            previous_published_at_ms = ${keepPrevious ? sql`COALESCE(published_at, created_at)` : sql`NULL`},
             published_at = ${now}, updated_at = ${now}
         WHERE account_id = ${accountId} AND id = ${id} AND draft_config IS NOT NULL
           ${staleGuard(expectedUpdatedAt)}
@@ -995,7 +1002,7 @@ export async function discardDraft(
  * How many steps the LIVE config of each form of the account has, by form id
  * (drafts never count: only what the public link serves). Zero for a form
  * whose live config has no steps, which is a form that never published any:
- * its public link serves an empty form. Counted in the database so a list of
+ * its public link serves no form (a not published notice). Counted in the database so a list of
  * forms does not haul every config to answer it.
  */
 export async function listLiveStepCounts(db: Db, accountId: string): Promise<Map<string, number>> {
@@ -1099,6 +1106,10 @@ export async function duplicateForm(
 ): Promise<CrudResult<FormRow>> {
   const src = await getFormById(db, accountId, id);
   if (!src) return { ok: false, reason: 'NOT_FOUND' };
+  // A form never published (no live step) holds all its work in the draft:
+  // the copy is born unpublished too, with that draft, never as an empty form.
+  const srcSteps = (src.config as { steps?: unknown } | null)?.steps;
+  const unpublished = !(Array.isArray(srcSteps) && srcSteps.length > 0) && src.draftConfig != null;
   return createForm(
     db,
     accountId,
@@ -1110,6 +1121,7 @@ export async function duplicateForm(
       // NOT verbatim: the HubSpot mirror-form pointer is the original's, and a
       // copy that inherits it delivers its submissions AS the original.
       config: withoutOwnedMirrorState(src.config),
+      ...(unpublished ? { draftConfig: src.draftConfig } : {}),
       createdVia,
     },
     createdBy,

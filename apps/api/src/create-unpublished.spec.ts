@@ -17,6 +17,9 @@ import { AdminCrudController } from './admin-crud.controller';
 import { AdminService } from './admin.service';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsService } from './analytics.service';
+import { SubmissionService } from './submission.service';
+import { EmailEffects } from './email-effects';
+import { SubmissionNotifier, LogOnlyEmailProvider } from '@quill/notifications';
 import { AuthService } from './auth.service';
 import { LocalAuthProvider } from './auth.provider';
 import type { HostPrincipal, ReqLike } from './auth.provider';
@@ -148,6 +151,44 @@ describe('POST /v1/forms with publish: false', () => {
     };
     expect(all.missing).toEqual([]);
     expect(all.forms.map((f) => f.id)).toContain(draft.id);
+  });
+
+  it('refuses answers, funnel events and bookings until it is published, and writes nothing', async () => {
+    const draft = await controller.createForm(asOwner(), {
+      name: 'Borrador',
+      config: { ...CONFIG, destinations: [WEBHOOK] },
+      publish: false,
+    });
+    const submissions = new SubmissionService(
+      db,
+      new EmailEffects(new SubmissionNotifier(new LogOnlyEmailProvider()), db),
+    );
+    const refused = { error: 'NOT_PUBLISHED', status: 404 };
+    expect(
+      await submissions.submit('acme', draft.slug, { sessionId: 's1', data: { x: 'spam' }, partial: false } as never),
+    ).toMatchObject(refused);
+    expect(await submissions.event('acme', draft.slug, { sessionId: 's1', type: 'view' })).toMatchObject(refused);
+    expect(
+      await submissions.booking('acme', draft.slug, { sessionId: 's1', provider: 'calendly' }),
+    ).toMatchObject(refused);
+    const count = async (table: string) =>
+      Number(
+        (await db.get<{ n: unknown }>(sql`SELECT COUNT(*) AS n FROM ${sql.raw(table)} WHERE form_id = ${draft.id}`))!.n,
+      );
+    expect(await count('submission')).toBe(0);
+    expect(await count('form_event')).toBe(0);
+    expect(await count('booking_event')).toBe(0);
+    const outbox = await db.get<{ n: unknown }>(sql`SELECT COUNT(*) AS n FROM outbox`);
+    expect(Number(outbox!.n)).toBe(0);
+
+    // Published, it takes answers (a partial save: no completeness check).
+    await controller.publishForm(asOwner(), draft.id);
+    const ok = await submissions.submit('acme', draft.slug, {
+      sessionId: 's2',
+      data: { email: 'ana@example.com' },
+      partial: true,
+    } as never);
+    expect(ok).not.toHaveProperty('error');
   });
 
   it('refuses a publish that is not a boolean', async () => {
