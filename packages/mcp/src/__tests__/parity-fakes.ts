@@ -274,6 +274,29 @@ export function parityFakes(): ApiParityBackend {
       needAdmin(c);
       return { reverted: ids.filter((id) => id === 'form-1') };
     },
+    websiteBranding: async (_c, url) => {
+      if (url.includes('internal')) throw new BackendError(400, 'URL_NOT_ALLOWED', 'That address is not a public website.');
+      if (url.includes('nothing')) {
+        return {
+          url,
+          siteName: null,
+          logos: [],
+          colors: { primary: null, background: null, foreground: null, candidates: [] },
+          fonts: { detected: [], fontFamily: null },
+          suggested: {},
+          notes: ['No logo was found on the page. Ask for the logo as an https image URL.'],
+        };
+      }
+      return {
+        url: 'https://acme.example/',
+        siteName: 'Acme <b>Corp</b>',
+        logos: [{ url: 'https://acme.example/logo.svg', source: 'header_img', confidence: 'high', https: true }],
+        colors: { primary: '#ff5500', background: '#ffffff', foreground: '#111111', candidates: [{ value: '#ff5500', sources: ['theme_color'] }] },
+        fonts: { detected: ['Inter'], fontFamily: 'inter' },
+        suggested: { logo: 'https://acme.example/logo.svg', primaryColor: '#ff5500', background: '#ffffff', foreground: '#111111', fontFamily: 'inter' },
+        notes: [],
+      };
+    },
 
     getLinkPage: async (_c, pageId) => {
       if (pageId !== undefined) needPage(pageId);

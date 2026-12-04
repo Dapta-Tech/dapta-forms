@@ -879,7 +879,7 @@ const updateForm: ToolDef = {
   name: 'update_form',
   title: 'Edit a form (save a draft)',
   description:
-    'Save a new config as an unpublished draft (and optionally rename the form). The public form does not change until publish_form. It typically follows get_form, with that updated_at as expected_updated_at: if someone saved the form since, this answers STALE instead of overwriting their work. The config replaces the whole draft, so it carries every step, not only the changed one, and `branding` as read (leaving it out is refused when the form has one; null removes it). Destinations (webhooks, HubSpot, Google Sheets and Salesforce) are not changed here. discard_draft throws a draft away instead.',
+    'Save a new config as an unpublished draft (and optionally rename the form). The public form does not change until publish_form. It typically follows get_form, with that updated_at as expected_updated_at: if someone saved the form since, this answers STALE instead of overwriting their work. The config replaces the whole draft, so it carries every step, not only the changed one, and `branding` as read (leaving it out is refused when the form has one; null removes it). Destinations (webhooks, HubSpot, Google Sheets and Salesforce) are not changed here. A background image goes in branding: backgroundStyle "image" with backgroundImage (an https URL) and backgroundOverlay. discard_draft throws a draft away instead.',
   write: true,
   workspace: 'required',
   // Replaces the whole draft: steps left out of the config are gone from it.

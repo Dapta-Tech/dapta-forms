@@ -164,6 +164,7 @@ its REST route, with the same role rule and the same masking.
 | Brand kit | `PUT /v1/branding` | `update_brand_kit` | write, owners and admins |
 | Brand kit | `POST /v1/branding/apply` | `apply_brand_kit` | **destructive**, owners and admins |
 | Brand kit | `POST /v1/branding/revert` | `revert_brand_kit` | **destructive**, owners and admins |
+| Brand kit | `GET /v1/branding/website` | `get_website_branding` | read, open world (reads a public website's logo candidates, colours, typeface and name; any member; stores nothing; the fetch reaches public addresses only, ports 80 and 443, each redirect checked again; a burst of 10 reads per member, then one every 6 seconds) |
 | Link pages | `GET /v1/link-page` | `get_link_page` | read (the default page, or the one `page_id` names: the stored page or null, the workspace's forms, the brand kit, `public_url` and `live`) |
 | Link pages | `GET /v1/link-pages/:id` | `get_link_page` (with `page_id`) | read |
 | Link pages | `PUT /v1/link-page` | `update_link_page` | **destructive**, open world (replaces the whole default page; `page: null` deletes it when it is the only page; any member) |
