@@ -73,11 +73,15 @@ describe('DaptiChat', () => {
   it('draws one focus indicator on the composer, inside its box, never the global outline', async () => {
     await mount();
     const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
-    // Inline, so the unlayered global `:focus-visible` outline (2 px outside
-    // the box, cut at the column's edge) never adds a second ring.
-    expect(input.style.outlineStyle).toBe('none');
-    expect(input.className).toContain('focus:border-[var(--focus)]');
-    expect(input.className).toContain('focus:inset-ring-[var(--focus)]');
+    // Important utilities, so they win over the unlayered global
+    // `:focus-visible` outline (2 px outside the box, cut at the column's
+    // edge): one 2 px outline pulled inside the border.
+    for (const cls of ['focus-visible:outline-2!', 'focus-visible:-outline-offset-2!', 'focus-visible:outline-solid!', 'focus-visible:outline-[var(--focus)]!']) {
+      expect(input.className).toContain(cls);
+    }
+    // Never switched off: forced-colours mode keeps an outline.
+    expect(input.style.outlineStyle).toBe('');
+    expect(input.className).not.toContain('outline-none');
     expect(input.className).not.toContain('focus:border-foreground/40');
   });
 
@@ -91,14 +95,20 @@ describe('DaptiChat', () => {
     });
     await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
     await settle();
-    const label = q('[data-testid="dapti-user-message"] > .sr-only')!;
+    const message = q('[data-testid="dapti-user-message"]')!;
+    const label = message.querySelector('.sr-only')!;
     // An absolute 1 px box at the end of a flex row stuck out past the
-    // column and gave the message list a side-to-side scrollbar.
-    expect(label.parentElement!.className).not.toContain('flex');
+    // column and gave the message list a side-to-side scrollbar: the label is
+    // a direct child of the plain message box, and the bubble's row is apart.
+    expect(label.parentElement).toBe(message);
+    expect(getComputedStyle(message).display).toBe('block');
+    const row = message.querySelector('[data-testid="dapti-user-text"]')!.closest('.justify-end')!;
+    expect(row.contains(label)).toBe(false);
     // A pasted address breaks anywhere instead of widening the bubble.
     expect(q('[data-testid="dapti-user-text"]')!.className).toContain('[overflow-wrap:anywhere]');
-    // The list scrolls up and down only.
+    // The list scrolls up and down only, and its column breaks long words.
     expect(q('[data-testid="dapti-log"]')!.className).toContain('overflow-x-hidden');
+    expect(q('[data-testid="dapti-column"]')!.className).toContain('[overflow-wrap:anywhere]');
   });
 
   it('opens empty with the form suggestions, in the person\'s language', async () => {
@@ -653,6 +663,23 @@ describe('DaptiChat confirm cards', () => {
     expect(outcome.querySelector('.pi-check')).not.toBeNull();
     expect(outcome.className).toContain('text-sm');
     expect(outcome.className).toContain('text-muted-foreground');
+    // Announced, and keyboard focus lands on it instead of the page.
+    expect(outcome.getAttribute('role')).toBe('status');
+    expect(document.activeElement).toBe(outcome);
+  });
+
+  it('says Working on it, never Done, while the turn that answers the yes still runs', async () => {
+    let close!: () => void;
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => { close = () => controller.close(); } });
+    fetchMock.mockResolvedValueOnce(answerTurn(CREATE)).mockResolvedValueOnce(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    await mountWith();
+    await type('Crea un form de leads');
+    await act(async () => buttonsOf(cards()[0]!)[0]!.click());
+    await settle();
+    expect(cards()[0]!.getAttribute('data-confirm-state')).toBe('running');
+    expect(cards()[0]!.querySelector('[data-testid="dapti-confirm-outcome"]')?.textContent).toBe('En curso: Crear form');
+    await act(async () => close());
+    await settle();
   });
 
   it('says Done alone when the confirm button had no name of its own', async () => {

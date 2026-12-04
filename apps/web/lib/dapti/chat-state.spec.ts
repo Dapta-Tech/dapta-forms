@@ -370,14 +370,21 @@ describe('daptiConfirmStates', () => {
     expect(daptiConfirmStates(cancelled)[0]).toEqual(['cancelled']);
   });
 
-  it('reads a confirmed card as failed when the turn that answered it did not finish, and as confirmed while it runs', () => {
+  it('reads a confirmed card from the turn that answered it: running, done, may have run, or not finished', () => {
+    const yes = (reply?: DaptiChatMessage) => daptiConfirmStates([dapti(card('Crear Leads')), user('Confirmo: Crear form'), ...(reply ? [reply] : [])])[0];
+    // No reply yet, or still working: nothing is known.
+    expect(yes()).toEqual(['running']);
+    for (const status of ['streaming', 'recovering', 'still_working'] as const) expect(yes({ ...dapti(''), status }), status).toEqual(['running']);
+    expect(yes(dapti('Listo.'))).toEqual(['confirmed']);
     for (const status of ['error', 'interrupted', 'unavailable', 'lost', 'limit', 'workspace_changed', 'too_long'] as const) {
-      const list = [dapti(card('Crear Leads')), user('Confirmo: Crear form'), { ...dapti(''), status }];
-      expect(daptiConfirmStates(list)[0], status).toEqual(['failed']);
-    }
-    for (const status of ['streaming', 'recovering', 'still_working', 'done'] as const) {
-      const list = [dapti(card('Crear Leads')), user('Confirmo: Crear form'), { ...dapti(''), status }];
-      expect(daptiConfirmStates(list)[0], status).toEqual(['confirmed']);
+      // Stopped with no change run: not finished.
+      expect(yes({ ...dapti(''), status }), status).toEqual(['failed']);
+      expect(yes({ ...dapti('', write('failed')), status }), status).toEqual(['failed']);
+      // Stopped after its change ran: done.
+      expect(yes({ ...dapti('', write('done')), status }), status).toEqual(['confirmed']);
+      // Stopped while its change may have run: never "not finished", a retry could run it twice.
+      expect(yes({ ...dapti('', write('unknown')), status }), status).toEqual(['uncertain']);
+      expect(yes({ ...dapti('', write('running')), status }), status).toEqual(['uncertain']);
     }
     // A cancel is never "failed": nothing was asked to run.
     const cancelled = [dapti(card('Crear Leads')), user(CANCEL_MESSAGE), { ...dapti(''), status: 'error' as const }];

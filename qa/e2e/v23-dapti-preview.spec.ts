@@ -1015,13 +1015,27 @@ test('nothing in a conversation scrolls side to side: long addresses, a 10 colum
   await expect(page.getByTestId('dapti-artifact')).toBeVisible();
   await expect(page.getByTestId('dapti-table')).toBeVisible();
   await noSideScroll(page);
+  // The wide table scrolls in its own box, its words whole (not squeezed
+  // into columns where "Columna" breaks mid word).
+  const table = await page.getByTestId('dapti-table').evaluate((el) => {
+    const th = el.querySelector('th')!;
+    const range = document.createRange();
+    range.selectNodeContents(th);
+    return { scrolls: el.scrollWidth > el.clientWidth, lines: Math.round(range.getBoundingClientRect().height / parseFloat(getComputedStyle(th).lineHeight)) };
+  });
+  expect(table.scrolls).toBe(true);
+  expect(table.lines).toBe(1);
 
   // The confirm card, answered: its buttons give way to one quiet line.
   await page.getByTestId('dapti-confirm-accept').click();
   const card = page.locator('[data-dcb-type="dcb-confirm"]');
-  await expect(card).toHaveAttribute('data-confirm-state', /confirmed|failed/);
+  await expect(card).toHaveAttribute('data-confirm-state', 'confirmed');
   await expect(card.getByRole('button')).toHaveCount(0);
-  await expect(card.getByTestId('dapti-confirm-outcome')).toBeVisible();
+  await expect(card.getByTestId('dapti-confirm-outcome')).toHaveText(/^(Hecho|Done): Cambiar a morado$/);
+  // The clicked button is gone: keyboard focus is on the line, not lost on the
+  // page, and not taken by another card of the same message that now reads as
+  // answered too (the phone and upgrade cards draw the same line).
+  await expect(card.getByTestId('dapti-confirm-outcome')).toBeFocused();
   // Its addresses are links that end in an ellipsis inside the card.
   const cardBox = (await card.boundingBox())!;
   for (const link of await card.getByTestId('dapti-card-link').all()) {
@@ -1031,7 +1045,8 @@ test('nothing in a conversation scrolls side to side: long addresses, a 10 colum
   await noSideScroll(page);
 });
 
-test('the composer draws one focus indicator, whole on every side, inside every box that clips it', async ({ page }) => {
+for (const theme of ['light', 'dark'] as const) test(`the composer draws one focus indicator, whole on every side, inside every box that clips it (${theme})`, async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'quill_theme', value: theme, url: baseURL! }]);
   const formId = await createForm('Foco e2e', 'Pregunta');
   await setTurns([{ tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' }]);
   await openHome(page);
@@ -1039,8 +1054,11 @@ test('the composer draws one focus indicator, whole on every side, inside every 
   if (!isPhone(page)) await expect(page.getByTestId('dapti-preview')).toBeVisible();
   else await page.getByTestId('dapti-tab-chat').click();
   const input = page.getByTestId('dapti-input');
-  await input.focus();
-  await page.keyboard.type('Quiero un formulario de contacto');
+  // From the keyboard: Shift+Tab from the send button lands in the box.
+  await input.fill('Quiero un formulario de contacto');
+  await page.getByTestId('dapti-send').focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(input).toBeFocused();
   const state = await input.evaluate((el) => {
     const s = getComputedStyle(el);
     const probe = document.createElement('span');
@@ -1064,10 +1082,11 @@ test('the composer draws one focus indicator, whole on every side, inside every 
         cut.push(p.getAttribute('data-testid') ?? p.tagName);
       }
     }
-    return { outline: s.outlineStyle, border: s.borderTopColor, focus, cut };
+    return { outline: `${s.outlineStyle} ${s.outlineWidth} ${s.outlineOffset}`, color: s.outlineColor, focus, cut };
   });
-  // No second ring outside the border: the border itself turns the focus colour.
-  expect(state.outline).toBe('none');
-  expect(state.border).toBe(state.focus);
+  // One 2 px outline in the focus colour, pulled in over the border: no
+  // second ring outside it, and nothing outside the box to cut.
+  expect(state.outline).toBe('solid 2px -2px');
+  expect(state.color).toBe(state.focus);
   expect(state.cut, 'boxes that clip the focus indicator').toEqual([]);
 });

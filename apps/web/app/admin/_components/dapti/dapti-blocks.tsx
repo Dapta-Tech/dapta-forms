@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
 import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmState } from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
@@ -187,6 +187,19 @@ function TemplateSelectBlock({ block, onSend, answer, disabled }: BlockProps & {
 /** A web address in a card's text: http(s), up to the next space. */
 const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/g;
 
+/** An address without the punctuation that ends the sentence around it (a closing bracket only when unbalanced). */
+function trimUrl(raw: string): string {
+  let url = raw;
+  for (;;) {
+    const last = url.slice(-1);
+    if (/[.,;:!?'"]/.test(last)) url = url.slice(0, -1);
+    else if (last === ')' && url.split('(').length < url.split(')').length) url = url.slice(0, -1);
+    else if (last === ']' && url.split('[').length < url.split(']').length) url = url.slice(0, -1);
+    else if (last === '}' && url.split('{').length < url.split('}').length) url = url.slice(0, -1);
+    else return url;
+  }
+}
+
 /**
  * A card's text with its web addresses as links, each on one line that ends
  * in an ellipsis when it is wider than the card. A trailing period or comma
@@ -197,7 +210,7 @@ function Linkified({ text }: { text: string }) {
   let last = 0;
   for (const match of text.matchAll(URL_IN_TEXT)) {
     const start = match.index ?? 0;
-    const url = match[0].replace(/[.,;:!?)]+$/, '');
+    const url = trimUrl(match[0]);
     if (start > last) parts.push(text.slice(last, start));
     parts.push(
       <a
@@ -219,13 +232,48 @@ function Linkified({ text }: { text: string }) {
 }
 
 /**
+ * When a card's button was last clicked, or when the status line holding
+ * keyboard focus was last taken away. The card is drawn again after a click
+ * (the message stops being the last one, so its box changes), its state is
+ * lost with it, and the status line drawn in its place reads this to know it
+ * should take keyboard focus.
+ */
+let answeredAt = 0;
+const markAnswered = () => {
+  answeredAt = Date.now();
+};
+
+/**
  * What became of a card the person already answered: one quiet line where its
  * buttons were, on the card text's left edge and at its size. Nothing on it
  * looks like a button, so nothing reads as still clickable.
  */
-function StatusRow({ icon, children, tone }: { icon: string; children: ReactNode; tone?: 'danger' }) {
+function StatusRow({ icon, children, tone, claimFocus = false }: { icon: string; children: ReactNode; tone?: 'danger'; claimFocus?: boolean }) {
+  const ref = useRef<HTMLParagraphElement | null>(null);
+  // The clicked button is gone: keyboard focus lands here, not on the page.
+  // Only a confirm card's line claims it: every other card of the same
+  // message reads as answered too, and must not take it first.
+  const [takeFocus] = useState(() => claimFocus && Date.now() - answeredAt < 3000);
+  useEffect(() => {
+    if (!takeFocus) return;
+    answeredAt = 0;
+    const active = document.activeElement;
+    if (!active || active === document.body) ref.current?.focus({ preventScroll: true });
+  }, [takeFocus]);
+  // Taken away while it holds focus (the card is drawn again): the line drawn
+  // in its place takes the focus over. A layout cleanup runs while the line is
+  // still on the page, so it can still tell it had focus.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => {
+      if (claimFocus && el && document.activeElement === el) markAnswered();
+    };
+  }, [claimFocus]);
   return (
     <p
+      ref={ref}
+      role="status"
+      tabIndex={takeFocus ? -1 : undefined}
       data-testid="dapti-confirm-outcome"
       className={cn('mt-3 flex items-start gap-2 text-sm', tone === 'danger' ? 'text-destructive' : 'text-muted-foreground')}
     >
@@ -257,15 +305,21 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open' }: Blo
   const danger = block.tone === 'danger';
   // The button the person chose, named only when Dapti gave it a name.
   const chosen = block.confirm.trim();
+  const say = (plain: string, named: string) => (chosen ? t(named, { label: chosen }) : plain);
+  const c = m.confirmCard;
   // Answered: the buttons give way to one line that says what became of it.
   const outcome =
-    confirmState === 'confirmed' ? (
-      <StatusRow icon="pi-check">{chosen ? t(m.confirmCard.doneWith, { label: chosen }) : m.confirmCard.done}</StatusRow>
+    confirmState === 'running' ? (
+      <StatusRow claimFocus icon="pi-spinner pi-spin">{say(c.running, c.runningWith)}</StatusRow>
+    ) : confirmState === 'confirmed' ? (
+      <StatusRow claimFocus icon="pi-check">{say(c.done, c.doneWith)}</StatusRow>
     ) : confirmState === 'cancelled' ? (
-      <StatusRow icon="pi-times">{m.confirmCard.cancelled}</StatusRow>
+      <StatusRow claimFocus icon="pi-times">{c.cancelled}</StatusRow>
+    ) : confirmState === 'uncertain' ? (
+      <StatusRow claimFocus icon="pi-exclamation-circle">{say(c.uncertain, c.uncertainWith)}</StatusRow>
     ) : confirmState === 'failed' ? (
-      <StatusRow icon="pi-exclamation-circle" tone="danger">
-        {chosen ? t(m.confirmCard.failedWith, { label: chosen }) : m.confirmCard.failed}
+      <StatusRow claimFocus icon="pi-exclamation-circle" tone="danger">
+        {say(c.failed, c.failedWith)}
       </StatusRow>
     ) : null;
   const confirmButton = (
@@ -274,7 +328,10 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open' }: Blo
       type="button"
       disabled={disabled}
       data-testid="dapti-confirm-accept"
-      onClick={() => onSend(`${CONFIRM_PREFIX}${confirm}`)}
+      onClick={() => {
+        markAnswered();
+        onSend(`${CONFIRM_PREFIX}${confirm}`);
+      }}
       className={cn(
         'inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold sm:h-10',
         danger
@@ -291,7 +348,10 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open' }: Blo
       type="button"
       disabled={disabled}
       data-testid="dapti-confirm-cancel"
-      onClick={() => onSend(CANCEL_MESSAGE)}
+      onClick={() => {
+        markAnswered();
+        onSend(CANCEL_MESSAGE);
+      }}
       className="inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground enabled:hover:bg-accent disabled:opacity-60 sm:h-10"
     >
       {cancel}
@@ -441,7 +501,7 @@ function UpgradeBlock({ block, m, onSend, answer, disabled, daptaUrl }: BlockPro
       </p>
       <p className="mt-1 text-sm text-muted-foreground">{m.upgradeBody}</p>
       <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
-        {daptaUrl ? (
+        {daptaUrl && answer === null ? (
           <a
             href={daptaUrl}
             target="_blank"
@@ -463,7 +523,7 @@ function UpgradeBlock({ block, m, onSend, answer, disabled, daptaUrl }: BlockPro
         )}
       </div>
       {/* Chosen: the line says so, where a pressed-looking button stayed before. */}
-      {answer !== null ? <StatusRow icon="pi-check">{m.upgradeLite}</StatusRow> : null}
+      {answer !== null ? <StatusRow icon="pi-check">{m.upgradeChosen}</StatusRow> : null}
     </Frame>
   );
 }

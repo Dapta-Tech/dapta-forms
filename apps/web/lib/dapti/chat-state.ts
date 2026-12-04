@@ -360,11 +360,13 @@ export const EDIT_MESSAGE = 'Quiero editar';
  * answered it with one of its buttons (or typed the same protocol words).
  * `open`: no answer yet, and it can still run. `stale`: no answer, and it can
  * no longer run: a newer card replaced it, or a later turn already ran a
- * dForms change. `failed`: confirmed, but the turn that answered it ended
- * without finishing (an error, a lost connection, a limit), so the card never
- * says it was done.
+ * dForms change. After a yes, the turn that answers it decides what the card
+ * says: `running` while it works (no reply yet, streaming, or being checked
+ * after a lost connection), `confirmed` once it finished or its change ran,
+ * `uncertain` when it stopped while its change may have run (a write the
+ * chat lost track of), `failed` when it stopped and ran no change.
  */
-export type DaptiConfirmState = 'open' | 'confirmed' | 'cancelled' | 'stale' | 'failed';
+export type DaptiConfirmState = 'open' | 'confirmed' | 'cancelled' | 'stale' | 'running' | 'uncertain' | 'failed';
 
 /** How a turn ends when it did not finish what it was asked: a confirmed card is not "done" after one. */
 const UNFINISHED: ReadonlySet<DaptiMessageStatus> = new Set([
@@ -395,6 +397,21 @@ function ranWrite(message: DaptiChatMessage): boolean {
   return message.tools.some((tool) => (tool.status === 'done' || tool.status === 'unknown') && isDformsWriteTool(tool.name));
 }
 
+/** A reply still working: nothing is known about the change yet. */
+const WORKING: ReadonlySet<DaptiMessageStatus> = new Set(['streaming', 'recovering', 'still_working']);
+
+/** What a confirmed card says, from the turn that answered its yes. */
+function afterYes(reply: DaptiChatMessage | undefined): DaptiConfirmState {
+  if (!reply || reply.role !== 'assistant' || WORKING.has(reply.status)) return 'running';
+  if (!UNFINISHED.has(reply.status)) return 'confirmed';
+  const writes = reply.tools.filter((tool) => isDformsWriteTool(tool.name));
+  // It stopped, but its change ran: done. It stopped while a change may have
+  // run: say so, never "not finished" (a retry could run it twice).
+  if (writes.some((tool) => tool.status === 'done')) return 'confirmed';
+  if (writes.some((tool) => tool.status === 'unknown' || tool.status === 'running')) return 'uncertain';
+  return 'failed';
+}
+
 /**
  * The state of every confirm card in a conversation, one array per message
  * (in the order its cards appear; empty for a message without any). Typing
@@ -418,16 +435,14 @@ export function daptiConfirmStates(messages: DaptiChatMessage[]): DaptiConfirmSt
     const next = cards[k + 1];
     const end = next ? next.message : messages.length;
     let first = true;
-    let answer: 'confirmed' | 'cancelled' | 'failed' | null = null;
+    let answer: DaptiConfirmState | null = null;
     let wrote = false;
     for (let j = message + 1; j < end && !answer; j++) {
       const msg = messages[j]!;
       if (msg.role === 'user') {
         answer = confirmAnswer(msg.text, first);
         first = false;
-        // The turn that answered a "yes" did not finish: not done.
-        const reply = messages[j + 1];
-        if (answer === 'confirmed' && reply?.role === 'assistant' && UNFINISHED.has(reply.status)) answer = 'failed';
+        if (answer === 'confirmed') answer = afterYes(messages[j + 1]);
       } else if (ranWrite(msg)) {
         wrote = true;
       }

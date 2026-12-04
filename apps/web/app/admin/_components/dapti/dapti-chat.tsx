@@ -47,6 +47,9 @@ import { DaptiWorkspaceChanged } from './dapti-workspace';
  * the page's padding (`admin/page.tsx`) in the bar docked to a phone's screen.
  */
 const SIDE = { card: 'px-4 sm:px-6', dock: 'px-4 sm:px-8' } as const;
+/** The composer's one focus indicator (see the textarea). */
+const COMPOSER_FOCUS =
+  'focus-visible:outline-2! focus-visible:-outline-offset-2! focus-visible:outline-solid! focus-visible:outline-[var(--focus)]!';
 /** The most the composer grows to, in px (`max-h-40`): past it, its text scrolls. */
 const COMPOSER_MAX_PX = 160;
 
@@ -1022,19 +1025,20 @@ export function DaptiChat({
             placeholder={m.placeholder}
             aria-label={m.placeholder}
             data-testid="dapti-input"
-            // One focus indicator, drawn inside the box: the border turns the
-            // focus colour and an inset ring doubles it to 2 px. Nothing is
-            // drawn outside the box, so the chat's scroll and clip boxes can
-            // never cut it. Inline, because the global `:focus-visible`
-            // outline is unlayered and beats any utility: left on, it drew a
-            // second ring 2 px outside the border, clipped at the column's edge.
-            style={{ outline: 'none' }}
-            className={cn(
-              'max-h-40 min-w-0 flex-1 resize-none overflow-y-hidden border border-border text-base leading-6 text-foreground placeholder:text-faint focus:border-[var(--focus)] focus:inset-ring focus:inset-ring-[var(--focus)]',
+            // One focus indicator, drawn inside the box: a 2 px outline in the
+            // focus colour pulled in over the border (offset -2 px), so the grey
+            // border never shows beside it and nothing is drawn outside the box
+            // for the chat's clip boxes to cut. An outline, not a shadow, so it
+            // stays in forced-colours mode. `!`, because the global
+            // `:focus-visible` outline is unlayered and beats any plain utility:
+            // left alone it drew a second ring 2 px outside the border. Kept
+            // out of `cn`: tailwind-merge folds these four into one.
+            className={`${cn(
+              'max-h-40 min-w-0 flex-1 resize-none overflow-y-hidden border border-border text-base leading-6 text-foreground placeholder:text-faint',
               frameless
                 ? 'min-h-14 rounded-3xl bg-card py-4 pl-5 pr-16 shadow-sm'
                 : 'min-h-11 rounded-2xl bg-background px-4 py-2.5',
-            )}
+            )} ${COMPOSER_FOCUS}`}
           />
           {streaming ? (
             <button

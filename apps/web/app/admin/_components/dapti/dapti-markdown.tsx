@@ -267,7 +267,10 @@ function TableView({ header, rows }: { header: string[]; rows: string[][] }) {
         style={{ outline: 'none' }}
         className={`max-w-full overflow-x-auto ${FADE_MASK[fade]}`}
       >
-        <table className="min-w-full border-collapse text-sm leading-6">
+        {/* `break-word`, not the column's inherited `anywhere`: the cells keep
+            their words whole, so a wide table scrolls in its own box instead
+            of squeezing its columns until words break mid letter. */}
+        <table className="min-w-full border-collapse text-sm leading-6 [overflow-wrap:break-word]">
           <thead>
             <tr>
               {header.map((h, i) => (
