@@ -15,6 +15,8 @@
  * *what color* comes out.
  */
 
+import { upgradeHttpImageUrl } from './form-logic';
+
 // ---------------------------------------------------------------------------
 // The axes. Each is a closed union so the zod schema, the editor control and
 // the CSS class map are all generated from one list and cannot drift.
@@ -288,7 +290,9 @@ export function resolveDesign(design: FormDesignInput | null | undefined): Resol
     d.fontFamily === 'custom' && !customFont ? DEFAULT_FORM_FONT : (d.fontFamily ?? LEGACY_FORM_DESIGN.font);
 
   const wantsImage = d.backgroundStyle === 'image';
-  const image = d.backgroundImage?.trim() || null;
+  // An http image from a config saved before the https rule: shown over https,
+  // as the schema now stores it.
+  const image = (d.backgroundImage ? upgradeHttpImageUrl(d.backgroundImage) : '').trim() || null;
   const backgroundImage = wantsImage && image ? image : null;
   const backgroundStyle: FormBackgroundStyle =
     wantsImage && !backgroundImage ? 'solid' : (d.backgroundStyle ?? LEGACY_FORM_DESIGN.backgroundStyle);

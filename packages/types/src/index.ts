@@ -31,6 +31,7 @@ import {
   isImageIcon,
   isSafeHttpUrl,
   isSafeImageUrl,
+  upgradeHttpImageUrl,
 } from '@quill/engine';
 import { submissionVisitSchema, submissionVisitViewSchema } from './submission-visit';
 import {
@@ -47,6 +48,21 @@ export * from './gohighlevel';
 const safeImageUrl = z
   .string()
   .max(2048)
+  .refine(isSafeImageUrl, { message: 'Image URL protocol not allowed.' });
+
+/**
+ * A form's background image: https only, because an http image on the https
+ * form page is mixed content. A plain `http:` value is UPGRADED to `https:`,
+ * not refused, so a config saved before the rule keeps parsing (invariant #4)
+ * and is stored the way browsers already load it. Everything else
+ * `safeImageUrl` allows (https, `data:image/`, relative and protocol-relative
+ * paths) is kept; script protocols stay refused. Logos, icons and the og
+ * image keep `safeImageUrl`.
+ */
+const httpsBackgroundImageUrl = z
+  .string()
+  .max(2048)
+  .transform(upgradeHttpImageUrl)
   .refine(isSafeImageUrl, { message: 'Image URL protocol not allowed.' });
 
 // --- Identity enums (kept from the platform, portable across SQLite & PG) ----
@@ -425,7 +441,7 @@ export const formBrandingSchema = z.object({
   background: cssColor.nullable().optional(),
   foreground: cssColor.nullable().optional(),
   backgroundStyle: z.enum(FORM_BACKGROUND_STYLES).optional(),
-  backgroundImage: safeImageUrl.nullable().optional(),
+  backgroundImage: httpsBackgroundImageUrl.nullable().optional(),
   backgroundOverlay: z.number().min(0).max(100).optional(),
 
   // Typography.

@@ -3093,6 +3093,24 @@ export function isSafeImageUrl(url: string): boolean {
   return true;
 }
 
+/**
+ * A form's background image as the https form page loads it: an `http:` URL
+ * becomes `https:`, everything else comes back unchanged. The page is served
+ * over https, so an http image is mixed content, which browsers already
+ * upgrade (or block). The config schema applies this on save and every render
+ * surface applies it through `resolveDesign`, so a config saved before the
+ * rule existed still validates and shows the same image everywhere.
+ *
+ * Tabs and newlines are dropped before the scheme is read, as the URL parser
+ * drops them, so `ht\ttp://` is upgraded too. Script protocols are not this
+ * function's business: pair it with `isSafeImageUrl`.
+ */
+export function upgradeHttpImageUrl(url: string): string {
+  const compact = url.replace(/[\t\n\r]/g, '');
+  const match = /^(\s*)http:/i.exec(compact);
+  return match ? `${match[1]}https:${compact.slice(match[0].length)}` : url;
+}
+
 // ---------------------------------------------------------------------------
 // Checkbox: one native box whose text can carry inline links.
 // ---------------------------------------------------------------------------

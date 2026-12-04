@@ -51,6 +51,9 @@ describe('a background image', () => {
   it('warns about an http image, which the https form page blocks', () => {
     const w = configWarnings(withBranding({ backgroundStyle: 'image', backgroundImage: 'http://example.com/bg.jpg', logo: 'http://example.com/l.png' }));
     expect(w).toEqual([expect.stringMatching(/backgroundImage is an http URL/), expect.stringMatching(/logo is an http URL/)]);
+    // The background image is upgraded on save, not blocked; the logo is not.
+    expect(w[0]).toMatch(/saves and shows it as https/);
+    expect(w[1]).toMatch(/browsers block the image/);
     expect(configWarnings(withBranding({ backgroundStyle: 'image', backgroundImage: 'office.jpg' }))).toEqual([
       expect.stringMatching(/backgroundImage is not a full https URL/),
     ]);

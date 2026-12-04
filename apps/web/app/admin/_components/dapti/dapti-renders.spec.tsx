@@ -235,6 +235,14 @@ describe('publish card helpers', () => {
     expect(designChangeCount(live, config('Q', { primaryColor: '#ef4444', showHeader: false }))).toBe(1);
   });
 
+  it('counts a legacy http background image and its https re-save as the same design', () => {
+    const image = (backgroundImage: string) => config('Q', { backgroundStyle: 'image', backgroundImage } as FormConfig['branding']);
+    // The live config was saved before background images were https only; the
+    // draft's save upgraded it. Both surfaces show the same https image.
+    expect(designChangeCount(image('http://cdn.example.com/bg.jpg'), image('https://cdn.example.com/bg.jpg'))).toBe(0);
+    expect(designChangeCount(image('https://cdn.example.com/bg.jpg'), image('https://cdn.example.com/other.jpg'))).toBe(1);
+  });
+
   it('names a custom face the same in its stack and its @font-face rule', () => {
     const face = customFontFace('Acme; Display', 'https://cdn.example.com/a.woff2');
     expect(face).toContain('font-family:"Acme Display"');

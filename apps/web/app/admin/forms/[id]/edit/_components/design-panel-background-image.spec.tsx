@@ -130,3 +130,25 @@ describe('a background image written over the MCP', () => {
     expect(vars['--pf-bg-image']).toBeUndefined();
   });
 });
+
+describe('a background image with an http link (https only)', () => {
+  const HTTP: FormBranding = { ...FROM_MCP, backgroundImage: 'http://images.example/office.jpg' };
+  const httpsNote = () => host!.querySelector('[data-testid="background-image-https"]');
+
+  it('keeps the link as typed and says it will be used as https', async () => {
+    await mount('slides', HTTP);
+    expect(inputs().some((i) => i.value === HTTP.backgroundImage)).toBe(true);
+    expect(httpsNote()?.textContent).toContain('https://images.example/office.jpg');
+    expect(host!.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('says nothing for an https link', async () => {
+    await mount('slides', FROM_MCP);
+    expect(httpsNote()).toBeNull();
+  });
+
+  it('is painted over https by the public form, as the editor promised', () => {
+    const vars = formDesignProps(HTTP).style as Record<string, string>;
+    expect(vars['--pf-bg-image']).toBe('url("https://images.example/office.jpg")');
+  });
+});

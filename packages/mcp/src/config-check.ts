@@ -343,7 +343,11 @@ export function configWarnings(config: unknown): string[] {
     for (const key of ['backgroundImage', 'logo'] as const) {
       const url = branding[key];
       const value = typeof url === 'string' ? url.trim() : '';
-      if (/^http:\/\//i.test(value)) {
+      if (/^http:\/\//i.test(value) && key === 'backgroundImage') {
+        warnings.push(
+          'config.branding.backgroundImage is an http URL: dForms saves and shows it as https, because the form page is served over https. Check the image loads at its https address.',
+        );
+      } else if (/^http:\/\//i.test(value)) {
         warnings.push(`config.branding.${key} is an http URL: the form page is served over https, so browsers block the image. Use its https address.`);
       } else if (value && !/^(?:https:\/\/|\/\/|data:image\/)/i.test(value)) {
         warnings.push(`config.branding.${key} is not a full https URL, so the form page cannot load it. Use the image's whole address, starting with https://.`);

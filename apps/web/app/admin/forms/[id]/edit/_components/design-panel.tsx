@@ -11,6 +11,7 @@ import {
   resolveDesign,
   resolveFormLogos,
   publicTitle,
+  upgradeHttpImageUrl,
 } from '@quill/engine';
 import {
   AA_CONTRAST,
@@ -388,6 +389,13 @@ export function DesignPanel({
               {branding.backgroundImage && !isSafeImageUrl(branding.backgroundImage) ? (
                 <p className="text-xs text-destructive" role="alert">
                   {m.cover.logoInvalid}
+                </p>
+              ) : branding.backgroundImage && upgradeHttpImageUrl(branding.backgroundImage) !== branding.backgroundImage ? (
+                // Background images are https only: an http link is saved and
+                // shown as https (the schema and resolveDesign upgrade it), so
+                // say so instead of letting the address change silently.
+                <p className="text-xs text-muted-foreground" role="status" data-testid="background-image-https">
+                  {t(d.backgroundImageHttps, { url: upgradeHttpImageUrl(branding.backgroundImage).trim() })}
                 </p>
               ) : null}
               <Field label={d.overlay}>

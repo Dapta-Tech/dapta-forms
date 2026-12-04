@@ -25,6 +25,7 @@ import {
   nameAnswer,
   isSafeHttpUrl,
   isSafeImageUrl,
+  upgradeHttpImageUrl,
   isImageIcon,
   optionInitials,
   resolveOptionIcon,
@@ -848,6 +849,26 @@ describe('URL safety guards (XSS)', () => {
     expect(isSafeHttpUrl('vbscript:msgbox(1)')).toBe(false);
     expect(isSafeHttpUrl('/relative/path')).toBe(false);
   });
+  it('upgradeHttpImageUrl turns http into https and leaves everything else alone', () => {
+    expect(upgradeHttpImageUrl('http://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
+    expect(upgradeHttpImageUrl('HTTP://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
+    expect(upgradeHttpImageUrl('http:cdn.example.com/bg.jpg')).toBe('https:cdn.example.com/bg.jpg');
+    // The URL parser drops tabs and newlines, so the upgrade reads past them too.
+    expect(upgradeHttpImageUrl('ht\ttp://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
+    expect(upgradeHttpImageUrl(' http://cdn.example.com/bg.jpg')).toBe(' https://cdn.example.com/bg.jpg');
+    for (const url of [
+      'https://cdn.example.com/bg.jpg',
+      'data:image/png;base64,iVBORw0KGgo=',
+      '//cdn.example.com/bg.jpg',
+      '/assets/bg.jpg',
+      'https://cdn.example.com/http://bg.jpg',
+      'javascript:alert(1)',
+      '',
+    ]) {
+      expect(upgradeHttpImageUrl(url)).toBe(url);
+    }
+  });
+
   it('isSafeImageUrl blocks script protocols but allows images/relative', () => {
     expect(isSafeImageUrl('https://cdn.example.com/logo.png')).toBe(true);
     expect(isSafeImageUrl('//cdn.example.com/logo.png')).toBe(true);
