@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveFormLayout } from '@quill/engine';
 import { publicFormPath, type FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
@@ -8,6 +8,7 @@ import { changedStepKey } from '@/lib/dapti/changed-step';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { PreviewFrame, type PreviewDevice } from '../../forms/[id]/edit/_components/preview-frame';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
+import type { ChoicePreviewOverride } from './dapti-choice';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 
@@ -54,6 +55,7 @@ export function DaptiPreview({
   locale,
   showAttribution,
   narrow = false,
+  override = null,
   m,
   previewM,
 }: {
@@ -75,6 +77,12 @@ export function DaptiPreview({
   showAttribution: boolean;
   /** On a phone: the form at the panel's size, without the device switch or the address bar. */
   narrow?: boolean;
+  /**
+   * An option of a choice card the person is pointing at (a font, the
+   * buttons' color): drawn on the form for now, in the frame only. Nothing
+   * is saved; null draws the form as read.
+   */
+  override?: ChoicePreviewOverride | null;
   m: HomeMessages;
   previewM: EditorMessages['preview'];
 }) {
@@ -136,6 +144,16 @@ export function DaptiPreview({
           : m.published
       : null;
   const publicPath = shown ? publicFormPath(accountCode, shown.slug) : null;
+  const overrideFont = override?.fontFamily;
+  const overrideColor = override?.primaryColor;
+  const drawnConfig = useMemo(() => {
+    if (!shown || (!overrideFont && !overrideColor)) return shown?.config ?? null;
+    const branding = { ...(shown.config.branding ?? {}) };
+    if (overrideFont) branding.fontFamily = overrideFont;
+    if (overrideColor) branding.primaryColor = overrideColor;
+    return { ...shown.config, branding };
+  }, [shown, overrideFont, overrideColor]);
+  const previewing = drawnConfig !== null && drawnConfig !== shown?.config;
 
   async function copyLink() {
     if (!publicPath) return;
@@ -161,7 +179,14 @@ export function DaptiPreview({
           <span className="truncate text-sm font-semibold text-foreground" data-testid="dapti-preview-name">
             {shown?.name ?? ''}
           </span>
-          {status ? (
+          {previewing ? (
+            <span
+              data-testid="dapti-preview-choice"
+              className="shrink-0 rounded-full border border-signal-edge bg-signal/10 px-2 py-0.5 text-xs font-medium text-foreground"
+            >
+              {m.choicePreviewing}
+            </span>
+          ) : status ? (
             <span
               data-testid="dapti-preview-status"
               data-draft={shown?.hasDraft ? '' : undefined}
@@ -258,7 +283,7 @@ export function DaptiPreview({
             focus={focus}
             onDeviceChange={setDevice}
             publicPath={publicPath ?? ''}
-            config={shown.config}
+            config={drawnConfig ?? shown.config}
             name={shown.name}
             locale={locale}
             formLocale={shown.config.language ?? locale}

@@ -4,11 +4,13 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
 import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmState } from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
+import { resolveChoice } from '@/lib/dapti/choice-preview';
 import type { DcbType } from '@/lib/dapti/dcb-types';
 import { copyHandoffPrompt, requestDaptaHandoff } from '@/lib/dapti/handoff-client';
 import { cn } from '@/lib/cn';
 import { DaptaMark } from '@/components/brand/dapta-logo';
 import { useToast } from '@/components/toast';
+import { ChoiceGrid, LogoChoice } from './dapti-choice';
 
 export type DaptiMessages = FormsMessages['admin']['home']['dapti'];
 
@@ -101,9 +103,22 @@ function optionClass(selected: boolean) {
 function SelectBlock({ block, m, onSend, answer, disabled }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-select' }> }) {
   const [other, setOther] = useState('');
   const answered = answer !== null;
+  // Fonts, colors or logos: each option drawn as what it sets (`lib/dapti/choice-preview.ts`).
+  const choice = resolveChoice(block);
+  if (choice?.kind === 'logo') {
+    return (
+      <Frame type={block.type}>
+        {block.question ? <p className="mb-3 font-semibold text-foreground">{block.question}</p> : null}
+        <LogoChoice choice={{ ...choice, kind: 'logo' }} question={block.question} m={m} onSend={onSend} answer={answer} disabled={disabled} />
+      </Frame>
+    );
+  }
   return (
     <Frame type={block.type}>
       {block.question ? <p className="mb-3 font-semibold text-foreground">{block.question}</p> : null}
+      {choice ? (
+        <ChoiceGrid choice={{ ...choice, kind: choice.kind }} question={block.question} m={m} onSend={onSend} answer={answer} disabled={disabled} />
+      ) : (
       <div className="flex flex-col gap-2" role="group" aria-label={block.question || undefined}>
         {block.options.map((o) => (
           <button
@@ -122,6 +137,7 @@ function SelectBlock({ block, m, onSend, answer, disabled }: BlockProps & { bloc
           </button>
         ))}
       </div>
+      )}
       {block.allowOther && !answered ? (
         <form
           className="mt-2 flex gap-2"
