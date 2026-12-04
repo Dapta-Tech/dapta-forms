@@ -40,7 +40,7 @@ export function MetricsBody({
               <dt className="order-2 text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
                 {f.label}
                 {f.delta ? (
-                  <span className={cn('ml-1 font-semibold', deltaRises(f.delta) ? 'text-signal-ink' : 'text-muted-foreground')}>
+                  <span className={cn('ml-1 inline-block whitespace-nowrap font-semibold', deltaRises(f.delta) ? 'text-signal-ink' : 'text-muted-foreground')}>
                     {f.delta}
                   </span>
                 ) : null}

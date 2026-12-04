@@ -247,6 +247,9 @@ for (const theme of ['light', 'dark'] as const) {
     const card = page.locator('[data-dcb-type="dcb-metrics"]');
     await expect(card.getByTestId('dapti-metrics-figures').locator('dd')).toHaveText(['312', '58%', '44']);
     await expect(card.getByTestId('dapti-metrics-bars').locator('li')).toHaveCount(5);
+    // A delta never breaks after its sign ("+" on one line, "18%" on the next).
+    const deltaLines = await card.getByText('+18%').evaluate((el) => el.getClientRects().length);
+    expect(deltaLines).toBe(1);
     const widths = await card.locator('.bg-signal').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
     expect(widths[0]).toBeGreaterThan(widths[4]!);
     await noSideScroll(page);
