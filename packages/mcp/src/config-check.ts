@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { normalizeConfig, uniqueKey } from '@quill/engine';
+import { normalizeConfig, uniqueKey, upgradeHttpImageUrl } from '@quill/engine';
 import { formConfigSchema } from '@quill/types';
 import type { ZodTypeAny } from 'zod';
 import type { BackendIssue } from './backend';
@@ -343,7 +343,7 @@ export function configWarnings(config: unknown): string[] {
     for (const key of ['backgroundImage', 'logo'] as const) {
       const url = branding[key];
       const value = typeof url === 'string' ? url.trim() : '';
-      if (/^http:\/\//i.test(value) && key === 'backgroundImage') {
+      if (key === 'backgroundImage' && value && upgradeHttpImageUrl(value) !== value) {
         warnings.push(
           'config.branding.backgroundImage is an http URL: dForms saves and shows it as https, because the form page is served over https. Check the image loads at its https address.',
         );

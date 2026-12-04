@@ -856,6 +856,8 @@ describe('URL safety guards (XSS)', () => {
     // The URL parser drops tabs and newlines, so the upgrade reads past them too.
     expect(upgradeHttpImageUrl('ht\ttp://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
     expect(upgradeHttpImageUrl(' http://cdn.example.com/bg.jpg')).toBe(' https://cdn.example.com/bg.jpg');
+    // Leading C0 controls are stripped by the URL parser, so they hide nothing.
+    expect(upgradeHttpImageUrl('\u0001http://cdn.example.com/bg.jpg')).toBe('\u0001https://cdn.example.com/bg.jpg');
     for (const url of [
       'https://cdn.example.com/bg.jpg',
       'data:image/png;base64,iVBORw0KGgo=',

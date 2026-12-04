@@ -54,6 +54,10 @@ describe('a background image', () => {
     // The background image is upgraded on save, not blocked; the logo is not.
     expect(w[0]).toMatch(/saves and shows it as https/);
     expect(w[1]).toMatch(/browsers block the image/);
+    // `http:` without slashes is upgraded on save too, so it gets the same warning.
+    expect(configWarnings(withBranding({ backgroundStyle: 'image', backgroundImage: 'http:cdn.example.com/bg.jpg' }))).toEqual([
+      expect.stringMatching(/saves and shows it as https/),
+    ]);
     expect(configWarnings(withBranding({ backgroundStyle: 'image', backgroundImage: 'office.jpg' }))).toEqual([
       expect.stringMatching(/backgroundImage is not a full https URL/),
     ]);

@@ -394,7 +394,7 @@ export function DesignPanel({
                 // Background images are https only: an http link is saved and
                 // shown as https (the schema and resolveDesign upgrade it), so
                 // say so instead of letting the address change silently.
-                <p className="text-xs text-muted-foreground" role="status" data-testid="background-image-https">
+                <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="background-image-https">
                   {t(d.backgroundImageHttps, { url: upgradeHttpImageUrl(branding.backgroundImage).trim() })}
                 </p>
               ) : null}

@@ -152,6 +152,8 @@ describe('formConfigSchema: background image is https only', () => {
   it('upgrades a legacy http image to https instead of refusing the config', () => {
     expect(parsedImage('http://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
     expect(parsedImage('HTTP://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
+    expect(parsedImage('ht\ttp://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
+    expect(parsedImage('\u0001http://cdn.example.com/bg.jpg')).toBe('\u0001https://cdn.example.com/bg.jpg');
   });
 
   it('keeps https, data:image, relative paths and null as sent', () => {
