@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveFormLayout } from '@quill/engine';
-import { publicFormPath, type FormsMessages } from '@quill/shared';
+import { getMessages, publicFormPath, type FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import { changedStepKey } from '@/lib/dapti/changed-step';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
@@ -192,7 +192,7 @@ export function DaptiPreview({
               data-testid="dapti-preview-choice"
               className="shrink-0 rounded-full border border-signal-edge bg-signal/10 px-2 py-0.5 text-xs font-medium text-foreground"
             >
-              {m.choicePreviewing}
+              {override?.locale ? getMessages(override.locale).admin.home.daptiHome.choicePreviewing : m.choicePreviewing}
             </span>
           ) : status ? (
             <span

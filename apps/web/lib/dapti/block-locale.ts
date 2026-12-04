@@ -25,8 +25,16 @@ const EN_WORDS = new Set([
   'this', 'these', 'do', 'want', 'how', 'it', 'on', 'in', 'from', 'that', 'will', 'can', 'new', 'changes', 'draft',
 ]);
 
-/** Keys whose values are addresses, ids or codes, never words a person reads. */
-const NOT_TEXT = new Set(['type', 'formId', 'link', 'route', 'image', 'color', 'font', 'responseId', 'source', 'lang']);
+/**
+ * Keys whose values are not Dapti's own words: addresses, ids and codes, and
+ * the form's data (a field's value, a bar's figure, the rows of responses
+ * with their names and answers), which keep whatever language the form or
+ * the people who answered it wrote in.
+ */
+const NOT_TEXT = new Set([
+  'type', 'formId', 'link', 'route', 'image', 'color', 'font', 'responseId', 'source', 'lang',
+  'value', 'rows', 'bars', 'figures',
+]);
 
 function collect(value: unknown, key: string, out: string[]) {
   if (NOT_TEXT.has(key)) return;

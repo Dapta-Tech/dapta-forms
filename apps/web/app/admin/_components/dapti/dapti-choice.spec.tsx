@@ -178,6 +178,13 @@ describe('font cards', () => {
     expect(preview).toHaveBeenLastCalledWith(null);
   });
 
+  it("tells the preview the card's language, so its not-saved line speaks it", async () => {
+    const preview = vi.fn();
+    const { host } = await render(FONT_CARD.replace('question: Which font?', 'question: "¿Qué fuente prefieres para el form?"'), { preview, form: null });
+    await act(async () => options(host)[1]!.focus());
+    expect(preview).toHaveBeenLastCalledWith({ fontFamily: 'inter', locale: 'es' });
+  });
+
   it('keeps a focused font drawn when the pointer leaves the card', async () => {
     const preview = vi.fn();
     const { host } = await render(FONT_CARD, { preview, form: null });
@@ -261,7 +268,7 @@ describe('color cards', () => {
     const preview = vi.fn();
     const named = await render(COLOR_CARD, { preview });
     await act(async () => options(named.host)[0]!.focus());
-    expect(preview).toHaveBeenLastCalledWith({ primaryColor: '#3DDC84' });
+    expect(preview).toHaveBeenLastCalledWith({ primaryColor: '#3DDC84', locale: 'en' });
     await act(async () => root?.unmount());
     root = undefined;
     host?.remove();

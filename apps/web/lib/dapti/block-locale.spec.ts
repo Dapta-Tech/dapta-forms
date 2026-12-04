@@ -41,4 +41,10 @@ describe('blockLocale', () => {
     expect(blockLocale(block('dcb-confirm', 'title: "Delete 12 responses from the form"\nconfirm: Delete'))).toBe('en');
     expect(blockLocale(block('dcb-confirm', 'title: "Borrar las 12 respuestas del form"\nconfirm: Borrar'))).toBe('es');
   });
+
+  it('never reads the form data a card shows: answers, names, field values, bars', () => {
+    const rows = 'form_id: "f1"\nrows:\n  - response_id: "r1"\n    name: "Laura de la Cruz"\n    q1: "Empresa"\n    a1: "Quiero una cotización para la tienda"';
+    expect(blockLocale(block('dcb-responses', rows))).toBeNull();
+    expect(blockLocale(block('dcb-confirm', 'title: Publish\nfields:\n  - label: Name\n    value: "Registro de clientes para la tienda"\nconfirm: Publish'))).toBeNull();
+  });
 });

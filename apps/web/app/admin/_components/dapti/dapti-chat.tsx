@@ -1358,7 +1358,7 @@ function lastFenceIndex(segments: ReturnType<typeof splitDaptiSegments>): number
 
 function AssistantMessage({
   message,
-  m,
+  m: platformMessages,
   answer,
   confirmStates,
   busy,
@@ -1419,6 +1419,9 @@ function AssistantMessage({
   // The language Dapti answered in, read from its text: the cards and files
   // that carry no words of their own (figures, rows, a CSV) speak it too.
   const answerLocale = textLocale(segments.flatMap((seg) => (seg.kind === 'markdown' ? [seg.text] : [])).join('\n'));
+  // Everything this app writes around the answer (a card still loading, the
+  // files, a lost or unavailable answer) speaks that language too.
+  const m = daptiMessagesIn(answerLocale, platformMessages);
   // The text may still get more words: its last paragraph is not final yet.
   // (A turn being recovered is replaced whole when it comes back, never grown.)
   const growing = message.status === 'streaming';
@@ -1490,7 +1493,7 @@ function AssistantMessage({
           </div>
         </DaptiLinksProvider>
       ) : null}
-      <DaptiAttachments documents={message.documents} artifacts={message.artifacts} m={daptiMessagesIn(answerLocale, m)} />
+      <DaptiAttachments documents={message.documents} artifacts={message.artifacts} m={m} />
       {message.status === 'unavailable' ? (
         <div className="rounded-2xl border border-border bg-card p-4 text-sm text-foreground" data-testid="dapti-unavailable" role="alert">
           <p>

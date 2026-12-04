@@ -86,6 +86,16 @@ const FONT_NAMES: { text: string; font: CuratedFont }[] = (() => {
   return [...names].map(([text, font]) => ({ text, font })).sort((a, b) => b.text.length - a.text.length);
 })();
 
+/** Another curated face named as a word of its own somewhere in `text`. */
+function namesAnotherFace(text: string, font: CuratedFont): boolean {
+  const lower = ` ${text.toLowerCase()} `;
+  return FONT_NAMES.some(({ text: name, font: other }) => {
+    if (other === font) return false;
+    const at = lower.indexOf(name);
+    return at > 0 && !/\p{L}/u.test(lower[at - 1]!) && !/\p{L}/u.test(lower[at + name.length] ?? ' ');
+  });
+}
+
 /** Numbering or a bullet Dapti may put before a label: "1. ", "2) ", "a. ", "- ", "• ". */
 const LEADER = /^\s*(?:(?:\d{1,2}|[a-z])[.)]\s+|[-*•·]\s+)?/i;
 
@@ -105,6 +115,8 @@ export function fontAtStart(label: string): { font: CuratedFont; name: string; r
     const after = body.slice(text.length);
     // The name ends there: nothing more, a space, or punctuation (a hyphen only with a space before it).
     if (after && !/^[\s:,.;()[\]/|·]/.test(after)) continue;
+    // Two faces in one label ("Inter/Poppins", "Poppins y Figtree"): not one face with a note.
+    if (namesAnotherFace(after, font)) continue;
     const rest = after
       .trim()
       .replace(/^[:,.;/|·-]+\s*/, '')
@@ -162,10 +174,18 @@ export function colorOptionName(label: string, hex: string | null): string {
       parts[i + 1] = parts[i + 1]!.replace(/^\s*[)\]]/, '');
     }
   }
-  return parts
+  const name = parts
     .map((part) => part.replace(/^[\s:,;·|/-]+|[\s:,;·|/-]+$/g, '').trim())
     .filter(Boolean)
     .join(' ');
+  // A bracket the hex opened, with more words in it ("Verde (#3DDC84, primario)"): the words keep it, "Verde (primario)".
+  return name
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/\s*\(\)\s*/g, ' ')
+    .replace(/\s*\($/, '')
+    .replace(/^\)\s*/, '')
+    .trim();
 }
 
 /** Image types a browser draws in an `<img>` and nothing else: no script runs from any of them there. */

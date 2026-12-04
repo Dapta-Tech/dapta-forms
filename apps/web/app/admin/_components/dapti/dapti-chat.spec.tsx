@@ -760,6 +760,16 @@ describe('DaptiChat confirm cards', () => {
     expect(document.querySelector('[data-testid="dapti-responses-all"]')?.textContent).toContain(es.renders.responsesAll);
   });
 
+  it('keeps the answer language over a card that names a form written in another one', async () => {
+    const es = getMessages('es').admin.home.dapti;
+    fetchMock.mockResolvedValueOnce(
+      answerTurn('Here is what will be created for you:\n\n```dcb-confirm\ntitle: "Registro de clientes para la tienda"\nconfirm: Create\n```'),
+    );
+    await mountWith({ m: es });
+    await type('Create the form');
+    expect(buttonsOf(cards()[0]!).map((b) => b.textContent)).toEqual(['Create', 'Cancel']);
+  });
+
   it('writes the outcome in the platform language when the card does not say its own', async () => {
     const en = getMessages('en').admin.home.dapti;
     fetchMock

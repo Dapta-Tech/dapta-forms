@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { resolveDesign, type FormConfig, type FormFont } from '@quill/engine';
-import { t } from '@quill/shared';
+import { t, type Locale } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import { formFontStack } from '@/lib/font-stacks';
 import { imageHost, normalizeHex, type ChoiceOption, type ResolvedChoice } from '@/lib/dapti/choice-preview';
@@ -22,6 +22,8 @@ import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 export interface ChoicePreviewOverride {
   fontFamily?: FormFont;
   primaryColor?: string;
+  /** The language of the card the option is on: the preview's "not saved" line speaks it too. */
+  locale?: Locale | null;
 }
 
 /**
@@ -41,7 +43,7 @@ export function createChoiceOverrideStore(): ChoiceOverrideStore {
   return {
     get: () => value,
     set: (next) => {
-      const same = value?.fontFamily === next?.fontFamily && value?.primaryColor === next?.primaryColor;
+      const same = value?.fontFamily === next?.fontFamily && value?.primaryColor === next?.primaryColor && value?.locale === next?.locale;
       if (same) return;
       value = next;
       for (const listener of listeners) listener();
@@ -246,6 +248,7 @@ export function ChoiceGrid({
   choice,
   question,
   m,
+  locale = null,
   onSend,
   answer,
   disabled,
@@ -253,6 +256,8 @@ export function ChoiceGrid({
   choice: ResolvedChoice & { kind: 'font' | 'color' };
   question: string;
   m: DaptiMessages;
+  /** The language the card speaks (null: the platform's). */
+  locale?: Locale | null;
   onSend: (text: string) => void;
   answer: string | null;
   disabled: boolean;
@@ -263,7 +268,11 @@ export function ChoiceGrid({
   const sample = sampleLine(form) ?? m.choice.fontSample;
   // Only what the preview can draw for sure: a face, or the buttons' color on a card Dapti named a color card.
   const live = (o: ChoiceOption): ChoicePreviewOverride | null =>
-    o.previewFont ? { fontFamily: o.previewFont } : o.previewColor && choice.explicit ? { primaryColor: o.previewColor } : null;
+    o.previewFont
+      ? { fontFamily: o.previewFont, ...(locale ? { locale } : {}) }
+      : o.previewColor && choice.explicit
+        ? { primaryColor: o.previewColor, ...(locale ? { locale } : {}) }
+        : null;
   const previewing = useRef(false);
   const show = (o: ChoiceOption | null) => {
     if (!preview) return;

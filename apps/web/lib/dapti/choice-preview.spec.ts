@@ -185,6 +185,20 @@ describe('resolveChoice', () => {
   });
 });
 
+describe('labels of two faces and brackets around a hex', () => {
+  it('reads two faces in one label as no face with a note', () => {
+    expect(fontAtStart('Inter/Poppins')).toBeNull();
+    expect(fontAtStart('Poppins y Figtree juntas')).toBeNull();
+    expect(fontAtStart('Playfair Display, con Inter en el texto')).toBeNull();
+  });
+
+  it('keeps the words a bracket held with the hex, and drops a bracket left empty', () => {
+    expect(colorOptionName('Verde (#3DDC84, primario)', '#3DDC84')).toBe('Verde (primario)');
+    expect(colorOptionName('Verde (#3DDC84)', '#3DDC84')).toBe('Verde');
+    expect(colorOptionName('Verde (oscuro) #3DDC84', '#3DDC84')).toBe('Verde (oscuro)');
+  });
+});
+
 describe('fontAtStart', () => {
   it('finds the face at the start of a label in every shape Dapti writes it', () => {
     expect(fontAtStart('Figtree')).toEqual({ font: 'figtree', name: 'Figtree', rest: '' });

@@ -81,6 +81,16 @@ async function setTurns(turns: Turn[]) {
   await fetch(`${MOCK}/__turns`, { method: 'POST', body: JSON.stringify(turns) });
 }
 
+/** A draft over the published form: the publish card draws the two side by side. */
+async function saveDraft(id: string) {
+  const res = await fetch(`${API}/v1/forms/${id}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ config: { version: 1, branding: { primaryColor: '#7c3aed', fontFamily: 'playfair' }, steps: [{ key: 'q1', type: 'text', question: '¿Cuál es tu nombre?' }] } }),
+  });
+  expect(res.ok, `save draft: ${res.status}`).toBe(true);
+}
+
 async function createForm(): Promise<string> {
   const res = await fetch(`${API}/v1/forms`, {
     method: 'POST',
@@ -118,8 +128,11 @@ async function tilesEven(card: Locator) {
   const heights = await tiles.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
   expect(heights.length).toBeGreaterThan(1);
   expect(new Set(heights).size, `tile heights ${heights.join(', ')}`).toBe(1);
-  const lines = await card.getByTestId('dapti-choice-label').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
-  expect(new Set(lines).size, `name heights ${lines.join(', ')}`).toBe(1);
+  // One line each: no name taller than its own line height, so a card where every name wrapped fails too.
+  const lines = await card
+    .getByTestId('dapti-choice-label')
+    .evaluateAll((els) => els.map((e) => ({ height: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight) })));
+  for (const { height, line } of lines) expect(height, `name ${height}px on a ${line}px line`).toBeLessThanOrEqual(line + 1);
 }
 
 /**
@@ -130,7 +143,11 @@ async function tilesEven(card: Locator) {
  */
 async function standardButtons(page: Page) {
   const found = await page.evaluate(() => {
-    const scopes = [...document.querySelectorAll('[data-testid="dapti-block"], [data-testid="dapti-file"], [data-testid="dapti-lost"], [data-testid="dapti-link-card"]')];
+    const scopes = [
+      ...document.querySelectorAll(
+        '[data-testid="dapti-block"], [data-testid="dapti-file"], [data-testid="dapti-artifact"], [data-testid="dapti-lost"], [data-testid="dapti-unavailable"], [data-testid="dapti-link-card"]',
+      ),
+    ];
     const out: { text: string; height: number; radius: number }[] = [];
     for (const scope of scopes) {
       for (const el of scope.querySelectorAll<HTMLElement>('button, a')) {
@@ -237,6 +254,53 @@ test('every button of every card is the standard one', async ({ page }) => {
   // The file card and the link card were measured too.
   await expect(page.getByTestId('dapti-file')).toHaveCount(1);
   await expect(page.getByTestId('dapti-link-card')).toHaveCount(1);
+});
+
+test('the publish card, the responses, a report, the handoff and a lost answer use the standard buttons too', async ({ page }) => {
+  const id = await createForm();
+  await saveDraft(id);
+  await setTurns([
+    {
+      tool: 'dforms_update_form',
+      input: { form_id: id },
+      answer: `Listo el borrador.\n\n\`\`\`dcb-confirm\ntitle: "Publicar los cambios en el form"\ndescription: "Color y fuente nuevos."\nconfirm: Publicar\ncancel: Descartar cambios\n\`\`\``,
+    },
+    {
+      answer: `Las últimas respuestas:\n\n\`\`\`dcb-responses\nform_id: "${id}"\ntotal: "2"\nrows:\n  - response_id: "r1"\n    name: "Laura"\n  - response_id: "r2"\n    name: "Andrés"\n\`\`\``,
+    },
+    {
+      answer: 'Preparé un resumen de las respuestas.',
+      final: { artifact_data: [{ artifact_ref: 'a1', status: 'created', artifact_id: 'art-1', lineage_id: 'lin-1', version: 1, title: 'Resumen' }] },
+    },
+    { answer: 'Eso se hace en Dapta.\n\n```dcb-dapta-handoff\ntitle: "Llamar a los leads con un agente de voz"\nprompt: "Crea un agente de voz que llame a los leads"\n```' },
+  ]);
+  await openHome(page);
+  const seen: string[] = [];
+  for (const ask of ['Cambia el color', 'Respuestas', 'Resúmelas', 'Llámalos']) {
+    await send(page, ask);
+    seen.push(...(await standardButtons(page)).map((b) => b.text));
+  }
+  await expect(page.getByTestId('dapti-publish-thumb')).toHaveCount(2);
+  await expect(page.getByTestId('dapti-responses-all')).toBeVisible();
+  await expect(page.getByTestId('dapti-artifact')).toHaveCount(1);
+  await expect(page.locator('[data-dcb-type="dcb-dapta-handoff"]')).toBeVisible();
+  expect(seen).toEqual(expect.arrayContaining(['Publicar', 'Descartar cambios']));
+
+  // A conversation whose answer never came back: the lost card, its main action first.
+  await fetch(`${MOCK}/__conversations`, {
+    method: 'POST',
+    body: JSON.stringify({
+      list: [{ conversation_id: 'c-lost', title: 'Encuesta', updated_at: '2026-12-01T15:00:00Z', agent_type: 'dapti', message_count: 1, channel: 'dforms' }],
+      detail: { 'c-lost': [{ id: 'm1', role: 'user', content: 'Arma una encuesta de satisfacción' }] },
+    }),
+  });
+  await page.goto('/admin');
+  await page.getByTestId('dapti-history-toggle').click();
+  await page.getByTestId('dapti-history-row').first().click();
+  const lost = page.getByTestId('dapti-lost');
+  await expect(lost).toBeVisible();
+  const buttons = await standardButtons(page);
+  expect(buttons.some((b) => b.text.length > 0)).toBe(true);
 });
 
 test('a dForms face named in bold is drawn in that face', async ({ page }) => {

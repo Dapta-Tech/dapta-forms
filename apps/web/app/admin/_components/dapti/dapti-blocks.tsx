@@ -77,6 +77,8 @@ export interface BlockProps {
   conversationFormId?: string | null;
   /** The language the text of the answer around the card is written in, when it says (`textLocale`). */
   answerLocale?: Locale | null;
+  /** The language the card speaks, worked out from the two above (set by `DaptiBlockView`). */
+  cardLocale?: Locale | null;
 }
 
 function Frame({
@@ -114,7 +116,7 @@ function optionClass(selected: boolean) {
   );
 }
 
-function SelectBlock({ block, m, onSend, answer, disabled }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-select' }> }) {
+function SelectBlock({ block, m, onSend, answer, disabled, cardLocale }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-select' }> }) {
   const [other, setOther] = useState('');
   const answered = answer !== null;
   // Fonts, colors or logos: each option drawn as what it sets (`lib/dapti/choice-preview.ts`).
@@ -131,7 +133,15 @@ function SelectBlock({ block, m, onSend, answer, disabled }: BlockProps & { bloc
     <Frame type={block.type}>
       {block.question ? <p className="mb-3 font-semibold text-foreground">{block.question}</p> : null}
       {choice ? (
-        <ChoiceGrid choice={{ ...choice, kind: choice.kind }} question={block.question} m={m} onSend={onSend} answer={answer} disabled={disabled} />
+        <ChoiceGrid
+          choice={{ ...choice, kind: choice.kind }}
+          question={block.question}
+          m={m}
+          locale={cardLocale ?? null}
+          onSend={onSend}
+          answer={answer}
+          disabled={disabled}
+        />
       ) : (
       <div className="flex flex-col gap-2" role="group" aria-label={block.question || undefined}>
         {block.options.map((o) => (
@@ -745,8 +755,10 @@ export function daptiMessagesIn(locale: Locale | null | undefined, m: DaptiMessa
 
 /** One Dapti block in dForms' look: white card, ink text, the signal green for what is chosen. */
 export function DaptiBlockView(given: BlockProps) {
-  // The card's own words first; a card of names and figures alone takes the language of the answer around it.
-  const props = { ...given, m: daptiMessagesIn(blockLocale(given.block) ?? given.answerLocale, given.m) };
+  // The language Dapti answered in first (a card often names a form written
+  // in another language); a card with no text around it says its own.
+  const locale = given.answerLocale ?? blockLocale(given.block);
+  const props = { ...given, cardLocale: locale, m: daptiMessagesIn(locale, given.m) };
   const { block } = props;
   switch (block.type) {
     case 'dcb-select':
