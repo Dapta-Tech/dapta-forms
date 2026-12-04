@@ -167,6 +167,26 @@ export default async function PublicFormPage({
   // Third-party tags for the PUBLIC page only (admin renders none): per-form
   // config.tracking over NEXT_PUBLIC_* env defaults; nothing configured
   // renders nothing (zero third-party requests).
+  // Never published: the live version has no steps (the form was created
+  // unpublished, or is still blank). Its draft is never read here, so nothing
+  // of it can leak; the link says the form is not published instead of
+  // drawing an empty form, and loads none of its tracking.
+  if (!Array.isArray(form.config.steps) || form.config.steps.length === 0) {
+    const m = getMessages(locale).renderer;
+    return (
+      <div lang={locale} className={embedded ? 'pf-embed-root' : undefined}>
+        {embedded ? <EmbedHeightReporter /> : null}
+        <main
+          data-testid="form-not-published"
+          className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-3 px-6 text-center"
+        >
+          <h1 className="text-2xl font-semibold">{m.notPublishedTitle}</h1>
+          <p className="text-muted-foreground">{m.notPublishedBody}</p>
+        </main>
+      </div>
+    );
+  }
+
   const tracking = resolveTracking(form.config.tracking);
 
   // The config decides the presentation: slides (the original one-question-per-

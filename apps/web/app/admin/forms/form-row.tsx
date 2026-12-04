@@ -58,6 +58,8 @@ export interface FormRowLabels {
   statusLiveHint: string;
   statusUnpublished: string;
   statusUnpublishedHint: string;
+  statusNotPublished: string;
+  statusNotPublishedHint: string;
   /** "{n}%", the completion figure. */
   completionValue: string;
   /** The completion cell when there is no rate to show. */
@@ -225,7 +227,13 @@ export function FormRow({
           cell would pull every later one a column to the left. */}
       <div className={cn("flex min-w-0 items-center", typeof form.hasDraft !== "boolean" && "hidden xl:flex")}>
         {typeof form.hasDraft === "boolean" ? (
-          <PublishChip hasDraft={form.hasDraft} labels={labels} testId="form-row-status" />
+          <PublishChip
+            hasDraft={form.hasDraft}
+            // Absent on an API that predates the count: read as live, as before.
+            live={typeof form.liveStepCount === "number" ? form.liveStepCount > 0 : true}
+            labels={labels}
+            testId="form-row-status"
+          />
         ) : null}
       </div>
 

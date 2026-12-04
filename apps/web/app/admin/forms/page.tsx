@@ -209,6 +209,8 @@ export default async function FormsList() {
             statusLiveHint: m.statusLiveHint,
             statusUnpublished: m.statusUnpublished,
             statusUnpublishedHint: m.statusUnpublishedHint,
+            statusNotPublished: m.statusNotPublished,
+            statusNotPublishedHint: m.statusNotPublishedHint,
             completionValue: messages.picker.completionValue,
             noCompletion: m.noCompletion,
           }}

@@ -136,6 +136,16 @@ export function DaptiPreview({
           : m.published
       : null;
   const publicPath = shown ? publicFormPath(accountCode, shown.slug) : null;
+  // Never published: the live version has no steps (a form Dapti created
+  // unpublished, or one never published from the builder). Its link only says
+  // it is not published, so it is not offered as a form to share.
+  // A draft read with no live config (an older route) is not known to be
+  // unpublished, and keeps the controls it always had.
+  const live = !shown
+    ? true
+    : shown.hasDraft
+      ? !shown.liveConfig || (shown.liveConfig.steps?.length ?? 0) > 0
+      : shown.config.steps.length > 0;
 
   async function copyLink() {
     if (!publicPath) return;
@@ -178,7 +188,7 @@ export function DaptiPreview({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {narrow && publicPath ? (
+          {narrow && publicPath && live ? (
             <>
               <button
                 type="button"
@@ -258,6 +268,7 @@ export function DaptiPreview({
             focus={focus}
             onDeviceChange={setDevice}
             publicPath={publicPath ?? ''}
+            live={live}
             config={shown.config}
             name={shown.name}
             locale={locale}

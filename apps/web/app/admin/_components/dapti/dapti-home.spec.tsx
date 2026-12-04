@@ -371,6 +371,37 @@ describe('DaptiHome', () => {
     expect(q('[data-testid="preview-position"]')!.textContent).toBe('1/1');
   });
 
+  it('on a phone, offers no Copy link or Open for a form never published', async () => {
+    narrow = true;
+    // Created unpublished: the draft holds the questions, the live version none.
+    FORMS.frm_1!.liveConfig = { version: 1, steps: [] };
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+    expect(q('[data-testid="dapti-preview-status"]')!.textContent).toBe(messages.home.daptiHome.draftPending);
+    expect(q('[data-testid="dapti-preview-copy-link"]')).toBeNull();
+    expect(q('[data-testid="dapti-preview-open"]')).toBeNull();
+    expect(q('[data-testid="dapti-open-builder"]')).not.toBeNull();
+  });
+
+  it('on a desktop, says beside the link that a form never published is not published', async () => {
+    FORMS.frm_1!.liveConfig = { version: 1, steps: [] };
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    expect(q('[data-testid="preview-not-live"]')!.textContent).toContain(messages.editor.preview.notLive);
+  });
+
+  it('says nothing of the kind for a form that is live', async () => {
+    FORMS.frm_1!.liveConfig = { version: 1, steps: stepsOf('a') };
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    expect(q('[data-testid="preview-copy-link"]')).not.toBeNull();
+    expect(q('[data-testid="preview-not-live"]')).toBeNull();
+  });
+
   it('keeps the framed preview with its address bar on a desktop', async () => {
     streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
     await mount();

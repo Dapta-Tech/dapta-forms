@@ -48,6 +48,8 @@ export default async function EditFormPage({ params }: { params: Promise<{ id: s
         initialConfig={form.draftConfig ?? form.config}
         initialHasDraft={form.draftConfig != null}
         initialPreviousPublishedAt={form.previousPublishedAt ?? null}
+        // A form whose live version has no steps was never published.
+        initialLive={(form.config.steps?.length ?? 0) > 0}
         // Which option values a label edit must not move, read from the LIVE
         // config rather than the draft being edited: a value is untouchable
         // because of what already left the building (answers already stored

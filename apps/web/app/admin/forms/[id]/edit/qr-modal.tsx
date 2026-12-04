@@ -39,12 +39,15 @@ export function QrModalView({
   copied,
   busy,
   failed,
+  notice,
   labels,
   onCopy,
   onDownloadPng,
   onDownloadSvg,
 }: {
   svg: string;
+  /** Said above the code while the form is not published: what scanning it opens. */
+  notice?: string;
   /** The absolute public URL, the one encoded in `svg`. */
   url: string;
   copied: boolean;
@@ -59,6 +62,11 @@ export function QrModalView({
 }) {
   return (
     <div className="flex flex-col gap-4">
+      {notice ? (
+        <p role="note" className="rounded-md bg-warning/15 px-3 py-2 text-sm text-foreground" data-testid="qr-not-live">
+          {notice}
+        </p>
+      ) : null}
       <p className="text-sm text-muted-foreground">{labels.qrIntro}</p>
       {/* An explicit white tile, not a theme token: `bg-popover` goes dark in
           dark mode, and scanners expect dark modules on a light ground. */}
@@ -124,6 +132,7 @@ export function QrModal({
   url,
   slug,
   copied,
+  notice,
   labels,
   onCopy,
   onClose,
@@ -132,6 +141,8 @@ export function QrModal({
   url: string;
   slug: string;
   copied: boolean;
+  /** See `QrModalView`. */
+  notice?: string;
   labels: QrLabels;
   onCopy: () => void;
   onClose: () => void;
@@ -168,6 +179,7 @@ export function QrModal({
         copied={copied}
         busy={busy}
         failed={failed}
+        notice={notice}
         labels={labels}
         onCopy={onCopy}
         onDownloadPng={() => void downloadPng()}

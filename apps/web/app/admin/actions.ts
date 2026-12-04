@@ -7,6 +7,12 @@ import { adminApi, ApiError } from '@/lib/admin-api';
 import { getLocale } from '@/lib/locale';
 import { publicFormPath } from '@/lib/public-form-path';
 
+/** Whether a live config has any step: a form whose live version has none was never published. */
+function hasLiveSteps(config: unknown): boolean {
+  const steps = config && typeof config === 'object' ? (config as { steps?: unknown }).steps : undefined;
+  return Array.isArray(steps) && steps.length > 0;
+}
+
 /** Create a form and jump straight into its editor. */
 export async function createFormAction(formData: FormData): Promise<void> {
   const name = String(formData.get('name') ?? '').trim() || 'Untitled form';
@@ -143,7 +149,11 @@ export async function saveFormAction(
  * nothing is pending).
  */
 export type PublishFormResult =
-  | (Extract<SaveFormResult, { ok: true }> & { previousPublishedAt: number | null })
+  | (Extract<SaveFormResult, { ok: true }> & {
+      previousPublishedAt: number | null;
+      /** Whether the live version has steps now: false = still not published. */
+      live: boolean;
+    })
   | Exclude<SaveFormResult, { ok: true }>;
 
 export async function publishFormAction(id: string, expectedUpdatedAt?: number): Promise<PublishFormResult> {
@@ -158,6 +168,7 @@ export async function publishFormAction(id: string, expectedUpdatedAt?: number):
       // A publish that landed kept the version it replaced: the editor's revert
       // control lights up from this, without a reload.
       previousPublishedAt: published.previousPublishedAt ?? null,
+      live: hasLiveSteps(published.config),
     };
   } catch (e) {
     unstable_rethrow(e);
@@ -183,6 +194,8 @@ export type RevertFormResult =
       saved: { name: string; config: unknown };
       hasDraft: boolean;
       previousPublishedAt: number | null;
+      /** Whether the live version has steps after the revert (false: back to never published). */
+      live: boolean;
     }
   | { ok: false; code: 'NOTHING_TO_REVERT' | 'UNKNOWN'; message?: string };
 
@@ -197,6 +210,7 @@ export async function revertFormAction(id: string): Promise<RevertFormResult> {
       saved: { name: form.name, config: form.draftConfig ?? form.config },
       hasDraft: form.draftConfig != null,
       previousPublishedAt: form.previousPublishedAt ?? null,
+      live: hasLiveSteps(form.config),
     };
   } catch (e) {
     unstable_rethrow(e);
@@ -224,6 +238,8 @@ export type FormVersionView = {
   saved: { name: string; config: unknown };
   hasDraft: boolean;
   previousPublishedAt: number | null;
+  /** Whether the live version has steps: false = never published. */
+  live: boolean;
   locks: Record<string, string[]>;
   /** Present only when the slug differs from `knownSlug`. */
   publicPath?: string;
@@ -241,6 +257,7 @@ export async function loadFormVersionAction(
       saved: { name: form.name, config: form.draftConfig ?? form.config },
       hasDraft: form.draftConfig != null,
       previousPublishedAt: form.previousPublishedAt ?? null,
+      live: hasLiveSteps(form.config),
       locks: lockedOptionValues(form.config),
     };
     if (knownSlug !== undefined && form.slug !== knownSlug) {

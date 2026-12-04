@@ -61,6 +61,7 @@ describe('loadFormVersionAction', () => {
       saved: { name: 'Saved elsewhere', config: draftConfig },
       hasDraft: true,
       previousPublishedAt: 1500,
+      live: true,
       locks: { size: ['s'] },
     });
     expect(getForm).toHaveBeenCalledWith('form-1');
@@ -87,6 +88,19 @@ describe('loadFormVersionAction', () => {
       previousPublishedAt: null,
       publicPath: '/acme/f/autumn',
     });
+  });
+
+  it('a form never published reads as not live, with its draft as the saved config', async () => {
+    getForm.mockResolvedValue({
+      id: 'form-1',
+      name: 'Born a draft',
+      slug: 'spring',
+      config: { version: 1, steps: [] },
+      draftConfig: liveConfig,
+      updatedAt: 1900,
+    });
+    const res = await loadFormVersionAction('form-1', 'spring');
+    expect(res).toMatchObject({ ok: true, live: false, hasDraft: true, saved: { config: liveConfig } });
   });
 
   it('a failed read is ok: false, never an empty form', async () => {

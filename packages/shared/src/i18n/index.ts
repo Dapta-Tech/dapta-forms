@@ -88,6 +88,13 @@ export interface FormsMessages {
     notFoundTitle: string;
     notFoundBody: string;
     notFoundHome: string;
+    /**
+     * The public link of a form that was never published (its live version
+     * has no steps, as when it is created unpublished): nothing of its draft
+     * is shown, only this.
+     */
+    notPublishedTitle: string;
+    notPublishedBody: string;
     /** Scheduler step (V6): copy for an unconfigured embed + the optional skip. */
     schedulerUnconfigured: string;
     schedulerSkip: string;
@@ -1585,11 +1592,17 @@ export interface FormsMessages {
       colSubmissions: string;
       colCompletion: string;
       colUpdated: string;
-      /** Publish state of a row. A form is live from creation, so there are two. */
+      /**
+       * Publish state of a row: live, live with unpublished edits, or never
+       * published (the live version has no steps, as when a form is created
+       * unpublished).
+       */
       statusLive: string;
       statusLiveHint: string;
       statusUnpublished: string;
       statusUnpublishedHint: string;
+      statusNotPublished: string;
+      statusNotPublishedHint: string;
       /** Completion cell when nobody has started the form yet (no rate to compute). */
       noCompletion: string;
     };
@@ -2047,6 +2060,12 @@ export interface FormsMessages {
         copyLink: string;
         copied: string;
         openForm: string;
+        /**
+         * Beside the link while the form was never published (its live
+         * version has no steps): the link only says it is not published.
+         */
+        notLive: string;
+        notLiveHint: string;
         /** Says the frame is a picture of the form, not a working form. */
         inert: string;
         previous: string;
@@ -3800,6 +3819,8 @@ export const en: FormsMessages = {
     notFoundTitle: 'Not found',
     notFoundBody: 'This page doesn\u2019t exist.',
     notFoundHome: 'Go home',
+    notPublishedTitle: 'This form is not published yet',
+    notPublishedBody: 'Its author has not published it, so it cannot be answered yet. Try again later.',
     schedulerUnconfigured: 'This scheduler has not been set up yet.',
     schedulerSkip: 'Skip for now',
     booking: {
@@ -4862,6 +4883,8 @@ export const en: FormsMessages = {
       statusLiveHint: 'What the public sees is the latest version.',
       statusUnpublished: 'Unpublished changes',
       statusUnpublishedHint: 'It has edits the public does not see yet.',
+      statusNotPublished: 'Not published',
+      statusNotPublishedHint: 'Nobody can answer it yet: its link says it is not published. Publish it to share it.',
       noCompletion: 'No data',
     },
     editor: {
@@ -5268,6 +5291,8 @@ export const en: FormsMessages = {
         copyLink: 'Copy link',
         copied: 'Copied',
         openForm: 'Open',
+        notLive: 'Not published',
+        notLiveHint: 'Until you publish, this link only says the form is not published, and nobody can answer it.',
         inert: 'Preview only. Nothing here is submitted.',
         previous: 'Previous screen',
         next: 'Next screen',
@@ -6736,7 +6761,7 @@ export const en: FormsMessages = {
         'GET /v1/forms':
           'Lists the workspace’s forms, most recently updated first, with their `publicUrl` and `editorUrl`. With `counts=1`, a `from`/`to` window or `sort=responses`, each form also carries `responses`: `total`, `completed`, `partial`, `lastAt` and `inRange` (the same counts for responses started in the window, `null` without one).',
         'POST /v1/forms':
-          'Creates a form. The config is live at once. It is not idempotent: if a call fails or times out, list the forms before you try again. With an API key, an enabled Google Sheets or Salesforce destination in the config whose provider is not connected answers 400 `INTEGRATION_NOT_CONNECTED`, and `warnings` lists a spreadsheet destination with no sheet yet.',
+          'Creates a form. The config is live at once, unless you send `publish: false`: then it is saved as the draft of an unpublished form (its public link says it is not published yet) until you publish it. It is not idempotent: if a call fails or times out, list the forms before you try again. With an API key, an enabled Google Sheets or Salesforce destination in the config whose provider is not connected answers 400 `INTEGRATION_NOT_CONNECTED`, and `warnings` lists a spreadsheet destination with no sheet yet.',
         'GET /v1/forms/:id':
           'One form: the live `config`, the pending `draftConfig` (or `null`), when it was published and the stamp to send back as `expectedUpdatedAt`.',
         'PUT /v1/forms/:id':
@@ -6828,6 +6853,8 @@ export const en: FormsMessages = {
         formConfig:
           'The form itself: `version: 1`, the `steps`, and optionally the cover, scoring, outcomes and branding. Only fields the editor can show are accepted.',
         formFolderId: 'The folder to file the new form in.',
+        formPublish:
+          'Default `true`: live at once. `false` creates the form unpublished, with the config as its draft, so someone can review it before `POST /v1/forms/{id}/publish` makes it live.',
         formConfigEdit: 'The whole config, with every step. It replaces the draft; the steps you leave out are deleted.',
         formNameEdit: 'A new name. Applies at once, without publishing.',
         expectedUpdatedAt:
@@ -7189,6 +7216,8 @@ export const es: FormsMessages = {
     notFoundTitle: 'No encontrado',
     notFoundBody: 'Esta página no existe.',
     notFoundHome: 'Ir al inicio',
+    notPublishedTitle: 'Este formulario aún no está publicado',
+    notPublishedBody: 'Quien lo creó todavía no lo ha publicado, así que aún no se puede responder. Vuelve a intentarlo más tarde.',
     schedulerUnconfigured: 'Este agendador aún no está configurado.',
     schedulerSkip: 'Omitir por ahora',
     booking: {
@@ -8256,6 +8285,8 @@ export const es: FormsMessages = {
       statusLiveHint: 'Lo que ve el público es la última versión.',
       statusUnpublished: 'Cambios sin publicar',
       statusUnpublishedHint: 'Tiene cambios que el público aún no ve.',
+      statusNotPublished: 'Sin publicar',
+      statusNotPublishedHint: 'Nadie puede responderlo aún: su link dice que no está publicado. Publícalo para compartirlo.',
       noCompletion: 'Sin datos',
     },
     editor: {
@@ -8663,6 +8694,8 @@ export const es: FormsMessages = {
         copyLink: 'Copiar enlace',
         copied: 'Copiado',
         openForm: 'Abrir',
+        notLive: 'Sin publicar',
+        notLiveHint: 'Hasta que lo publiques, este enlace solo dice que el formulario no está publicado y nadie puede responderlo.',
         inert: 'Solo vista previa: nada de esto se envía.',
         previous: 'Pantalla anterior',
         next: 'Pantalla siguiente',
@@ -10139,7 +10172,7 @@ export const es: FormsMessages = {
         'GET /v1/forms':
           'Lista los forms del workspace, el último editado primero, con su `publicUrl` y su `editorUrl`. Con `counts=1`, una ventana `from`/`to` o `sort=responses`, cada form trae también `responses`: `total`, `completed`, `partial`, `lastAt` e `inRange` (lo mismo para las respuestas iniciadas en la ventana, `null` si no hay ventana).',
         'POST /v1/forms':
-          'Crea un form. La config queda publicada de inmediato. No es idempotente: si una llamada falla o se demora demasiado, lista los forms antes de volver a intentar. Con una API key, un destino activo de Google Sheets o Salesforce en la config cuyo proveedor no está conectado responde 400 `INTEGRATION_NOT_CONNECTED`, y `warnings` lista un destino de hoja que todavía no tiene hoja.',
+          'Crea un form. La config queda publicada de inmediato, salvo que mandes `publish: false`: entonces queda como borrador de un form sin publicar (su link público dice que aún no está publicado) hasta que lo publiques. No es idempotente: si una llamada falla o se demora demasiado, lista los forms antes de volver a intentar. Con una API key, un destino activo de Google Sheets o Salesforce en la config cuyo proveedor no está conectado responde 400 `INTEGRATION_NOT_CONNECTED`, y `warnings` lista un destino de hoja que todavía no tiene hoja.',
         'GET /v1/forms/:id':
           'Un form: la `config` publicada, el borrador pendiente en `draftConfig` (o `null`), cuándo se publicó y el sello que debes mandar como `expectedUpdatedAt`.',
         'PUT /v1/forms/:id':
@@ -10231,6 +10264,8 @@ export const es: FormsMessages = {
         formConfig:
           'El form en sí: `version: 1`, los `steps` y, si quieres, la portada, el puntaje, los resultados y el estilo. Solo se aceptan campos que el editor puede mostrar.',
         formFolderId: 'La carpeta en la que queda el form nuevo.',
+        formPublish:
+          'Por defecto `true`: queda publicado de inmediato. `false` crea el form sin publicar, con la config como borrador, para que alguien lo revise antes de que `POST /v1/forms/{id}/publish` lo publique.',
         formConfigEdit: 'La config entera, con todos los pasos. Reemplaza el borrador; los pasos que no mandes se borran.',
         formNameEdit: 'Un nombre nuevo. Aplica de inmediato, sin publicar.',
         expectedUpdatedAt:

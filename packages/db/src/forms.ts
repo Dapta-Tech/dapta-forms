@@ -228,8 +228,22 @@ export interface FormSummary {
    * as "what is public is the latest", true as "there are edits not yet live".
    */
   hasDraft: boolean;
+  /**
+   * How many steps the LIVE config has: what the public link serves. Zero for
+   * a form that was never published with a step (created unpublished, or
+   * blank from the dashboard): its public link shows no form, only a notice
+   * that it is not published yet.
+   */
+  liveStepCount: number;
   createdAt: number;
   updatedAt: number;
+}
+
+/** The number of steps of the live `config` column, counted in the database (0 when it has none). */
+function liveStepCountSql(db: Db): SQL {
+  return db.dialect === 'postgres'
+    ? sql`CASE WHEN jsonb_typeof(config -> 'steps') = 'array' THEN jsonb_array_length(config -> 'steps') ELSE 0 END`
+    : sql`CASE WHEN json_type(config, '$.steps') = 'array' THEN json_array_length(config, '$.steps') ELSE 0 END`;
 }
 
 function mapForm(r: Record<string, unknown>): FormRow {
@@ -364,7 +378,7 @@ export async function listForms(db: Db, accountId: string): Promise<FormSummary[
     // forms would otherwise haul fifty configs to answer a yes-or-no question.
     // The comparison comes back as a boolean on Postgres and as 0/1 on SQLite.
     sql`SELECT id, name, slug, brand_applied_at, folder_id, created_at, updated_at,
-               (draft_config IS NOT NULL) AS has_draft
+               (draft_config IS NOT NULL) AS has_draft, ${liveStepCountSql(db)} AS live_steps
         FROM form
         WHERE account_id = ${accountId} ORDER BY updated_at DESC, created_at DESC`,
   );
@@ -375,6 +389,7 @@ export async function listForms(db: Db, accountId: string): Promise<FormSummary[
     brandAppliedAt: r.brand_applied_at == null ? null : Number(r.brand_applied_at),
     folderId: r.folder_id == null ? null : String(r.folder_id),
     hasDraft: r.has_draft === true || Number(r.has_draft) === 1,
+    liveStepCount: Number(r.live_steps) || 0,
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   }));
@@ -485,6 +500,28 @@ export async function getFormById(db: Db, accountId: string, id: string): Promis
  */
 export type FormCreatedVia = 'web' | 'api' | 'mcp' | 'chat';
 
+/**
+ * The keys of a config that a form born UNPUBLISHED keeps live, around an
+ * empty `steps`: its language (the notice its public link shows is in it),
+ * its look and layout (so a revert to the never-published version stays on
+ * brand), and its destinations (they apply to the live form only; a draft
+ * never holds them).
+ */
+const UNPUBLISHED_SHELL_KEYS = ['language', 'layout', 'branding', 'destinations'] as const;
+
+/**
+ * The live config of a form created unpublished (`createForm` with
+ * `draftConfig`): no steps, so its public link serves nothing of the draft.
+ * Pure.
+ */
+export function unpublishedShell(config: unknown): Record<string, unknown> {
+  const shell: Record<string, unknown> = { version: 1, steps: [] };
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return shell;
+  const src = config as Record<string, unknown>;
+  for (const key of UNPUBLISHED_SHELL_KEYS) if (src[key] !== undefined) shell[key] = src[key];
+  return shell;
+}
+
 export async function createForm(
   db: Db,
   accountId: string,
@@ -499,6 +536,15 @@ export async function createForm(
      * principal, never from request input. Omitted (seeding) leaves it NULL.
      */
     createdVia?: FormCreatedVia | null;
+    /**
+     * Born UNPUBLISHED: the config the author wrote goes into `draft_config`,
+     * and `config` (what the public link serves) is the empty shell passed in
+     * `config`. `publishForm` later makes the draft live, exactly as for any
+     * draft. `destinations` never stage in a draft (see `saveDraftConfig`), so
+     * they are dropped here and belong in the live `config` instead.
+     * Omitted: the form is live at once with `config`, as it always was.
+     */
+    draftConfig?: unknown;
   },
   /**
    * `member.id` of the author, for per-user analytics (migration 0010).
@@ -509,6 +555,14 @@ export async function createForm(
   createdBy?: string | null,
 ): Promise<CrudResult<FormRow>> {
   const config = input.config ?? { version: 1, steps: [] };
+  let draftConfig: unknown = null;
+  if (input.draftConfig !== undefined && input.draftConfig !== null) {
+    draftConfig = input.draftConfig;
+    if (typeof draftConfig === 'object' && !Array.isArray(draftConfig)) {
+      const { destinations: _destinations, ...rest } = draftConfig as Record<string, unknown>;
+      draftConfig = rest;
+    }
+  }
   // A folder is named by id and must be this account's: filing a form into a
   // stranger's folder would leak its existence and misfile the form.
   const folderId = input.folderId ?? null;
@@ -525,8 +579,9 @@ export async function createForm(
     const now = Date.now();
     try {
       await db.run(
-        sql`INSERT INTO form (id, account_id, name, slug, config, created_by, created_via, folder_id, created_at, updated_at)
+        sql`INSERT INTO form (id, account_id, name, slug, config, draft_config, created_by, created_via, folder_id, created_at, updated_at)
             VALUES (${id}, ${accountId}, ${input.name}, ${slug}, ${jsonParam(config)},
+                    ${draftConfig === null ? null : jsonParam(draftConfig)},
                     ${createdBy ?? null}, ${input.createdVia ?? null}, ${folderId}, ${now}, ${now})`,
       );
     } catch (error) {
@@ -944,12 +999,8 @@ export async function discardDraft(
  * forms does not haul every config to answer it.
  */
 export async function listLiveStepCounts(db: Db, accountId: string): Promise<Map<string, number>> {
-  const count =
-    db.dialect === 'postgres'
-      ? sql`CASE WHEN jsonb_typeof(config -> 'steps') = 'array' THEN jsonb_array_length(config -> 'steps') ELSE 0 END`
-      : sql`CASE WHEN json_type(config, '$.steps') = 'array' THEN json_array_length(config, '$.steps') ELSE 0 END`;
   const rows = await db.all<{ id: unknown; steps: unknown }>(
-    sql`SELECT id, ${count} AS steps FROM form WHERE account_id = ${accountId}`,
+    sql`SELECT id, ${liveStepCountSql(db)} AS steps FROM form WHERE account_id = ${accountId}`,
   );
   return new Map(rows.map((r) => [String(r.id), Number(r.steps) || 0]));
 }

@@ -1953,6 +1953,13 @@ export type FormFolderPatch = z.infer<typeof formFolderPatchSchema>;
 /** POST /v1/forms may file the new form straight into a folder (PUT /v1/forms/:id never moves it). */
 export const formCreateInputSchema = formInputSchema.extend({
   folderId: z.string().min(1).nullable().optional(),
+  /**
+   * `false` creates the form UNPUBLISHED: `config` is stored as its draft and
+   * the public link shows that the form is not published yet, until
+   * POST /v1/forms/:id/publish makes the draft live. Absent or `true`: live at
+   * once, as every create was before the field.
+   */
+  publish: z.boolean().optional(),
 });
 export type FormCreateInput = z.infer<typeof formCreateInputSchema>;
 

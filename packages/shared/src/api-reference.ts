@@ -73,6 +73,7 @@ export type ApiParamDoc =
   | 'formSlug'
   | 'formConfig'
   | 'formFolderId'
+  | 'formPublish'
   | 'formConfigEdit'
   | 'formNameEdit'
   | 'expectedUpdatedAt'
@@ -460,6 +461,7 @@ export const API_REFERENCE = {
         name: 'Talk to sales',
         slug: 'talk-to-sales',
         hasDraft: false,
+        liveStepCount: 4,
         folderId: null,
         createdAt: STAMP,
         updatedAt: STAMP,
@@ -474,6 +476,7 @@ export const API_REFERENCE = {
       { name: 'slug', in: 'body', type: 'string', doc: 'formSlug' },
       { name: 'config', in: 'body', type: 'object', doc: 'formConfig' },
       { name: 'folderId', in: 'body', type: 'string | null', doc: 'formFolderId' },
+      { name: 'publish', in: 'body', type: 'boolean', doc: 'formPublish' },
     ],
     body: { name: 'Talk to sales', config: EXAMPLE_CONFIG },
     status: 201,
