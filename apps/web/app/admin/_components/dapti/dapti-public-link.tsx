@@ -55,11 +55,13 @@ function copyByCommand(text: string): boolean {
   const area = document.createElement('textarea');
   area.value = text;
   area.setAttribute('readonly', '');
-  area.style.position = 'fixed';
-  area.style.opacity = '0';
+  // In the corner, at 16 px: no scroll to reach it, no zoom on iOS.
+  Object.assign(area.style, { position: 'fixed', top: '0', left: '0', fontSize: '16px', opacity: '0' });
   document.body.appendChild(area);
   try {
+    area.focus({ preventScroll: true });
     area.select();
+    area.setSelectionRange(0, text.length);
     return document.execCommand('copy');
   } catch {
     return false;

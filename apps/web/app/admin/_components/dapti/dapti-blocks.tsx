@@ -235,7 +235,10 @@ function Linkified({ text }: { text: string }) {
       const lead = LINK_LEAD.exec(before)?.[0];
       if (lead) parts[parts.length - 1] = before.slice(0, -lead.length);
       const after = pieces[i + 1];
-      const trail = typeof after === 'string' ? LINK_TRAIL.exec(after)?.[0] : undefined;
+      let trail = typeof after === 'string' ? LINK_TRAIL.exec(after)?.[0] : undefined;
+      // Only punctuation before the next address: an opening quote at its
+      // end belongs to that address, not this one.
+      if (trail && trail === after && typeof pieces[i + 2] === 'object') trail = trail.replace(/["'“‘]+$/, '') || undefined;
       if (trail) pieces[i + 1] = (after as string).slice(trail.length);
       parts.push(<DaptiInlineLink key={start} link={publicLink} label={publicLink.slug} setup={links} lead={lead} trail={trail} />);
       return;

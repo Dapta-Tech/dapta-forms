@@ -9,7 +9,7 @@
  */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
 import { CREDITS_EXHAUSTED_PAYWALL, createFormTurn, gatedTurn, sseText } from '@/lib/dapti/fixtures';
 import { CSV_FILE_BASE64, USAGE_FREE, csvExportTurn, failedToolTurn, toolPending } from '@/lib/dapti/fixtures';
@@ -1901,13 +1901,18 @@ describe('DaptiChat, links in an answer', () => {
     expect(q('a[href^="javascript"]')).toBeNull();
   });
 
-  it('draws a public link alone as a card in bold too, and with a closing question mark', async () => {
-    for (const text of ['**[Evento](https://forms.example.com/ab12cd/f/evento-demo)**', '[Evento](https://forms.example.com/ab12cd/f/evento-demo)?']) {
+  it('draws a public link alone as a card in bold too, and keeps it in the text when a question mark follows', async () => {
+    for (const text of ['**[Evento](https://forms.example.com/ab12cd/f/evento-demo)**', '[Evento](https://forms.example.com/ab12cd/f/evento-demo)…']) {
       const r = await renderAlone(text);
       expect(r.view.querySelector('[data-testid="dapti-link-card-label"]')!.textContent).toBe('Evento');
       expect(r.view.querySelector('[data-testid="dapti-link-inline"]')).toBeNull();
       await r.done();
     }
+    // "¿This one?": a card would drop the question.
+    const r = await renderAlone('¿[Evento](https://forms.example.com/ab12cd/f/evento-demo)?');
+    expect(r.view.querySelector('[data-testid="dapti-link-card"]')).toBeNull();
+    expect(r.view.querySelector('p')!.textContent).toContain('?');
+    await r.done();
   });
 
   it('keeps a public link that opens the last paragraph in the text while the answer is still arriving', async () => {
@@ -1943,6 +1948,14 @@ describe('DaptiChat, links in an answer', () => {
   it('copies through the page when the clipboard refuses, and says so when that fails too', async () => {
     const r = await renderAlone('Mira https://forms.example.com/ab12cd/f/evento-demo hoy');
     const copy = r.view.querySelector('[data-testid="dapti-link-inline-copy"]') as HTMLButtonElement;
+    const clipboardBefore = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const execBefore = Object.getOwnPropertyDescriptor(document, 'execCommand');
+    onTestFinished(() => {
+      if (clipboardBefore) Object.defineProperty(navigator, 'clipboard', clipboardBefore);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      if (execBefore) Object.defineProperty(document, 'execCommand', execBefore);
+      else delete (document as { execCommand?: unknown }).execCommand;
+    });
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText: vi.fn(async () => Promise.reject(new Error('denied'))) },
@@ -1972,6 +1985,15 @@ describe('DaptiChat, links in an answer', () => {
     expect(inline.firstChild!.textContent).toBe('(');
     expect(inline.lastChild!.textContent).toBe(').');
     expect(inline.parentElement!.textContent).toBe(`Se publica (evento-demo (${es.polish.linkNewTab})${es.polish.linkCopyLink}).`);
+  });
+
+  it('gives an opening quote between two public addresses in a card to the second one', async () => {
+    const o = window.location.origin;
+    await answerWith(`\`\`\`dcb-confirm\ntitle: Publicar\ndescription: Los dos "${o}/ab12cd/f/uno","${o}/ab12cd/f/dos" quedan.\nconfirm: Publicar\ncancel: Cancelar\n\`\`\``);
+    const [first, second] = qa('[data-dcb-type="dcb-confirm"] [data-testid="dapti-link-inline"]');
+    expect(first!.lastChild!.textContent).toBe('",');
+    expect(second!.firstChild!.textContent).toBe('"');
+    expect(second!.lastChild!.textContent).toBe('"');
   });
 });
 

@@ -278,7 +278,7 @@ function Cell({ text }: { text: string }) {
  */
 export function standaloneLink(text: string, origin: string | null | undefined): { link: DaptiPublicLink; label: string } | null {
   if (!origin) return null;
-  const nodes = parseInline(text, { autolink: true }).filter((n) => !(n.kind === 'text' && /^[\s.,;:!?…]*$/.test(n.text)));
+  const nodes = parseInline(text, { autolink: true }).filter((n) => !(n.kind === 'text' && /^[\s.,;:!…]*$/.test(n.text)));
   let only = nodes.length === 1 ? nodes[0]! : null;
   // "**[the form](…)**": the emphasis of a link alone changes nothing.
   while (only && (only.kind === 'strong' || only.kind === 'em') && only.children.length === 1) only = only.children[0]!;

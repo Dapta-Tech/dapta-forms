@@ -1361,7 +1361,8 @@ function AssistantMessage({
 }) {
   const segments = splitDaptiSegments(message.text);
   // The text may still get more words: its last paragraph is not final yet.
-  const growing = message.status === 'streaming' || message.status === 'recovering' || message.status === 'still_working';
+  // (A turn being recovered is replaced whole when it comes back, never grown.)
+  const growing = message.status === 'streaming';
   let confirmIndex = 0;
   // The person's next message answers one block at most: the one whose button
   // sent it, or the last that takes a typed answer. The rest stay unanswered,
