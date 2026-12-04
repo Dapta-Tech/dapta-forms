@@ -152,6 +152,12 @@ describe('resolveChoice', () => {
     expect(choice?.options.map((o) => o.current ?? false)).toEqual([true, false]);
   });
 
+  it('reads a plural or British kind as the kind, and needs two hex labels to guess a color card', () => {
+    expect(resolveChoice(select(['kind: colours', 'question: Q', 'options:', '  - label: Mint', '    color: "#B8F5D0"'].join('\n')))).toMatchObject({ kind: 'color', explicit: true });
+    expect(resolveChoice(select(['kind: fonts', 'question: Q', 'options:', '  - label: Inter'].join('\n')))).toMatchObject({ kind: 'font', explicit: true });
+    expect(resolveChoice(select(['question: Which order?', 'options:', '  - label: "Order #102345"', '  - label: Another order'].join('\n')))).toBeNull();
+  });
+
   it('keeps one option per label: the click sends the label, so a twin could not be told apart', () => {
     const choice = resolveChoice(
       select(

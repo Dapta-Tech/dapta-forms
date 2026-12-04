@@ -150,6 +150,8 @@ function withPreviews(options: DcbOption[], kind: ChoiceKind, explicit: boolean)
 }
 
 const KINDS: readonly ChoiceKind[] = ['font', 'color', 'logo'];
+/** How else a kind may be written: a plural, or the British spelling. */
+const KIND_ALIASES: Record<string, ChoiceKind> = { fonts: 'font', colors: 'color', colour: 'color', colours: 'color', logos: 'logo' };
 
 /**
  * The preview a select card gets, or null for the plain list. A named kind
@@ -157,7 +159,7 @@ const KINDS: readonly ChoiceKind[] = ['font', 'color', 'logo'];
  * fields and labels decide.
  */
 export function resolveChoice(block: Extract<DaptiBlock, { type: 'dcb-select' }>): ResolvedChoice | null {
-  const named = KINDS.find((k) => k === block.kind);
+  const named = KINDS.find((k) => k === KIND_ALIASES[block.kind ?? ''] || k === block.kind);
   const drawable = (kind: ChoiceKind, explicit = false) => {
     const options = withPreviews(block.options, kind, explicit);
     const any = options.some((o) => o.previewFont || o.previewColor || o.previewImage);
@@ -176,7 +178,8 @@ export function resolveChoice(block: Extract<DaptiBlock, { type: 'dcb-select' }>
     const options = drawable('font');
     if (options) return { kind: 'font', explicit: false, options };
   }
-  if (opts.some((o) => normalizeHex(o.color) || hexIn(o.label))) {
+  // A hex in one label could be an order number ("Order #102345"): two labels with one, or a `color` field, make a color card.
+  if (opts.some((o) => normalizeHex(o.color)) || opts.filter((o) => hexIn(o.label)).length >= 2) {
     const options = drawable('color');
     if (options) return { kind: 'color', explicit: false, options };
   }

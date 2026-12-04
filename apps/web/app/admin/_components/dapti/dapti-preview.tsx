@@ -182,6 +182,7 @@ export function DaptiPreview({
           </span>
           {previewing ? (
             <span
+              role="status"
               data-testid="dapti-preview-choice"
               className="shrink-0 rounded-full border border-signal-edge bg-signal/10 px-2 py-0.5 text-xs font-medium text-foreground"
             >

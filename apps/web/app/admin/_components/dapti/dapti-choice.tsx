@@ -117,13 +117,18 @@ function gridClass(kind: ResolvedChoice['kind'], count: number): string {
   return count === 2 ? 'grid-cols-2' : 'grid-cols-2 @lg:grid-cols-3';
 }
 
-function tileClass(selected: boolean, dimmed: boolean) {
+/**
+ * A tile: ringed when chosen; once the card is answered the others fade; while
+ * the chat is busy (nothing answered yet) they all dim a little. Plain classes,
+ * not `disabled:` variants, because a logo tile is a label, not a button.
+ */
+function tileClass(selected: boolean, answered: boolean, disabled: boolean) {
   return cn(
     'relative flex min-h-11 w-full min-w-0 flex-col rounded-xl border p-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     selected
       ? 'border-signal-edge bg-signal/15 text-foreground shadow-[inset_0_0_0_1px_var(--signal-edge)]'
-      : 'border-border bg-background text-foreground enabled:hover:border-foreground/40 enabled:hover:bg-accent disabled:cursor-default disabled:opacity-60',
-    dimmed && 'opacity-50',
+      : 'border-border bg-background text-foreground enabled:hover:border-foreground/40 enabled:hover:bg-accent disabled:cursor-default',
+    !selected && (answered ? 'opacity-50' : disabled && 'opacity-60'),
   );
 }
 
@@ -156,9 +161,14 @@ function OptionBody({ option, kind, current, chosen, sample, m }: { option: Choi
         >
           {option.label}
         </span>
-        {current ? <CurrentBadge m={m} /> : null}
         {chosen ? <i aria-hidden className="pi pi-check mt-1 shrink-0" style={{ fontSize: 12 }} /> : null}
       </span>
+      {/* On a line of its own: beside the label it would leave a narrow tile too little room for a hex. */}
+      {current ? (
+        <span className="mt-1 flex">
+          <CurrentBadge m={m} />
+        </span>
+      ) : null}
       {hexShown ? <span className="mt-0.5 text-xs text-muted-foreground">{hexShown}</span> : null}
       {kind === 'font' && font ? (
         <span aria-hidden className="mt-1 block w-full truncate text-sm text-muted-foreground" style={{ fontFamily: font }}>
@@ -227,7 +237,13 @@ export function ChoiceGrid({
     [preview],
   );
   return (
-    <div className="@container" onPointerLeave={() => show(null)}>
+    <div
+      className="@container"
+      onPointerLeave={(e) => {
+        // The keyboard is on an option: it stays drawn.
+        if (!e.currentTarget.contains(document.activeElement)) show(null);
+      }}
+    >
       <div
         role="group"
         aria-label={question || undefined}
@@ -260,7 +276,7 @@ export function ChoiceGrid({
                 if (e.relatedTarget instanceof Node && e.currentTarget.parentElement?.contains(e.relatedTarget)) return;
                 show(null);
               }}
-              className={tileClass(chosen, answered && !chosen)}
+              className={tileClass(chosen, answered, disabled)}
             >
               <OptionBody option={o} kind={choice.kind} current={current === o.label} chosen={chosen} sample={sample} m={m} />
             </button>
@@ -346,7 +362,7 @@ export function LogoChoice({
               data-testid="dapti-choice-option"
               data-selected={selected ? '' : undefined}
               className={cn(
-                tileClass(selected, answered && !selected),
+                tileClass(selected, answered, disabled),
                 'items-center text-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
                 disabled ? 'cursor-default' : 'cursor-pointer hover:border-foreground/40',
               )}

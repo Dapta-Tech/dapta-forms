@@ -158,7 +158,8 @@ describe('font cards', () => {
     const { host } = await render(SCREENSHOT, { form, answer: 'Poppins', disabled: true });
     const tiles = options(host);
     expect(tiles[1]!.getAttribute('aria-pressed')).toBe('true');
-    expect(tiles[0]!.className).toContain('opacity-50');
+    expect(tiles[0]!.className.split(' ')).toContain('opacity-50');
+    expect(tiles[0]!.className.split(' ')).not.toContain('opacity-60');
     expect(host.querySelector('[data-testid="dapti-choice-current"]')).toBeNull();
   });
 
@@ -176,6 +177,16 @@ describe('font cards', () => {
     expect(preview).toHaveBeenLastCalledWith(null);
   });
 
+  it('keeps a focused font drawn when the pointer leaves the card', async () => {
+    const preview = vi.fn();
+    const { host } = await render(FONT_CARD, { preview, form: null });
+    await act(async () => options(host)[1]!.focus());
+    preview.mockClear();
+    const grid = host.querySelector('[data-testid="dapti-choice-grid"]')!.parentElement!;
+    await act(async () => grid.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false })));
+    expect(preview).not.toHaveBeenCalled();
+  });
+
   it('moves between fonts with the keyboard without drawing the form back in between', async () => {
     const preview = vi.fn();
     const { host } = await render(FONT_CARD, { preview, form: null });
@@ -190,7 +201,8 @@ describe('font cards', () => {
     const { host } = await render(FONT_CARD, { disabled: true });
     const tiles = options(host);
     expect(tiles.every((t) => (t as HTMLButtonElement).disabled)).toBe(true);
-    expect(tiles[0]!.className).toContain('disabled:opacity-60');
+    expect(tiles[0]!.className.split(' ')).toContain('opacity-60');
+    expect(tiles[0]!.className.split(' ')).not.toContain('opacity-50');
   });
 
   it('keeps the free text when the card allows it', async () => {
@@ -299,6 +311,12 @@ describe('logo cards', () => {
     const tile = options(host)[1]!;
     expect(tile.querySelector('[data-testid="dapti-choice-thumb-fallback"]')?.textContent).toBe('');
     expect(tile.textContent).toBe('Nothing here');
+  });
+
+  it('dims the logos while the chat is busy, before any answer', async () => {
+    const { host } = await render(LOGO_CARD, { disabled: true });
+    expect(options(host).every((t) => t.className.split(' ').includes('opacity-60') || t.hasAttribute('data-selected'))).toBe(true);
+    expect(options(host)[1]!.className.split(' ')).toContain('opacity-60');
   });
 
   it('once answered: the chosen logo ringed, the others dimmed, no buttons', async () => {
