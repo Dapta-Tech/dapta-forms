@@ -117,7 +117,7 @@ export const FIELD_DESCRIPTIONS: Record<string, string> = {
   'branding.backgroundStyle':
     'How the page behind the form is painted: solid (the background colour), gradient, glow, or image. "image" shows branding.backgroundImage behind the form; without an image it renders as solid. Absent = solid.',
   'branding.backgroundImage':
-    'An image behind the form, per form (the brand kit has no background image). Shown only with backgroundStyle "image". An https image URL: an http image is blocked on the https form page. null removes it. The dForms editor shows it in Design, under Background.',
+    'An image behind the form, per form (the brand kit has no background image). Shown only with backgroundStyle "image". An https image URL only: the form page is served over https, so an http URL is saved and shown as https (check the image loads there). null removes it. The dForms editor shows it in Design, under Background.',
   'branding.backgroundOverlay':
     'How dark the layer over the background image is, 0 to 100 (absent = 55): it keeps the text readable over a busy photo. Only read with backgroundStyle "image".',
   'branding.buttonTextColor':

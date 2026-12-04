@@ -2176,6 +2176,8 @@ export interface FormsMessages {
         bgImage: string;
         backgroundImage: string;
         backgroundImageHint: string;
+        /** Under the background image field when the link is http: it is used as https. `{url}` is the https address. */
+        backgroundImageHttps: string;
         overlay: string;
         contrast: string;
         contrastText: string;
@@ -5434,6 +5436,7 @@ export const en: FormsMessages = {
         bgImage: 'Image',
         backgroundImage: 'Image URL',
         backgroundImageHint: 'Paste a link to the image. A dark layer keeps the text readable over it.',
+        backgroundImageHttps: 'Background images load over https only, so this link will be used as {url}.',
         overlay: 'Image dimming',
         contrast: 'Contrast',
         contrastText: 'Text on background',
@@ -8869,6 +8872,7 @@ export const es: FormsMessages = {
         bgImage: 'Imagen',
         backgroundImage: 'URL de la imagen',
         backgroundImageHint: 'Pega el enlace de la imagen. Una capa oscura mantiene el texto legible encima.',
+        backgroundImageHttps: 'Las imágenes de fondo solo cargan por https, así que este enlace se usará como {url}.',
         overlay: 'Oscurecer imagen',
         contrast: 'Contraste',
         contrastText: 'Texto sobre fondo',

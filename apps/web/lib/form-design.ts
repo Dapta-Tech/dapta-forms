@@ -31,6 +31,20 @@ export interface FormDesignProps {
   themeMode: 'light' | 'dark' | null;
 }
 
+/**
+ * A URL as a quoted CSS `url()` token. Quotes + the schema's protocol check
+ * keep it inside the token; a value that escaped it would be a CSS injection,
+ * not just a broken image. The characters a quoted string cannot hold (`"`,
+ * `\`, `)` and the C0 controls) are percent-ENCODED, never deleted: deleting
+ * one could join an `http:` back together after `resolveDesign` upgraded the
+ * scheme (`h"ttp://` would load over http on the https page).
+ */
+export function cssImageUrl(url: string): string {
+  // eslint-disable-next-line no-control-regex -- the control characters are what is being encoded.
+  const encoded = url.replace(/["\\)\u0000-\u001f\u007f]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
+  return `url("${encoded}")`;
+}
+
 export function formDesignProps(branding: FormBranding | null | undefined): FormDesignProps {
   const design = resolveDesign(branding);
   const themeMode = resolveThemeMode(branding?.background);
@@ -47,9 +61,7 @@ export function formDesignProps(branding: FormBranding | null | undefined): Form
   };
 
   if (design.backgroundImage) {
-    // Quotes + the schema's protocol check keep this inside the url() token; a
-    // value that escaped it would be a CSS injection, not just a broken image.
-    vars['--pf-bg-image'] = `url("${design.backgroundImage.replace(/["\\)]/g, '')}")`;
+    vars['--pf-bg-image'] = cssImageUrl(design.backgroundImage);
     vars['--pf-bg-overlay'] = `${design.backgroundOverlay}%`;
   }
 

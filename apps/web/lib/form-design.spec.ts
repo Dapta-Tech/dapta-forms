@@ -19,7 +19,7 @@ vi.mock('next/font/google', () => {
   };
 });
 
-import { formDesignProps } from './form-design';
+import { cssImageUrl, formDesignProps } from './form-design';
 
 const vars = (branding: FormBranding) => formDesignProps(branding).style as Record<string, string>;
 
@@ -43,5 +43,32 @@ describe('formDesignProps: button text color', () => {
 
   it('a blank value counts as absent', () => {
     expect('--pf-btn-text' in vars({ ...base, buttonTextColor: '   ' })).toBe(false);
+  });
+});
+
+describe('formDesignProps: background image url() token', () => {
+  const bg = (backgroundImage: string) =>
+    vars({ backgroundStyle: 'image', backgroundImage })['--pf-bg-image'];
+
+  it('never loads http: a character the token cannot hold is encoded, not deleted', () => {
+    // Deleting the quote, backslash or paren would join `http:` back together
+    // after resolveDesign already decided the URL was not http.
+    for (const raw of ['h"ttp://x.test/a.jpg', 'h\\ttp://x.test/a.jpg', 'ht)tp://x.test/a.jpg', 'http\\://x.test/a.jpg']) {
+      expect(bg(raw)).not.toMatch(/url\("http:/i);
+    }
+    expect(bg('h"ttp://x.test/a.jpg')).toBe('url("h%22ttp://x.test/a.jpg")');
+  });
+
+  it('never loads http behind a leading control character', () => {
+    // Upgraded by resolveDesign, then the control character is encoded.
+    expect(bg('\u0001http://x.test/a.jpg')).toBe('url("%01https://x.test/a.jpg")');
+  });
+
+  it('leaves an ordinary https URL byte for byte', () => {
+    expect(bg('https://x.test/a.jpg?w=1&h=2')).toBe('url("https://x.test/a.jpg?w=1&h=2")');
+  });
+
+  it('cssImageUrl encodes quotes, backslashes, parens and control characters', () => {
+    expect(cssImageUrl('a"b\\c)d\ne')).toBe('url("a%22b%5Cc%29d%0Ae")');
   });
 });
