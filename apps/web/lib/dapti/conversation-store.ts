@@ -134,3 +134,39 @@ export function forgetOtherWorkspaces(workspace: string): void {
   }
   stale.forEach((key) => write(key, null));
 }
+
+/**
+ * Whether the home will look for a conversation on mount: one is kept open in
+ * this tab, or a turn was left mid answer. Read while rendering, so the first
+ * paint of a home the person comes back to is the conversation's (loading),
+ * never the empty start page. A stale marker or a conversation the history no
+ * longer has is only found out by the read itself: the start page shows then.
+ */
+export function hasConversationToRestore(workspace: string): boolean {
+  return readStoredConversation(workspace) !== null || readInflight(workspace) !== null;
+}
+
+/**
+ * The class the admin layout puts on `<html>` before the first paint of a
+ * reload of the home with a conversation kept in the tab (`restoreProbeScript`):
+ * the empty start page the server drew stays hidden (globals.css) until the
+ * home hydrates and draws the conversation. The home takes it off.
+ */
+export const RESTORING_CLASS = 'dapti-restoring';
+
+/**
+ * The inline script that sets `RESTORING_CLASS`, as the admin layout renders
+ * it: on the home only, when this tab keeps a conversation (or a turn in
+ * flight) for this workspace, and not on an arrival from the wizard (that one
+ * starts empty). Only the account id is put in it, as a JSON string with `<`
+ * escaped; the session storage keys are the ones above.
+ */
+export function restoreProbeScript(workspace: string): string {
+  const id = JSON.stringify(workspace).replace(/</g, '\\u003c');
+  return (
+    `try{if(location.pathname==='/admin'&&!/[?&]start=chat(&|$)/.test(location.search)){` +
+    `var s=window.sessionStorage,a=${id};` +
+    `if(s.getItem(${JSON.stringify(PREFIX + 'conv:')}+a)||s.getItem(${JSON.stringify(PREFIX + 'inflight:')}+a))` +
+    `document.documentElement.classList.add(${JSON.stringify(RESTORING_CLASS)})}}catch(e){}`
+  );
+}

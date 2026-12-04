@@ -5,7 +5,10 @@ import {
   claimOnboardingStart,
   forgetConversation,
   forgetOtherWorkspaces,
+  hasConversationToRestore,
   readInflight,
+  RESTORING_CLASS,
+  restoreProbeScript,
   readStoredConversation,
   storeConversation,
   storeInflight,
@@ -66,5 +69,37 @@ describe('the chat kept in the tab', () => {
     // Switching workspace keeps it: coming back is not a new arrival either.
     forgetOtherWorkspaces('otra');
     expect(claimOnboardingStart('acme')).toBe(false);
+  });
+});
+
+describe('the restore probe of a reload', () => {
+  const run = (workspace: string, path = '/admin', search = '') => {
+    document.documentElement.className = '';
+    window.history.replaceState(null, '', `${path}${search}`);
+    new Function(restoreProbeScript(workspace))();
+    return document.documentElement.classList.contains(RESTORING_CLASS);
+  };
+
+  it('hides the start page only on the home, with a conversation or a turn kept for this workspace', () => {
+    expect(run('acme')).toBe(false);
+    expect(hasConversationToRestore('acme')).toBe(false);
+    storeConversation('acme', 'conv-1');
+    expect(hasConversationToRestore('acme')).toBe(true);
+    expect(run('acme')).toBe(true);
+    expect(run('otra')).toBe(false);
+    expect(run('acme', '/admin/forms')).toBe(false);
+    // An arrival from the wizard starts empty.
+    expect(run('acme', '/admin', '?start=chat')).toBe(false);
+    storeConversation('acme', null);
+    storeInflight('acme', { conversationId: null, question: 'Hola', sentAt: Date.now() });
+    expect(run('acme')).toBe(true);
+    window.history.replaceState(null, '', '/');
+    document.documentElement.className = '';
+  });
+
+  it('puts the account id in the script as an escaped JSON string', () => {
+    const script = restoreProbeScript('a"</script><b');
+    expect(script).not.toContain('</script>');
+    expect(script).toContain('\\u003c/script>');
   });
 });

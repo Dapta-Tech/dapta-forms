@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { t } from '@quill/shared';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   answerAfter,
   applyDaptiEvent,
@@ -16,7 +16,7 @@ import {
 } from '@/lib/dapti/chat-state';
 import { splitDaptiSegments, waitingBlock } from '@/lib/dapti/dcb';
 import { DAPTI_MAX_QUESTION_CHARS, foldsUserMessage, isTooLong, questionLength, showsCharCount } from '@/lib/dapti/long-message';
-import { DAPTI_RECOVERY_TIMING, pollStoredReply, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
+import { DAPTI_RECOVERY_TIMING, DAPTI_STALL_TIMING, pollStoredReply, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
 import { resumedChatMessages } from '@/lib/dapti/resume';
 import { readSseStream, type DaptiStreamEvent } from '@/lib/dapti/sse';
 import {
@@ -47,6 +47,8 @@ import { DaptiWorkspaceChanged } from './dapti-workspace';
  * the page's padding (`admin/page.tsx`) in the bar docked to a phone's screen.
  */
 const SIDE = { card: 'px-4 sm:px-6', dock: 'px-4 sm:px-8' } as const;
+/** The most the composer grows to, in px (`max-h-40`): past it, its text scrolls. */
+const COMPOSER_MAX_PX = 160;
 
 /** The same-origin route that talks to Dapti for the browser. */
 export const DAPTI_STREAM_PATH = '/api/dapti/stream';
@@ -187,6 +189,8 @@ export function DaptiChat({
   onTurnEnd,
   onRecovery,
   fill = false,
+  loading = false,
+  onMessages,
   dock = false,
   collapsed = false,
   onDockResize,
@@ -234,6 +238,15 @@ export function DaptiChat({
   onRecovery?: (found: DaptiRecovered | null) => void;
   /** Fill the parent's height, the composer pinned to the bottom (the home's chat beside its preview). */
   fill?: boolean;
+  /**
+   * The conversation this tab keeps open is being read again (the home on a
+   * reload): placeholders where its messages will be. A message sent
+   * meanwhile starts its own conversation, as it always did (the home keeps it
+   * over the stored one when that one answers).
+   */
+  loading?: boolean;
+  /** The messages on screen, each time they change (the home keeps them for a return to it). */
+  onMessages?: (messages: DaptiChatMessage[]) => void;
   /**
    * A phone: the composer and the counter sit in one bar fixed to the bottom
    * of the screen, above the safe area and the keyboard (the home sets
@@ -292,6 +305,8 @@ export function DaptiChat({
   const recoveries = useRef(new Map<string, Recovery>());
   const recoveryAbort = useRef<AbortController | null>(null);
   const [recovering, setRecovering] = useState(false);
+  /** The answer whose turn has sent nothing for a while (`DAPTI_STALL_TIMING.quietMs`). */
+  const [quietId, setQuietId] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const input = useRef<HTMLTextAreaElement | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
@@ -420,6 +435,23 @@ export function DaptiChat({
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
+
+  const messagesOut = useRef(onMessages);
+  messagesOut.current = onMessages;
+  useEffect(() => {
+    messagesOut.current?.(messages);
+  }, [messages]);
+
+  // A stored question with no stored answer (`resumedChatMessages`), at the
+  // end of the conversation: "Check again" looks for its answer once more.
+  useEffect(() => {
+    const id = initialConversationId;
+    const list = initialMessages ?? [];
+    const last = list[list.length - 1];
+    const asked = list[list.length - 2];
+    if (!id || last?.role !== 'assistant' || last.lostBy !== 'history' || asked?.role !== 'user') return;
+    recoveries.current.set(last.id, { assistantId: last.id, conversationId: id, question: asked.text, sentAt: 0 });
+  }, [initialConversationId, initialMessages]);
 
   // A turn ended on a question that waits: bring it, with its buttons, into
   // the window (the page too, not only the history box). Only at the end of
@@ -551,7 +583,7 @@ export function DaptiChat({
        * there is nothing to look in: the retry stays, saying the request may
        * have run. Answers the turn to look for, if any.
        */
-      const lose = (by: 'drop' | 'server'): Recovery | null => {
+      const lose = (by: 'drop' | 'server' | 'stall'): Recovery | null => {
         if (conversationId.current) {
           patch(assistantId, (msg) =>
             msg.status === 'streaming' ? { ...msg, status: 'recovering', lostBy: by, tools: closeOpenTools(msg.tools, 'unknown') } : msg,
@@ -570,6 +602,35 @@ export function DaptiChat({
         );
         return null;
       };
+      /**
+       * The watchdog of a silent turn (`DAPTI_STALL_TIMING`): "taking longer
+       * than usual" after a while, then the turn is given up on (`stalled`)
+       * and the request aborted, which also cancels it upstream. Every event,
+       * and the response itself, puts it back to zero.
+       */
+      let lastHeard = Date.now();
+      let responded = false;
+      let stalled = false;
+      let quiet = false;
+      const heard = () => {
+        lastHeard = Date.now();
+        if (quiet) {
+          quiet = false;
+          setQuietId((id) => (id === assistantId ? null : id));
+        }
+      };
+      const watchdog = setInterval(() => {
+        const silent = Date.now() - lastHeard;
+        if (!quiet && silent >= DAPTI_STALL_TIMING.quietMs) {
+          quiet = true;
+          setQuietId(assistantId);
+        }
+        if (silent >= (responded ? DAPTI_STALL_TIMING.idleMs : DAPTI_STALL_TIMING.connectMs)) {
+          stalled = true;
+          clearInterval(watchdog);
+          controller.abort();
+        }
+      }, DAPTI_STALL_TIMING.tickMs);
       try {
         const res = await fetch(DAPTI_STREAM_PATH, {
           method: 'POST',
@@ -585,6 +646,8 @@ export function DaptiChat({
           }),
           signal: controller.signal,
         });
+        responded = true;
+        heard();
         // The session ran out and could not be refreshed: the server sent the
         // browser to sign in again, as every other page does.
         if (res.redirected) {
@@ -617,6 +680,7 @@ export function DaptiChat({
           return;
         }
         for await (const event of readSseStream(res.body)) {
+          heard();
           answer = applyDaptiEvent(answer, event).message;
           patch(assistantId, (msg) => applyDaptiEvent(msg, event).message);
           onStreamEvent?.(event);
@@ -634,6 +698,10 @@ export function DaptiChat({
         if (finished) {
           patch(assistantId, (msg) => settleMessage(msg, true));
           outcome = 'finished';
+        } else if (stalled) {
+          // Nothing came from Dapti for too long: look for what it stored.
+          lost = lose('stall');
+          if (lost) outcome = 'dropped';
         } else if (controller.signal.aborted) {
           // Stop (or the chat going away) won the race with the stream's end.
           outcome = stopped.current ? 'stopped' : 'detached';
@@ -646,7 +714,10 @@ export function DaptiChat({
           if (lost) outcome = 'dropped';
         }
       } catch {
-        if (controller.signal.aborted) {
+        if (stalled && !finished) {
+          lost = lose('stall');
+          if (lost) outcome = 'dropped';
+        } else if (controller.signal.aborted) {
           outcome = stopped.current ? 'stopped' : 'detached';
           patch(assistantId, (msg) => settleMessage(msg, true));
         } else if (finished) {
@@ -659,6 +730,8 @@ export function DaptiChat({
           if (lost) outcome = 'dropped';
         }
       } finally {
+        clearInterval(watchdog);
+        setQuietId((id) => (id === assistantId ? null : id));
         if (abort.current === controller) abort.current = null;
         setStreaming(false);
         const waiting = outcome === 'finished' && settleMessage(answer, true).status === 'done' && waitingBlock(answer.text) !== null;
@@ -731,6 +804,14 @@ export function DaptiChat({
   }, [showMemoryNotice, carry]);
 
   /** Send again the question a failed answer belonged to. */
+  /** "Ask again" on a stored question with no answer: back in the composer, never sent by itself. */
+  const askAgain = (assistantIndex: number) => {
+    const question = messages[assistantIndex - 1];
+    if (question?.role !== 'user') return;
+    setDraft((d) => (d.trim() ? d : question.text));
+    input.current?.focus();
+  };
+
   const retry = (assistantIndex: number) => {
     const question = messages[assistantIndex - 1];
     if (question?.role !== 'user' || streaming) return;
@@ -804,15 +885,22 @@ export function DaptiChat({
     }
   };
 
-  // Grow the composer with its text, up to a few lines.
-  useEffect(() => {
+  // Grow the composer with its text, up to a few lines. The box is sized
+  // border-box: its height is the text's (`scrollHeight`, padding included)
+  // plus its borders, or one line already overflows by 2 px and draws a
+  // scrollbar. The scrollbar only comes once the text is past the most it grows to.
+  useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    const full = el.scrollHeight + (el.offsetHeight - el.clientHeight);
+    el.style.height = `${Math.min(full, COMPOSER_MAX_PX)}px`;
+    el.style.overflowY = full > COMPOSER_MAX_PX ? 'auto' : 'hidden';
   }, [draft]);
 
-  const empty = messages.length === 0;
+  // A conversation still loading is drawn as one (its placeholders), not as the empty chat.
+  const restoringView = loading && messages.length === 0;
+  const empty = messages.length === 0 && !loading;
   // The composer counts like the server (trimmed): a counter from 2,000
   // characters, and past the limit Send is off with a line that says why.
   const draftLength = questionLength(draft);
@@ -903,7 +991,7 @@ export function DaptiChat({
             aria-label={m.placeholder}
             data-testid="dapti-input"
             className={cn(
-              'max-h-40 min-w-0 flex-1 resize-none border border-border text-base leading-6 text-foreground placeholder:text-faint focus:border-foreground/40 focus:outline-none',
+              'max-h-40 min-w-0 flex-1 resize-none overflow-y-hidden border border-border text-base leading-6 text-foreground placeholder:text-faint focus:border-foreground/40 focus:outline-none',
               frameless
                 ? 'min-h-14 rounded-3xl bg-card py-4 pl-5 pr-16 shadow-sm'
                 : 'min-h-11 rounded-2xl bg-background px-4 py-2.5',
@@ -993,7 +1081,12 @@ export function DaptiChat({
         hidden={collapsed}
         data-testid="dapti-log"
         className={cn(
-          'overflow-y-auto',
+          // Positioned: the absolutely placed pieces inside the messages (each
+          // message's screen reader label is `sr-only`, i.e. absolute) take
+          // this box as their containing block, so they scroll and clip with
+          // it. Left unpositioned, a label further down than the window
+          // escaped every scroll box above it and made the page itself taller.
+          'relative overflow-y-auto',
           dock ? 'px-0 py-3' : frameless ? cn('px-0', empty ? 'pb-4 pt-0' : 'py-5') : cn(SIDE.card, bare ? 'pb-2 pt-10 sm:pt-12' : 'py-5'),
           fill ? 'min-h-0 flex-1' : empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]',
           // The phone's start page fills the room above the docked composer
@@ -1007,7 +1100,17 @@ export function DaptiChat({
           className={cn(DAPTI_COLUMN, 'flex flex-col gap-6', fill && starting && empty && 'my-auto')}
           data-testid="dapti-column"
         >
-          {empty ? (
+          {restoringView ? (
+            <div className="flex flex-col gap-6" data-testid="dapti-loading" role="status">
+              <span className="sr-only">{m.restoring}</span>
+              <div aria-hidden className="ml-auto h-10 w-2/5 animate-pulse rounded-3xl bg-muted" />
+              <div aria-hidden className="flex flex-col gap-2.5">
+                <div className="h-6 w-24 animate-pulse rounded-full bg-muted" />
+                <div className="h-4 w-11/12 animate-pulse rounded-full bg-muted" />
+                <div className="h-4 w-3/4 animate-pulse rounded-full bg-muted" />
+              </div>
+            </div>
+          ) : empty ? (
             <div className={cn('flex flex-col gap-4 py-2 sm:py-4', starting && 'items-center text-center')}>
               <div>
                 <h2
@@ -1041,6 +1144,8 @@ export function DaptiChat({
                   onSend={(text, opts) => void send(text, opts)}
                   onRetry={() => retry(i)}
                   onCheckAgain={() => checkAgain(msg.id)}
+                  onAskAgain={() => askAgain(i)}
+                  quiet={quietId === msg.id}
                   checking={recovering}
                   builderHref={builderHref}
                   daptaUrl={daptaUrl}
@@ -1139,6 +1244,8 @@ function AssistantMessage({
   onSend,
   onRetry,
   onCheckAgain,
+  onAskAgain,
+  quiet = false,
   checking,
   builderHref,
   daptaUrl,
@@ -1161,6 +1268,10 @@ function AssistantMessage({
   onRetry: () => void;
   /** "Check again" on a lost turn: looks for the stored reply, never resends. */
   onCheckAgain: () => void;
+  /** "Ask again" on a stored question with no answer: puts it back in the composer. */
+  onAskAgain: () => void;
+  /** Nothing has come from Dapti for a while in this turn. */
+  quiet?: boolean;
   /** The chat is looking for a lost turn right now. */
   checking: boolean;
   builderHref: string;
@@ -1194,7 +1305,7 @@ function AssistantMessage({
         </span>
         Dapti
       </span>
-      <DaptiSteps message={message} m={m} />
+      <DaptiSteps message={message} m={m} quiet={quiet} />
       {segments.length ? (
         <div className="w-full min-w-0">
           {segments.map((seg, i) => {
@@ -1245,7 +1356,9 @@ function AssistantMessage({
               ? m.recovery.droppedMayHaveRun
               : message.lostBy === 'server'
                 ? m.recovery.endedMayHaveRun
-                : m.unavailable}
+                : message.lostBy === 'stall'
+                  ? m.recovery.stalledMayHaveRun
+                  : m.unavailable}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link
@@ -1275,7 +1388,9 @@ function AssistantMessage({
               ? m.recovery.droppedMayHaveRun
               : message.lostBy === 'server'
                 ? m.recovery.endedMayHaveRun
-                : m.interrupted}
+                : message.lostBy === 'stall'
+                  ? m.recovery.stalledMayHaveRun
+                  : m.interrupted}
           <button type="button" onClick={onRetry} disabled={busy} className="font-semibold text-foreground underline underline-offset-2 disabled:opacity-60">
             {m.retry}
           </button>
@@ -1291,20 +1406,49 @@ function AssistantMessage({
           {message.status === 'recovering'
             ? message.lostBy === 'server'
               ? m.recovery.checkingEnded
-              : m.recovery.checking
+              : message.lostBy === 'stall'
+                ? m.recovery.checkingStalled
+                : m.recovery.checking
             : m.recovery.stillWorking}
         </p>
       ) : null}
-      {message.status === 'lost' ? (
-        <div className="rounded-2xl border border-border bg-background p-4 text-sm text-foreground" data-testid="dapti-lost" role="alert">
+      {message.status === 'lost' && message.lostBy === 'history' && !last ? (
+        // A stored question with no answer, and the conversation went on after it.
+        <p className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="dapti-no-answer">
+          <i aria-hidden className="pi pi-info-circle" style={{ fontSize: 12 }} />
+          {m.recovery.noAnswer}
+        </p>
+      ) : null}
+      {message.status === 'lost' && (message.lostBy !== 'history' || last) ? (
+        <div
+          className="rounded-2xl border border-border bg-background p-4 text-sm text-foreground"
+          data-testid="dapti-lost"
+          data-lost-by={message.lostBy}
+          role={message.lostBy === 'history' ? undefined : 'alert'}
+        >
           <p>
             {message.lostBy === 'reload'
               ? m.recovery.lostReload
               : message.lostBy === 'server'
                 ? m.recovery.lostEnded
-                : m.recovery.lostDrop}
+                : message.lostBy === 'stall'
+                  ? m.recovery.lostStalled
+                  : message.lostBy === 'history'
+                    ? m.recovery.lostHistory
+                    : m.recovery.lostDrop}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
+            {message.lostBy === 'history' ? (
+              <button
+                type="button"
+                onClick={onAskAgain}
+                disabled={busy}
+                data-testid="dapti-ask-again"
+                className="inline-flex h-11 items-center rounded-full border border-border px-4 text-sm font-semibold sm:h-9 hover:bg-accent disabled:opacity-60"
+              >
+                {m.recovery.askAgain}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={onCheckAgain}

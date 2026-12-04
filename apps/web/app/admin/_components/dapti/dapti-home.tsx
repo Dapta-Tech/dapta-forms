@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import type { FormsMessages } from '@quill/shared';
@@ -12,11 +12,14 @@ import {
   claimOnboardingStart,
   forgetConversation,
   forgetOtherWorkspaces,
+  hasConversationToRestore,
   readInflight,
   readStoredConversation,
+  RESTORING_CLASS,
   storeConversation,
   storeInflight,
 } from '@/lib/dapti/conversation-store';
+import { keepHomeSnapshot, readHomeSnapshot } from '@/lib/dapti/home-snapshot';
 import { isDformsWriteResult, replyWroteDforms } from '@/lib/dapti/home-refresh';
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
@@ -41,7 +44,7 @@ import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
 import { DaptiRecent } from './dapti-recent';
 import { DAPTI_COLUMN } from './dapti-layout';
-import { setRailAutoCollapse } from '@/lib/rail-auto-collapse';
+import { rearmRailAutoCollapse, setRailAutoCollapse } from '@/lib/rail-auto-collapse';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
@@ -97,17 +100,18 @@ const ACTION_LABEL = 'sr-only whitespace-nowrap md:not-sr-only';
 const ACTION_ICON = 'text-[17px] md:text-[13px]';
 
 /**
- * What a desktop keeps around the chat once a conversation fills the screen,
- * in px: the page's top padding (`py-3` while the conversation is on,
- * admin/page.tsx, also where the first message brings the chat up to), the
- * row with Conversations and New conversation (36 px and the 12 px gap), and
- * the page's bottom padding. The rest of the screen is the chat's.
+ * From `md` up the home is one screen that never scrolls as a document
+ * (`data-dapti-home` on the page, admin/page.tsx, read by the shell): the
+ * conversation takes the box the page gives it with CSS alone (a column of
+ * flex boxes down to the message list), so nothing above it (the referral
+ * strip, a banner coming in late) can make the page taller than the window.
+ * The panel used to be sized in JS from its measured top, and a preview
+ * taller than that panel still pushed the document past the window.
  */
-const DESKTOP_PAGE_TOP_PX = 12;
-const DESKTOP_ACTIONS_ROW_PX = 48;
-const DESKTOP_BOTTOM_PX = 12;
-/** The panel's height on a desktop (`md` and up), set as `--dapti-desktop-h`. */
-export const DESKTOP_PANEL_HEIGHT = `calc(100dvh - ${DESKTOP_PAGE_TOP_PX + DESKTOP_ACTIONS_ROW_PX + DESKTOP_BOTTOM_PX}px)`;
+const DAPTI_HOME_SCROLL = '[data-dapti-home]';
+
+/** `useSyncExternalStore` for a value read while rendering that nothing announces. */
+const subscribeNever = () => () => {};
 
 /** Whether a conversation ends on a question Dapti waits for (`waitingBlock`). */
 function endsWaiting(messages: DaptiChatMessage[] | undefined): boolean {
@@ -191,61 +195,6 @@ function observeWhatIsAbove(target: RefObject<HTMLElement | null>, onChange: () 
     mutations?.disconnect();
   };
 }
-
-/**
- * On a tablet or a desktop, the room from an element's top on the page to the
- * bottom of the window, less `bottomPx`, measured, so whatever the page shows
- * above it (the referral strip, when it is open) is counted:
- *  - a conversation's panel takes that height, so the document is one screen
- *    and never scrolls (the CSS fallback, `DESKTOP_PANEL_HEIGHT`, holds until
- *    it is measured);
- *  - the empty start page takes it as its least height, so the greeting and
- *    the composer sit in the middle of what is visible.
- *
- * Returns the height in px, or null when off or not measured yet.
- */
-function useDesktopFit(
-  on: boolean,
-  target: RefObject<HTMLElement | null>,
-  bottomPx: number,
-  minPx: number,
-  /** Changes whenever what sits above the element may have changed. */
-  layout: string,
-): number | null {
-  const [height, setHeight] = useState<number | null>(null);
-  useEffect(() => {
-    if (!on) {
-      setHeight(null);
-      return;
-    }
-    let frame = 0;
-    const fit = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const el = target.current;
-        // The page learns it is a phone after its first paint: never size a
-        // phone's page from here in that first frame.
-        if (!el || window.matchMedia?.(DAPTI_TABS_QUERY).matches) return;
-        const top = el.getBoundingClientRect().top + window.scrollY;
-        setHeight(Math.max(minPx, Math.floor(window.innerHeight - top - bottomPx)));
-      });
-    };
-    const stop = observeWhatIsAbove(target, fit);
-    window.addEventListener('resize', fit);
-    fit();
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('resize', fit);
-      stop();
-    };
-  }, [on, target, bottomPx, minPx, layout]);
-  return on ? height : null;
-}
-
-/** The least a desktop's panel keeps (`md:min-h-[520px]`): a short window scrolls the page instead. */
-const DESKTOP_MIN_PANEL_PX = 520;
-/** The page's bottom padding under the empty start page (`md:py-10`, admin/page.tsx). */
-const DESKTOP_START_BOTTOM_PX = 40;
 
 /** The class that keeps the document still on a phone's home (globals.css). */
 export const PHONE_LOCK_CLASS = 'dapti-phone-lock';
@@ -374,7 +323,8 @@ async function fetchConversation(id: string): Promise<DaptiResumedConversation |
 function resumedFrom(body: DaptiResumedConversation): Resumed {
   return {
     conversationId: body.conversationId,
-    // The steps, files and reports of each answer, and the forms it showed.
+    // The steps, files and reports of each answer, and the forms it showed;
+    // a question stored without its answer says so (`resumedChatMessages`).
     messages: resumedChatMessages(body.messages),
     formIds: resumedFormIds(body.messages),
     previewAside: resumedPreviewAside(body.messages),
@@ -537,24 +487,43 @@ export function DaptiHome({
     }
   }, [switchWorkspace, accountId]);
   const narrow = useNarrow();
+  /**
+   * Coming back to the home in the same page life (a client navigation): what
+   * it showed of the open conversation, drawn at once (`home-snapshot.ts`).
+   * Never on the server nor on a reload (the map starts empty), so the
+   * hydration render agrees with the server's.
+   */
+  const [snapshot] = useState(() =>
+    typeof window === 'undefined' || analytics.fromOnboarding || readInflight(accountId)
+      ? null
+      : readHomeSnapshot(accountId, readStoredConversation(accountId)),
+  );
   const [chatKey, setChatKey] = useState(0);
-  const [resumed, setResumed] = useState<Resumed | null>(null);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [started, setStarted] = useState(false);
+  const [resumed, setResumed] = useState<Resumed | null>(() =>
+    snapshot
+      ? { conversationId: snapshot.conversationId, messages: snapshot.messages, formIds: snapshot.formIds, previewAside: snapshot.previewAside }
+      : null,
+  );
+  const [conversationId, setConversationId] = useState<string | null>(snapshot?.conversationId ?? null);
+  const [started, setStarted] = useState(Boolean(snapshot));
   const startedRef = useRef(started);
   startedRef.current = started;
-  const [touched, setTouched] = useState<TouchedForm[]>([]);
-  const [activeFormId, setActiveFormId] = useState<string | null>(null);
+  const [touched, setTouched] = useState<TouchedForm[]>(() => (snapshot?.formIds ?? []).map((id) => ({ id, name: null })));
+  const [activeFormId, setActiveFormId] = useState<string | null>(snapshot?.formIds[snapshot.formIds.length - 1] ?? null);
   /** The form Dapti edited (not created) in the running turn: its first read opens on what the draft changed. */
   const [editedFormId, setEditedFormId] = useState<string | null>(null);
   const activeFormRef = useRef(activeFormId);
   activeFormRef.current = activeFormId;
+  const touchedRef = useRef(touched);
+  touchedRef.current = touched;
   /**
    * The turn worked on a folder or a link page, not on a form: the preview
    * steps aside (its forms stay in the switcher) until a form write or the
    * person brings it back.
    */
-  const [previewAside, setPreviewAside] = useState(false);
+  const [previewAside, setPreviewAside] = useState(Boolean(snapshot?.previewAside));
+  const previewAsideRef = useRef(previewAside);
+  previewAsideRef.current = previewAside;
   /** A write of this turn showed or refreshed a form: a folder write later in it keeps the preview. */
   const shownThisTurn = useRef(false);
   const [version, setVersion] = useState(0);
@@ -568,21 +537,19 @@ export function DaptiHome({
   const wroteThisTurn = useRef(false);
   const [resumeError, setResumeError] = useState(false);
   /** Dapti ended its last turn on a question and the person has not answered yet. */
-  const [waiting, setWaiting] = useState(false);
+  const [waiting, setWaiting] = useState(() => endsWaiting(snapshot?.messages));
   const [dockH, onDockResize] = useDockSpace(narrow);
   const sectionRef = useRef<HTMLElement | null>(null);
-  /** The page's first message on a phone: the chat comes up to fill the screen. */
-  const [bringUp, setBringUp] = useState(0);
   /** The tab's key for this workspace's chat (`conversation-store.ts`). */
   const workspace = accountId;
   /** The open conversation, for the in-flight marker written as a message goes out. */
-  const conversationRef = useRef<string | null>(null);
+  const conversationRef = useRef<string | null>(snapshot?.conversationId ?? null);
   /** A turn of this conversation changed a form: Preview takes over on a phone when it ends. */
   const changedThisTurn = useRef(false);
   const narrowRef = useRef(narrow);
   narrowRef.current = narrow;
   /** `chat_started` goes once per new conversation, not per message nor per resumed one. */
-  const announced = useRef(false);
+  const announced = useRef(Boolean(snapshot));
   /**
    * The person already sent a message, opened a conversation or started a new
    * one: what the page restores on mount, if it answers later, must not
@@ -594,7 +561,19 @@ export function DaptiHome({
    * cards and the recent conversations under the empty chat wait, so they do
    * not flash before a restored conversation fills the chat.
    */
-  const [restoring, setRestoring] = useState(true);
+  const [restoring, setRestoring] = useState(!snapshot);
+  /**
+   * This tab keeps a conversation the mount will look for: until the read
+   * answers, the home draws it as a conversation that is loading, never the
+   * empty start page. Read while rendering (the server, which cannot see the
+   * tab's storage, says no; the browser corrects it as it hydrates, under the
+   * layout's `restoreProbeScript`).
+   */
+  const restoreHint = useSyncExternalStore(
+    subscribeNever,
+    () => !analytics.fromOnboarding && hasConversationToRestore(workspace),
+    () => false,
+  );
   /**
    * The counter and the memory note outlive "New chat" and a resumed
    * conversation (each mounts a fresh chat); a new allowance from the server
@@ -637,7 +616,6 @@ export function DaptiHome({
     acted.current = true;
     // Until the turn ends, a reload knows a turn was running and what it asked.
     storeInflight(workspace, { conversationId: conversationRef.current, question, sentAt: Date.now() });
-    if (!startedRef.current) setBringUp((n) => n + 1);
     startedRef.current = true;
     setStarted(true);
     changedThisTurn.current = false;
@@ -795,7 +773,12 @@ export function DaptiHome({
 
   const reset = (next: Resumed | null) => {
     // Only "New chat" resets to nothing; what the mount restores always has a conversation.
-    if (!next) acted.current = true;
+    if (!next) {
+      acted.current = true;
+      // Nothing to restore any more: the empty start page shows at once.
+      setRestoring(false);
+      keepHomeSnapshot(workspace, null);
+    }
     setResumed(next);
     keepConversation(next?.conversationId ?? null);
     // A turn caught mid answer keeps its marker until its reply is found.
@@ -830,8 +813,9 @@ export function DaptiHome({
       const res = await daptiFetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       reset(resumedFrom((await res.json()) as DaptiResumedConversation));
-      // The conversation the person picked comes up to fill the window.
-      setBringUp((n) => n + 1);
+      // Another conversation over the one on screen: the rail rests collapsed
+      // again even if the person opened it during the last one.
+      rearmRailAutoCollapse();
     } catch {
       setResumeError(true);
     }
@@ -849,6 +833,8 @@ export function DaptiHome({
   endRecoveredRef.current = endRecoveredTurn;
   useEffect(() => {
     forgetOtherWorkspaces(workspace);
+    // Drawn at once from what the home showed before the person left it.
+    if (snapshot) return;
     if (analytics.fromOnboarding) {
       dropOnboardingParam();
       if (claimOnboardingStart(workspace)) {
@@ -875,18 +861,13 @@ export function DaptiHome({
       if (!live || acted.current) return;
       if (!flight) {
         if (stored === 'gone') forgetConversation(workspace);
-        else if (stored) {
-          resetRef.current(resumedFrom(stored));
-          // As when it opens from the history: the chat comes up to fill the window.
-          setBringUp((n) => n + 1);
-        }
+        else if (stored) resetRef.current(resumedFrom(stored));
         return;
       }
       // A turn in flight is looked for even when its conversation is not
       // listed yet: it may be too new for the history.
       const conversation = stored === 'gone' ? null : stored;
       resetRef.current(resumedInFlight(flight, conversation));
-      setBringUp((n) => n + 1);
       // Its answer landed before the page came back: the turn ends here.
       const found = conversation ? storedReplyFor(conversation.messages, flight.question, flight.sentAt) : null;
       if (found?.kind === 'reply') endRecoveredRef.current(found.reply, flight.created ?? 0);
@@ -904,7 +885,11 @@ export function DaptiHome({
   const canShowPreview = activeFormId !== null && previewAside;
   // Tall enough to work in once there is something in it; before that the chat
   // keeps its compact first look.
-  const tall = started || hasPreview;
+  // A conversation this tab keeps open is being read again: it is drawn as a
+  // conversation (its bar, its composer, the messages loading), never as the
+  // empty start page that the stored messages would replace a moment later.
+  const loadingConversation = restoring && restoreHint && !resumed && !started;
+  const tall = started || hasPreview || loadingConversation;
   // A tablet or a desktop in a conversation: the chat is the whole screen
   // and the rail rests collapsed (`lib/rail-auto-collapse.ts`), without
   // touching the person's saved choice; an empty chat ("New conversation")
@@ -913,22 +898,52 @@ export function DaptiHome({
   // The empty home: the greeting, the composer and the rest centred on the
   // screen (from `md`; a phone has its own start page).
   const startPage = !tall && !resumed && greeting !== undefined;
-  // The empty start page fills the window under whatever sits above it (the
-  // referral strip included), measured; the class below is its first paint.
-  const startH = useDesktopFit(startPage && !narrow, sectionRef, DESKTOP_START_BOTTOM_PX, 0, '');
   const showTabs = hasPreview && narrow;
   const collapsed = showTabs && tab !== 'chat';
   // Dapti waits for an answer and the person is looking at the form instead.
   const waitingAside = waiting && showTabs && tab === 'preview';
 
-  // The first message (and a conversation opened from the history, or
-  // reopened by a reload) brings the chat up under the top bar on a phone, and
-  // to the top of the page on a desktop, so it fills the screen; the
-  // dashboard below stays a scroll away.
-  // A phone never scrolls the page: the chat already fills it (`usePhoneFit`).
+  // Between the start page and a conversation (the first message, one opened
+  // or restored, "New conversation"), the home's box starts at its top: the
+  // start page may have been scrolled down to its recent conversations, and
+  // nothing else ever scrolls (`DAPTI_HOME_SCROLL`). A phone never scrolls
+  // the page either: the chat already fills it (`usePhoneFit`).
+  useLayoutEffect(() => {
+    const box = sectionRef.current?.closest<HTMLElement>(DAPTI_HOME_SCROLL);
+    if (box && box.scrollTop !== 0) box.scrollTop = 0;
+  }, [desktopFull, chatKey]);
+
+  // A reload drew the start page under the layout's `restoreProbeScript`,
+  // hidden: it can show once the home knows what it draws. Not while the
+  // render is still the server's (a conversation to restore, not read yet).
+  useLayoutEffect(() => {
+    const html = document.documentElement;
+    if (!html.classList.contains(RESTORING_CLASS)) return;
+    if (startPage && restoring && hasConversationToRestore(workspace)) return;
+    html.classList.remove(RESTORING_CLASS);
+  });
+
+  // What the home shows, kept for a client navigation back to it (`home-snapshot.ts`).
+  const chatMessages = useRef<DaptiChatMessage[]>(snapshot?.messages ?? []);
+  const saveSnapshot = useCallback(() => {
+    const id = conversationRef.current;
+    const forms = touchedRef.current.map((f) => f.id).filter((fid) => fid !== activeFormRef.current);
+    if (activeFormRef.current) forms.push(activeFormRef.current);
+    keepHomeSnapshot(
+      workspace,
+      id ? { conversationId: id, messages: chatMessages.current, formIds: forms, previewAside: previewAsideRef.current } : null,
+    );
+  }, [workspace]);
+  const onChatMessages = useCallback(
+    (list: DaptiChatMessage[]) => {
+      chatMessages.current = list;
+      saveSnapshot();
+    },
+    [saveSnapshot],
+  );
   useEffect(() => {
-    if (bringUp && !narrowRef.current) sectionRef.current?.scrollIntoView({ block: 'start' });
-  }, [bringUp]);
+    if (!loadingConversation) saveSnapshot();
+  }, [saveSnapshot, conversationId, touched, activeFormId, previewAside, loadingConversation]);
 
   // Layout effects: the rail folds and unfolds in the same frame as the
   // layout that asks for it, and leaving the home never paints the next page
@@ -946,7 +961,6 @@ export function DaptiHome({
   // top bar keeps the row.
   const actionsSlot = topBarSlot(narrow);
   const placeActions = (row: ReactNode) => (actionsSlot ? createPortal(row, actionsSlot) : row);
-  const desktopH = useDesktopFit(desktopFull, panelsRef, DESKTOP_BOTTOM_PX, DESKTOP_MIN_PANEL_PX, `${hasPreview}:${resumeError}`);
   const phoneH = usePhoneFit(narrow, panelsRef, dockH, `${showTabs}:${tall}:${Boolean(actionsSlot)}:${resumeError}`);
 
   const phonePanel: CSSProperties | undefined =
@@ -981,19 +995,41 @@ export function DaptiHome({
       // desktop, and a phone, each trim the page's padding to the chat's.
       data-dapti-full={desktopFull || undefined}
       data-dapti-phone={narrow || undefined}
+      // The empty start page, hidden by globals.css while a reload restores a
+      // conversation (`RESTORING_CLASS`).
+      data-dapti-start-view={startPage || undefined}
+      data-loading={loadingConversation || undefined}
       className={cn(
         'flex flex-col gap-3',
-        narrow ? 'mb-0' : desktopFull ? '' : 'mb-10',
-        // Centred on the screen, under the page's padding (`md:py-10`).
-        startPage && !narrow && 'md:mb-0 md:min-h-[calc(100dvh-5rem)]',
+        // A conversation takes the home's whole box (admin/page.tsx), and only
+        // its messages scroll; the start page fills it at least, centred (its
+        // box scrolls when the start page is the taller one).
+        narrow ? 'mb-0' : desktopFull ? 'md:min-h-0 md:flex-1' : 'mb-10',
+        startPage && !narrow && 'md:mb-0 md:flex-1',
       )}
-      style={{
-        scrollMarginTop: narrow ? PHONE_TOP_BAR_PX : DESKTOP_PAGE_TOP_PX,
-        ...(startH !== null ? { minHeight: startH } : null),
-      }}
+      style={narrow ? { scrollMarginTop: PHONE_TOP_BAR_PX } : undefined}
     >
       {placeActions(
-      <div className={cn('flex items-center justify-end', actionsSlot ? 'gap-1' : narrow ? 'gap-2' : 'hidden gap-2 md:flex')} data-testid="dapti-actions">
+      <div
+        className={cn(
+          'flex items-center justify-end',
+          actionsSlot ? 'gap-1' : narrow ? 'gap-2' : 'hidden gap-2 md:flex',
+          // In a conversation the row is the chat's own bar, pinned at the
+          // top of the screen: edge to edge of the page, on the rail's surface
+          // and closed by a line, so it reads apart from the messages under it.
+          desktopFull && !actionsSlot && 'md:-mx-8 md:h-[52px] md:shrink-0 md:justify-between md:border-b md:border-border md:bg-sidebar md:px-8',
+        )}
+        data-testid="dapti-actions"
+        data-bar={(desktopFull && !actionsSlot) || undefined}
+      >
+        {desktopFull && !actionsSlot ? (
+          <span className="mr-auto flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground" data-testid="dapti-bar-title">
+            <span aria-hidden className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-signal text-signal-foreground">
+              <i className="pi pi-sparkles" style={{ fontSize: 11 }} />
+            </span>
+            <span className="truncate">Dapti</span>
+          </span>
+        ) : null}
         {canShowPreview ? (
           <button
             type="button"
@@ -1036,7 +1072,7 @@ export function DaptiHome({
             />
           ) : null}
         </div>
-        {started || resumed ? (
+        {started || resumed || loadingConversation ? (
           <button
             type="button"
             onClick={() => reset(null)}
@@ -1091,13 +1127,15 @@ export function DaptiHome({
         data-testid="dapti-panels"
         className={cn(
           startPage && 'md:mt-auto',
-          hasPreview && 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-4',
-          // A desktop: the window under the top of the page, so the composer
-          // and a whole reply stay on screen. A phone takes its height from
-          // `phonePanel` instead.
-          tall && 'md:h-[var(--dapti-desktop-h)] md:min-h-[520px]',
+          // One row that can never grow past the box: a tall preview or a long
+          // answer scrolls inside its own column instead of making the page taller.
+          hasPreview && 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-4',
+          // A tablet or a desktop: what is left of the home's box under the
+          // bar, so the composer and a whole reply stay on screen. A phone
+          // takes its height from `phonePanel` instead.
+          tall && 'md:min-h-0 md:flex-1',
         )}
-        style={tall ? ({ '--dapti-desktop-h': desktopH !== null ? `${desktopH}px` : DESKTOP_PANEL_HEIGHT, ...phonePanel } as CSSProperties) : phoneStartPanel}
+        style={tall ? phonePanel : phoneStartPanel}
       >
         <div
           id="dapti-panel-chat"
@@ -1123,6 +1161,8 @@ export function DaptiHome({
             onTurnEnd={onTurnEnd}
             onRecovery={onRecovery}
             fill={tall || phoneStart}
+            loading={loadingConversation}
+            onMessages={onChatMessages}
             dock={narrow}
             collapsed={collapsed}
             onDockResize={onDockResize}

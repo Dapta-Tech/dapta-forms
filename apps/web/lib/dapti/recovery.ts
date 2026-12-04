@@ -21,6 +21,23 @@ export const DAPTI_RECOVERY_TIMING = {
 };
 
 /**
+ * How long the chat waits on a silent turn, in ms. Nothing from Dapti for
+ * `quietMs` and "Thinking" says it is taking longer than usual; no response
+ * at all for `connectMs` (the stream route gives up on Dapti after 30 s, so
+ * this only trips when the request itself never comes back), or no event for
+ * `idleMs` once the stream is open (a step on a big form takes up to a
+ * minute), and the chat stops waiting: the turn is looked for in the stored
+ * conversation, as a dropped connection is, and is never sent again by
+ * itself.
+ */
+export const DAPTI_STALL_TIMING = {
+  quietMs: 20_000,
+  connectMs: 45_000,
+  idleMs: 120_000,
+  tickMs: 1_000,
+};
+
+/**
  * How far the browser's clock may be behind Dapti's when a stored message is
  * matched by time. A question sent earlier than this before the turn is an
  * older one with the same words.

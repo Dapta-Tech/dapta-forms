@@ -564,3 +564,10 @@ html.dapti-phone-lock body {
   overflow: hidden;
   overscroll-behavior: none;
 }
+
+/* A reload of the home with a conversation kept in the tab (the admin layout's
+   `restoreProbeScript`): the empty start page the server drew is not painted,
+   the home draws the conversation as it hydrates and takes the class off. */
+html.dapti-restoring [data-dapti-start-view] {
+  visibility: hidden;
+}

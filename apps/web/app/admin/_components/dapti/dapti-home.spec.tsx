@@ -24,6 +24,8 @@ import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { DaptiHome, type DaptiAnalyticsContext } from './dapti-home';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
+import { resetHomeSnapshotsForTests } from '@/lib/dapti/home-snapshot';
+import { railAutoCollapsed, resetRailAutoCollapseForTests } from '@/lib/rail-auto-collapse';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -151,6 +153,9 @@ beforeEach(() => {
   capture.mockReset();
   // The chat keeps its conversation in the tab: every case starts with a clean one.
   sessionStorage.clear();
+  resetHomeSnapshotsForTests();
+  resetRailAutoCollapseForTests();
+  document.documentElement.className = '';
   streams = [];
   narrow = false;
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
@@ -709,7 +714,16 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
   async function remount(accountId = 'acme', context: Partial<DaptiAnalyticsContext> = {}) {
     await act(async () => root!.unmount());
     host?.remove();
+    // A reload starts a new page: nothing of the last one is in memory.
+    resetHomeSnapshotsForTests();
     await mountIn(accountId, context);
+  }
+
+  /** The person goes to another page of the app and back, in the same page life (a client navigation). */
+  async function navigateBack(accountId = 'acme') {
+    await act(async () => root!.unmount());
+    host?.remove();
+    await mountIn(accountId);
   }
 
   async function waitFor(check: () => boolean) {
@@ -965,7 +979,7 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     expect(sessionStorage.getItem('dapti:conv:acme')).toBeNull();
   });
 
-  it('brings the chat up once after a reload mid answer, and never when the person comes from the onboarding', async () => {
+  it('never scrolls the page to bring the chat up: the home is one screen', async () => {
     const native = Element.prototype.scrollIntoView;
     const scrolled: Element[] = [];
     Element.prototype.scrollIntoView = function (this: Element) {
@@ -977,20 +991,81 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
       serveFlight(Number.POSITIVE_INFINITY);
       await mountIn();
       expect(userTexts()).toEqual(['Hola', QUESTION]);
-      const home = () => q('[data-testid="dapti-home"]');
-      expect(scrolled.filter((el) => el === home())).toHaveLength(1);
-
-      await act(async () => root!.unmount());
-      host?.remove();
-      scrolled.length = 0;
-      sessionStorage.clear();
-      sessionStorage.setItem('dapti:conv:acme', 'c-old');
-      await mountIn('acme', { fromOnboarding: true });
-      expect(userTexts()).toEqual([]);
-      expect(scrolled.filter((el) => el === home())).toHaveLength(0);
+      expect(scrolled.filter((el) => el === q('[data-testid="dapti-home"]'))).toHaveLength(0);
     } finally {
       Element.prototype.scrollIntoView = native;
     }
+  });
+
+  it('draws the conversation at once when the person comes back to the home, without the empty start page', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } }, 'c-old')));
+    await mountIn();
+    await ask('Agrega una pregunta');
+    await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'done');
+    const reads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/conversations/c-old').length;
+    const before = reads();
+
+    // A client navigation away and back: the first render is already the conversation.
+    await act(async () => root!.unmount());
+    host?.remove();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => {
+      root!.render(
+        <DaptiHome
+          m={messages.home.dapti}
+          home={messages.home.daptiHome}
+          previewM={messages.editor.preview}
+          builderHref="/admin/forms"
+          daptaUrl={null}
+          accountId="acme"
+          accountCode="acme-code"
+          locale="es"
+          timeZone="UTC"
+          showAttribution
+          analytics={analytics}
+        />,
+      );
+    });
+    expect(q('[data-testid="dapti-greeting"]')).toBeNull();
+    expect(userTexts()).toEqual(['Agrega una pregunta']);
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-dapti-full')).toBe('true');
+    expect(railAutoCollapsed()).toBe(true);
+    await settle();
+    expect(reads()).toBe(before);
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+
+    // Again: still drawn at once.
+    await navigateBack();
+    expect(userTexts()).toEqual(['Agrega una pregunta']);
+    // A reload has no memory of it: the stored conversation is read again.
+    await remount();
+    expect(reads()).toBe(before + 1);
+    expect(userTexts()).toEqual(['Crea un form de leads']);
+  });
+
+  it('draws a reload with a kept conversation as a conversation loading, never the start page', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-slow');
+    const release = holdSlowConversation();
+    await mountIn();
+    expect(q('[data-testid="dapti-greeting"]')).toBeNull();
+    expect(q('[data-testid="dapti-loading"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-dapti-full')).toBe('true');
+    expect(q('[data-testid="dapti-new-chat"]')).not.toBeNull();
+    expect(railAutoCollapsed()).toBe(true);
+    await release();
+    expect(q('[data-testid="dapti-loading"]')).toBeNull();
+    expect(userTexts()).toEqual(['Hola de antes']);
+  });
+
+  it('shows the start page once a kept conversation turns out to be gone', async () => {
+    sessionStorage.setItem('dapti:conv:acme', 'c-gone');
+    await mountIn();
+    await waitFor(() => q('[data-testid="dapti-greeting"]') !== null);
+    expect(q('[data-testid="dapti-loading"]')).toBeNull();
+    expect(q('[data-testid="dapti-suggestions"]')).not.toBeNull();
+    expect(railAutoCollapsed()).toBe(false);
   });
 
   const createdEvents = () => capture.mock.calls.filter(([name]) => name === 'forms_form_created_in_chat');
@@ -1463,87 +1538,78 @@ describe('DaptiHome, the chat height on a desktop', () => {
   it('keeps its compact first look before the first message', async () => {
     await mount();
     const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
-    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe('');
-    expect(panels.className).not.toContain('md:h-');
-  });
-
-  it('fills the window under the top of the page once the chat is going, and brings the chat up on the first message', async () => {
-    streams.push(sse(writeTurn('dforms_list_forms', {})));
-    streams.push(sse(writeTurn('dforms_list_forms', {})));
-    await mount();
-    await ask('¿Qué forms tengo?');
-    const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
-    // The window under the panel's own top on the page, less the bottom padding.
-    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 12}px`);
-    expect(panels.className).toContain('md:h-[var(--dapti-desktop-h)]');
-    // No inline height: a phone's comes from its own rule.
+    expect(panels.className).not.toContain('md:flex-1');
     expect(panels.style.height).toBe('');
-    const home = q('[data-testid="dapti-home"]') as HTMLElement;
-    expect(home.style.scrollMarginTop).toBe('12px');
-    expect(scrolled.filter((el) => el === home)).toHaveLength(1);
-    // Only the first message brings it up: the person may scroll away after.
-    await ask('¿Y cuál tiene más respuestas?');
-    expect(scrolled.filter((el) => el === home)).toHaveLength(1);
   });
 
-  it('measures the panel under whatever sits above it, and again when that changes', async () => {
+  it('takes the home’s box with CSS once the chat is going, and never scrolls the page', async () => {
     streams.push(sse(writeTurn('dforms_list_forms', {})));
     await mount();
     await ask('¿Qué forms tengo?');
     const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
-    let top = 108;
-    const rect = vi.spyOn(panels, 'getBoundingClientRect').mockImplementation(() => ({ top }) as DOMRect);
-    // A strip comes in above the home: the page adds an element.
-    const strip = document.createElement('div');
-    await act(async () => {
-      document.body.prepend(strip);
-      await new Promise((r) => setTimeout(r, 40));
-    });
-    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 108 - 12}px`);
-    // The window gets shorter than the panel's floor: the floor holds.
-    top = 400;
-    await act(async () => {
-      window.dispatchEvent(new Event('resize'));
-      await new Promise((r) => setTimeout(r, 40));
-    });
-    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe('520px');
-    // What happens inside the chat (a streamed answer) cannot move it: no
-    // new measure.
-    const calls = rect.mock.calls.length;
-    await act(async () => {
-      panels.append(document.createElement('p'));
-      await new Promise((r) => setTimeout(r, 40));
-    });
-    expect(rect.mock.calls.length).toBe(calls);
-    rect.mockRestore();
-    strip.remove();
+    const home = q('[data-testid="dapti-home"]') as HTMLElement;
+    // A column of flex boxes down to the message list: nothing measured in JS.
+    expect(home.className).toContain('md:flex-1');
+    expect(home.className).toContain('md:min-h-0');
+    expect(panels.className).toContain('md:flex-1');
+    expect(panels.className).toContain('md:min-h-0');
+    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe('');
+    expect(home.style.minHeight).toBe('');
+    expect(scrolled.filter((el) => el === home)).toHaveLength(0);
   });
 
-  it('brings the chat up when a reload reopens the conversation of the tab, and stays put with none', async () => {
+  it('pins the chat’s bar at the top in a conversation: its own surface and a line under it', async () => {
+    streams.push(sse(writeTurn('dforms_list_forms', {})));
     await mount();
-    await settle();
-    const home = () => q('[data-testid="dapti-home"]') as HTMLElement;
-    expect(scrolled.filter((el) => el === home())).toHaveLength(0);
-    await act(async () => root!.unmount());
-    host?.remove();
-
-    sessionStorage.setItem('dapti:conv:acme', 'c-old');
-    await mount();
-    await settle();
-    expect(qa('[data-testid="dapti-user-message"]')).toHaveLength(1);
-    expect(scrolled.filter((el) => el === home())).toHaveLength(1);
-    expect((q('[data-testid="dapti-panels"]') as HTMLElement).style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 12}px`);
+    const bar = () => q('[data-testid="dapti-actions"]') as HTMLElement;
+    expect(bar().hasAttribute('data-bar')).toBe(false);
+    await ask('¿Qué forms tengo?');
+    expect(bar().getAttribute('data-bar')).toBe('true');
+    expect(bar().className).toContain('md:border-b');
+    expect(bar().className).toContain('md:bg-sidebar');
+    expect(bar().className).toContain('md:shrink-0');
+    // The bar is outside the messages' scroll region.
+    expect(q('[data-testid="dapti-log"]')!.contains(bar())).toBe(false);
   });
 
-  it('brings the chat up when a conversation opens from the history', async () => {
+  it('keeps a tall preview inside its own row: the grid row never grows past the box', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
+    expect(q('[data-testid="dapti-preview"]')).not.toBeNull();
+    expect(panels.className).toContain('md:grid-rows-[minmax(0,1fr)]');
+  });
+
+  it('puts the home’s box back at its top between the start page and a conversation', async () => {
+    streams.push(sse(writeTurn('dforms_list_forms', {})));
+    await mount();
+    const box = document.createElement('div');
+    box.setAttribute('data-dapti-home', '');
+    host!.parentElement!.insertBefore(box, host!);
+    box.appendChild(host!);
+    box.scrollTop = 240;
+    Object.defineProperty(box, 'scrollTop', { value: 240, writable: true, configurable: true });
+    await ask('¿Qué forms tengo?');
+    expect(box.scrollTop).toBe(0);
+    box.scrollTop = 120;
+    await act(async () => (q('[data-testid="dapti-new-chat"]') as HTMLButtonElement).click());
+    await settle();
+    expect(box.scrollTop).toBe(0);
+    document.body.appendChild(host!);
+    box.remove();
+  });
+
+  it('opens a conversation from the history without scrolling the page', async () => {
     await mount();
     await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
     await settle();
     await act(async () => (qa('[data-testid="dapti-history-row"]')[0] as HTMLButtonElement).click());
     await settle();
     const home = q('[data-testid="dapti-home"]') as HTMLElement;
-    expect(scrolled.filter((el) => el === home)).toHaveLength(1);
-    expect((q('[data-testid="dapti-panels"]') as HTMLElement).style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 12}px`);
+    expect(home.getAttribute('data-dapti-full')).toBe('true');
+    expect(scrolled.filter((el) => el === home)).toHaveLength(0);
+    expect(railAutoCollapsed()).toBe(true);
   });
 });
 

@@ -4,29 +4,38 @@
  * person's saved preference (the `forms.nav.collapsed` cookie): the request is
  * held here, in memory, and the shell (`admin-shell.tsx`) reads it.
  *
- * Expanding the rail while a request holds is the person's answer to it: the
- * rail stays open for the rest of the tab's visit (`sessionStorage`), and the
- * next requests are ignored. Their saved preference is not written either way.
+ * Expanding the rail while a request holds is the person's answer to THAT
+ * request: the rail stays open until the page lets go of it (a new
+ * conversation, leaving the home) or asks again for another conversation
+ * (`rearmRailAutoCollapse`, a conversation opened from the history). Their
+ * saved preference is not written either way.
+ *
+ * The answer used to be kept for the whole tab in `sessionStorage`: one click
+ * on the rail during a conversation turned the collapse off for every later
+ * conversation of the tab, reloads included, which read as the feature not
+ * working at all. Nothing is kept across loads now, and the old key is
+ * removed the first time it is seen.
  */
 
-const DECLINED_KEY = 'forms.nav.autoCollapse.declined';
+const LEGACY_DECLINED_KEY = 'forms.nav.autoCollapse.declined';
 
 let requested = false;
-let declined: boolean | null = null;
+let declined = false;
+let legacyCleared = false;
 const listeners = new Set<() => void>();
 
 function emit(): void {
   for (const l of listeners) l();
 }
 
-function readDeclined(): boolean {
-  if (declined !== null) return declined;
+function clearLegacy(): void {
+  if (legacyCleared) return;
+  legacyCleared = true;
   try {
-    declined = window.sessionStorage.getItem(DECLINED_KEY) === '1';
+    window.sessionStorage.removeItem(LEGACY_DECLINED_KEY);
   } catch {
-    declined = false;
+    // Storage blocked: nothing was kept there either.
   }
-  return declined;
 }
 
 export function subscribeRailAutoCollapse(listener: () => void): () => void {
@@ -36,42 +45,50 @@ export function subscribeRailAutoCollapse(listener: () => void): () => void {
   };
 }
 
-/** The rail should rest collapsed now: a page asks for it and the person did not decline it. */
+/** The rail should rest collapsed now: a page asks for it and the person did not open it during this request. */
 export function railAutoCollapsed(): boolean {
-  return requested && !readDeclined();
+  return requested && !declined;
 }
 
-/** The server never collapses on a page's behalf: the first paint is the saved preference. */
+/**
+ * The server never collapses on a page's behalf: the first paint is the saved
+ * preference (the client collapses in the hydration commit, before the next
+ * paint, when the home restores a conversation).
+ */
 export function railAutoCollapsedOnServer(): boolean {
   return false;
 }
 
-/** Ask for the collapse (true) or let it go (false). */
+/** Ask for the collapse (true) or let it go (false). Letting go forgets the person's answer to it. */
 export function setRailAutoCollapse(on: boolean): void {
+  clearLegacy();
   if (requested === on) return;
   requested = on;
+  if (!on) declined = false;
   emit();
 }
 
-/** The person opened the rail while it rested collapsed: it stays open for this tab. */
+/**
+ * A new conversation while the request already holds (one opened from the
+ * history over another): it asks again, as a first message would.
+ */
+export function rearmRailAutoCollapse(): void {
+  if (!declined) return;
+  declined = false;
+  emit();
+}
+
+/** The person opened the rail while it rested collapsed: it stays open for this request. */
 export function declineRailAutoCollapse(): void {
+  if (declined) return;
   declined = true;
-  try {
-    window.sessionStorage.setItem(DECLINED_KEY, '1');
-  } catch {
-    // Storage blocked: declined until the page reloads.
-  }
   emit();
 }
 
 /** Tests only: back to nothing requested and nothing declined. */
 export function resetRailAutoCollapseForTests(): void {
   requested = false;
-  declined = null;
-  try {
-    window.sessionStorage.removeItem(DECLINED_KEY);
-  } catch {
-    // ignore
-  }
+  declined = false;
+  legacyCleared = false;
   emit();
 }

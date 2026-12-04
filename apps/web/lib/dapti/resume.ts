@@ -222,19 +222,35 @@ export function readConversationMessages(body: unknown): DaptiStoredMessage[] {
   return out;
 }
 
-/** The chat's own messages for a resumed conversation, every one finished. */
+/**
+ * The chat's own messages for a resumed conversation, every one finished.
+ *
+ * A question stored with no answer after it (the next message is another
+ * question, or there is none) is a turn that never ended upstream: Dapti
+ * saved the question and nothing else. It gets an answer of its own, `lost`
+ * with `lostBy: 'history'`, so the conversation says so instead of showing a
+ * question nobody answered.
+ */
 export function resumedChatMessages(messages: DaptiStoredMessage[]): DaptiChatMessage[] {
-  return messages.map((msg, i) => {
+  const out: DaptiChatMessage[] = [];
+  messages.forEach((msg, i) => {
     const base: DaptiChatMessage = { id: `h${i}`, role: msg.role, text: msg.text, tools: [], status: 'done' };
-    if (msg.role !== 'assistant') return base;
+    if (msg.role !== 'assistant') {
+      out.push(base);
+      if (messages[i + 1]?.role !== 'assistant') {
+        out.push({ id: `h${i}-unanswered`, role: 'assistant', text: '', tools: [], status: 'lost', lostBy: 'history' });
+      }
+      return;
+    }
     const tools = (msg.tools ?? []).map((t) => ({ name: t.name, label: toolLabel(t.name), status: t.status }));
-    return {
+    out.push({
       ...base,
       tools,
       ...(msg.documents?.length ? { documents: msg.documents } : {}),
       ...(msg.artifacts?.length ? { artifacts: msg.artifacts } : {}),
-    };
+    });
   });
+  return out;
 }
 
 /**

@@ -18,6 +18,7 @@ import { ToastProvider } from '@/components/toast';
 import { DaptiChat } from './dapti-chat';
 import { DaptiMarkdown } from './dapti-markdown';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
+import { resumedChatMessages } from '@/lib/dapti/resume';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -1659,5 +1660,209 @@ describe('DaptiChat, links in an answer', () => {
     expect(qa('[data-testid="dapti-link-chip"]').map((c) => c.getAttribute('data-kind'))).toEqual(['page']);
     expect(q('[data-testid="dapti-markdown"] a[href="/admin/forms/frm_1/edit"]')).not.toBeNull();
     expect(q('a[href^="javascript"]')).toBeNull();
+  });
+});
+
+describe('DaptiChat, a turn that goes silent', () => {
+  const QUESTION = es.suggestions[0]!;
+  const timing = { ...DAPTI_RECOVERY_TIMING };
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const streamPosts = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream');
+  const status = () => q('[data-testid="dapti-assistant-message"]')?.getAttribute('data-status');
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    // One look at the stored conversation, no waiting window (the clock is fake).
+    Object.assign(DAPTI_RECOVERY_TIMING, { pollMs: 5, dropWindowMs: 0, reloadWindowMs: 0 });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.assign(DAPTI_RECOVERY_TIMING, timing);
+  });
+
+  /** A stream that sends what the test gives it and errors when the request is aborted, as a real fetch does. */
+  function silentStream(frames: unknown[]) {
+    const encoder = new TextEncoder();
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(encoder.encode(sseText(frames as never)));
+          init.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    });
+  }
+
+  async function sendFirst() {
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+  }
+
+  it('says it is taking longer, then stops waiting and looks for the stored answer, never sending twice', async () => {
+    silentStream([USAGE_FREE, { data: { type: 'conversation_id', conversation_id: 'conv-9' } }]);
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/api/dapti/conversations/conv-9'
+        ? json({ conversationId: 'conv-9', messages: [{ role: 'user', text: QUESTION, createdAt: Date.now() }] })
+        : json({ error: 'NOT_FOUND' }, 404),
+    );
+    await sendFirst();
+    expect(status()).toBe('streaming');
+    expect(q('[data-testid="dapti-quiet"]')).toBeNull();
+
+    await act(async () => vi.advanceTimersByTime(21_000));
+    expect(q('[data-testid="dapti-quiet"]')?.textContent).toBe(es.steps.quiet);
+    expect(status()).toBe('streaming');
+
+    await act(async () => vi.advanceTimersByTime(100_000));
+    await settle();
+    expect(q('[data-testid="dapti-quiet"]')).toBeNull();
+    for (let i = 0; i < 20 && status() !== 'lost'; i++) await settle();
+    expect(status()).toBe('lost');
+    expect(q('[data-testid="dapti-lost"]')!.textContent).toContain(es.recovery.lostStalled);
+    expect(streamPosts()).toHaveLength(1);
+    // The request was aborted, which cancels the turn upstream too.
+    expect((streamPosts()[0]![1] as RequestInit).signal?.aborted).toBe(true);
+  });
+
+  it('gives up on a request that never comes back, with a retry that sends once', async () => {
+    fetchMock.mockImplementationOnce(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    );
+    await sendFirst();
+    await act(async () => vi.advanceTimersByTime(30_000));
+    expect(status()).toBe('streaming');
+    await act(async () => vi.advanceTimersByTime(16_000));
+    await settle();
+    expect(status()).toBe('unavailable');
+    expect(q('[data-testid="dapti-unavailable"]')!.textContent).toContain(es.recovery.stalledMayHaveRun);
+    expect(streamPosts()).toHaveLength(1);
+  });
+
+  it('never gives up on a turn that keeps sending events, however long', async () => {
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    fetchMock.mockImplementationOnce(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          ctrl = c;
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    });
+    await sendFirst();
+    await act(async () => ctrl.enqueue(encoder.encode(sseText([USAGE_FREE]))));
+    for (let i = 0; i < 5; i++) {
+      await act(async () => vi.advanceTimersByTime(100_000));
+      await act(async () => ctrl.enqueue(encoder.encode(sseText([{ data: { type: 'token', content: '.' } }]))));
+      await settle();
+    }
+    expect(status()).toBe('streaming');
+    await act(async () => {
+      ctrl.enqueue(encoder.encode(sseText([{ data: { type: 'final_response', content: 'Listo.' } }, { data: { type: 'done' } }])));
+      ctrl.close();
+    });
+    await settle();
+    expect(status()).toBe('done');
+  });
+});
+
+describe('DaptiChat, a stored question with no answer', () => {
+  const messagesOf = (list: { role: 'user' | 'assistant'; text: string }[]) => resumedChatMessages(list as never);
+
+  async function mountResumed(list: { role: 'user' | 'assistant'; text: string }[]) {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} initialConversationId="conv-3" initialMessages={messagesOf(list)} />,
+      );
+    });
+  }
+
+  it('says no answer was saved, instead of a bare question, and Ask again only fills the composer', async () => {
+    await mountResumed([{ role: 'user', text: 'Build a customer satisfaction survey' }]);
+    const lost = q('[data-testid="dapti-lost"]')!;
+    expect(lost.getAttribute('data-lost-by')).toBe('history');
+    expect(lost.textContent).toContain(es.recovery.lostHistory);
+    await act(async () => (q('[data-testid="dapti-ask-again"]') as HTMLButtonElement).click());
+    expect((q('[data-testid="dapti-input"]') as HTMLTextAreaElement).value).toBe('Build a customer satisfaction survey');
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream')).toHaveLength(0);
+  });
+
+  it('finds the answer on Check again when it was stored after all', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/api/dapti/conversations/conv-3'
+        ? new Response(
+            JSON.stringify({
+              conversationId: 'conv-3',
+              messages: [
+                { role: 'user', text: 'Hola', createdAt: 1 },
+                { role: 'assistant', text: 'Aquí está.', createdAt: 2, tools: [], formIds: [], documents: [], artifacts: [] },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        : new Response('{}', { status: 404 }),
+    );
+    await mountResumed([{ role: 'user', text: 'Hola' }]);
+    await act(async () => (q('[data-testid="dapti-check-again"]') as HTMLButtonElement).click());
+    for (let i = 0; i < 10 && !host!.textContent!.includes('Aquí está.'); i++) await settle();
+    expect(host!.textContent).toContain('Aquí está.');
+    expect(q('[data-testid="dapti-lost"]')).toBeNull();
+  });
+
+  it('marks an unanswered question in the middle of a conversation with a quiet line only', async () => {
+    await mountResumed([
+      { role: 'user', text: 'Primero' },
+      { role: 'user', text: 'Hy' },
+      { role: 'assistant', text: 'Hola.' },
+    ]);
+    expect(q('[data-testid="dapti-lost"]')).toBeNull();
+    expect(q('[data-testid="dapti-no-answer"]')!.textContent).toContain(es.recovery.noAnswer);
+    expect(qa('[data-testid="dapti-user-message"]')).toHaveLength(2);
+  });
+});
+
+describe('DaptiChat composer and progress line', () => {
+  it('draws no scrollbar until the text is past the most the composer grows to', async () => {
+    await mount();
+    const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    expect(input.className).toContain('overflow-y-hidden');
+    expect(input.style.overflowY).toBe('hidden');
+    let tall = 56;
+    Object.defineProperty(input, 'scrollHeight', { configurable: true, get: () => tall });
+    const type = async (text: string) =>
+      act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+        setter.call(input, text);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    await type('Hola');
+    expect(input.style.overflowY).toBe('hidden');
+    tall = 400;
+    await type('Hola\n'.repeat(20));
+    expect(input.style.height).toBe('160px');
+    expect(input.style.overflowY).toBe('auto');
+    tall = 56;
+    await type('');
+    expect(input.style.overflowY).toBe('hidden');
+  });
+
+  it('keeps the dots a clear gap after Thinking', async () => {
+    fetchMock.mockImplementationOnce(async () => new Response(new ReadableStream({ start() {} }), { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    const line = q('[data-testid="dapti-thinking"]')!;
+    expect(line.className).toContain('gap-x-2.5');
+    expect(line.firstElementChild!.textContent).toBe(es.thinking);
+    const dots = q('[data-testid="dapti-dots"]')!;
+    expect(dots.className).toContain('gap-1');
+    expect(dots.children).toHaveLength(3);
   });
 });

@@ -8,7 +8,8 @@
  *   POST /__turns          [{ "tool": "dforms_update_form", "input": {...}, "output": "...", "usage": {...} }, ...]
  *                          the next turns, one per chat message (a turn with no tool only answers;
  *                          `usage` replaces the turn's counter event)
- *   POST /__conversations  { "list": [...rows as Dapti sends them], "detail": { "<id>": [...messages] } }
+ *   POST /__conversations  { "list": [...rows as Dapti sends them], "detail": { "<id>": [...messages] }, "detailDelayMs": 0 }
+ *                          (`detailDelayMs` holds each conversation's detail that long, as a real Dapti may)
  *   GET  /__requests       every request received (method, path, query, headers)
  *   POST /__reset          forget everything
  *
@@ -107,6 +108,7 @@ createServer(async (req, res) => {
   if (req.method === 'GET' && onePath) {
     const id = decodeURIComponent(onePath[2]);
     const messages = conversations.detail[id];
+    if (conversations.detailDelayMs) await sleep(conversations.detailDelayMs);
     if (!messages) return json(res, 404, { detail: 'Conversation not found' });
     json(res, 200, { id, created_at: '2026-12-01T14:50:00Z', updated_at: '2026-12-01T15:00:00Z', messages });
     return;

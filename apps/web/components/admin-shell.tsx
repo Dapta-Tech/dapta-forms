@@ -1208,7 +1208,7 @@ export function AdminShell({
   // correct width on the next load (no flash) — see AdminLayout.
   const toggleCollapse = () => {
     // Resting collapsed on a page's behalf: opening it is the person's
-    // answer, kept for the tab. Over an open preference that is all (the
+    // answer, kept for that conversation. Over an open preference that is all (the
     // preference is not written); over a collapsed one the click also opens
     // the preference, as it would anywhere else.
     if (autoCollapsed) {
@@ -1436,7 +1436,24 @@ export function AdminShell({
     // its bottom edge is on screen whatever sits above it (the banner, the
     // mobile top bar). Closing the banner unmounts it and the builder grows
     // into the room at once. Every other page is as tall as its content.
-    <div className={studio ? 'flex h-dvh flex-col overflow-hidden md:flex-row' : 'flex min-h-dvh flex-col md:flex-row'}>
+    //
+    // The home with the chat with Dapti (`data-dapti-home`, admin/page.tsx) is
+    // one screen too, from `md` up: the document never scrolls there, <main>
+    // is a column (the referral strip, then the home), and only the home's
+    // own regions scroll (the messages; the start page when it is taller than
+    // the window). `overflow-clip`, not `hidden`: a clipped box is no scroll
+    // container, so no `scrollIntoView` can move it either. Positioned too, or
+    // an absolutely placed element further down (an `sr-only` label in a long
+    // conversation) escapes the clip and the document grows. Read from the
+    // page's markup, so the server's first paint already has it, and the
+    // home without the chat (and a phone, which locks itself) is untouched.
+    <div
+      className={
+        studio
+          ? 'flex h-dvh flex-col overflow-hidden md:flex-row'
+          : 'flex min-h-dvh flex-col md:flex-row md:has-[[data-dapti-home]]:relative md:has-[[data-dapti-home]]:h-dvh md:has-[[data-dapti-home]]:overflow-clip'
+      }
+    >
       {/* Mobile top bar (<768px). Inert while the drawer is open so focus can't
           escape the modal (WCAG 2.4.3 / APG modal-dialog). */}
       <header
@@ -1620,7 +1637,11 @@ export function AdminShell({
 
       <main
         inert={drawerOpen || undefined}
-        className={studio ? 'flex min-h-0 min-w-0 flex-1 flex-col bg-background' : 'min-w-0 flex-1 bg-background'}
+        className={
+          studio
+            ? 'flex min-h-0 min-w-0 flex-1 flex-col bg-background'
+            : 'min-w-0 flex-1 bg-background md:has-[[data-dapti-home]]:flex md:has-[[data-dapti-home]]:min-h-0 md:has-[[data-dapti-home]]:flex-col md:has-[[data-dapti-home]]:overflow-clip'
+        }
       >
         {/* The referral banner, at the top of the main area, the form builder
             included: there <main> is a column and the builder fills what the
