@@ -3823,8 +3823,8 @@ export const en: FormsMessages = {
     notFoundTitle: 'Not found',
     notFoundBody: 'This page doesn\u2019t exist.',
     notFoundHome: 'Go home',
-    notPublishedTitle: 'This form is not available yet',
-    notPublishedBody: 'It cannot be answered right now. Try again later.',
+    notPublishedTitle: 'This form is not published yet',
+    notPublishedBody: 'It cannot be answered until it is published. Try again later.',
     schedulerUnconfigured: 'This scheduler has not been set up yet.',
     schedulerSkip: 'Skip for now',
     booking: {
@@ -6776,7 +6776,7 @@ export const en: FormsMessages = {
         'POST /v1/forms/:id/discard-draft':
           'Throws away the pending draft, so the form goes back to its live config. What the public sees does not change. With no draft pending, it answers the form unchanged. On a form never published, it leaves the form empty and still unpublished; delete it to remove it.',
         'POST /v1/forms/:id/revert':
-          'Puts the previously published version back live. Calling it again undoes the revert. The pending draft and the destinations stay as they are.',
+          'Puts the previously published version back live. Calling it again undoes the revert. The pending draft and the destinations stay as they are. The first publish of a form created unpublished keeps no previous version, so there is nothing to revert to until it is published again.',
         'PUT /v1/forms/:id/slug':
           'Changes the last part of the public URL. The old slug keeps redirecting to the form.',
         'POST /v1/forms/:id/duplicate': 'Copies a form, with its config, into a new form.',
@@ -7222,8 +7222,8 @@ export const es: FormsMessages = {
     notFoundTitle: 'No encontrado',
     notFoundBody: 'Esta página no existe.',
     notFoundHome: 'Ir al inicio',
-    notPublishedTitle: 'Este formulario aún no está disponible',
-    notPublishedBody: 'Por ahora no se puede responder. Vuelve a intentarlo más tarde.',
+    notPublishedTitle: 'Este formulario aún no está publicado',
+    notPublishedBody: 'No se puede responder hasta que se publique. Vuelve a intentarlo más tarde.',
     schedulerUnconfigured: 'Este agendador aún no está configurado.',
     schedulerSkip: 'Omitir por ahora',
     booking: {
@@ -10189,7 +10189,7 @@ export const es: FormsMessages = {
         'POST /v1/forms/:id/discard-draft':
           'Descarta el borrador pendiente, así el form vuelve a su config publicada. Lo que ve el público no cambia. Si no hay borrador pendiente, responde el form sin cambios. En un form que nunca se publicó, lo deja vacío y sin publicar; para quitarlo, bórralo.',
         'POST /v1/forms/:id/revert':
-          'Vuelve a publicar la versión anterior. Si la llamas otra vez, deshaces el cambio. El borrador pendiente y los destinos se quedan como están.',
+          'Vuelve a publicar la versión anterior. Si la llamas otra vez, deshaces el cambio. El borrador pendiente y los destinos se quedan como están. La primera publicación de un form creado sin publicar no guarda versión anterior, así que no hay a qué volver hasta que se publique otra vez.',
         'PUT /v1/forms/:id/slug':
           'Cambia la última parte de la URL pública. El slug anterior sigue redirigiendo al form.',
         'POST /v1/forms/:id/duplicate': 'Copia un form, con su config, en un form nuevo.',

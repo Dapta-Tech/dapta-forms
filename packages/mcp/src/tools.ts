@@ -1049,10 +1049,14 @@ const publishForm: ToolDef = {
     }
     return {
       data: { form: summaryOf(f), ...publishStateOf(f) },
-      // A draft with no step published: still nothing to answer.
+      // A draft with no step published: nothing to answer. Over a live form
+      // that takes it offline (revert_form brings the replaced version back);
+      // over a form never published it stays unpublished.
       summary:
         liveStepsOf(f) === 0
-          ? `"${f.name}": the draft had no steps, so the form is still not published. ${linkLine(f)}`
+          ? f.previousPublishedAt != null
+            ? `"${f.name}" is no longer published: the draft had no steps. revert_form brings the previous version back. ${linkLine(f)}`
+            : `"${f.name}": the draft had no steps, so the form is still not published. ${linkLine(f)}`
           : `"${f.name}" is live. ${linkLine(f)}`,
       affected: [f.id],
     };

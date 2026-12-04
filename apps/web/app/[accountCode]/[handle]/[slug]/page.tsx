@@ -179,9 +179,13 @@ export default async function PublicFormPage({
     return (
       <div lang={locale} className={embedded ? 'pf-embed-root' : undefined}>
         {embedded ? <EmbedHeightReporter /> : null}
+        {/* Embedded, the reporter measures this root: a viewport min-height
+            would pin the host's frame open, so the notice keeps its own size. */}
         <main
           data-testid="form-not-published"
-          className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-3 px-6 text-center"
+          className={`mx-auto flex max-w-md flex-col items-center justify-center gap-3 px-6 text-center ${
+            embedded ? 'py-12' : 'min-h-dvh'
+          }`}
         >
           <h1 className="text-2xl font-semibold">{m.notPublishedTitle}</h1>
           <p className="text-muted-foreground">{m.notPublishedBody}</p>

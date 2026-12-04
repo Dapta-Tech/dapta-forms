@@ -247,6 +247,13 @@ function liveStepCountSql(db: Db): SQL {
       sql`CASE WHEN json_valid(config) THEN (CASE WHEN json_type(config, '$.steps') = 'array' THEN json_array_length(config, '$.steps') ELSE 0 END) ELSE 0 END`;
 }
 
+/** True when a stored config has at least one step: a version someone could answer. */
+export function configHasSteps(config: unknown): boolean {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return false;
+  const steps = (config as { steps?: unknown }).steps;
+  return Array.isArray(steps) && steps.length > 0;
+}
+
 function mapForm(r: Record<string, unknown>): FormRow {
   return {
     id: String(r.id),
@@ -256,8 +263,13 @@ function mapForm(r: Record<string, unknown>): FormRow {
     config: parseJsonColumn(r.config, { version: 1, steps: [] }),
     draftConfig: r.draft_config == null ? null : parseJsonColumn(r.draft_config, null),
     publishedAt: r.published_at == null ? null : Number(r.published_at),
+    // A previous version with no step (a blank form published before it was
+    // filled, kept by an older publish) is nothing to go back to: a revert
+    // refuses it, so it is not offered either.
     previousPublishedAt:
-      r.previous_config == null || r.previous_published_at_ms == null
+      r.previous_config == null ||
+      r.previous_published_at_ms == null ||
+      !configHasSteps(parseJsonColumn<unknown>(r.previous_config, null))
         ? null
         : Number(r.previous_published_at_ms),
     brandAppliedAt: r.brand_applied_at == null ? null : Number(r.brand_applied_at),
@@ -543,7 +555,8 @@ export async function createForm(
      * and `config` (what the public link serves) is the empty shell passed in
      * `config`. `publishForm` later makes the draft live, exactly as for any
      * draft. `destinations` never stage in a draft (see `saveDraftConfig`), so
-     * they are dropped here and belong in the live `config` instead.
+     * they are dropped here: the caller puts them in the live `config` it
+     * passes (`unpublishedShell` keeps them).
      * Omitted: the form is live at once with `config`, as it always was.
      */
     draftConfig?: unknown;

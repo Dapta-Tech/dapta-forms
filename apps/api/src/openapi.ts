@@ -799,7 +799,7 @@ export const openapiSpec = {
       post: {
         summary: 'Put the previously published version back live (host)',
         description:
-          'Every publish keeps the config it replaces. This swaps the two: the previous version goes live again and the one it replaced becomes the previous, so a second revert undoes the first. The destinations the form has now are kept, and a pending draft is not touched. The answer is the form, with `previousPublishedAt` (epoch-ms of when the version a revert would bring back went live, or null when there is none). Allowed with an API key.',
+          'Every publish keeps the config it replaces, except the first publish of a form never published (its live config had no step), which keeps none: a revert then answers 409 NOTHING_TO_REVERT. This swaps the two: the previous version goes live again and the one it replaced becomes the previous, so a second revert undoes the first. The destinations the form has now are kept, and a pending draft is not touched. The answer is the form, with `previousPublishedAt` (epoch-ms of when the version a revert would bring back went live, or null when there is none). Allowed with an API key.',
         security: [{ hostSession: [] }],
         responses: {
           '200': { description: 'The form with the reverted config live' },

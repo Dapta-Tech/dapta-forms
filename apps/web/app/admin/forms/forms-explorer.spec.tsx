@@ -221,6 +221,9 @@ describe("FormsExplorer", () => {
     expect((html.match(/data-status="unpublished"/g) ?? []).length).toBe(1);
     expect((html.match(/data-status="live"/g) ?? []).length).toBe(1);
     expect(html).toContain("Not published");
+    // The row's link and copy button say it too, for the two never published.
+    expect((html.match(/aria-label="Copy link\. Not published"/g) ?? []).length).toBe(2);
+    expect((html.match(/aria-label="Copy link"/g) ?? []).length).toBe(2);
   });
 
   it("turns the two figures into the links they stand for, and falls back to words without them", () => {

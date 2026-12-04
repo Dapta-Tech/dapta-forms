@@ -3,6 +3,7 @@ import type { Db } from '@quill/db';
 import {
   getMemberByHandle,
   listPublishedFormsForAccount,
+  configHasSteps,
   getPublishedForm,
   insertBookingEvent,
   upsertSubmission,
@@ -52,10 +53,7 @@ export type ServiceError = { error: string; message: string; status: number };
  */
 const NOT_PUBLISHED: ServiceError = { error: 'NOT_PUBLISHED', message: 'This form is not published yet.', status: 404 };
 
-function hasLiveSteps(config: unknown): boolean {
-  const steps = config && typeof config === 'object' ? (config as { steps?: unknown }).steps : undefined;
-  return Array.isArray(steps) && steps.length > 0;
-}
+const hasLiveSteps = configHasSteps;
 
 /** What the public controller knows about the request that the body cannot say. */
 export interface SubmitContext {
