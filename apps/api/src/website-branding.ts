@@ -159,13 +159,32 @@ const classIdOf = (t: Tag) => `${t.attrs.class ?? ''} ${t.attrs.id ?? ''}`;
 export function scanHtml(html: string): Scan {
   const out: Scan = { base: null, title: null, metas: [], links: [], imgs: [], svgs: [], jsonLd: [], styles: [], styleAttrs: [] };
   const stack: Frame[] = [];
-  const lower = html.toLowerCase();
-  const within = (key: keyof Omit<Frame, 'name'>) => stack.some((f) => f[key]);
+  // ASCII only, so every index found in `lower` is the same index in `html`
+  // (`'\u0130'.toLowerCase()` is two characters long and would shift them).
+  const lower = html.replace(/[A-Z]+/g, (s) => s.toLowerCase());
+  // How many open elements carry each flag, and each name: O(1) ancestry
+  // questions however deep the page nests.
+  const depth = { header: 0, logo: 0, others: 0, footer: 0 };
+  const openNames = new Map<string, number>();
+  const within = (key: keyof typeof depth) => depth[key] > 0;
+  const pop = () => {
+    const f = stack.pop()!;
+    for (const k of Object.keys(depth) as Array<keyof typeof depth>) if (f[k]) depth[k]--;
+    openNames.set(f.name, (openNames.get(f.name) ?? 1) - 1);
+  };
+  /** Where the closing quote of a quote opened at `at` is, or -1. Remembers a quote that never closes again. */
+  const noCloseAfter: Record<string, number> = { '"': Infinity, "'": Infinity };
+  const closingQuote = (q: string, at: number) => {
+    if (at >= noCloseAfter[q]!) return -1;
+    const i = html.indexOf(q, at + 1);
+    if (i < 0) noCloseAfter[q] = at;
+    return i;
+  };
   // A hand-written scanner rather than one regex over the page: a hostile page
   // (thousands of `<a ` with no `>`, an unclosed comment or quote) made the
   // regex backtrack in quadratic time and hold the event loop for seconds.
-  // Every step here moves forward, and a tag or comment that never closes ends
-  // the scan, as it ends the markup a browser would read.
+  // Every step here moves forward. A quote opens a value only right after `=`
+  // and only when it closes, as browsers read it (`alt=Bob's` is one word).
   const NAME = /\/?([a-zA-Z][a-zA-Z0-9:-]*)/y;
   let pos = 0;
   for (;;) {
@@ -184,13 +203,19 @@ export function scanHtml(html: string): Scan {
       continue;
     }
     let gt = NAME.lastIndex;
-    let quote = '';
+    let prev = '';
     for (; gt < html.length; gt++) {
-      const c = html[gt];
-      if (quote) {
-        if (c === quote) quote = '';
-      } else if (c === '"' || c === "'") quote = c;
-      else if (c === '>') break;
+      const c = html[gt]!;
+      if (c === '>') break;
+      if ((c === '"' || c === "'") && prev === '=') {
+        const close = closingQuote(c, gt);
+        if (close >= 0) {
+          gt = close;
+          prev = c;
+          continue;
+        }
+      }
+      if (c !== ' ' && c !== '\t' && c !== '\n' && c !== '\r' && c !== '\f') prev = c;
     }
     if (gt >= html.length) break;
     const rawAttrs = html.slice(NAME.lastIndex, gt);
@@ -199,8 +224,11 @@ export function scanHtml(html: string): Scan {
     const name = nm[1]!.toLowerCase();
     const closing = html[lt + 1] === '/';
     if (closing) {
-      const at = stack.map((f) => f.name).lastIndexOf(name);
-      if (at >= 0) stack.length = at;
+      // Close up to the nearest open element of that name; a stray closing tag closes nothing.
+      if ((openNames.get(name) ?? 0) > 0) {
+        while (stack.length && stack[stack.length - 1]!.name !== name) pop();
+        if (stack.length) pop();
+      }
       continue;
     }
     const tag: Tag = { name, attrs: parseAttrs(rawAttrs) };
@@ -217,8 +245,10 @@ export function scanHtml(html: string): Scan {
       continue;
     }
     if (name === 'svg' && !selfClosing) {
-      const end = lower.indexOf('</svg>', pos);
-      const stop = end < 0 ? html.length : end + 6;
+      // `</svg >` is a closing tag too.
+      const end = lower.indexOf('</svg', pos);
+      const endGt = end < 0 ? -1 : html.indexOf('>', end);
+      const stop = endGt < 0 ? html.length : endGt + 1;
       const inLogo = within('logo') || LOGOISH.test(classIdOf(tag)) || /logo/i.test(tag.attrs['aria-label'] ?? '');
       // Only the length of a large one is kept: it can never fit an image URL.
       if (inLogo || within('header')) {
@@ -238,13 +268,16 @@ export function scanHtml(html: string): Scan {
     if (VOID.has(name) || selfClosing) continue;
     if (stack.length >= 512) continue;
     const ci = classIdOf(tag);
-    stack.push({
+    const frame: Frame = {
       name,
       header: name === 'header' || name === 'nav' || tag.attrs.role === 'banner' || HEADERISH.test(ci),
       logo: LOGOISH.test(ci) || /logo/i.test(tag.attrs['aria-label'] ?? '') || /logo/i.test(tag.attrs.title ?? ''),
       others: OTHERS_LOGOS.test(ci),
       footer: name === 'footer' || /footer/i.test(ci),
-    });
+    };
+    stack.push(frame);
+    for (const k of Object.keys(depth) as Array<keyof typeof depth>) if (frame[k]) depth[k]++;
+    openNames.set(name, (openNames.get(name) ?? 0) + 1);
   }
   return out;
 }
@@ -476,13 +509,37 @@ const LINK_SELECTOR = /(^|[\s,>+~])a(?=$|[\s:,.[#>+~])/;
 const ROOT_SELECTOR = /^(?:html|body|:root)(?:\s*,\s*(?:html|body|:root))*$/i;
 const TEXT_SELECTOR = /^(?:html|body|:root|h1|h2|h3)(?:\s*,\s*(?:html|body|:root|h1|h2|h3))*$/i;
 
-/** `var(--x, fallback)` replaced by what `--x` holds, one level deep. */
+/**
+ * `var(--x, fallback)` replaced by what `--x` holds, one level deep. Scanned
+ * by hand: each `)` is found once and a `var(` whose `)` is far away is left
+ * as is, so a value of unclosed `var(` runs in linear time.
+ */
 function resolveVars(value: string, vars: Map<string, string>): string {
-  return value.replace(/var\(\s{0,16}(--[\w-]{1,128})\s{0,16}(?:,\s{0,16}([^)]{0,256}))?\)/g, (_m, name: string, fallback?: string) => vars.get(name) ?? fallback ?? '');
+  const NAME = /\s*(--[\w-]{1,128})\s*(,)?\s*/y;
+  let out = '';
+  let pos = 0;
+  let close = -2;
+  for (;;) {
+    const at = value.indexOf('var(', pos);
+    if (at < 0) break;
+    if (close !== -1 && close < at) close = value.indexOf(')', at + 4);
+    if (close < 0) break;
+    NAME.lastIndex = at + 4;
+    const m = close - at <= 2048 ? NAME.exec(value) : null;
+    if (!m || NAME.lastIndex > close || (!m[2] && NAME.lastIndex !== close)) {
+      out += value.slice(pos, at + 4);
+      pos = at + 4;
+      continue;
+    }
+    out += value.slice(pos, at) + (vars.get(m[1]!) ?? (m[2] ? value.slice(NAME.lastIndex, close) : ''));
+    pos = close + 1;
+  }
+  return out + value.slice(pos);
 }
 
 /** Typefaces that draw icons, not text: never a brand's typeface. */
-const ICON_FONT = /awesome|icomoon|icon|glyph|dashicons|material symbols|fontello|eicons|elementor|slick|swiper|bootstrap-icons|feather/i;
+const ICON_FONT =
+  /\b(?:font ?awesome|icomoon|icons?|icofont|glyph(?:icons)?|dashicons|material (?:symbols|icons)|fontello|eicons|elementor|slick|swiper|bootstrap-icons|feather)\b/i;
 
 /**
  * The first family of a `font-family` list, without quotes. The names
@@ -614,19 +671,59 @@ function googleFamilies(href: string): string[] {
  * anyway.
  */
 export function svgDataUrl(markup: string): string | null {
-  if (!markup || markup.length > MAX_SVG_MARKUP) return null;
+  const r = inlineSvg(markup);
+  return 'url' in r ? r.url : null;
+}
+
+/** Drawing elements: an SVG with none of them (only a `<use>` of a symbol elsewhere on the page) draws nothing on its own. */
+const SVG_SHAPES = /<(?:path|rect|circle|ellipse|line|polyline|polygon|image)[\s/>]/i;
+
+/** True when every element of the markup closes, in order: what an XML parser (an `<img>` of an SVG) needs. */
+function wellFormed(svg: string): boolean {
+  const open: string[] = [];
+  const re = /<(\/?)([a-zA-Z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g;
+  let m: RegExpExecArray | null;
+  let last = 0;
+  while ((m = re.exec(svg))) {
+    if (svg.slice(last, m.index).includes('<')) return false;
+    last = re.lastIndex;
+    if (m[1]) {
+      if (open.pop() !== m[2]) return false;
+    } else if (!m[4]) open.push(m[2]!);
+  }
+  return open.length === 0 && !svg.slice(last).includes('<');
+}
+
+/**
+ * An inline SVG reduced to what draws: no scripts, handlers, comments, text
+ * nodes, titles, descriptions, metadata, classes, ARIA or data attributes.
+ * The data URL reaches a language model as is, so nothing a page author wrote
+ * as words may survive in it. `large` when it cannot fit 2,048 characters,
+ * `unusable` when an `<img>` would not draw it.
+ */
+function inlineSvg(markup: string): { url: string } | { reason: 'large' | 'unusable' } {
+  if (!markup) return { reason: 'unusable' };
+  if (markup.length > MAX_SVG_MARKUP) return { reason: 'large' };
   let svg = markup
+    .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<(title|desc|metadata)[\s>][\s\S]*?<\/\1>/gi, '')
     .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/>\s+</g, '><')
+    .replace(/\s+(?:on[a-z]+|class|role|title|aria-[\w-]+|data-[\w-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/>[^<]*</g, '><')
     .replace(/\s{2,}/g, ' ')
     .trim();
-  if (!/^<svg[\s>]/i.test(svg)) return null;
+  if (!/^<svg[\s>]/i.test(svg)) return { reason: 'unusable' };
+  // An unquoted attribute value is HTML, never XML.
+  if (/\s[\w:-]+\s*=\s*[^"'\s>]/.test(svg)) return { reason: 'unusable' };
+  // Unbalanced quotes are broken markup (and would make the check below slow).
+  if ((svg.split('"').length - 1) % 2 || (svg.split("'").length - 1) % 2) return { reason: 'unusable' };
+  if (!SVG_SHAPES.test(svg) || !wellFormed(svg)) return { reason: 'unusable' };
   if (!/\sxmlns=/.test(svg)) svg = svg.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  if (/\sxlink:/.test(svg) && !/\sxmlns:xlink=/.test(svg)) svg = svg.replace(/^<svg/i, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
   const url = `data:image/svg+xml,${encodeURIComponent(svg).replace(/%20/g, ' ').replace(/%3D/g, '=').replace(/%3A/g, ':').replace(/%2F/g, '/')}`;
-  return url.length <= MAX_IMAGE_URL ? url : null;
+  return url.length <= MAX_IMAGE_URL ? { url } : { reason: 'large' };
 }
 
 // --- JSON-LD ------------------------------------------------------------------
@@ -724,11 +821,11 @@ export function readPage(html: string, pageUrl: string): PageFacts {
   for (const { tag, inHeader, inLogo, inOthers, inFooter } of scan.imgs) {
     const a = tag.attrs;
     if (a.width === '1' || a.height === '1') continue;
-    // Lazy loaders put a placeholder (a transparent gif, an empty SVG) in src
-    // and the real image in data-src or srcset: a data: src loses to those.
-    const lazy = a['data-src'] ?? a['data-lazy-src'] ?? a['data-original'] ?? fromSrcset(a.srcset ?? a['data-srcset'] ?? a['data-lazy-srcset']);
-    const dataSrc = a.src && /^data:/i.test(a.src);
-    const src = a.src && !dataSrc ? a.src : (lazy ?? (dataSrc && !/^data:image\/gif/i.test(a.src!) && a.src!.length > 200 ? a.src : undefined));
+    // Lazy loaders put a placeholder (a transparent gif, an empty SVG, a
+    // blank.gif) in src and the real image in data-src or srcset: those win.
+    const lazy = a['data-src'] || a['data-lazy-src'] || a['data-original'] || fromSrcset(a.srcset || a['data-srcset'] || a['data-lazy-srcset']);
+    const dataSrc = !!a.src && /^data:/i.test(a.src);
+    const src = lazy || (a.src && !dataSrc ? a.src : dataSrc && !/^data:image\/gif/i.test(a.src!) && a.src!.length > 200 ? a.src : undefined);
     const self = LOGOISH.test(`${a.class ?? ''} ${a.id ?? ''} ${a.alt ?? ''} ${a.title ?? ''}`) || /logo/i.test(src ?? '');
     if (!self && !inLogo) continue;
     if (inOthers) add(src, 'img', 'low');
@@ -743,9 +840,13 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     // A wordmark set as <text> draws with fonts an <img> does not have, and
     // its text would reach the model verbatim inside the data URL.
     if (/<text[\s>]/i.test(svg.markup)) continue;
-    const url = svgDataUrl(svg.markup);
-    if (url) logos.push({ url, source: 'inline_svg', confidence: svg.inHeader ? 'medium' : 'low', https: true });
-    else svgTooLarge = true;
+    if (!svg.markup) {
+      svgTooLarge = true;
+      continue;
+    }
+    const r = inlineSvg(svg.markup);
+    if ('url' in r) logos.push({ url: r.url, source: 'inline_svg', confidence: svg.inHeader ? 'medium' : 'low', https: true });
+    else if (r.reason === 'large') svgTooLarge = true;
   }
 
   const stylesheets: string[] = [];
@@ -763,7 +864,7 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     else if (rel.includes('stylesheet') && !/print/i.test(link.attrs.media ?? '')) {
       const url = absolute(href, base);
       if (!url) continue;
-      const fams = googleFamilies(url);
+      const fams = googleFamilies(url).filter((f) => !ICON_FONT.test(f));
       if (fams.length) googleFonts.push(...fams);
       else stylesheets.push(url);
     }
@@ -779,8 +880,8 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     if (key === 'theme-color' && (!themeColor || !/dark/i.test(meta.attrs.media ?? ''))) themeColor = hexOf(content) ?? themeColor;
     else if (key === 'msapplication-tilecolor') tileColor = hexOf(content);
     else if (key === 'og:image:secure_url' || key === 'og:image') add(content, 'og_image', 'low');
-    else if (key === 'og:site_name') ogSite = content.trim() || null;
-    else if (key === 'application-name') appName = content.trim() || null;
+    else if (key === 'og:site_name') ogSite = content.trim().slice(0, 120) || null;
+    else if (key === 'application-name') appName = content.trim().slice(0, 120) || null;
   }
 
   return {

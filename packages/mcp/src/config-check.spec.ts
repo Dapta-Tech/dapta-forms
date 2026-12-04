@@ -54,5 +54,6 @@ describe('a background image', () => {
     expect(configWarnings(withBranding({ backgroundStyle: 'image', backgroundImage: 'office.jpg' }))).toEqual([
       expect.stringMatching(/backgroundImage is not a full https URL/),
     ]);
+    expect(configWarnings(withBranding({ backgroundStyle: 'image', backgroundImage: '//cdn.example/bg.jpg' }))).toEqual([]);
   });
 });
