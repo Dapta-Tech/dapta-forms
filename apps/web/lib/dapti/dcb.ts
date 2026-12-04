@@ -16,6 +16,18 @@ export type DcbRecord = Record<string, DcbValue>;
 export interface DcbOption {
   label: string;
   description: string;
+  /**
+   * Optional preview hints of a `dcb-select` option, as Dapti wrote them
+   * (`lib/dapti/choice-preview.ts` reads them): the font family it sets, the
+   * hex it sets, the image it shows, a short line under it, and whether it is
+   * the value in use. Present only when written: a card without them parses
+   * exactly as before.
+   */
+  font?: string;
+  color?: string;
+  image?: string;
+  hint?: string;
+  current?: boolean;
 }
 
 export interface DcbField {
@@ -24,7 +36,14 @@ export interface DcbField {
 }
 
 export type DaptiBlock =
-  | { type: 'dcb-select'; question: string; options: DcbOption[]; allowOther: boolean }
+  | {
+      type: 'dcb-select';
+      question: string;
+      options: DcbOption[];
+      allowOther: boolean;
+      /** What the options are (`font`, `color`, `logo`), as Dapti wrote it; absent when not written. */
+      kind?: string;
+    }
   | { type: 'dcb-template-select'; question: string; options: DcbOption[] }
   | {
       type: 'dcb-confirm';
@@ -180,9 +199,20 @@ function records(value: DcbValue | undefined): Record<string, string>[] {
   return value.filter((v): v is Record<string, string> => typeof v === 'object' && v !== null);
 }
 
+/** The preview hints an option may carry; each is kept only when it has a value. */
+const OPTION_HINTS = ['font', 'color', 'image', 'hint'] as const;
+
 function options(value: DcbValue | undefined): DcbOption[] {
   return records(value)
-    .map((o) => ({ label: (o.label ?? '').trim(), description: (o.description ?? '').trim() }))
+    .map((o) => {
+      const option: DcbOption = { label: (o.label ?? '').trim(), description: (o.description ?? '').trim() };
+      for (const key of OPTION_HINTS) {
+        const v = typeof o[key] === 'string' ? o[key].trim() : '';
+        if (v) option[key] = v;
+      }
+      if ((o.current ?? '').trim().toLowerCase() === 'true') option.current = true;
+      return option;
+    })
     .filter((o) => o.label);
 }
 
@@ -212,7 +242,8 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
     case 'dcb-select': {
       const opts = options(data.options);
       if (!opts.length) return null;
-      return { type, question: str(data.question), options: opts, allowOther: data.allow_other !== false };
+      const kind = str(data.kind).toLowerCase();
+      return { type, question: str(data.question), options: opts, allowOther: data.allow_other !== false, ...(kind ? { kind } : {}) };
     }
     case 'dcb-template-select': {
       const opts = options(data.options);

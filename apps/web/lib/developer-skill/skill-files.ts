@@ -113,10 +113,10 @@ Pick the \`type\` that matches what the step asks. \`name\`, \`email\` and \`pho
 
 ## Form lifecycle
 
-1. **Create:** \`POST /v1/forms\` with \`{ "name", "config" }\`. The config is live at once: the form answers at its \`publicUrl\` right away.
+1. **Create:** \`POST /v1/forms\` with \`{ "name", "config" }\`. The config is live at once: the form answers at its \`publicUrl\` right away. To let the user review it first, add \`"publish": false\`: the config becomes the draft of an unpublished form (its \`publicUrl\` shows only a not published notice) until step 3 publishes it.
 2. **Edit:** \`PUT /v1/forms/{id}\` with \`{ "config", "expectedUpdatedAt" }\` saves a draft (\`draftConfig\`). The public form does not change yet. When the form already has a draft, start from \`draftConfig\`, not \`config\`.
 3. **Publish:** \`POST /v1/forms/{id}/publish\` with \`{ "expectedUpdatedAt" }\` makes the draft live.
-4. **Discard:** \`POST /v1/forms/{id}/discard-draft\` with \`{ "expectedUpdatedAt" }\` throws the pending draft away and answers 200 with the form, \`draftConfig: null\`. The live form does not change. Use it to undo a draft you saved by mistake; a revert is not that, it changes what is live.
+4. **Discard:** \`POST /v1/forms/{id}/discard-draft\` with \`{ "expectedUpdatedAt" }\` throws the pending draft away and answers 200 with the form, \`draftConfig: null\`. The live form does not change. Use it to undo a draft you saved by mistake; a revert is not that, it changes what is live. On a form never published (created with \`"publish": false\`) the draft is all there is: discarding leaves it empty and still unpublished, so delete the form instead if you want it gone.
 5. **Revert:** \`POST /v1/forms/{id}/revert\`, with no body, puts the previously published version back live and answers 200 with the form. Calling it again undoes the revert. Every form carries \`previousPublishedAt\`: when the version a revert would bring back went live (epoch ms), or \`null\` when there is nothing to go back to, in which case the revert answers 409 \`NOTHING_TO_REVERT\`.
 
 Tell the user what you changed, and give them the \`publicUrl\` and the \`editorUrl\`.
@@ -156,12 +156,12 @@ Base URL: \`${apiUrl}\`. Every request carries \`Authorization: Bearer $DFORMS_A
 
 | Method | Path | What it does |
 |---|---|---|
-| GET | \`/v1/forms\` | List the workspace's forms, most recently updated first: \`id\`, \`name\`, \`slug\`, \`hasDraft\`, \`folderId\`, \`createdAt\`, \`updatedAt\`, \`publicUrl\`, \`editorUrl\`. |
+| GET | \`/v1/forms\` | List the workspace's forms, most recently updated first: \`id\`, \`name\`, \`slug\`, \`hasDraft\`, \`liveStepCount\` (0: never published, the link shows a not published notice), \`folderId\`, \`createdAt\`, \`updatedAt\`, \`publicUrl\`, \`editorUrl\`. |
 | GET | \`/v1/forms/{id}\` | One form: \`config\` (live), \`draftConfig\` (pending edits or null), \`publishedAt\`, \`previousPublishedAt\` (when the version a revert brings back went live, or null), \`updatedAt\`, \`publicUrl\`, \`editorUrl\`. |
-| POST | \`/v1/forms\` | Create. Body \`{ "name", "slug"?, "config"?, "folderId"? }\`. 201 with the form. The config is live at once. |
+| POST | \`/v1/forms\` | Create. Body \`{ "name", "slug"?, "config"?, "folderId"?, "publish"? }\`. 201 with the form. The config is live at once, unless \`"publish": false\`: then it is saved as the \`draftConfig\` of an unpublished form, for the user to review before \`/v1/forms/{id}/publish\` makes it live. |
 | PUT | \`/v1/forms/{id}\` | Edit. Body \`{ "name"?, "config"?, "expectedUpdatedAt"? }\`. \`config\` replaces the whole draft and must carry \`steps\`. It ignores \`destinations\` inside the config: use the destinations route. |
 | POST | \`/v1/forms/{id}/publish\` | Publish the draft. Body \`{ "expectedUpdatedAt"? }\`. No draft: returns the form unchanged. |
-| POST | \`/v1/forms/{id}/discard-draft\` | Throw the pending draft away. Body \`{ "expectedUpdatedAt"? }\`. 200 with the form, \`draftConfig\` null; the live config, \`publishedAt\` and the version a revert brings back do not change. No draft: returns the form unchanged. |
+| POST | \`/v1/forms/{id}/discard-draft\` | Throw the pending draft away. Body \`{ "expectedUpdatedAt"? }\`. 200 with the form, \`draftConfig\` null; the live config, \`publishedAt\` and the version a revert brings back do not change. No draft: returns the form unchanged. Never published: leaves it empty and unpublished. |
 | POST | \`/v1/forms/{id}/revert\` | Put the previously published version back live. No body; 200 with the form. 409 \`NOTHING_TO_REVERT\` when there is none (\`previousPublishedAt\` is null). The pending draft and the destinations are left as they are. |
 | PUT | \`/v1/forms/{id}/slug\` | Change the public URL segment. Body \`{ "slug" }\`. The old slug keeps redirecting. 409 \`SLUG_TAKEN\` or \`SLUG_INVALID\`. |
 | POST | \`/v1/forms/{id}/duplicate\` | Copy a form. 201 with the copy. |

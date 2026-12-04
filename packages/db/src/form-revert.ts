@@ -17,7 +17,7 @@
  *   what the public sees, not what the editor holds.
  */
 import { sql, type Db } from './client';
-import { getFormById, jsonParam, parseJsonColumn, type FormRow } from './forms';
+import { configHasSteps, getFormById, jsonParam, parseJsonColumn, type FormRow } from './forms';
 
 /** `revertForm`'s answer. NOTHING_TO_REVERT: the form has no previous version. */
 export type RevertResult =
@@ -40,7 +40,9 @@ export async function revertForm(db: Db, accountId: string, id: string): Promise
     );
     if (!row) return { ok: false, reason: 'NOT_FOUND' };
     const previous = parseJsonColumn<unknown>(row.previous_config, null);
-    if (!previous || typeof previous !== 'object' || Array.isArray(previous)) {
+    // A previous version with no step is a blank form an older publish kept:
+    // putting it back would take the form offline, not restore anything.
+    if (!previous || typeof previous !== 'object' || Array.isArray(previous) || !configHasSteps(previous)) {
       return {
         ok: false,
         reason: 'NOTHING_TO_REVERT',

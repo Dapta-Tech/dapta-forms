@@ -206,6 +206,15 @@ describe('resolveLinkPage', () => {
     ]);
   });
 
+  it('leaves out a form never published (live: false), as the public page does', () => {
+    const page = linkPageSchema.parse({
+      version: 1,
+      items: [{ type: 'form', formId: 'f4' }, { type: 'form', formId: 'f2' }],
+    });
+    const withDraft = { ...ctx, forms: [...forms, { id: 'f4', slug: 'draft', name: 'Draft', title: null, live: false }] };
+    expect(resolveLinkPage(page, withDraft).buttons).toEqual([{ type: 'form', label: 'Quote', slug: 'quote' }]);
+  });
+
   it('drops a form that no longer exists, silently', () => {
     const page = linkPageSchema.parse({
       version: 1,

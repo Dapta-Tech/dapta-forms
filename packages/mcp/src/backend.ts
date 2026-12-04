@@ -221,8 +221,8 @@ export interface FormListItem {
   editorUrl: string | null;
   /**
    * How many steps the LIVE config has (what the public link serves), when the
-   * host knows it. Zero means the form never published a step: its link opens
-   * an empty form. Absent or null: unknown.
+   * host knows it. Zero means the form never published a step: its link shows
+   * only a not published notice. Absent or null: unknown.
    */
   liveStepCount?: number | null;
   /**
@@ -315,6 +315,11 @@ export interface CreateFormInput {
   config: unknown;
   slug?: string;
   folderId?: string | null;
+  /**
+   * `false`: created unpublished, the config saved as its draft and nothing
+   * of it at the public link until `publishForm`. Absent or `true`: live at once.
+   */
+  publish?: boolean;
 }
 
 export interface UpdateFormInput {

@@ -5,7 +5,6 @@ import {
   getFormById,
   grantStaffAccess,
   listFormCreators,
-  listLiveStepCounts,
   membershipsBySubject,
   searchProjectedAccounts,
   sql,
@@ -744,7 +743,7 @@ export class ApiFormsBackend implements CoreFormsBackend {
     return run(async () => {
       // In parallel: the counts are only used once the route has resolved the
       // caller (it throws otherwise), and they read the same workspace.
-      const [forms, live, creators] = await Promise.all([
+      const [forms, creators] = await Promise.all([
         this.handlers().forms.listForms(reqOf(caller), {
           ...(query.counts ? { counts: '1' } : {}),
           ...(query.from !== undefined ? { from: query.from } : {}),
@@ -752,14 +751,14 @@ export class ApiFormsBackend implements CoreFormsBackend {
           ...(query.timeZone !== undefined ? { tz: query.timeZone } : {}),
           ...(query.sort === 'responses' ? { sort: 'responses' } : {}),
         }),
-        listLiveStepCounts(this.db, caller.accountId),
         listFormCreators(this.db, caller.accountId),
       ]);
       return forms.map((f) => {
         const responses = (f as { responses?: FormResponseCountsView }).responses;
         return {
           ...listItemOf(f),
-          liveStepCount: live.get(f.id) ?? null,
+          // The route counts the live steps of each form already (FormSummary).
+          liveStepCount: (f as { liveStepCount?: number }).liveStepCount ?? null,
           createdBy: creators.get(f.id) ?? null,
           ...(responses ? { responses } : {}),
         };

@@ -58,6 +58,8 @@ export interface FormRowLabels {
   statusLiveHint: string;
   statusUnpublished: string;
   statusUnpublishedHint: string;
+  statusNotPublished: string;
+  statusNotPublishedHint: string;
   /** "{n}%", the completion figure. */
   completionValue: string;
   /** The completion cell when there is no rate to show. */
@@ -151,6 +153,10 @@ export function FormRow({
       : labels.completionValue.replace("{n}", String(Math.round(rate)));
   const submissionsName = stats ? `${labels.submissions}: ${stats.submissions}` : labels.submissions;
   const analyticsName = stats && rate != null ? `${labels.analytics}: ${completionText}` : labels.analytics;
+  // Absent on an API that predates the count: read as live, as before.
+  const live = typeof form.liveStepCount === "number" ? form.liveStepCount > 0 : true;
+  // A form never published: its link and copy button say so, as the builder's do.
+  const said = (label: string) => (live ? label : `${label}. ${labels.statusNotPublished}`);
   return (
     <li
       ref={setNodeRef}
@@ -205,15 +211,15 @@ export function FormRow({
               href={publicPath}
               target="_blank"
               rel="noreferrer"
-              title={publicPath}
-              aria-label={`${labels.openForm}: ${publicPath}`}
+              title={said(publicPath)}
+              aria-label={said(`${labels.openForm}: ${publicPath}`)}
               className="min-w-0 truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {publicPath}
             </a>
             <CopyLinkIcon
               path={publicPath}
-              labels={{ copy: labels.copy, copied: labels.copied }}
+              labels={{ copy: said(labels.copy), copied: labels.copied }}
               testId="form-row-copy"
               className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
@@ -225,7 +231,12 @@ export function FormRow({
           cell would pull every later one a column to the left. */}
       <div className={cn("flex min-w-0 items-center", typeof form.hasDraft !== "boolean" && "hidden xl:flex")}>
         {typeof form.hasDraft === "boolean" ? (
-          <PublishChip hasDraft={form.hasDraft} labels={labels} testId="form-row-status" />
+          <PublishChip
+            hasDraft={form.hasDraft}
+            live={live}
+            labels={labels}
+            testId="form-row-status"
+          />
         ) : null}
       </div>
 

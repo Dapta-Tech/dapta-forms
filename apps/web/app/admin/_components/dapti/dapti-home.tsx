@@ -44,6 +44,7 @@ import { DaptiChat, type DaptiChatCarry, type DaptiTurnEnd, type DaptiTurnOutcom
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
+import { DaptiChoiceProvider, createChoiceOverrideStore } from './dapti-choice';
 import { DaptiRecent } from './dapti-recent';
 import { DAPTI_COLUMN } from './dapti-layout';
 import { rearmRailAutoCollapse, setRailAutoCollapse } from '@/lib/rail-auto-collapse';
@@ -812,7 +813,13 @@ export function DaptiHome({
     if (closedRef.current.includes(next)) setPreviewAside(true);
   }, [activeFormId, touched]);
 
+  // The form the live preview last read, for the choice cards in the chat (the
+  // font or color in use, the sample line), and what a hover over one of
+  // their options draws on it for now (`dapti-choice.tsx`): nothing is saved.
+  const [loadedForm, setLoadedForm] = useState<DaptiPreviewForm | null>(null);
+  const [choiceOverride] = useState(createChoiceOverrideStore);
   const onLoaded = useCallback((form: DaptiPreviewForm) => {
+    setLoadedForm(form);
     setTouched((list) => list.map((f) => (f.id === form.id && f.name !== form.name ? { ...f, name: form.name } : f)));
   }, []);
 
@@ -975,6 +982,10 @@ export function DaptiHome({
   // screen (from `md`; a phone has its own start page).
   const startPage = !tall && !resumed && greeting !== undefined;
   const showTabs = hasPreview && narrow;
+  // A hover draws on the preview only where both sit side by side; another form on screen drops it.
+  const choicePreview = hasPreview && !showTabs ? choiceOverride.set : null;
+  const choiceForm = hasPreview && loadedForm?.id === activeFormId ? loadedForm.config : null;
+  useEffect(() => choiceOverride.set(null), [choiceOverride, activeFormId, hasPreview, showTabs]);
   const collapsed = showTabs && tab !== 'chat';
   // Dapti waits for an answer and the person is looking at the form instead.
   const waitingAside = waiting && showTabs && tab === 'preview';
@@ -1222,6 +1233,7 @@ export function DaptiHome({
         </div>
       ) : null}
 
+      <DaptiChoiceProvider form={choiceForm} preview={choicePreview}>
       <div
         ref={panelsRef}
         data-testid="dapti-panels"
@@ -1340,6 +1352,7 @@ export function DaptiHome({
               locale={locale}
               showAttribution={showAttribution}
               narrow={narrow}
+              overrideStore={showTabs ? null : choiceOverride}
               m={home}
               previewM={previewM}
               />
@@ -1347,6 +1360,7 @@ export function DaptiHome({
           </div>
         ) : null}
       </div>
+      </DaptiChoiceProvider>
       {/* The empty chat only: once a conversation is on screen (sent, resumed
           or being restored) the chat has the page to itself. Never on a
           phone: there the home is the chat alone, so nothing of the page sits

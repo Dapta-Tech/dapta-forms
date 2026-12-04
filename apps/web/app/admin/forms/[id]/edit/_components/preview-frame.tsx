@@ -166,6 +166,7 @@ export function PreviewFrame({
   fit = 'device',
   compactToolbar = false,
   focus,
+  live = true,
   m,
 }: {
   device: PreviewDevice;
@@ -218,6 +219,11 @@ export function PreviewFrame({
    * the default path keeps the screen shown.
    */
   focus?: { key: string; tick: number };
+  /**
+   * False while the form was never published: the address bar says so beside
+   * its link, which until then shows only a not published notice.
+   */
+  live?: boolean;
   m: EditorMessages['preview'];
 }) {
   const panel = fit === 'panel';
@@ -545,6 +551,16 @@ export function PreviewFrame({
                 {displayUrl}
               </span>
             </span>
+            {live ? null : (
+              <span
+                data-testid="preview-not-live"
+                title={m.notLiveHint}
+                className="shrink-0 rounded-full bg-warning/20 px-2 py-0.5 text-[11px] font-medium text-foreground"
+              >
+                {m.notLive}
+                <span className="sr-only">. {m.notLiveHint}</span>
+              </span>
+            )}
             <button
               type="button"
               onClick={copy}

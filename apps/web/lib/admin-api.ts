@@ -454,6 +454,12 @@ export interface FormSummary {
    * without it, and the list then shows no status rather than a wrong one.
    */
   hasDraft?: boolean;
+  /**
+   * How many steps the live version has: 0 = never published (its public link
+   * shows only a not published notice). Optional for the same reason as
+   * `hasDraft`.
+   */
+  liveStepCount?: number;
   createdAt: number;
   updatedAt: number;
 }

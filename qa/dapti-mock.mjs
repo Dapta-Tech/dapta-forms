@@ -18,7 +18,10 @@
  *                     "artifact": a report saved in Dapta (`artifact_data`);
  *                     "handoff": a `dcb-dapta-handoff` block; "toolerror": a
  *                     tool that fails mid turn (`tool_error`); "staff" and
- *                     "team": a person never billed, `billed: false` in usage)
+ *                     "team": a person never billed, `billed: false` in usage;
+ *                     "links": public form links of the app in a sentence, a
+ *                     list, a table, alone on a line and in a confirm card;
+ *                     `"origin"` names the app's origin, the links point there)
  *   GET  /__requests  every stream request received (headers and body)
  *   GET  /__rest      every allowance request received (method, path, headers)
  *   POST /__reset     forget the requests and the allowance state, back to "ok"
@@ -36,6 +39,8 @@ let consented = false;
 let bonusTaken = false;
 // How long the usage read waits before it answers (a slow Dapti), in ms.
 let usageDelayMs = 0;
+// The web app's origin, for the public links of the "links" mode.
+let origin = 'http://localhost:3410';
 
 const FREE = 25;
 function usageNow() {
@@ -108,6 +113,41 @@ const HANDOFF = [
   '```',
 ].join('\n');
 
+/**
+ * Public form links of the app wherever an answer can hold one: in a sentence,
+ * in a list item, in a table, alone on a line, with a slug too long for a
+ * phone, and in a confirm card.
+ */
+function linksAnswer(at) {
+  const form = `${at}/ab12cd/f/qa-rr-s8-sim-evento`;
+  const long = `${at}/ab12cd/f/registro-evento-anual-de-clientes-y-socios-estrategicos-latam-2026`;
+  // Written as `[address](address)`: what a bare `https://` address becomes,
+  // and the local app is served over http, which is never autolinked.
+  const bare = (url) => `[${url}](${url})`;
+  return [
+    `The first form is QA-RR S8 Sim Evento, live at ${bare(form)}. Its current design is:`,
+    '',
+    `- Cover on, with your logo ([open it](${form}))`,
+    `- The long one: ${bare(long)}`,
+    '',
+    '| Form | Link | Responses |',
+    '| --- | --- | --- |',
+    `| QA-RR S8 Sim Evento | ${bare(form)} | 12 |`,
+    `| Registro anual | ${bare(long)} | 3 |`,
+    '',
+    bare(form),
+    '',
+    '```dcb-confirm',
+    'title: Publish QA-RR S8 Sim Evento',
+    'fields:',
+    '  - label: Link',
+    `    value: ${form}`,
+    'confirm: Publish',
+    'cancel: Cancel',
+    '```',
+  ].join('\n');
+}
+
 /** What each of these modes answers: its steps (`fail`: the tool errors), its text and the extra keys of its final answer. */
 const TURNS = {
   csv: { steps: [{ tool: 'dforms_export_responses_csv' }, { tool: 'generate_csv' }], text: CSV_ANSWER, final: { research_docs: [CSV_DOCUMENT], research_doc_data: CSV_DOCUMENT } },
@@ -174,6 +214,7 @@ createServer(async (req, res) => {
     const control = JSON.parse((await readBody(req)) || '{}');
     mode = control.mode ?? 'ok';
     usageDelayMs = Number(control.usageDelayMs) || 0;
+    if (typeof control.origin === 'string') origin = control.origin;
     res.writeHead(204).end();
     return;
   }
@@ -237,6 +278,7 @@ createServer(async (req, res) => {
       return;
     }
     if (mode === 'hologram') await stream(res, conversationId, HOLOGRAM, false);
+    else if (mode === 'links') await streamTurn(res, conversationId, { steps: [], text: linksAnswer(origin), final: {} });
     else if (TURNS[mode]) await streamTurn(res, conversationId, TURNS[mode]);
     else await stream(res, conversationId, ANSWER, true);
     return;

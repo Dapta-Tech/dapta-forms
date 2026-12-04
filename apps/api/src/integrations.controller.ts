@@ -2116,7 +2116,13 @@ export class FormDestinationsController {
     const form = await getFormById(this.db, p.accountId, id);
     if (!form) throw new NotFoundException({ error: 'NOT_FOUND', message: 'Not found.' });
 
-    const config = form.config as { steps?: { key: string; type: string }[] };
+    // A form never published has its questions in the draft only: the sample
+    // answers come from there, so the test payload looks like a real one.
+    const liveConfig = form.config as { steps?: { key: string; type: string }[] };
+    const config =
+      (liveConfig.steps?.length ?? 0) === 0 && form.draftConfig
+        ? (form.draftConfig as { steps?: { key: string; type: string }[] })
+        : liveConfig;
     const destinations = (form.config as { destinations?: FormDestination[] }).destinations ?? [];
     const webhook = destinations.find((d) => d.type === 'webhook');
     if (!webhook || webhook.type !== 'webhook' || !webhook.settings.url) {

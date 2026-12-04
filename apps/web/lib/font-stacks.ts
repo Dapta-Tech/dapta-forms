@@ -1,10 +1,11 @@
 import type { FormFont } from '@quill/engine';
 
 /**
- * The CSS `font-family` stacks of the curated form faces, and the rule for an
- * author's own face. Kept out of `./fonts` (which declares the faces with
- * `next/font`, a build-time module) so a client component or a test can
- * resolve a form's font without loading the faces themselves.
+ * The `font-family` stacks of the curated faces, and the rule for an author's
+ * own face, apart from `lib/fonts.ts` so a component can name a face without
+ * loading `next/font` (whose loaders only run in a Next build): the faces
+ * themselves are declared there, on `<html>`, and these stacks point at their
+ * CSS variables.
  */
 
 const SANS_FALLBACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
