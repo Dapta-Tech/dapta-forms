@@ -619,3 +619,271 @@ test(`on a ${width} px tablet a conversation with the preview splits the screen 
     .toEqual({ h: 1000, x: width });
 });
 }
+
+// The full-screen home, held to the document: from `md` up the page never
+// scrolls in a conversation (only the messages do, under a bar pinned at the
+// top), the rail rests folded in every way into a conversation and comes back
+// on the way out, the first paint of a home with a conversation is that
+// conversation, and "New conversation" moves nothing.
+
+const railWidth = (page: Page) =>
+  page.getByTestId('rail-toggle').locator('xpath=ancestor::aside').evaluate((el) => Math.round(el.getBoundingClientRect().width));
+const docState = (page: Page) =>
+  page.evaluate(() => ({
+    scrollY: Math.round(window.scrollY),
+    tall: document.scrollingElement!.scrollHeight - window.innerHeight,
+  }));
+
+async function conversationWithPreview(page: Page, extraTurns = 0) {
+  const formId = await createForm('Pantalla completa e2e', ['Una', 'Dos', 'Tres', 'Cuatro', 'Cinco']);
+  const long = Array.from({ length: 14 }, (_, i) => `- Punto ${i + 1} de la respuesta, con texto suficiente para ocupar una línea entera.`).join('\n');
+  await setTurns([
+    { tool: 'dforms_update_form', input: { form_id: formId }, answer: `Listo, armé el form.\n\n${long}` },
+    ...Array.from({ length: extraTurns }, () => ({ answer: long })),
+  ]);
+  await openHome(page);
+  await send(page, 'Arma el form');
+  for (let i = 0; i < extraTurns; i++) await send(page, `Y luego ${i + 1}`);
+  await expect(page.getByTestId('dapti-preview')).toHaveAttribute('data-form-id', formId);
+}
+
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 1280, height: 600 },
+]) {
+  test(`at ${size.width}x${size.height} the page never scrolls in a conversation with the preview, only the messages do`, async ({ page }) => {
+    test.skip(isPhone(page), 'desktop layout');
+    await page.setViewportSize(size);
+    await conversationWithPreview(page, 2);
+    await expect.poll(() => railWidth(page)).toBe(64);
+    const bar = page.getByTestId('dapti-actions');
+    await expect(bar).toHaveAttribute('data-bar', 'true');
+    const barTop = (await bar.boundingBox())!.y;
+    // Wheel over the messages, the preview and the bar, then try the keyboard.
+    for (const target of ['dapti-log', 'dapti-preview', 'dapti-actions']) {
+      const box = (await page.getByTestId(target).boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 20));
+      await page.mouse.wheel(0, 4000);
+    }
+    await page.keyboard.press('End');
+    await page.evaluate(() => window.scrollTo(0, 99999));
+    await expect.poll(() => docState(page)).toEqual({ scrollY: 0, tall: 0 });
+    expect((await bar.boundingBox())!.y).toBe(barTop);
+    // The top of the page is still there: the referral strip and the rail.
+    await expect(page.getByTestId('referral-banner')).toBeInViewport();
+    await expect(page.getByTestId('rail-toggle')).toBeInViewport();
+    // The messages scrolled in their own region, down to the composer.
+    const log = await page.getByTestId('dapti-log').evaluate((el) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight }));
+    expect(log.max).toBeGreaterThan(0);
+    await expect(page.getByTestId('dapti-input')).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test('in a conversation the chat bar is pinned with a line under it, on its own surface', async ({ page }) => {
+  test.skip(isPhone(page), 'desktop layout');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setTurns([{ answer: 'Hola.' }]);
+  await openHome(page);
+  await send(page, 'Hola');
+  const look = await page.getByTestId('dapti-actions').evaluate((el) => {
+    const s = getComputedStyle(el);
+    const page = getComputedStyle(document.querySelector('main')!);
+    return { border: s.borderBottomWidth, bg: s.backgroundColor, pageBg: page.backgroundColor };
+  });
+  expect(look.border).toBe('1px');
+  expect(look.bg).not.toBe(look.pageBg);
+  await expect(page.getByTestId('dapti-new-chat')).toBeVisible();
+  await expect(page.getByTestId('dapti-history-toggle')).toBeVisible();
+});
+
+test('the rail rests folded in every way into a conversation and comes back on the way out', async ({ page }) => {
+  test.skip(isPhone(page), 'desktop layout');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fetch(`${MOCK}/__conversations`, {
+    method: 'POST',
+    body: JSON.stringify({
+      list: [
+        { conversation_id: 'c-old', title: 'Encuesta vieja', updated_at: '2026-12-01T15:00:00Z', agent_type: 'dapti', message_count: 2, channel: 'dforms' },
+        { conversation_id: 'c-two', title: 'Quiz de leads', updated_at: '2026-11-30T15:00:00Z', agent_type: 'dapti', message_count: 2, channel: 'dforms' },
+      ],
+      detail: {
+        'c-old': [{ id: 'm1', role: 'user', content: 'Arma una encuesta' }, { id: 'm2', role: 'assistant', content: 'Listo.' }],
+        'c-two': [{ id: 't1', role: 'user', content: 'Arma un quiz' }, { id: 't2', role: 'assistant', content: 'Hecho.' }],
+      },
+    }),
+  });
+  await setTurns([{ answer: 'Hola.' }]);
+  await openHome(page);
+  expect(await railWidth(page)).toBe(240);
+
+  // 1. The first message.
+  await send(page, 'Hola');
+  await expect.poll(() => railWidth(page)).toBe(64);
+  // New conversation gives the preference back.
+  await page.getByTestId('dapti-new-chat').click();
+  await expect.poll(() => railWidth(page)).toBe(240);
+
+  // 2. A conversation opened from Conversations.
+  await page.getByTestId('dapti-history-toggle').click();
+  await page.getByTestId('dapti-history-row').filter({ hasText: 'Encuesta vieja' }).click();
+  await expect(page.getByTestId('dapti-user-message').first()).toContainText('Arma una encuesta');
+  await expect.poll(() => railWidth(page)).toBe(64);
+
+  // 3. Leaving the home gives the preference back; 4. coming back folds it again.
+  await page.getByTestId('nav-forms').locator('visible=true').click();
+  await page.waitForURL('**/admin/forms');
+  await expect.poll(() => railWidth(page)).toBe(240);
+  await page.getByTestId('nav-home').locator('visible=true').click();
+  await page.waitForURL(/\/admin$/);
+  await expect.poll(() => railWidth(page)).toBe(64);
+
+  // 5. Landing on the home with the conversation open (a reload).
+  await page.reload();
+  await expect(page.getByTestId('dapti-user-message').first()).toContainText('Arma una encuesta');
+  await expect.poll(() => railWidth(page)).toBe(64);
+
+  // Opening the rail holds for this conversation only; the next one folds it again.
+  await page.getByTestId('rail-toggle').click();
+  await expect.poll(() => railWidth(page)).toBe(240);
+  await page.getByTestId('dapti-history-toggle').click();
+  await page.getByTestId('dapti-history-row').filter({ hasText: 'Quiz de leads' }).click();
+  await expect(page.getByTestId('dapti-user-message').first()).toContainText('Arma un quiz');
+  await expect.poll(() => railWidth(page)).toBe(64);
+  // The saved preference was never written.
+  const cookies = await page.context().cookies();
+  expect(cookies.find((c) => c.name === 'forms.nav.collapsed')?.value ?? '0').not.toBe('1');
+});
+
+/** Watches every frame from now on (this document) for the empty start page being painted. */
+async function watchStartPage(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __startSeen: number; __watch: boolean };
+    w.__startSeen = 0;
+    if (w.__watch) return;
+    w.__watch = true;
+    const tick = () => {
+      const greeting = document.querySelector<HTMLElement>('[data-testid="dapti-greeting"]');
+      if (greeting && greeting.checkVisibility({ visibilityProperty: true } as CheckVisibilityOptions)) w.__startSeen += 1;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+test('coming back to the home paints the conversation first, never the empty start page', async ({ page }) => {
+  test.skip(isPhone(page), 'desktop layout');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setTurns([{ answer: 'Hola, ¿qué armamos?' }]);
+  await openHome(page);
+  await send(page, 'Hola');
+  await page.getByTestId('nav-forms').locator('visible=true').click();
+  await page.waitForURL('**/admin/forms');
+  await watchStartPage(page);
+  await page.getByTestId('nav-home').locator('visible=true').click();
+  await expect(page.getByTestId('dapti-user-message').first()).toContainText('Hola');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as unknown as { __startSeen: number }).__startSeen)).toBe(0);
+});
+
+test('a hard reload of another page and back to the home never paints the empty start page', async ({ page }) => {
+  test.skip(isPhone(page), 'desktop layout');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setTurns([{ answer: 'Hola, ¿qué armamos?' }]);
+  // The conversation is held a moment, as a real Dapti may take.
+  await fetch(`${MOCK}/__conversations`, { method: 'POST', body: JSON.stringify({ list: [], detail: {}, detailDelayMs: 800 }) });
+  await openHome(page);
+  await send(page, 'Hola');
+  const id = await page.evaluate(() => Object.entries(sessionStorage).find(([k]) => k.startsWith('dapti:conv:'))?.[1]);
+  expect(id).toBeTruthy();
+  await fetch(`${MOCK}/__conversations`, {
+    method: 'POST',
+    body: JSON.stringify({
+      // Listed as a dForms conversation, or the route refuses to open it.
+      list: [{ conversation_id: id, title: 'Hola', updated_at: '2026-12-01T15:00:00Z', agent_type: 'dapti', message_count: 2, channel: 'dforms' }],
+      detail: { [id!]: [{ id: 'm1', role: 'user', content: 'Hola' }, { id: 'm2', role: 'assistant', content: 'Hola, ¿qué armamos?' }] },
+      detailDelayMs: 800,
+    }),
+  });
+  // From the start of every document: count frames that paint the start page.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __startSeen: number; __rail: number[] };
+    w.__startSeen = 0;
+    w.__rail = [];
+    const tick = () => {
+      const greeting = document.querySelector<HTMLElement>('[data-testid="dapti-greeting"]');
+      if (greeting && greeting.checkVisibility({ visibilityProperty: true } as CheckVisibilityOptions)) w.__startSeen += 1;
+      const aside = document.querySelector('[data-testid="rail-toggle"]')?.closest('aside');
+      if (aside && location.pathname === '/admin') {
+        const width = Math.round(aside.getBoundingClientRect().width);
+        if (w.__rail.at(-1) !== width) w.__rail.push(width);
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.goto('/admin/forms');
+  await page.reload();
+  await page.getByTestId('nav-home').locator('visible=true').click();
+  await expect(page.getByTestId('dapti-user-message').first()).toContainText('Hola', { timeout: 10_000 });
+  expect(await page.evaluate(() => (window as unknown as { __startSeen: number }).__startSeen)).toBe(0);
+  // And a hard reload of the home itself.
+  await page.reload();
+  await expect(page.getByTestId('dapti-user-message').first()).toContainText('Hola', { timeout: 10_000 });
+  expect(await page.evaluate(() => (window as unknown as { __startSeen: number }).__startSeen)).toBe(0);
+  // The rail folds as the page hydrates, not after the conversation is read
+  // (the server's markup, painted before any script, is the saved preference).
+  const rail = await page.evaluate(() => (window as unknown as { __rail: number[] }).__rail);
+  expect(rail.at(-1)).toBe(64);
+});
+
+test('"New conversation" moves nothing on the page', async ({ page }) => {
+  test.skip(isPhone(page), 'desktop layout');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setTurns([{ answer: 'Hola.' }]);
+  await openHome(page);
+  await send(page, 'Hola');
+  await page.evaluate(() => {
+    const w = window as unknown as { __moves: number[] };
+    w.__moves = [];
+    const strip = document.querySelector<HTMLElement>('[data-testid="referral-banner"]')!;
+    const top0 = strip.getBoundingClientRect().top;
+    const tick = () => {
+      w.__moves.push(Math.abs(strip.getBoundingClientRect().top - top0) + Math.abs(window.scrollY));
+      if (w.__moves.length < 60) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByTestId('dapti-new-chat').click();
+  await expect(page.getByTestId('dapti-greeting')).toBeVisible();
+  await page.waitForTimeout(800);
+  const moves = await page.evaluate(() => (window as unknown as { __moves: number[] }).__moves);
+  expect(Math.max(...moves)).toBe(0);
+  expect((await docState(page)).scrollY).toBe(0);
+});
+
+test('the composer draws no scrollbar empty or on one line', async ({ page }) => {
+  await openHome(page);
+  const input = page.getByTestId('dapti-input');
+  const fit = () => input.evaluate((el) => ({ over: el.scrollHeight - el.clientHeight, overflow: getComputedStyle(el).overflowY }));
+  await expect.poll(fit).toEqual({ over: 0, overflow: 'hidden' });
+  await input.fill('Una sola línea');
+  await expect.poll(fit).toEqual({ over: 0, overflow: 'hidden' });
+  await input.fill(Array.from({ length: 12 }, (_, i) => `Línea ${i + 1}`).join('\n'));
+  await expect.poll(async () => (await fit()).overflow).toBe('auto');
+});
+
+test('a stored question with no answer says so when the conversation opens', async ({ page }) => {
+  await fetch(`${MOCK}/__conversations`, {
+    method: 'POST',
+    body: JSON.stringify({
+      list: [{ conversation_id: 'c-lost', title: 'Encuesta de satisfacción', updated_at: '2026-12-01T15:00:00Z', agent_type: 'dapti', message_count: 1, channel: 'dforms' }],
+      detail: { 'c-lost': [{ id: 'm1', role: 'user', content: 'Build a customer satisfaction survey' }] },
+    }),
+  });
+  await openHome(page);
+  await page.getByTestId('dapti-history-toggle').click();
+  await page.getByTestId('dapti-history-row').first().click();
+  await expect(page.getByTestId('dapti-lost')).toHaveAttribute('data-lost-by', 'history');
+  await page.getByTestId('dapti-ask-again').click();
+  await expect(page.getByTestId('dapti-input')).toHaveValue('Build a customer satisfaction survey');
+});

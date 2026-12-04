@@ -99,11 +99,14 @@ export interface DaptiChatMessage {
   artifacts?: DaptiArtifact[];
   /**
    * How the chat lost sight of the turn, when it did: the connection dropped
-   * (`drop`), Dapti's side ended the stream without its last event (`server`)
-   * or the page reloaded mid answer (`reload`). It picks the words of the
-   * `recovering`, `lost`, `unavailable` and `interrupted` views.
+   * (`drop`), Dapti's side ended the stream without its last event (`server`),
+   * nothing came from Dapti for too long and the chat stopped waiting
+   * (`stall`), or the page reloaded mid answer (`reload`). `history`: a
+   * stored conversation holds the question and no answer to it (the turn
+   * never ended, upstream). It picks the words of the `recovering`, `lost`,
+   * `unavailable` and `interrupted` views.
    */
-  lostBy?: 'drop' | 'server' | 'reload';
+  lostBy?: 'drop' | 'server' | 'stall' | 'reload' | 'history';
 }
 
 /** Why a person is never charged on dForms (contract C5): staff, a plan Dapti does not bill, or the Dapta team. */

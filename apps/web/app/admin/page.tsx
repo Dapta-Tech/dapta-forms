@@ -75,12 +75,18 @@ export default async function AdminHome({
     const daptiAllowance = loadDaptiUsageSetup({ workspaceId: me.daptaWorkspaceId, locale }).catch(() => null);
     const start = h.daptiStart;
     return (
-      // A conversation on a tablet or a desktop (`data-dapti-full`) fills the
-      // screen, and a phone's home (`data-dapti-phone`) is one screen: both
-      // trim the page's padding to a little air (dapti-home.tsx).
+      // From `md` up the home is one screen that never scrolls as a document
+      // (`data-dapti-home`, read by the shell in admin-shell.tsx): this box
+      // fills <main> under the referral strip and is the only thing that can
+      // scroll, and only the empty start page ever needs it (a short window
+      // under its cards and recent conversations). A conversation
+      // (`data-dapti-full`) takes exactly this box: its messages scroll in
+      // their own region, the chat's bar stays at the top. A phone keeps its
+      // own layout (`data-dapti-phone`, the document locked by the chat).
+      <div data-dapti-home="" data-testid="admin-home-scroll" className="md:flex md:min-h-0 md:flex-1 md:flex-col md:overflow-y-auto">
       <div
         data-testid="admin-home"
-        className="mx-auto max-w-[1520px] px-4 py-8 has-[[data-dapti-phone]]:py-3 sm:px-8 md:py-10 md:has-[[data-dapti-full]]:py-3"
+        className="mx-auto w-full max-w-[1520px] px-4 py-8 has-[[data-dapti-phone]]:py-3 sm:px-8 md:flex md:flex-1 md:flex-col md:py-10 md:has-[[data-dapti-full]]:min-h-0 md:has-[[data-dapti-full]]:max-w-none md:has-[[data-dapti-full]]:pb-3 md:has-[[data-dapti-full]]:pt-0"
       >
         {/* The page's heading whatever the chat shows (the greeting leaves with the
             first message): the home is the chat. */}
@@ -131,6 +137,7 @@ export default async function AdminHome({
             not a padding class: a `max-md:` padding lost to `sm:py-10` between
             640 and 767 px, where the dock is still on. */}
         <div aria-hidden="true" data-testid="admin-home-dock-space" className="h-[var(--dapti-dock-h,0px)]" />
+      </div>
       </div>
     );
   }

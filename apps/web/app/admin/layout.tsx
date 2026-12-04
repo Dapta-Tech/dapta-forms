@@ -15,6 +15,8 @@ import { referralBannerVisible } from '@/lib/referral-banner';
 import { resolveProductAnalytics } from '@/lib/product-analytics';
 import { ProductAnalytics } from '@/components/analytics/product-analytics';
 import { PlatformGtm, resolvePlatformGtmId } from '@/components/analytics/platform-gtm';
+import { daptiChatEnabled } from '@/lib/dapti/config';
+import { restoreProbeScript } from '@/lib/dapti/conversation-store';
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const jar = await cookies();
@@ -106,6 +108,13 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         canClaim={isAdminRole(me.role) && me.accessGrant !== 'staff'}
         message={chrome.timezoneAutoSet}
       />
+      {/* The home with the chat, reloaded with a conversation kept in the tab:
+          before the first paint, the empty start page the server drew is
+          hidden until the home draws the conversation (`restoreProbeScript`).
+          In the layout, not the page: the layout is drawn by the server only,
+          so the script runs while the page loads and is never added by a
+          client navigation (where the home knows at once what to draw). */}
+      {daptiChatEnabled() ? <script dangerouslySetInnerHTML={{ __html: restoreProbeScript(me.accountId) }} /> : null}
       <AdminShell
         initialCollapsed={initialCollapsed}
         themePref={await getThemePref()}

@@ -3,7 +3,7 @@
  * The rail resting collapsed on a page's behalf (`lib/rail-auto-collapse.ts`,
  * the home's chat in a conversation): 64px while asked, the saved preference
  * never written, back to the preference when the page lets go, and an expand
- * by the person kept for the tab.
+ * by the person kept for that conversation only.
  */
 import { act, type AnchorHTMLAttributes, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -22,7 +22,7 @@ vi.mock('next/link', () => ({
 }));
 
 import { AdminShell } from './admin-shell';
-import { railAutoCollapsed, resetRailAutoCollapseForTests, setRailAutoCollapse } from '@/lib/rail-auto-collapse';
+import { railAutoCollapsed, rearmRailAutoCollapse, resetRailAutoCollapseForTests, setRailAutoCollapse } from '@/lib/rail-auto-collapse';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -90,19 +90,39 @@ describe('the rail resting collapsed on a page’s behalf', () => {
     expect(narrowRail()).toBe(true);
   });
 
-  it('opens on the toggle, keeps that for the tab, and still writes nothing', async () => {
+  it('opens on the toggle for this conversation only, and still writes nothing', async () => {
+    sessionStorage.setItem('forms.nav.autoCollapse.declined', '1');
+    await mount(false);
+    await act(async () => setRailAutoCollapse(true));
+    // A decline an older build kept for the tab does not hold any more.
+    expect(narrowRail()).toBe(true);
+    expect(sessionStorage.getItem('forms.nav.autoCollapse.declined')).toBeNull();
+    await act(async () => toggle().click());
+    expect(narrowRail()).toBe(false);
+    expect(railAutoCollapsed()).toBe(false);
+    expect(sessionStorage.getItem('forms.nav.autoCollapse.declined')).toBeNull();
+    expect(cookieWrites).toEqual([]);
+    // The same conversation goes on asking: the person's answer holds.
+    await act(async () => setRailAutoCollapse(true));
+    expect(narrowRail()).toBe(false);
+    // A later conversation (a new one, or the home left and opened again) asks afresh.
+    await act(async () => setRailAutoCollapse(false));
+    await act(async () => setRailAutoCollapse(true));
+    expect(narrowRail()).toBe(true);
+    expect(cookieWrites).toEqual([]);
+  });
+
+  it('asks again for a conversation opened over another one', async () => {
     await mount(false);
     await act(async () => setRailAutoCollapse(true));
     await act(async () => toggle().click());
     expect(narrowRail()).toBe(false);
-    expect(railAutoCollapsed()).toBe(false);
-    expect(sessionStorage.getItem('forms.nav.autoCollapse.declined')).toBe('1');
-    expect(cookieWrites).toEqual([]);
-    // A later conversation asks again: the person's answer holds.
-    await act(async () => setRailAutoCollapse(false));
-    await act(async () => setRailAutoCollapse(true));
-    expect(narrowRail()).toBe(false);
-    // The toggle is the preference again from here.
+    await act(async () => rearmRailAutoCollapse());
+    expect(narrowRail()).toBe(true);
+  });
+
+  it('is the preference toggle again once nothing is asked', async () => {
+    await mount(false);
     await act(async () => toggle().click());
     expect(narrowRail()).toBe(true);
     expect(cookieWrites.some((c) => c.startsWith('forms.nav.collapsed=1'))).toBe(true);

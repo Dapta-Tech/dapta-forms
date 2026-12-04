@@ -47,7 +47,7 @@ function useStepClock(running: boolean): number {
  * repeats of a step merged, many steps folded, the elapsed time of a long
  * one, and "Writing the answer" once they are all done.
  */
-export function DaptiSteps({ message, m }: { message: DaptiChatMessage; m: DaptiMessages }) {
+export function DaptiSteps({ message, m, quiet = false }: { message: DaptiChatMessage; m: DaptiMessages; quiet?: boolean }) {
   const steps = daptiSteps(message.tools);
   const progress = daptiProgressLine(message);
   const [open, setOpen] = useState(false);
@@ -105,13 +105,21 @@ export function DaptiSteps({ message, m }: { message: DaptiChatMessage; m: Dapti
         </div>
       ) : null}
       {progress ? (
-        <p className="flex items-center gap-1 text-sm text-muted-foreground" data-testid="dapti-thinking">
-          {progress === 'writing' ? m.steps.writing : m.thinking}
-          <span aria-hidden className="dapti-dots inline-flex gap-0.5">
-            <span className="h-1 w-1 animate-pulse rounded-full bg-current" />
-            <span className="h-1 w-1 animate-pulse rounded-full bg-current [animation-delay:150ms]" />
-            <span className="h-1 w-1 animate-pulse rounded-full bg-current [animation-delay:300ms]" />
+        // The words, then the dots a clear gap after them, centred on the
+        // text's x-height rather than sitting on its baseline; a line of its
+        // own height so the steps above and the answer below keep their air.
+        <p className="flex min-h-6 flex-wrap items-center gap-x-2.5 gap-y-1 py-0.5 text-sm leading-6 text-muted-foreground" data-testid="dapti-thinking">
+          <span>{progress === 'writing' ? m.steps.writing : m.thinking}</span>
+          <span aria-hidden className="dapti-dots inline-flex translate-y-px items-center gap-1" data-testid="dapti-dots">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current [animation-delay:200ms]" />
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current [animation-delay:400ms]" />
           </span>
+          {quiet ? (
+            <span className="text-xs text-faint" data-testid="dapti-quiet">
+              {m.steps.quiet}
+            </span>
+          ) : null}
         </p>
       ) : null}
     </>

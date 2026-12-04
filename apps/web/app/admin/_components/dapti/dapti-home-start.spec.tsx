@@ -202,19 +202,20 @@ describe('the home that is only the chat', () => {
     streams.push(reply());
     await render(home());
     const section = () => q('[data-testid="dapti-home"]') as HTMLElement;
-    expect(section().className).toContain('md:min-h-[calc(100dvh-5rem)]');
-    // Measured from its own top, so a strip above it is counted (top 0 here).
-    expect(section().style.minHeight).toBe(`${window.innerHeight - 40}px`);
+    // The home's box fills the window (admin/page.tsx); the start page fills
+    // it with CSS, centred, whatever sits above it.
+    expect(section().className).toContain('md:flex-1');
+    expect(section().style.minHeight).toBe('');
+    expect(section().getAttribute('data-dapti-start-view')).toBe('true');
     expect(q('[data-testid="dapti-panels"]')!.className).toContain('md:mt-auto');
     expect(q('[data-testid="dapti-start"]')!.className).toContain('md:mb-auto');
     expect(section().hasAttribute('data-dapti-full')).toBe(false);
     expect(railAutoCollapsed()).toBe(false);
     await ask('Hola');
-    expect(section().className).not.toContain('min-h-[calc');
-    expect(section().style.minHeight).toBe('');
+    expect(section().hasAttribute('data-dapti-start-view')).toBe(false);
     expect(section().getAttribute('data-dapti-full')).toBe('true');
     const panels = q('[data-testid="dapti-panels"]') as HTMLElement;
-    expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe(`${window.innerHeight - 12}px`);
+    expect(panels.className).toContain('md:flex-1');
   });
 
   it('asks the rail to rest collapsed during a conversation, and lets it go on a new chat and when the home leaves', async () => {
