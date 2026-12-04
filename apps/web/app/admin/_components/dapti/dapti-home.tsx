@@ -1252,6 +1252,8 @@ export function DaptiHome({
             daptaUrl={daptaUrl}
             // Aside, the person is not looking at a form: Dapti is not told one is open.
             formId={hasPreview ? activeFormId : null}
+            // A publish card that names no form pictures the one the conversation is about.
+            conversationFormId={activeFormId}
             greeting={greeting}
             initialConversationId={resumed?.conversationId ?? null}
             initialMessages={resumed?.messages}

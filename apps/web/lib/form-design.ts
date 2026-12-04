@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import type { FormBranding, ResolvedFormDesign } from '@quill/engine';
 import { designAttributes, resolveDesign } from '@quill/engine';
 import { formThemeVars, resolveThemeMode } from '@quill/shared';
-import { customFontFace, formFontStack } from './fonts';
+import { customFontFace, formFontStack } from './font-stacks';
 
 /**
  * Everything the `.pf` root needs to render a form's design, computed once.

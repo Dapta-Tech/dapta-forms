@@ -9,6 +9,9 @@ import { copyHandoffPrompt, requestDaptaHandoff } from '@/lib/dapti/handoff-clie
 import { cn } from '@/lib/cn';
 import { DaptaMark } from '@/components/brand/dapta-logo';
 import { useToast } from '@/components/toast';
+import { publishCardFormId } from '@/lib/dapti/publish-preview';
+import { MetricsBody, ResponsesBody } from './dapti-data-blocks';
+import { PublishPreview } from './dapti-publish-preview';
 
 export type DaptiMessages = FormsMessages['admin']['home']['dapti'];
 
@@ -61,6 +64,11 @@ export interface BlockProps {
   daptaHandoff?: boolean;
   /** This app's origin, to accept a block link written as a full URL. */
   origin?: string;
+  /**
+   * The form the conversation is about (the one its preview shows), for a
+   * publish card that names none: its pictures are of that form's draft.
+   */
+  conversationFormId?: string | null;
 }
 
 function Frame({
@@ -302,7 +310,7 @@ function Fields({ fields }: { fields: { label: string; value: string }[] }) {
   );
 }
 
-function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open' }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
+function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', conversationFormId }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
   const confirm = block.confirm || m.confirmDefault;
   const cancel = block.cancel || m.confirmCard.cancel;
   const danger = block.tone === 'danger';
@@ -310,6 +318,9 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open' }: Blo
   const chosen = block.confirm.trim();
   const say = (plain: string, named: string) => (chosen ? t(named, { label: chosen }) : plain);
   const c = m.confirmCard;
+  // A publish card still open shows what it publishes; once answered, the
+  // draft it pictured is gone (published or thrown away), so the pictures go too.
+  const publishFormId = confirmState === 'open' ? publishCardFormId(block, conversationFormId) : null;
   // Answered: the buttons give way to one line that says what became of it.
   const outcome =
     confirmState === 'running' ? (
@@ -370,6 +381,7 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open' }: Blo
       ) : (
         <Fields fields={block.fields} />
       )}
+      {publishFormId ? <PublishPreview formId={publishFormId} m={m} /> : null}
       {outcome ?? (
         // Open, or stale (both buttons, disabled, neither chosen). A
         // destructive card puts Cancel first, and keeps the two apart for a thumb.
@@ -691,6 +703,18 @@ export function DaptiBlockView(props: BlockProps) {
       return <HandoffBlock {...props} block={block} />;
     case 'dcb-dapta-handoff':
       return <DaptaHandoffBlock {...props} block={block} />;
+    case 'dcb-metrics':
+      return (
+        <Frame type={block.type}>
+          <MetricsBody block={block} m={props.m} onSend={(text) => props.onSend(text)} disabled={props.disabled} />
+        </Frame>
+      );
+    case 'dcb-responses':
+      return (
+        <Frame type={block.type}>
+          <ResponsesBody block={block} m={props.m} />
+        </Frame>
+      );
   }
 }
 

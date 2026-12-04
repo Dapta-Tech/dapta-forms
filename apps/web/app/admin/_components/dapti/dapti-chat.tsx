@@ -189,6 +189,7 @@ export function DaptiChat({
   daptaUrl,
   daptaHandoff = Boolean(PLATFORM_URL),
   formId = null,
+  conversationFormId = null,
   initialConversationId = null,
   initialMessages,
   initialRecovery = null,
@@ -228,6 +229,11 @@ export function DaptiChat({
   daptaHandoff?: boolean;
   /** The form the person has open, if any; the server reads its name and status. */
   formId?: string | null;
+  /**
+   * The form the conversation is about (the one its preview shows, even put
+   * aside): a publish card that names no form pictures this one's draft.
+   */
+  conversationFormId?: string | null;
   /** A conversation resumed from the history: its id and its stored messages. */
   initialConversationId?: string | null;
   initialMessages?: DaptiChatMessage[];
@@ -1210,6 +1216,7 @@ export function DaptiChat({
                   daptaUrl={daptaUrl}
                   daptaHandoff={daptaHandoff}
                   origin={origin}
+                  conversationFormId={conversationFormId ?? formId}
                   linkChips={linkChips}
                   tooLongLine={tooLongLine}
                   limitScreen={i === lastIndex ? limitScreen : null}
@@ -1310,6 +1317,7 @@ function AssistantMessage({
   daptaUrl,
   daptaHandoff,
   origin,
+  conversationFormId = null,
   linkChips,
   tooLongLine,
   limitScreen,
@@ -1337,6 +1345,8 @@ function AssistantMessage({
   daptaUrl: string | null;
   daptaHandoff: boolean;
   origin?: string;
+  /** The form the conversation is about, for a publish card that names none. */
+  conversationFormId?: string | null;
   /** Public forms and pages of this app in the answer, drawn as chips. */
   linkChips: DaptiLinkChipSetup;
   /** What a turn refused for its length says. */
@@ -1398,6 +1408,7 @@ function AssistantMessage({
                     daptaUrl={daptaUrl}
                     daptaHandoff={daptaHandoff}
                     origin={origin}
+                    conversationFormId={conversationFormId}
                   />
                 );
                 // On a phone the docked composer covers the bottom of the

@@ -1,4 +1,5 @@
 import { DAPTA_HANDOFF_DCB_TYPES, isSupportedDcbType, type DcbType } from './dcb-types';
+import { toMetrics, toResponses, type DcbMetrics, type DcbResponses } from './dcb-data';
 
 /**
  * Dapti's answers carry interactive blocks (DCB) as fenced code with a
@@ -38,6 +39,8 @@ export type DaptiBlock =
        * Absent for any other value, or none.
        */
       tone?: 'danger';
+      /** The form a publish card is about (`form_id`), when Dapti named it (dForms only). */
+      formId?: string;
     }
   | {
       type: 'dcb-card';
@@ -53,7 +56,11 @@ export type DaptiBlock =
   | { type: 'dcb-upgrade'; lang: 'es' | 'en' | null; continueMessage: string }
   | { type: 'dapta-handoff'; source: DcbType; name: string }
   /** Something only Dapta does, with the request Dapti in Dapta starts from (dForms only). */
-  | { type: 'dcb-dapta-handoff'; title: string; prompt: string };
+  | { type: 'dcb-dapta-handoff'; title: string; prompt: string }
+  /** Figures and a ranking Dapti read (dForms only). */
+  | ({ type: 'dcb-metrics' } & DcbMetrics)
+  /** Responses Dapti read, one row each (dForms only). */
+  | ({ type: 'dcb-responses' } & DcbResponses);
 
 export type DaptiSegment =
   | { kind: 'markdown'; text: string }
@@ -214,6 +221,7 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
         confirm: str(data.confirm),
         cancel: str(data.cancel),
         ...(confirmTone(data.tone) ? { tone: 'danger' as const } : {}),
+        ...(FORM_ID.test(str(data.form_id)) ? { formId: str(data.form_id) } : {}),
       };
     }
     case 'dcb-card': {
@@ -249,6 +257,14 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
       if (!title || !prompt) return null;
       return { type, title, prompt };
     }
+    case 'dcb-metrics': {
+      const metrics = toMetrics(data);
+      return metrics ? { type, ...metrics } : null;
+    }
+    case 'dcb-responses': {
+      const responses = toResponses(data);
+      return responses ? { type, ...responses } : null;
+    }
     default:
       if (DAPTA_HANDOFF_DCB_TYPES.includes(type)) {
         return { type: 'dapta-handoff', source: type, name: str(data.agent_name) };
@@ -256,6 +272,9 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
       return null;
   }
 }
+
+/** The ids dForms gives forms. */
+const FORM_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 /** Whether a `dcb-confirm` asks for the destructive look: only `tone: danger`, in any case. */
 function confirmTone(value: DcbValue | undefined): boolean {
