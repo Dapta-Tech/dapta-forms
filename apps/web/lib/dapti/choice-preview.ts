@@ -121,9 +121,18 @@ export function imageHost(src: string): string {
   }
 }
 
+/**
+ * The options once each, by label: the click sends the label, so two options
+ * with one label could never be told apart (the first one stays).
+ */
+function uniqueByLabel(options: DcbOption[]): DcbOption[] {
+  const seen = new Set<string>();
+  return options.filter((o) => (seen.has(o.label) ? false : (seen.add(o.label), true)));
+}
+
 function withPreviews(options: DcbOption[], kind: ChoiceKind, explicit: boolean): ChoiceOption[] {
   let current = false;
-  return options.map((o) => {
+  return uniqueByLabel(options).map((o) => {
     const option: ChoiceOption = {
       ...o,
       previewFont: kind === 'font' ? (fontForName(o.font) ?? fontForName(o.label)) : null,

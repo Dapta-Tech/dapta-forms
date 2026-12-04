@@ -152,6 +152,26 @@ describe('resolveChoice', () => {
     expect(choice?.options.map((o) => o.current ?? false)).toEqual([true, false]);
   });
 
+  it('keeps one option per label: the click sends the label, so a twin could not be told apart', () => {
+    const choice = resolveChoice(
+      select(
+        [
+          'kind: logo',
+          'question: Q',
+          'options:',
+          '  - label: acme.com',
+          '    image: "https://acme.example/a.png"',
+          '  - label: acme.com',
+          '    image: "https://acme.example/b.png"',
+          '  - label: Icon',
+          '    image: "https://acme.example/c.png"',
+        ].join('\n'),
+      ),
+    );
+    expect(choice?.options.map((o) => o.label)).toEqual(['acme.com', 'Icon']);
+    expect(choice?.options[0]?.previewImage).toEqual({ src: 'https://acme.example/a.png' });
+  });
+
   it('falls back to the labels when a named kind has nothing to draw, and to the plain list after that', () => {
     expect(resolveChoice(select(['kind: color', 'question: Q', 'options:', '  - label: Sí', '  - label: No'].join('\n')))).toBeNull();
     expect(resolveChoice(select(['kind: banana', 'question: Q', 'options:', '  - label: Inter', '  - label: Poppins'].join('\n')))?.kind).toBe('font');

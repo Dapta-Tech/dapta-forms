@@ -176,6 +176,23 @@ describe('font cards', () => {
     expect(preview).toHaveBeenLastCalledWith(null);
   });
 
+  it('moves between fonts with the keyboard without drawing the form back in between', async () => {
+    const preview = vi.fn();
+    const { host } = await render(FONT_CARD, { preview, form: null });
+    const tiles = options(host);
+    await act(async () => tiles[0]!.focus());
+    preview.mockClear();
+    await act(async () => tiles[1]!.focus());
+    expect(preview.mock.calls).toEqual([[{ fontFamily: 'inter' }]]);
+  });
+
+  it('dims the options while the chat is busy, before any answer', async () => {
+    const { host } = await render(FONT_CARD, { disabled: true });
+    const tiles = options(host);
+    expect(tiles.every((t) => (t as HTMLButtonElement).disabled)).toBe(true);
+    expect(tiles[0]!.className).toContain('disabled:opacity-60');
+  });
+
   it('keeps the free text when the card allows it', async () => {
     const { host } = await render(FONT_CARD);
     expect(host.querySelector(`input[placeholder="${en.otherPlaceholder}"]`)).not.toBeNull();
@@ -203,6 +220,12 @@ describe('color cards', () => {
     const form = { version: 1, branding: { primaryColor: '#111827' }, steps: [] } as unknown as FormConfig;
     const { host } = await render(COLOR_CARD, { form });
     expect(options(host)[1]!.hasAttribute('data-current')).toBe(true);
+  });
+
+  it('never guesses the color in use on a card Dapti did not name (it may be a background)', async () => {
+    const form = { version: 1, branding: { primaryColor: '#FFFFFF' }, steps: [] } as unknown as FormConfig;
+    const { host } = await render('question: Background?\noptions:\n  - label: "#FFFFFF"\n  - label: "#000000"', { form });
+    expect(host.querySelector('[data-current]')).toBeNull();
   });
 
   it('draws a named color card on the preview buttons, never a guessed one', async () => {
@@ -260,6 +283,22 @@ describe('logo cards', () => {
     const img = host.querySelector('img')!;
     await act(async () => img.dispatchEvent(new Event('error')));
     expect(options(host)[0]!.textContent).toContain('Image from teashop.example');
+  });
+
+  it('marks the logo in use and draws the checkerboard the same in light and dark', async () => {
+    const yaml = LOGO_CARD.replace("    hint: Most likely", "    hint: Most likely\n    current: true");
+    const { host } = await render(yaml);
+    expect(options(host)[0]!.querySelector('[data-testid="dapti-choice-current"]')?.textContent).toBe(en.choice.current);
+    const thumb = host.querySelector<HTMLElement>('[data-testid="dapti-choice-thumb"]')!;
+    expect(thumb.className).toContain('#d4d4d8');
+    expect(thumb.className).not.toContain('var(--muted)');
+  });
+
+  it('a logo without an image shows an icon in its thumb, its name once', async () => {
+    const { host } = await render(['kind: logo', 'question: Q', 'options:', '  - label: Header', '    image: "https://a.example/x.png"', '  - label: Nothing here'].join('\n'));
+    const tile = options(host)[1]!;
+    expect(tile.querySelector('[data-testid="dapti-choice-thumb-fallback"]')?.textContent).toBe('');
+    expect(tile.textContent).toBe('Nothing here');
   });
 
   it('once answered: the chosen logo ringed, the others dimmed, no buttons', async () => {

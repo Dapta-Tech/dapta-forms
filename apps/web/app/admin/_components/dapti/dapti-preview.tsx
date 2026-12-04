@@ -8,7 +8,7 @@ import { changedStepKey } from '@/lib/dapti/changed-step';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { PreviewFrame, type PreviewDevice } from '../../forms/[id]/edit/_components/preview-frame';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
-import type { ChoicePreviewOverride } from './dapti-choice';
+import { useChoiceOverride, type ChoiceOverrideStore } from './dapti-choice';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 
@@ -55,7 +55,7 @@ export function DaptiPreview({
   locale,
   showAttribution,
   narrow = false,
-  override = null,
+  overrideStore = null,
   m,
   previewM,
 }: {
@@ -82,7 +82,7 @@ export function DaptiPreview({
    * buttons' color): drawn on the form for now, in the frame only. Nothing
    * is saved; null draws the form as read.
    */
-  override?: ChoicePreviewOverride | null;
+  overrideStore?: ChoiceOverrideStore | null;
   m: HomeMessages;
   previewM: EditorMessages['preview'];
 }) {
@@ -144,6 +144,7 @@ export function DaptiPreview({
           : m.published
       : null;
   const publicPath = shown ? publicFormPath(accountCode, shown.slug) : null;
+  const override = useChoiceOverride(overrideStore);
   const overrideFont = override?.fontFamily;
   const overrideColor = override?.primaryColor;
   const drawnConfig = useMemo(() => {

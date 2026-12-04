@@ -903,7 +903,7 @@ export interface FormsMessages {
            * asks for the image's address; nothing is uploaded from the chat).
            */
           logoOther: string;
-          /** What "Upload another" sends, as the person. */
+          /** What "Another logo" sends, as the person. */
           logoOtherMessage: string;
           /** A logo that cannot be drawn here: `{host}` is the site it comes from. */
           logoUnavailable: string; // {host}

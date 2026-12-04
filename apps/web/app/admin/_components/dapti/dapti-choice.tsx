@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { resolveDesign, type FormConfig, type FormFont } from '@quill/engine';
 import { readableOn, t } from '@quill/shared';
 import { cn } from '@/lib/cn';
@@ -20,6 +20,43 @@ import type { DaptiMessages } from './dapti-blocks';
 export interface ChoicePreviewOverride {
   fontFamily?: FormFont;
   primaryColor?: string;
+}
+
+/**
+ * Where a hover's override lives between the chat and the live preview. A
+ * store, not state of the Dapti home: only the preview reads it, so pointing
+ * at an option redraws the preview alone, never the whole conversation.
+ */
+export interface ChoiceOverrideStore {
+  get: () => ChoicePreviewOverride | null;
+  set: (override: ChoicePreviewOverride | null) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+export function createChoiceOverrideStore(): ChoiceOverrideStore {
+  let value: ChoicePreviewOverride | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set: (next) => {
+      const same = value?.fontFamily === next?.fontFamily && value?.primaryColor === next?.primaryColor;
+      if (same) return;
+      value = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+const noSubscribe = () => () => {};
+const noOverride = () => null;
+
+/** The override a store holds now (null without a store). */
+export function useChoiceOverride(store: ChoiceOverrideStore | null): ChoicePreviewOverride | null {
+  return useSyncExternalStore(store?.subscribe ?? noSubscribe, store?.get ?? noOverride, noOverride);
 }
 
 interface ChoiceContextValue {
@@ -42,7 +79,8 @@ export function DaptiChoiceProvider({
   preview: ((override: ChoicePreviewOverride | null) => void) | null;
   children: ReactNode;
 }) {
-  return <ChoiceContext.Provider value={{ form, preview }}>{children}</ChoiceContext.Provider>;
+  const value = useMemo(() => ({ form, preview }), [form, preview]);
+  return <ChoiceContext.Provider value={value}>{children}</ChoiceContext.Provider>;
 }
 
 /** The first question of the form on screen: the sample line under each font. */
@@ -64,7 +102,8 @@ function currentLabel(choice: ResolvedChoice, form: FormConfig | null, answered:
     const font = resolveDesign(form.branding ?? null).font;
     return choice.options.find((o) => o.previewFont === font)?.label ?? null;
   }
-  if (choice.kind === 'color') {
+  // Only a card Dapti named a color card is about the buttons' color; a hex in a label could be any color.
+  if (choice.kind === 'color' && choice.explicit) {
     const color = normalizeHex(form.branding?.primaryColor ?? undefined);
     return color ? (choice.options.find((o) => o.previewColor === color)?.label ?? null) : null;
   }
@@ -83,7 +122,7 @@ function tileClass(selected: boolean, dimmed: boolean) {
     'relative flex min-h-11 w-full min-w-0 flex-col rounded-xl border p-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     selected
       ? 'border-signal-edge bg-signal/15 text-foreground shadow-[inset_0_0_0_1px_var(--signal-edge)]'
-      : 'border-border bg-background text-foreground enabled:hover:border-foreground/40 enabled:hover:bg-accent disabled:cursor-default',
+      : 'border-border bg-background text-foreground enabled:hover:border-foreground/40 enabled:hover:bg-accent disabled:cursor-default disabled:opacity-60',
     dimmed && 'opacity-50',
   );
 }
@@ -92,7 +131,7 @@ function CurrentBadge({ m }: { m: DaptiMessages }) {
   return (
     <span
       data-testid="dapti-choice-current"
-      className="shrink-0 rounded-full border border-border px-1.5 py-px text-2xs font-medium leading-4 text-muted-foreground"
+      className="shrink-0 rounded-full border border-border px-1.5 py-px text-2xs font-medium leading-4 text-faint"
     >
       {m.choice.current}
     </span>
@@ -108,7 +147,7 @@ function OptionBody({ option, kind, current, chosen, sample, m }: { option: Choi
     <>
       <span className="flex w-full min-w-0 items-start gap-2">
         {kind === 'color' && color ? (
-          <span aria-hidden data-testid="dapti-choice-swatch" className="mt-px h-5 w-5 shrink-0 rounded-full border border-border" style={{ background: color }} />
+          <span aria-hidden data-testid="dapti-choice-swatch" className="mt-px h-5 w-5 shrink-0 rounded-full ring-1 ring-inset ring-black/15 dark:ring-white/20" style={{ background: color }} />
         ) : null}
         <span
           data-testid="dapti-choice-label"
@@ -130,10 +169,10 @@ function OptionBody({ option, kind, current, chosen, sample, m }: { option: Choi
         <span
           aria-hidden
           data-testid="dapti-choice-button"
-          className="mt-2 inline-flex h-7 max-w-full items-center self-start truncate rounded-md px-3 text-xs font-semibold"
+          className="mt-2 inline-flex h-7 max-w-full items-center self-start rounded-md px-3 text-xs font-semibold ring-1 ring-inset ring-black/10 dark:ring-white/15"
           style={{ background: color, color: readableOn(color) }}
         >
-          {m.choice.colorButton}
+          <span className="truncate">{m.choice.colorButton}</span>
         </span>
       ) : null}
       {option.hint || option.description ? (
@@ -216,7 +255,11 @@ export function ChoiceGrid({
                 if (e.pointerType === 'mouse') show(o);
               }}
               onFocus={() => show(o)}
-              onBlur={() => show(null)}
+              onBlur={(e) => {
+                // Tab to the next option: its focus draws it; clearing first would flash the form back.
+                if (e.relatedTarget instanceof Node && e.currentTarget.parentElement?.contains(e.relatedTarget)) return;
+                show(null);
+              }}
               className={tileClass(chosen, answered && !chosen)}
             >
               <OptionBody option={o} kind={choice.kind} current={current === o.label} chosen={chosen} sample={sample} m={m} />
@@ -238,7 +281,7 @@ function LogoThumb({ option, m }: { option: ChoiceOption; m: DaptiMessages }) {
     <span
       aria-hidden
       data-testid="dapti-choice-thumb"
-      className="mb-2 flex h-16 w-full items-center justify-center overflow-hidden rounded-lg bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-[length:12px_12px]"
+      className="mb-2 flex h-16 w-full items-center justify-center overflow-hidden rounded-lg bg-[repeating-conic-gradient(#d4d4d8_0_25%,#ffffff_0_50%)] bg-[length:12px_12px]"
     >
       {/* A third party's image, drawn as it is: an img, never markup and never proxied. */}
       {src && !broken ? (
@@ -252,9 +295,9 @@ function LogoThumb({ option, m }: { option: ChoiceOption; m: DaptiMessages }) {
           className="max-h-12 max-w-[80%] object-contain"
         />
       ) : (
-        <span data-testid="dapti-choice-thumb-fallback" className="flex min-w-0 items-center gap-1.5 px-2 text-xs text-muted-foreground">
-          <i aria-hidden className="pi pi-image shrink-0" style={{ fontSize: 12 }} />
-          <span className="truncate">{host ? t(m.choice.logoUnavailable, { host }) : option.label}</span>
+        <span data-testid="dapti-choice-thumb-fallback" className="flex min-w-0 items-center gap-1.5 px-2 text-xs text-zinc-600">
+          <i aria-hidden className="pi pi-image shrink-0" style={{ fontSize: host ? 12 : 18 }} />
+          {host ? <span className="truncate">{t(m.choice.logoUnavailable, { host })}</span> : null}
         </span>
       )}
     </span>
@@ -318,7 +361,10 @@ export function LogoChoice({
                 className="sr-only"
               />
               <LogoThumb option={o} m={m} />
-              <span className="w-full font-medium [overflow-wrap:anywhere]">{o.label}</span>
+              <span className="flex w-full min-w-0 items-start justify-center gap-1.5">
+                <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{o.label}</span>
+                {o.current ? <CurrentBadge m={m} /> : null}
+              </span>
               {o.hint || o.description ? (
                 <span className="w-full text-xs text-muted-foreground [overflow-wrap:anywhere]">{o.hint || o.description}</span>
               ) : null}
