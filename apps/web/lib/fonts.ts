@@ -103,19 +103,6 @@ export const fontVariables = [
 /** The brand face, the app-wide default (`--font-sans` in globals.css). */
 export const brandFontVariable = hanken.variable;
 
-export { formFontStack } from './font-stacks';
-
-/**
- * The `@font-face` rule for an author-supplied face, or null when there isn't
- * one. `font-display: swap` keeps the form readable while the file loads — a
- * form that renders invisible text until a third-party font arrives is worse
- * than one that reflows.
- */
-export function customFontFace(name: string, url: string): string {
-  // The family name is quoted and its own quotes stripped; the URL is quoted and
-  // validated as http(s) by the schema. Both sinks are inside a CSS string, so
-  // neither can terminate the rule and inject a new one.
-  const family = name.replace(/["\\]/g, '');
-  const src = url.replace(/["\\)]/g, '');
-  return `@font-face{font-family:"${family}";src:url("${src}");font-display:swap;}`;
-}
+// The stacks live apart from the `next/font` declarations, so the code that
+// only needs a family name (the form's design props) runs without them.
+export { customFontFace, formFontStack } from './font-stacks';

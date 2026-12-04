@@ -27,6 +27,10 @@ export const SUPPORTED_DCB_TYPES = [
   // dForms only (contract C9): a request only Dapta does, handed to Dapti
   // there through `POST /api/dapti/handoff`. Dapti in Dapta never sends it.
   'dcb-dapta-handoff',
+  // dForms only: figures and a ranking, and a list of responses, from data
+  // Dapti already read (`lib/dapti/dcb-data.ts`).
+  'dcb-metrics',
+  'dcb-responses',
 ] as const;
 
 export type DcbType = (typeof SUPPORTED_DCB_TYPES)[number];

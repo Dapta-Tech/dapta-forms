@@ -23,6 +23,9 @@ const DOCUMENTED = [
   'dcb-sequence-http-api-config',
   // dForms only (contract C9): Dapti in Dapta never receives it.
   'dcb-dapta-handoff',
+  // dForms only: data Dapti already read, drawn as cards.
+  'dcb-metrics',
+  'dcb-responses',
 ];
 
 describe('SUPPORTED_DCB_TYPES', () => {
@@ -40,6 +43,8 @@ describe('SUPPORTED_DCB_TYPES', () => {
       'dcb-context-panel': 'route: /admin\nlabel: Home',
       'dcb-upgrade': 'lang: es',
       'dcb-dapta-handoff': 'title: T\nprompt: P',
+      'dcb-metrics': 'figures:\n  - value: "3"\n    label: Forms',
+      'dcb-responses': 'form_id: f1\nrows:\n  - response_id: r1\n    name: Ana',
     };
     for (const type of SUPPORTED_DCB_TYPES) {
       expect(toDaptiBlock(type, parseDcbYaml(minimal[type] ?? 'id: x')), type).not.toBeNull();

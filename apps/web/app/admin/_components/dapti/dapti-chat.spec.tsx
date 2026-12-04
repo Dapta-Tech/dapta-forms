@@ -1217,7 +1217,8 @@ describe('DaptiChat, the end of a turn', () => {
     expect(scrolled).toHaveLength(1);
     const target = scrolled[0]!.el;
     expect(target.querySelector('[data-dcb-type="dcb-select"]')).not.toBeNull();
-    expect(scrolled[0]!.opts).toEqual({ block: 'nearest', behavior: 'smooth' });
+    // Its bottom edge, where the buttons are, even when the card is taller than the list.
+    expect(scrolled[0]!.opts).toEqual({ block: 'end', behavior: 'smooth' });
   });
 
   it('scrolls without animation when the person asks for reduced motion', async () => {
@@ -1226,7 +1227,7 @@ describe('DaptiChat, the end of a turn', () => {
     await mountWith();
     await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
     await settle();
-    expect(scrolled.map((s) => s.opts)).toEqual([{ block: 'nearest', behavior: 'auto' }]);
+    expect(scrolled.map((s) => s.opts)).toEqual([{ block: 'end', behavior: 'auto' }]);
   });
 
   it('does not scroll a turn that asks nothing', async () => {

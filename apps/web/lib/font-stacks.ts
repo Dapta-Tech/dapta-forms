@@ -1,10 +1,11 @@
 import type { FormFont } from '@quill/engine';
 
 /**
- * The `font-family` stacks of the curated faces, apart from `lib/fonts.ts`
- * so a component can name a face without loading `next/font` (whose loaders
- * only run in a Next build): the faces themselves are declared there, on
- * `<html>`, and these stacks point at their CSS variables.
+ * The `font-family` stacks of the curated faces, and the rule for an author's
+ * own face, apart from `lib/fonts.ts` so a component can name a face without
+ * loading `next/font` (whose loaders only run in a Next build): the faces
+ * themselves are declared there, on `<html>`, and these stacks point at their
+ * CSS variables.
  */
 
 const SANS_FALLBACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -38,7 +39,44 @@ const CURATED_STACKS: Record<Exclude<FormFont, 'custom'>, string> = {
 export function formFontStack(font: FormFont, customName?: string | null): string {
   if (font === 'custom') {
     const name = customName?.trim();
-    return name ? `"${name.replace(/"/g, '')}", ${SANS_FALLBACK}` : CURATED_STACKS.figtree;
+    // The same name the `@font-face` rule declares (`customFontFace`), or the face never applies.
+    const family = name ? fontFamilyName(name) : '';
+    return family ? `"${family}", ${SANS_FALLBACK}` : CURATED_STACKS.figtree;
   }
   return CURATED_STACKS[font];
+}
+
+/**
+ * The `@font-face` rule for an author-supplied face, or null when there isn't
+ * one. `font-display: swap` keeps the form readable while the file loads: a
+ * form that renders invisible text until a third-party font arrives is worse
+ * than one that reflows.
+ */
+export function customFontFace(name: string, url: string): string {
+  // The family name is quoted and its own quotes stripped; the URL is quoted and
+  // validated as http(s) by the schema. Both sinks are inside a CSS string, so
+  // neither can terminate the rule and inject a new one. A line break or other
+  // control character would end the string as a bad token and let a `}` close
+  // the rule, so those go too, with braces, `;` and `<` (a `</style>`).
+  const family = fontFamilyName(name);
+  const src = printable(url).replace(/["\\){};<>\s]/g, '');
+  return `@font-face{font-family:"${family}";src:url("${src}");font-display:swap;}`;
+}
+
+/**
+ * An author's family name as both the stack and the `@font-face` rule write
+ * it: no quotes, backslashes, braces, `;`, `<`, `>` or control characters.
+ */
+function fontFamilyName(name: string): string {
+  return printable(name).replace(/["\\{};<>]/g, '').trim();
+}
+
+/** The text without control characters (U+0000 to U+001F and U+007F). */
+function printable(value: string): string {
+  let out = '';
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (code > 0x1f && code !== 0x7f) out += ch;
+  }
+  return out;
 }

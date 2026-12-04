@@ -1,0 +1,364 @@
+// @vitest-environment happy-dom
+/**
+ * The chat's three data renders, drawn from blocks as Dapti writes them:
+ *  - the publish card pictures the live form and the draft, each in its own
+ *    design, read through the preview's route with only the form id; only the
+ *    draft when the form was never published; nothing once the card is answered;
+ *  - `dcb-metrics` draws figures, a ranking with bars and two buttons that
+ *    send their prompt and do nothing else;
+ *  - `dcb-responses` draws rows that open, the first one open, with links
+ *    to Submissions built from ids, and "N of M" when it holds part of them.
+ * Layout at each width is checked in a real browser (qa/e2e/v25-dapti-renders.spec.ts).
+ */
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getMessages } from '@quill/shared';
+import type { FormConfig } from '@quill/engine';
+import { splitDaptiSegments, type DaptiBlock } from '@/lib/dapti/dcb';
+import { designChangeCount, firstScreen, isPublishCard, publishCardFormId, wasPublished } from '@/lib/dapti/publish-preview';
+import { customFontFace, formFontStack } from '@/lib/font-stacks';
+import { DaptiBlockView, type BlockProps } from './dapti-blocks';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const es = getMessages('es').admin.home.dapti;
+const en = getMessages('en').admin.home.dapti;
+
+let root: Root | undefined;
+let host: HTMLDivElement | undefined;
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = undefined;
+  host = undefined;
+  vi.unstubAllGlobals();
+});
+
+function block(text: string): DaptiBlock {
+  const seg = splitDaptiSegments(text).find((s) => s.kind === 'block');
+  if (seg?.kind !== 'block') throw new Error(`no block in ${text}`);
+  return seg.block;
+}
+
+async function render(b: DaptiBlock, props: Partial<BlockProps> = {}) {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  const onSend = props.onSend ?? vi.fn();
+  await act(async () => {
+    root!.render(
+      <DaptiBlockView block={b} m={es} onSend={onSend} answer={null} disabled={false} daptaUrl={null} confirmState="open" {...props} />,
+    );
+  });
+  for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+  return { onSend };
+}
+
+const q = (sel: string) => host!.querySelector(sel);
+const qa = (sel: string) => [...host!.querySelectorAll(sel)];
+
+function config(question: string, branding: FormConfig['branding'] = {}, steps = 2): FormConfig {
+  return {
+    version: 1,
+    branding,
+    steps: Array.from({ length: steps }, (_, i) => ({ key: `q${i + 1}`, type: 'text', question: i ? `Otra ${i}` : question })),
+  } as FormConfig;
+}
+
+function formResponse(body: Record<string, unknown>) {
+  return new Response(JSON.stringify({ id: 'frm_1', name: 'Registro', slug: 'registro', updatedAt: 1, ...body }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+const PUBLISH = '```dcb-confirm\ntitle: "Publicar los cambios en \'Registro\'"\ndescription: "Color principal de #ef4444 a #7c3aed."\nconfirm: Publicar\ncancel: Descartar cambios\n```';
+
+describe('publish card pictures', () => {
+  it('pictures the live form and the draft, each in its own colours and font, from the form id alone', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({
+        hasDraft: true,
+        config: config('¿Cuál es tu nombre?', { primaryColor: '#7c3aed', fontFamily: 'playfair', background: '#ffffff' }),
+        liveConfig: config('¿Cuál es tu nombre?', { primaryColor: '#ef4444', fontFamily: 'manrope', background: '#ffffff' }),
+      }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(String(fetchMock.mock.calls[0]![0])).toBe('/api/dapti/forms/frm_1');
+    const thumbs = qa('[data-testid="dapti-publish-thumb"]');
+    expect(thumbs.map((t) => t.getAttribute('data-state'))).toEqual(['published', 'draft']);
+    expect(thumbs.map((t) => t.querySelector('figcaption')!.textContent)).toEqual(['Publicado', 'Borrador']);
+    const buttons = thumbs.map((t) => (t.querySelector('[role="img"] > div > span:last-child') as HTMLElement).style.background);
+    expect(buttons[0]).toContain('#ef4444');
+    expect(buttons[1]).toContain('#7c3aed');
+    const fonts = thumbs.map((t) => (t.querySelector('[role="img"] > div') as HTMLElement).style.fontFamily);
+    expect(fonts[0]).toContain('manrope');
+    expect(fonts[1]).toContain('playfair');
+    expect(q('[data-testid="dapti-publish-changes"]')!.textContent).toBe('2 cambios en el diseño');
+    expect(thumbs[1]!.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Borrador: primera pantalla del form, "¿Cuál es tu nombre?"');
+    // A picture, never a form: nothing in it takes focus.
+    expect(q('[data-testid="dapti-publish-preview"] input, [data-testid="dapti-publish-preview"] button')).toBeNull();
+    // The card's own buttons are still there, after the pictures.
+    expect(qa('[data-dcb-type="dcb-confirm"] button').map((b) => b.textContent)).toEqual(['Publicar', 'Descartar cambios']);
+  });
+
+  it('pictures only the draft when the form was never published', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola'), liveConfig: { version: 1, steps: [] } }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(qa('[data-testid="dapti-publish-thumb"]').map((t) => t.getAttribute('data-state'))).toEqual(['draft']);
+    expect(q('[data-testid="dapti-publish-changes"]')).toBeNull();
+  });
+
+  it('prefers the form the card names over the conversation one', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola'), liveConfig: config('Hola') }));
+    await render(block(PUBLISH.replace('confirm: Publicar', 'form_id: frm_named\nconfirm: Publicar')), { conversationFormId: 'frm_1' });
+    expect(String(fetchMock.mock.calls[0]![0])).toBe('/api/dapti/forms/frm_named');
+    expect(q('[data-testid="dapti-publish-changes"]')!.textContent).toBe('El diseño no cambia');
+  });
+
+  it('draws nothing when there is no draft any more, or the form cannot be read', async () => {
+    fetchMock.mockResolvedValueOnce(formResponse({ hasDraft: false, config: config('Hola'), liveConfig: null }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-preview"]')).toBeNull();
+    await act(async () => root?.unmount());
+    host?.remove();
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-preview"]')).toBeNull();
+    expect(qa('[data-dcb-type="dcb-confirm"] button')).toHaveLength(2);
+  });
+
+  it('reads nothing for an answered card, a card that is not a publish, or with no form', async () => {
+    await render(block(PUBLISH), { conversationFormId: 'frm_1', confirmState: 'confirmed', disabled: true });
+    await act(async () => root?.unmount());
+    host?.remove();
+    await render(block(PUBLISH.replace('confirm: Publicar', 'confirm: Crear y publicar')), { conversationFormId: 'frm_1' });
+    await act(async () => root?.unmount());
+    host?.remove();
+    await render(block(PUBLISH), { conversationFormId: null });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('publish card pictures, other designs', () => {
+  const ground = (state: string) =>
+    q(`[data-testid="dapti-publish-thumb"][data-state="${state}"] [role="img"] > div`) as HTMLElement;
+
+  it('draws a form with no colours of its own on the dark legacy ground, as its page does', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola', { primaryColor: '#7c3aed' }), liveConfig: config('Hola') }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(ground('published').style.background).toMatch(/#0a0c0e|rgb\(10, 12, 14\)/);
+  });
+
+  it('paints an image ground under its overlay, and loads a custom face once, cleaned', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({
+        hasDraft: true,
+        config: config('Hola', {
+          background: '#ffffff',
+          backgroundStyle: 'image',
+          backgroundImage: 'https://cdn.example.com/bg.jpg',
+          fontFamily: 'custom',
+          customFont: { name: 'Brand\n}*{display:none}', url: 'https://cdn.example.com/brand.woff2' },
+        } as FormConfig['branding']),
+        liveConfig: config('Hola', { background: '#ffffff' }),
+      }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(ground('draft').style.backgroundImage).toContain('https://cdn.example.com/bg.jpg');
+    const faces = qa('[data-testid="dapti-publish-preview"] style').map((el) => el.textContent ?? '');
+    expect(faces).toHaveLength(1);
+    // A line break or a brace in the name never closes the rule.
+    expect(faces[0]!.match(/}/g)).toHaveLength(1);
+    expect(faces[0]).toContain('font-family:"Brand*display:none"');
+  });
+
+  it('drops the pictures when the conversation no longer knows the card\'s form', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola'), liveConfig: config('Hola') }));
+    const { onSend } = await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(qa('[data-testid="dapti-publish-thumb"]')).toHaveLength(2);
+    // A second form joined the conversation: the one in front may not be the card's.
+    await act(async () => {
+      root!.render(
+        <DaptiBlockView block={block(PUBLISH)} m={es} onSend={onSend} answer={null} disabled={false} daptaUrl={null} confirmState="open" conversationFormId={null} />,
+      );
+    });
+    for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(['/api/dapti/forms/frm_1']);
+    expect(q('[data-testid="dapti-publish-preview"]')).toBeNull();
+  });
+
+  it('drops the pictures when the card goes stale', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola'), liveConfig: config('Hola') }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1', confirmState: 'stale', disabled: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(q('[data-testid="dapti-publish-preview"]')).toBeNull();
+  });
+});
+
+describe('publish card helpers', () => {
+  const confirm = (label: string): Extract<DaptiBlock, { type: 'dcb-confirm' }> => ({
+    type: 'dcb-confirm',
+    title: 'T',
+    description: '',
+    fields: [],
+    confirm: label,
+    cancel: 'X',
+  });
+
+  it('knows the publish card by its button, in both languages', () => {
+    expect(isPublishCard(confirm('Publicar'))).toBe(true);
+    expect(isPublishCard(confirm(' publish '))).toBe(true);
+    expect(isPublishCard(confirm('Crear y publicar'))).toBe(false);
+    expect(publishCardFormId({ ...confirm('Publish'), formId: 'a' }, 'b')).toBe('a');
+    expect(publishCardFormId(confirm('Publish'), 'b')).toBe('b');
+    expect(publishCardFormId(confirm('Delete form'), 'b')).toBeNull();
+  });
+
+  it('counts design changes, not equal spellings of the same design', () => {
+    const live = config('Q', { primaryColor: '#EF4444', radius: 'soft' });
+    expect(designChangeCount(live, config('Q', { primaryColor: '#ef4444' }))).toBe(0);
+    expect(designChangeCount(live, config('Otra pregunta', { primaryColor: '#ef4444' }))).toBe(0);
+    expect(designChangeCount(live, config('Q', { primaryColor: '#7c3aed', radius: 'round', buttonStyle: 'outline' }))).toBe(3);
+    // An overlay with no image is no change on screen.
+    expect(designChangeCount(live, config('Q', { primaryColor: '#ef4444', backgroundOverlay: 80 }))).toBe(0);
+    // A setting the pictures do not draw is still a change: never "the design does not change".
+    expect(designChangeCount(live, config('Q', { primaryColor: '#ef4444', logoSize: 'lg' }))).toBe(1);
+    expect(designChangeCount(live, config('Q', { primaryColor: '#ef4444', showHeader: false }))).toBe(1);
+  });
+
+  it('names a custom face the same in its stack and its @font-face rule', () => {
+    const face = customFontFace('Acme; Display', 'https://cdn.example.com/a.woff2');
+    expect(face).toContain('font-family:"Acme Display"');
+    expect(formFontStack('custom', 'Acme; Display').startsWith('"Acme Display",')).toBe(true);
+  });
+
+  it('reads the first screen and whether a form was ever published', () => {
+    expect(firstScreen(config('¿Nombre?', { logo: 'https://cdn.example.com/l.png' }, 1))).toEqual({
+      question: '¿Nombre?',
+      logo: 'https://cdn.example.com/l.png',
+      buttonText: null,
+      single: true,
+    });
+    expect(wasPublished({ version: 1, steps: [] } as unknown as FormConfig)).toBe(false);
+    expect(wasPublished(null)).toBe(false);
+    expect(wasPublished(config('Q'))).toBe(true);
+  });
+});
+
+const METRICS = [
+  '```dcb-metrics',
+  'figures:',
+  '  - value: "312"',
+  '    label: "Respuestas"',
+  '    delta: "+18%"',
+  '  - value: "58%"',
+  '    label: "Completan"',
+  '  - value: "44"',
+  '    label: "Forms activos"',
+  'bars:',
+  '  - label: "Registro al evento"',
+  '    value: "96"',
+  '  - label: "<b>Lista</b> de espera"',
+  '    value: "24"',
+  'note: "Top 2 de 85 forms"',
+  'actions:',
+  '  - label: "Ver los 10"',
+  '    prompt: "Muéstrame los 10 forms con más respuestas"',
+  '  - label: "Descargar CSV"',
+  '    prompt: "Descarga el CSV de respuestas de esta semana"',
+  '```',
+].join('\n');
+
+describe('dcb-metrics', () => {
+  it('draws the figures, the ranking with bars relative to the first, and the note', async () => {
+    await render(block(METRICS));
+    const figures = qa('[data-testid="dapti-metrics-figures"] > div');
+    expect(figures.map((f) => f.querySelector('dd')!.textContent)).toEqual(['312', '58%', '44']);
+    expect(figures[0]!.querySelector('dt')!.textContent).toBe('Respuestas+18%');
+    const bars = qa('[data-testid="dapti-metrics-bars"] li');
+    expect(bars.map((b) => b.querySelector('span')!.textContent)).toEqual(['Registro al evento', '<b>Lista</b> de espera']);
+    expect(q('[data-testid="dapti-metrics-bars"] b')).toBeNull();
+    const widths = bars.map((b) => (b.querySelector('.bg-signal') as HTMLElement).style.width);
+    expect(widths).toEqual(['100%', '25%']);
+    expect(q('[data-testid="dapti-metrics-bars"]')!.getAttribute('aria-label')).toBe('Forms por respuestas');
+    expect(host!.textContent).toContain('Top 2 de 85 forms');
+  });
+
+  it('sends each button\'s prompt as a message, and nothing while Dapti answers', async () => {
+    const { onSend } = await render(block(METRICS));
+    const buttons = qa('[data-testid="dapti-metrics-action"]') as HTMLButtonElement[];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Ver los 10', 'Descargar CSV']);
+    await act(async () => buttons[1]!.click());
+    expect(onSend).toHaveBeenCalledWith('Descarga el CSV de respuestas de esta semana');
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => root?.unmount());
+    host?.remove();
+    await render(block(METRICS), { disabled: true });
+    expect((qa('[data-testid="dapti-metrics-action"]') as HTMLButtonElement[]).every((b) => b.disabled)).toBe(true);
+  });
+});
+
+const RESPONSES = [
+  '```dcb-responses',
+  'form_id: "frm_1"',
+  'total: "48"',
+  'rows:',
+  '  - response_id: "r_1"',
+  '    name: "Laura Gómez"',
+  '    time: "Hoy, 9:42 a. m."',
+  '    score: "82"',
+  '    q1: "Empresa"',
+  '    a1: "Café del Parque"',
+  '    q2: "Comentarios"',
+  '    a2: "<script>alert(1)</script>"',
+  '  - response_id: "r_2"',
+  '    name: "Andrés Ruiz"',
+  '    time: "Ayer, 6:15 p. m."',
+  '    q1: "Empresa"',
+  '    a1: "Ruiz Consultores"',
+  '```',
+].join('\n');
+
+describe('dcb-responses', () => {
+  it('draws one row per response, the first open, each answer under its question', async () => {
+    await render(block(RESPONSES));
+    const rows = qa('[data-testid="dapti-response-row"]') as HTMLDetailsElement[];
+    expect(rows.map((r) => r.open)).toEqual([true, false]);
+    expect(rows[0]!.querySelector('summary')!.textContent).toContain('Laura Gómez');
+    expect(rows[0]!.querySelector('summary')!.textContent).toContain('Hoy, 9:42 a. m. · Café del Parque · <script>alert(1)</script>');
+    expect(q('script')).toBeNull();
+    // The number is shown, the words are read (a plain span cannot carry a name).
+    const pill = rows[0]!.querySelector('[data-testid="dapti-response-score"]')!;
+    expect(pill.querySelector('[aria-hidden]')!.textContent).toBe('82');
+    expect(pill.querySelector('.sr-only')!.textContent).toBe('Puntaje 82');
+    expect(rows[1]!.querySelector('[data-testid="dapti-response-score"]')).toBeNull();
+    expect([...rows[0]!.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Empresa', 'Comentarios']);
+    expect(rows[0]!.querySelector('a')!.getAttribute('href')).toBe('/admin/forms/frm_1/submissions?response=r_1');
+    expect(q('[data-testid="dapti-responses-count"]')!.textContent).toBe('2 de 48 respuestas');
+    expect(q('[data-testid="dapti-responses-all"]')!.getAttribute('href')).toBe('/admin/forms/frm_1/submissions');
+    expect(q('[data-testid="dapti-responses-all"]')!.textContent).toBe('Ver todas en Respuestas');
+  });
+
+  it('groups a large total the way the person reads numbers', async () => {
+    await render(block(RESPONSES.replace('total: "48"', 'total: "1240"')));
+    expect(q('[data-testid="dapti-responses-count"]')!.textContent).toMatch(/1[.,\u00a0\u202f]240/);
+  });
+
+  it('says nothing of a total when the card holds every response', async () => {
+    await render(block(RESPONSES.replace('total: "48"', 'total: "2"')));
+    expect(q('[data-testid="dapti-responses-count"]')).toBeNull();
+  });
+
+  it('has the same keys in English', () => {
+    expect(Object.keys(en.renders).sort()).toEqual(Object.keys(es.renders).sort());
+  });
+});

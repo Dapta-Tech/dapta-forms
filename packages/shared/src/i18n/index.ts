@@ -1066,6 +1066,43 @@ export interface FormsMessages {
           notSent: string;
         };
         /**
+         * The data cards of the chat: the pictures on a publish card
+         * (`dcb-confirm` with Publish), the figures and ranking of
+         * `dcb-metrics`, and the responses of `dcb-responses`.
+         */
+        renders: {
+          /** Label over the picture of the live form. */
+          published: string;
+          /** Label over the picture of the draft. */
+          draft: string;
+          /** The pictures' group, for a screen reader. */
+          compareLabel: string;
+          /** A picture's accessible name. // {state} {question} */
+          thumbnailAlt: string;
+          /** The same, when the form has no question yet. // {state} */
+          thumbnailAltEmpty: string;
+          /** The draft changes one design setting. */
+          designChangesOne: string;
+          /** The draft changes several. // {count} */
+          designChangesOther: string;
+          /** The draft changes no design setting (only questions or text). */
+          designChangesNone: string;
+          /** The metrics card's name when Dapti gave it no title. */
+          metricsLabel: string;
+          /** The ranking's accessible name. */
+          rankingLabel: string;
+          /** The responses card's name when Dapti gave it no title. */
+          responsesLabel: string;
+          /** Under the list, when it holds part of the responses. // {shown} {total} */
+          responsesCount: string;
+          /** Opens the form's Submissions. */
+          responsesAll: string;
+          /** Opens one response in Submissions. */
+          responseOpen: string;
+          /** The score pill's accessible name. // {score} */
+          score: string;
+        };
+        /**
          * The footer of a person who is never billed, long messages and the
          * link chip of a public form or page.
          */
@@ -4497,6 +4534,23 @@ export const en: FormsMessages = {
           sendAgain: 'Back on {tab}. Your message was not sent: send it again when you are ready.',
           notSent: 'Not sent: this tab and dForms were on different workspaces.',
         },
+        renders: {
+          published: 'Published',
+          draft: 'Draft',
+          compareLabel: 'What changes when you publish',
+          thumbnailAlt: '{state}: first screen of the form, "{question}"',
+          thumbnailAltEmpty: '{state}: first screen of the form',
+          designChangesOne: '1 design change',
+          designChangesOther: '{count} design changes',
+          designChangesNone: 'The design stays the same',
+          metricsLabel: 'Your forms in numbers',
+          rankingLabel: 'Forms by responses',
+          responsesLabel: 'Responses',
+          responsesCount: '{shown} of {total} responses',
+          responsesAll: 'See all in Submissions',
+          responseOpen: 'Open in Submissions',
+          score: 'Score {score}',
+        },
         polish: {
           notBilled: 'Dapta team: not billed',
           includedInPlan: 'Included in your plan',
@@ -7910,6 +7964,23 @@ export const es: FormsMessages = {
           stayFailed: 'No pudimos volver a {tab}. Recarga la página e inténtalo de nuevo.',
           sendAgain: 'De vuelta en {tab}. Tu mensaje no se envió: envíalo de nuevo cuando quieras.',
           notSent: 'No se envió: esta pestaña y dForms estaban en espacios de trabajo distintos.',
+        },
+        renders: {
+          published: 'Publicado',
+          draft: 'Borrador',
+          compareLabel: 'Qué cambia al publicar',
+          thumbnailAlt: '{state}: primera pantalla del form, "{question}"',
+          thumbnailAltEmpty: '{state}: primera pantalla del form',
+          designChangesOne: '1 cambio en el diseño',
+          designChangesOther: '{count} cambios en el diseño',
+          designChangesNone: 'El diseño no cambia',
+          metricsLabel: 'Tus forms en cifras',
+          rankingLabel: 'Forms por respuestas',
+          responsesLabel: 'Respuestas',
+          responsesCount: '{shown} de {total} respuestas',
+          responsesAll: 'Ver todas en Respuestas',
+          responseOpen: 'Abrir en Respuestas',
+          score: 'Puntaje {score}',
         },
         polish: {
           notBilled: 'Equipo Dapta: sin cobro',

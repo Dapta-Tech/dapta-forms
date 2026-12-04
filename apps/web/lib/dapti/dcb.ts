@@ -1,4 +1,5 @@
 import { DAPTA_HANDOFF_DCB_TYPES, isSupportedDcbType, type DcbType } from './dcb-types';
+import { looseDataBody, toMetrics, toResponses, type DcbMetrics, type DcbResponses } from './dcb-data';
 
 /**
  * Dapti's answers carry interactive blocks (DCB) as fenced code with a
@@ -57,6 +58,8 @@ export type DaptiBlock =
        * Absent for any other value, or none.
        */
       tone?: 'danger';
+      /** The form a publish card is about (`form_id`), when Dapti named it (dForms only). */
+      formId?: string;
     }
   | {
       type: 'dcb-card';
@@ -72,7 +75,11 @@ export type DaptiBlock =
   | { type: 'dcb-upgrade'; lang: 'es' | 'en' | null; continueMessage: string }
   | { type: 'dapta-handoff'; source: DcbType; name: string }
   /** Something only Dapta does, with the request Dapti in Dapta starts from (dForms only). */
-  | { type: 'dcb-dapta-handoff'; title: string; prompt: string };
+  | { type: 'dcb-dapta-handoff'; title: string; prompt: string }
+  /** Figures and a ranking Dapti read (dForms only). */
+  | ({ type: 'dcb-metrics' } & DcbMetrics)
+  /** Responses Dapti read, one row each (dForms only). */
+  | ({ type: 'dcb-responses' } & DcbResponses);
 
 export type DaptiSegment =
   | { kind: 'markdown'; text: string }
@@ -90,8 +97,10 @@ function unquote(value: string): string {
   return /^(["']).*\1$/.test(v) ? v.slice(1, -1) : v;
 }
 
-function scalar(value: string): Scalar | Scalar[] {
+function scalar(value: string, plain = false): Scalar | Scalar[] {
   const v = value.trim();
+  // Text only: a title like `[Q4] resumen` or a quoted `"true"` stays as written.
+  if (plain) return unquote(v);
   // An inline list: `allowed_countries: [US, MX, CO]`.
   if (/^\[.*\]$/.test(v)) {
     return v
@@ -109,14 +118,21 @@ function scalar(value: string): Scalar | Scalar[] {
 /** The first `:` that separates a key from its value (a URL's `https:` is not one: it never follows a key). */
 function splitKey(line: string): [string, string] | null {
   const m = /^([A-Za-z0-9_-]+)\s*:(.*)$/.exec(line);
-  return m ? [m[1]!, m[2]!] : null;
+  // A key that names an object's own machinery is never a field: `__proto__`
+  // would set the record's prototype and slip its keys past a strict schema.
+  if (!m || RESERVED_KEYS.has(m[1]!)) return null;
+  return [m[1]!, m[2]!];
 }
+
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
  * DCB bodies are flat YAML: `key: value`, plus one level of either a list of
  * `- key: value` items, a list of `- scalar`, or a map of `key: value`.
+ * `plain` keeps every top-level value as text (no inline lists, no booleans),
+ * for the data blocks, whose values are all text.
  */
-export function parseDcbYaml(body: string): DcbRecord {
+export function parseDcbYaml(body: string, { plain = false }: { plain?: boolean } = {}): DcbRecord {
   const out: DcbRecord = {};
   let openKey: string | null = null;
   let item: Record<string, string> | null = null;
@@ -136,7 +152,7 @@ export function parseDcbYaml(body: string): DcbRecord {
       const [key, value] = kv;
       item = null;
       if (value.trim()) {
-        out[key] = scalar(value);
+        out[key] = scalar(value, plain);
         openKey = null;
       } else {
         openKey = key;
@@ -245,6 +261,7 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
         confirm: str(data.confirm),
         cancel: str(data.cancel),
         ...(confirmTone(data.tone) ? { tone: 'danger' as const } : {}),
+        ...(FORM_ID.test(str(data.form_id)) ? { formId: str(data.form_id) } : {}),
       };
     }
     case 'dcb-card': {
@@ -280,6 +297,14 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
       if (!title || !prompt) return null;
       return { type, title, prompt };
     }
+    case 'dcb-metrics': {
+      const metrics = toMetrics(data);
+      return metrics ? { type, ...metrics } : null;
+    }
+    case 'dcb-responses': {
+      const responses = toResponses(data);
+      return responses ? { type, ...responses } : null;
+    }
     default:
       if (DAPTA_HANDOFF_DCB_TYPES.includes(type)) {
         return { type: 'dapta-handoff', source: type, name: str(data.agent_name) };
@@ -288,10 +313,16 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
   }
 }
 
+/** The ids dForms gives forms. */
+const FORM_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
 /** Whether a `dcb-confirm` asks for the destructive look: only `tone: danger`, in any case. */
 function confirmTone(value: DcbValue | undefined): boolean {
   return str(value).toLowerCase() === 'danger';
 }
+
+/** The blocks whose every value is text (`dcb-data.ts`). */
+const DATA_BLOCK_TYPES: ReadonlySet<string> = new Set(['dcb-metrics', 'dcb-responses']);
 
 /** Split an assistant answer into markdown and the blocks the chat draws. */
 export function splitDaptiSegments(text: string): DaptiSegment[] {
@@ -310,7 +341,10 @@ export function splitDaptiSegments(text: string): DaptiSegment[] {
       segments.push({ kind: 'pending', type });
       continue;
     }
-    const block = toDaptiBlock(type, parseDcbYaml(body));
+    // The data blocks are all text: read without YAML's coercions, and only
+    // when every line was read (a value broken over lines falls back to text).
+    const data = DATA_BLOCK_TYPES.has(type) ? (looseDataBody(body) ? null : parseDcbYaml(body, { plain: true })) : parseDcbYaml(body);
+    const block = data ? toDaptiBlock(type, data) : null;
     segments.push(block ? { kind: 'block', block } : { kind: 'text', type, text: body.trim() });
   }
   pushMarkdown(text.slice(last));
