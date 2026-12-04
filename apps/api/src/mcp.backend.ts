@@ -376,9 +376,17 @@ function memberCaller(
 export function internalRouteConnection(
   person: { id: string; email: string | null },
   m: { accountId: string; accountName: string; memberId: string; role: string; workspaceAlias?: string },
+  opts: { isStaff?: boolean } = {},
 ): McpConnection {
   const label = `dapti:${person.id}`;
-  return { personId: person.id, email: person.email, label, workspaces: [memberCaller(person, label, m, 'member', 'dapti')] };
+  return {
+    personId: person.id,
+    email: person.email,
+    label,
+    workspaces: [memberCaller(person, label, m, 'member', 'dapti')],
+    // Reported only (results say `staff: true`); a member connection never searches or enters other workspaces.
+    ...(opts.isStaff ? { isStaff: true } : {}),
+  };
 }
 
 /**

@@ -163,8 +163,12 @@ export function WorkspaceSwitcher({
   // panel `visibility: hidden` until it has measured and placed itself, and a
   // hidden input ignores `.focus()` without a word, so this retries for a few
   // frames instead of firing once into the void.
+  // Not on a touch screen: there the caret opens the keyboard over the list
+  // the person came to tap, and iOS zooms in on the box (the zoom stayed on the
+  // page after a switch, shifted and without the chat's composer).
   useEffect(() => {
     if (!open || !showSearch) return;
+    if (typeof window.matchMedia === 'function' && !window.matchMedia('(pointer: fine)').matches) return;
     let frame = 0;
     let tries = 0;
     const attempt = () => {
@@ -388,6 +392,17 @@ export function WorkspaceSwitcher({
             <span className="min-w-0 flex-1 truncate text-foreground" data-testid="workspace-current">
               {label}
             </span>
+            {/* In this one by the staff grant: said on the trigger too, so a
+                customer workspace left open from another day never passes
+                for one of your own. */}
+            {current?.accessGrant === 'staff' ? (
+              <span
+                className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground"
+                data-testid="workspace-current-staff"
+              >
+                {m.staff}
+              </span>
+            ) : null}
             <i
               aria-hidden
               className={`pi ${pending ? 'pi-spinner pi-spin' : 'pi-chevron-down'} text-muted-foreground`}
@@ -431,7 +446,7 @@ export function WorkspaceSwitcher({
                 autoComplete="off"
                 spellCheck={false}
                 data-testid="workspace-search-input"
-                className="w-full rounded-md border border-input bg-background py-1.5 pl-7 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-md border border-input bg-background py-1.5 pl-7 pr-8 text-base pointer-fine:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
               <SearchClearButton
                 query={query}

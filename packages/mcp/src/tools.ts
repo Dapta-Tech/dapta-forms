@@ -104,16 +104,43 @@ export const workspaceId = z
     'The workspace this call acts in: an id from list_my_workspaces. Required for a person signed in with several workspaces and for staff of this deployment; optional with an API key or with only one workspace.',
   );
 
+/** How a call reaches a workspace: the member's own role there, or `staff` through a staff access grant. */
+export type WorkspaceAccess = 'owner' | 'admin' | 'member' | 'staff';
+
+/**
+ * The `access` every result reports: `staff` through a staff access grant,
+ * otherwise the member's own role (an API key acts with its creator's role).
+ * A role this package does not know reads as `member`, the narrowest one.
+ */
+export function accessOf(role: string, grant: 'member' | 'staff' | undefined): WorkspaceAccess {
+  if (grant === 'staff') return 'staff';
+  return role === 'owner' || role === 'admin' ? role : 'member';
+}
+
+const workspaceAccess = z
+  .enum(['owner', 'admin', 'member', 'staff'])
+  .describe(
+    'How you act in this workspace. owner, admin or member: your own role as a member here. Every role can create, edit and publish forms; owner and admin (and staff) also manage the brand kit, integrations and workspace settings, as in the web app. staff: through a staff access grant, as an admin who is not a member here (staff of this deployment).',
+  );
+
+/**
+ * True when the person signed in is staff of the deployment on this request:
+ * with staff access to other workspaces (`staff`), or judged staff by the host
+ * on a connection pinned to one workspace (`isStaff`).
+ */
+export function isStaffPerson(credential: McpCredential): boolean {
+  return isConnection(credential) && (credential.staff !== undefined || credential.isStaff === true);
+}
+
 /** The workspace a result acted in. The server adds it to every tool that acts in one. */
 export const actedIn = z
   .object({
     id: z.string(),
     name: z.string(),
-    access: z
-      .enum(['member', 'staff'])
-      .describe(
-        'member: you acted as a member of this workspace (an API key always does). staff: you acted through a staff access grant, as an admin who is not a member here.',
-      ),
+    access: workspaceAccess,
+    staff: z
+      .boolean()
+      .describe('True when the person is staff of this deployment (Dapta team), here as a member or through a staff access grant.'),
   })
   .describe('The workspace this call acted in, to compare with the one the user means.');
 
@@ -125,9 +152,7 @@ const workspaceItem = z.object({
     .nullable()
     .describe('The account the workspace belongs to, when known. Workspace names repeat, so this tells them apart for the user.'),
   role: z.string().describe('Your role there: owner, admin or member.'),
-  access: z
-    .enum(['member', 'staff'])
-    .describe('member: you are a member there. staff: you would act there as an admin through a staff access grant.'),
+  access: workspaceAccess,
   matched_on: z
     .enum(['name', 'account_name', 'member_email', 'form_name'])
     .optional()
@@ -141,7 +166,13 @@ type WorkspaceItem = z.infer<typeof workspaceItem>;
 function workspacesOf(credential: McpCredential): WorkspaceItem[] {
   const callers = isConnection(credential) ? credential.workspaces : [credential];
   // Under the id the caller knows each workspace by (its alias, when the host set one).
-  return callers.map((c) => ({ id: shownWorkspaceId(c), name: c.workspaceName, account_name: null, role: c.role, access: c.access ?? 'member' }));
+  return callers.map((c) => ({
+    id: shownWorkspaceId(c),
+    name: c.workspaceName,
+    account_name: null,
+    role: c.role,
+    access: accessOf(c.role, c.access),
+  }));
 }
 
 const listed = (workspaces: Array<{ name: string; role: string; account_name?: string | null; access?: string }>): string =>
@@ -290,9 +321,7 @@ const whoami: ToolDef = {
         name: z.string(),
         code: z.string().describe('The first segment of every public form link of this workspace.'),
         time_zone: z.string().nullable(),
-        access: z
-          .enum(['member', 'staff'])
-          .describe('member: you act as a member here (an API key always does). staff: through a staff access grant, as an admin who is not a member.'),
+        access: workspaceAccess,
       })
       .nullable()
       .describe('The workspace this call acts in. Null when you signed in with several workspaces (or none) and named none.'),
@@ -322,7 +351,7 @@ const whoami: ToolDef = {
     staff: z
       .boolean()
       .describe(
-        'True when the person signed in is staff of this deployment: they can act in any workspace, their calls carry workspace_id, and the workspace is confirmed with the user ahead of the first read or change in it.',
+        'True when the person signed in is staff of this deployment. A staff connection that can act in any workspace sends workspace_id on every call and confirms the workspace with the user ahead of the first read or change in it; a staff person pinned to one workspace (no search in next_step) acts only there.',
       ),
     next_step: z.string().describe('The suggested next step.'),
   }),
@@ -330,18 +359,21 @@ const whoami: ToolDef = {
     const workspaces = workspacesOf(credential);
     const person = isConnection(credential) ? { id: credential.personId, email: credential.email } : null;
     const key = isConnection(credential) ? null : { prefix: credential.label };
-    const staff = isStaffConnection(credential);
+    // Staff of the deployment, and whether this connection may search and
+    // enter other workspaces (a connection pinned to one workspace may not).
+    const staff = isStaffPerson(credential);
+    const canSearch = isStaffConnection(credential);
     if (!caller) {
       // A sign-in that reaches no workspace yet names nobody the user would know by its id.
       const who = person?.email ?? (workspaces.length > 0 ? person?.id : undefined) ?? 'this person';
-      const nextStep = staff
+      const nextStep = canSearch
         ? 'Before the first call that reads or changes anything, find the workspace the user means with list_my_workspaces(search=<part of its name>), confirm it with the user by name and account (even when only one matches), and send its id as workspace_id on every call, even for a workspace of your own.'
         : workspaces.length === 0
           ? `Ask the user to ${openDFormsOnce(appUrl)}`
           : 'Ask the user which workspace to use, by name, and pass its id as workspace_id on every call.';
       return {
         data: { workspace: null, member: null, key, person, workspaces, staff, next_step: nextStep },
-        summary: staff
+        summary: canSearch
           ? `Signed in as ${who}, staff of this deployment: you can act in any workspace.${
               workspaces.length > 0 ? ` Your own: ${listed(workspaces)}.` : ''
             } ${nextStep}`
@@ -354,7 +386,7 @@ const whoami: ToolDef = {
     const throughGrant = caller.access === 'staff';
     const here = shownWorkspaceId(caller);
     const others = workspaces.filter((w) => w.id !== me.accountId && w.id !== here);
-    const nextStep = staff
+    const nextStep = canSearch
       ? 'Confirm with the user that this is the workspace they mean before reading or changing anything in it, and send this workspace_id on every call.'
       : isConnection(credential)
         ? 'Use this workspace. Send its id as workspace_id on every call when you have several.'
@@ -367,7 +399,7 @@ const whoami: ToolDef = {
           name: me.accountName,
           code: me.accountCode,
           time_zone: me.timezone,
-          access: throughGrant ? 'staff' : 'member',
+          access: accessOf(me.role, caller.access),
         },
         member: { id: me.memberId, name: me.displayName, email: me.email, role: me.role, status: me.status, locale: me.locale },
         key,
@@ -378,8 +410,8 @@ const whoami: ToolDef = {
       },
       summary: `Connected to workspace "${me.accountName}" as ${me.displayName ?? me.email ?? me.memberId} (${me.role}${
         throughGrant ? ', staff access: you are not a member here' : ''
-      }).${others.length > 0 ? ` You can also act in: ${listed(others)}.` : ''}${
-        staff ? ' Confirm with the user that this is the workspace they mean before reading or changing anything in it.' : ''
+      }).${staff && !throughGrant ? ' You are staff of this deployment.' : ''}${others.length > 0 ? ` You can also act in: ${listed(others)}.` : ''}${
+        canSearch ? ' Confirm with the user that this is the workspace they mean before reading or changing anything in it.' : ''
       }`,
     };
   },
@@ -493,7 +525,7 @@ const listMyWorkspaces: ToolDef = {
                 name: hit.name,
                 account_name: hit.accountName,
                 role: hit.role,
-                access: hit.access,
+                access: accessOf(hit.role, hit.access),
                 ...(hit.matchedOn ? { matched_on: hit.matchedOn } : {}),
               },
         );

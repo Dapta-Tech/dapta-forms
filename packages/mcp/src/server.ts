@@ -3,7 +3,7 @@ import { isConnection, type FormsBackend, type McpCaller, type McpCredential } f
 import type { RateLimiter } from './rate-limit';
 import { ToolFailure, argsHash, describeError, toFailure, type ErrorDescriptor } from './support';
 import { CATALOG } from './catalog';
-import { actedIn, type ToolDef, type ToolResult } from './tools';
+import { accessOf, actedIn, isStaffPerson, type ToolDef, type ToolResult } from './tools';
 import { normalizeWorkspaceId, resolveWorkspace, shownWorkspaceId } from './workspace';
 
 export const MCP_SERVER_NAME = 'dforms';
@@ -12,7 +12,7 @@ export const MCP_SERVER_VERSION = '1.0.0';
 export const MCP_INSTRUCTIONS = [
   'Tools to build, publish and read dForms forms.',
   'Workspaces: an API key acts in its own workspace only, so workspace_id can be left out. A person signed in may be a member of several workspaces, which list_my_workspaces lists: with one, it is used without asking; with several, the user chooses one by name (ids are not something users know), and its id goes as workspace_id on every call. When the user switches workspace, the new id applies from then on.',
-  'Staff of this deployment (whoami says staff: true) can act in any workspace, so their calls carry workspace_id even with one workspace of their own. list_my_workspaces(search=<part of its name>) finds a customer\'s workspace; the exact workspace is confirmed with the user, by name and account, before the first call that reads or changes anything in it, even when only one matches.',
+  'Staff of this deployment with access to other workspaces (list_my_workspaces says staff: true) can act in any workspace, so their calls carry workspace_id even with one workspace of their own. list_my_workspaces(search=<part of its name>) finds a customer\'s workspace; the exact workspace is confirmed with the user, by name and account, before the first call that reads or changes anything in it, even when only one matches.',
   'Every result names the workspace it acted in (workspace.name), so a mismatch with the one the user means shows at once.',
   'whoami checks the connection. get_form_guide is the config reference: rules, JSON Schema, step types and worked examples.',
   'Editing a form: get_form, an edited copy of its config sent whole to update_form with expected_updated_at, then publish_form.',
@@ -194,11 +194,13 @@ export class FormsMcpServer {
             workspace: {
               id: named === undefined ? shownWorkspaceId(caller) : normalizeWorkspaceId(named),
               name: caller.workspaceName,
-              // Always said, so a member's result reads like a staff one.
-              access: staff ? ('staff' as const) : ('member' as const),
+              // Always said: the member's own role, or staff through a grant,
+              // so an agent never takes an owner for a plain member.
+              access: accessOf(caller.role, caller.access),
+              staff: staff || isStaffPerson(call.credential),
             },
           },
-          summary: `In workspace "${caller.workspaceName}"${staff ? ' (staff access)' : ''}: ${result.summary}`,
+          summary: `In workspace "${caller.workspaceName}" (${staff ? 'staff access' : accessOf(caller.role, caller.access)}): ${result.summary}`,
         };
       }
     } catch (error) {
@@ -311,7 +313,7 @@ export class FormsMcpServer {
         accountId: line.accountId,
         memberId: line.memberId,
         personId: line.personId,
-        staff: actedAs?.access === 'staff' || Boolean(connection?.staff),
+        staff: actedAs?.access === 'staff' || Boolean(connection && isStaffPerson(connection)),
         channel: call.channel ?? 'mcp',
       });
     } catch {
