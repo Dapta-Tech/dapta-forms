@@ -188,6 +188,42 @@ export function parityFakes(): ApiParityBackend {
       ];
     },
 
+    formsSummary: async (_c, q) => {
+      if (q.folderId !== undefined && q.folderId !== 'folder-1') throw missing();
+      const rows = [
+        {
+          id: 'form-1',
+          name: 'Lead form',
+          folderId: null,
+          total: 3,
+          completed: 2,
+          partial: 1,
+          questions: [
+            {
+              key: 'plan',
+              type: 'multiple_choice',
+              label: 'Plan?',
+              answered: 3,
+              multiple: false,
+              options: ['a', 'b', 'c', 'd'].map((v, i) => ({ value: v, label: v.toUpperCase(), count: 3 - Math.min(i, 3), percent: 0 })),
+            },
+            { key: 'size', type: 'dropdown', label: 'Size?', answered: 1, multiple: false, options: [] },
+          ],
+          otherQuestions: 2,
+        },
+        { id: 'form-2', name: 'Quiz', folderId: 'folder-1', total: 0, completed: 0, partial: 0, questions: [], otherQuestions: 0 },
+      ];
+      const known = q.formIds ? rows.filter((r) => q.formIds!.includes(r.id)) : rows;
+      return {
+        forms: known.slice(q.offset, q.offset + q.limit),
+        totals: { forms: known.length, total: known.reduce((n, r) => n + r.total, 0), completed: 2, partial: 1 },
+        missing: (q.formIds ?? []).filter((id) => !rows.some((r) => r.id === id)),
+        total: known.length,
+        limit: q.limit,
+        offset: q.offset,
+      };
+    },
+
     formSummary: async (_c, formId) => {
       needForm(formId);
       return {

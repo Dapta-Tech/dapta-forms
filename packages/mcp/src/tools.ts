@@ -1,5 +1,6 @@
 import * as z from 'zod4';
 import { localDayIndex, resolveTimeZone, trimTrailing } from '@quill/shared';
+import type { FormFunnelMetrics } from '@quill/types';
 import {
   BackendError,
   isConnection,
@@ -8,6 +9,7 @@ import {
   type FormDetail,
   type FormListItem,
   type FormsBackend,
+  type ListFormsQuery,
   type McpCaller,
   type McpCredential,
   type ResponseAnswer,
@@ -17,6 +19,7 @@ import { GUIDE_PARTS, formGuide, type GuidePart } from './guide/guide';
 import { LEAD_CONFIG } from './guide/examples';
 import { markInherited, reviewConfig, splitInherited } from './config-check';
 import { ToolFailure, untrusted, validationFailure } from './support';
+import { oneFormOnly, scopeEcho, scopeOf, scopeOutput, scopeQuery, scopeShape, type Scope } from './scope';
 import {
   STAFF_SEARCH_MAX_RESULTS,
   STAFF_SEARCH_MIN_CHARS,
@@ -94,6 +97,12 @@ export const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint
 // --- Shared shapes ------------------------------------------------------------
 
 const formId = z.string().min(1).max(64).describe('The form id, from list_forms or get_form.');
+
+export const dateBound = z
+  .string()
+  .max(40)
+  .optional()
+  .describe('A day (YYYY-MM-DD, read in the workspace time zone) or epoch milliseconds.');
 
 export const workspaceId = z
   .string()
@@ -545,9 +554,43 @@ const listFormsInput = z.object({
     .describe(
       'me: only the forms you created (created_by.is_you). The way to answer "my forms": a workspace is shared, and a name never says who made a form. Forms with no known creator are left out and counted in the summary.',
     ),
+  counts: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Add each form's responses (total, completed, partial, last_response_at), counted in one query for the whole workspace. Implied by sort: \"responses\" and by from or to.",
+    ),
+  from: dateBound.describe(
+    'Count, in responses.in_window, the responses STARTED on or after this day (YYYY-MM-DD in time_zone), date-time (ISO 8601 with offset) or epoch ms. The same window list_responses and the Responses table use.',
+  ),
+  to: dateBound.describe('Last day of that window, inclusive (YYYY-MM-DD in time_zone), date-time or epoch ms.'),
+  time_zone: z
+    .string()
+    .max(64)
+    .optional()
+    .describe('IANA zone a YYYY-MM-DD day is read in, e.g. America/Bogota. Default: the workspace zone. An unknown zone is refused.'),
+  sort: z
+    .enum(['updated', 'responses'])
+    .default('updated')
+    .describe(
+      'updated: most recently updated first (the default). responses: most responses first, counted in the from/to window when one is given, so the first page is the top of the ranking.',
+    ),
   limit: z.number().int().min(1).max(200).default(50),
   offset: z.number().int().min(0).default(0),
 });
+
+const responseCounts = z
+  .object({
+    total: z.number().describe('Every response: completed plus partial, as the Responses table counts "all".'),
+    completed: z.number().describe('Responses that reached the end.'),
+    partial: z.number().describe('Responses saved partway and never completed.'),
+    last_response_at: z.string().nullable().describe('When the latest response came in (completed, else saved, else started). Null with none.'),
+    in_window: z
+      .object({ total: z.number(), completed: z.number(), partial: z.number() })
+      .nullable()
+      .describe('The same counts for the responses started inside from/to. Null when no window was asked for.'),
+  })
+  .describe('Only with counts, from/to or sort: "responses". Deleted responses are gone and never counted.');
 
 const formCreator = z
   .object({
@@ -562,7 +605,7 @@ const formCreator = z
     'The workspace member who created the form. Null when dForms does not know (forms older than this record, or a creator no longer in the workspace): say so rather than guess from the name.',
   );
 
-const formListItem = formSummary.extend({ created_by: formCreator });
+const formListItem = formSummary.extend({ created_by: formCreator, responses: responseCounts.optional() });
 
 /** The creator of a listed form as the tool shows it, `is_you` judged against the member this call acts as. */
 function creatorOf(f: FormListItem, caller: McpCaller): z.infer<typeof formCreator> {
@@ -571,11 +614,18 @@ function creatorOf(f: FormListItem, caller: McpCaller): z.infer<typeof formCreat
   return { member_id: c.memberId, name: c.name, email: c.email, is_you: c.memberId === caller.memberId, staff: c.staff };
 }
 
+/** A form's response counts as list_forms shows them. */
+function countsOf(f: FormListItem): z.infer<typeof responseCounts> | undefined {
+  const r = f.responses;
+  if (!r) return undefined;
+  return { total: r.total, completed: r.completed, partial: r.partial, last_response_at: iso(r.lastAt), in_window: r.inRange };
+}
+
 const listForms: ToolDef = {
   name: 'list_forms',
   title: 'List forms',
   description:
-    "The workspace's forms, most recently updated first, each with its id, public_url, whether it has unpublished edits and who created it (created_by). It finds a form's id, and shows whether a create_form that failed or timed out went through. A workspace is shared by its members, so this lists everyone's forms: for \"my forms\" pass created_by: \"me\", never a name pattern.",
+    "The workspace's forms, most recently updated first, each with its id, public_url, whether it has unpublished edits and who created it (created_by). It finds a form's id, and shows whether a create_form that failed or timed out went through. A workspace is shared by its members, so this lists everyone's forms: for \"my forms\" pass created_by: \"me\", never a name pattern. With counts: true, a from/to window or sort: \"responses\", each form also carries its responses (total, completed, partial, the latest one, and in_window); sort: \"responses\" ranks every form of the workspace by responses in ONE call, so for \"which forms got the most responses this week\" or a ranking of all forms, call this once instead of reading forms one by one. For views, starts and completion rates across forms use get_form_analytics with form_ids, folder_id or neither.",
   write: false,
   workspace: 'required',
   annotations: READ,
@@ -586,10 +636,22 @@ const listForms: ToolDef = {
     next_offset: z.number().nullable().describe('Pass as offset to read the next page; null on the last page.'),
   }),
   async run(args: z.infer<typeof listFormsInput>, ctx) {
+    checkWindow(args);
     const caller = actingAs(ctx);
     const { backend } = ctx;
+    const counted = args.counts || args.sort === 'responses' || args.from !== undefined || args.to !== undefined;
+    const query: ListFormsQuery = counted
+      ? {
+          counts: true,
+          ...(args.from !== undefined ? { from: args.from } : {}),
+          ...(args.to !== undefined ? { to: args.to } : {}),
+          ...(args.time_zone !== undefined ? { timeZone: args.time_zone } : {}),
+          ...(args.sort === 'responses' ? { sort: 'responses' as const } : {}),
+        }
+      : {};
     const needle = args.query ? fold(args.query.trim()) : '';
-    const matching = (await backend.listForms(caller)).filter((f) => !needle || fold(f.name).includes(needle));
+    const listed = counted ? await backend.listForms(caller, query) : await backend.listForms(caller);
+    const matching = listed.filter((f) => !needle || fold(f.name).includes(needle));
     const mine = args.created_by === 'me';
     const all = mine ? matching.filter((f) => f.createdBy?.memberId === caller.memberId) : matching;
     // Forms whose creator dForms does not know: "my forms" cannot include or exclude them.
@@ -597,9 +659,26 @@ const listForms: ToolDef = {
     const page = all.slice(args.offset, args.offset + args.limit);
     const next = args.offset + page.length < all.length ? args.offset + page.length : null;
     const empty = page.filter((f) => liveStepsOf(f) === 0).map((f) => `"${f.name}"`);
+    const windowed = args.from !== undefined || args.to !== undefined;
+    let ranking = '';
+    if (counted) {
+      const sum = (pick: (f: FormListItem) => number) => all.reduce((n, f) => n + pick(f), 0);
+      const responses = windowed ? sum((f) => f.responses?.inRange?.total ?? 0) : sum((f) => f.responses?.total ?? 0);
+      const withAny = all.filter((f) => (windowed ? (f.responses?.inRange?.total ?? 0) : (f.responses?.total ?? 0)) > 0).length;
+      ranking = ` ${responses} response${responses === 1 ? '' : 's'}${windowed ? ' in the window' : ''} across these ${all.length} form${all.length === 1 ? '' : 's'}; ${withAny} of them ha${withAny === 1 ? 's' : 've'} at least one.`;
+    }
     return {
-      data: { forms: page.map((f) => ({ ...summaryOf(f), created_by: creatorOf(f, caller) })), total: all.length, next_offset: next },
-      summary: `${all.length} form${all.length === 1 ? '' : 's'}${mine ? ' you created' : ''}${needle ? ` matching "${args.query}"` : ''}; showing ${page.length}.${
+      data: {
+        forms: page.map((f) => {
+          const responses = countsOf(f);
+          return { ...summaryOf(f), created_by: creatorOf(f, caller), ...(responses ? { responses } : {}) };
+        }),
+        total: all.length,
+        next_offset: next,
+      },
+      summary: `${all.length} form${all.length === 1 ? '' : 's'}${mine ? ' you created' : ''}${needle ? ` matching "${args.query}"` : ''}; showing ${page.length}${
+        args.sort === 'responses' ? `, most responses${windowed ? ' in the window' : ''} first` : ''
+      }.${ranking}${
         unknown
           ? ` ${unknown} more form${unknown === 1 ? ' has' : 's have'} no known creator, so dForms cannot tell whether ${unknown === 1 ? 'it is' : 'they are'} yours.`
           : ''
@@ -984,11 +1063,6 @@ const MAX_ANSWERS_PER_RESPONSE = 40;
 const MAX_ANSWER_CHARS = 500;
 const MAX_QUESTION_CHARS = 200;
 
-export const dateBound = z
-  .string()
-  .max(40)
-  .optional()
-  .describe('A day (YYYY-MM-DD, read in the workspace time zone) or epoch milliseconds.');
 
 const DAY_MS = 86_400_000;
 /** Below this a number is epoch seconds (or nonsense), never epoch milliseconds: 1973-03-03. */
@@ -1224,6 +1298,10 @@ export const METRIC_DEFINITIONS = {
   bookings: 'Unique sessions that booked a meeting through a scheduler step.',
 } as const;
 
+/** How the group's totals of a several-forms read are made. */
+export const TOTALS_DEFINITION =
+  'totals adds up every form in the scope, not only the rows of this page. completion_rate there is the summed submissions / summed starts x 100 (never an average of the forms\' rates), and median_time_to_complete_seconds is the median over every completed response of those forms (never an average of medians). A session counts once for each form it opened.';
+
 const WINDOW_DEFINITION =
   'Every metric counts each session once, in the window where the session first appeared (its first event), so a session never splits across two windows. Days are counted in range.time_zone.';
 
@@ -1242,7 +1320,10 @@ const metric = (definition: string, unit?: string) =>
 
 const analyticsInput = z.object({
   workspace_id: workspaceId,
-  form_id: formId,
+  form_id: formId
+    .optional()
+    .describe('One form: its funnel with the drop-off per question (and daily points). Leave form_id, form_ids and folder_id all out for every form of the workspace.'),
+  ...scopeShape,
   from: dateBound.describe('First day (YYYY-MM-DD, in time_zone) or epoch ms. Omit for all time.'),
   to: dateBound.describe('Last day, inclusive (YYYY-MM-DD, in time_zone) or epoch ms.'),
   time_zone: z
@@ -1253,20 +1334,59 @@ const analyticsInput = z.object({
   include_daily: z
     .boolean()
     .default(false)
-    .describe('Also return one point per day: at most the most recent 366 days of the range (daily_truncated says when it was cut).'),
+    .describe('With form_id only: also return one point per day, at most the most recent 366 days of the range (daily_truncated says when it was cut).'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(50)
+    .describe('Several forms: rows per page, most submissions first. The totals always cover every form in the scope.'),
+  offset: z.number().int().min(0).default(0).describe('Several forms: rows to skip, for the next page.'),
 });
+
+/** One form's headline figures in a several-forms read: the metrics of one form, as plain numbers. */
+const funnelFigures = {
+  views: z.number(),
+  starts: z.number(),
+  submissions: z.number(),
+  completion_rate: z.number().nullable().describe('Percent; null when nobody started, never zero.'),
+  median_time_to_complete_seconds: z.number().nullable().describe('Null when it cannot be derived, never zero.'),
+  partial_submits: z.number(),
+  bookings: z.number(),
+};
+const formFunnelRow = z.object({ form_id: z.string(), name: z.string(), folder_id: z.string().nullable(), ...funnelFigures });
+const formFunnelTotals = z
+  .object({ forms: z.number().describe('Forms in the scope.'), ...funnelFigures })
+  .describe(TOTALS_DEFINITION);
+
+/** One form's (or the group's) figures from the API's camelCase. */
+function figuresOf(m: FormFunnelMetrics) {
+  return {
+    views: m.views,
+    starts: m.starts,
+    submissions: m.submissions,
+    completion_rate: m.completionRate,
+    median_time_to_complete_seconds: m.timeToComplete,
+    partial_submits: m.partialSubmits,
+    bookings: m.bookings,
+  };
+}
+
+/** How many forms a several-forms result names in its text before it says "and N more". */
+const NAMED_IN_SUMMARY = 3;
 
 const getFormAnalytics: ToolDef = {
   name: 'get_form_analytics',
   title: 'Get form analytics',
   description:
-    'The funnel of one form, computed by dForms exactly as its Results screen shows it: views, starts, submissions, completion rate, median time to complete, partials, bookings and the drop-off per question, each with its definition. These are the figures to report: no other rate is derived here, and null means no data, not zero. A question is named as written, so a [placeholder] in it stays as is: it counts every respondent, whose own values differ.',
+    'The funnel computed by dForms exactly as its Results screen shows it: views, starts, submissions, completion rate, median time to complete, partials and bookings, each with its definition. With form_id: one form, plus the drop-off per question. With form_ids (up to 100), a folder_id, or none of the three (the whole workspace): one row per form plus the totals of the group in ONE call, the way to compare forms, rank them or answer "how did my forms do this week" (never one call per form). A total rate is computed from the summed counts, never averaged. These are the figures to report: no other rate is derived here, and null means no data, not zero. A question is named as written, so a [placeholder] in it stays as is: it counts every respondent, whose own values differ.',
   write: false,
   workspace: 'required',
   annotations: READ,
   input: analyticsInput,
   output: z.object({
-    form_id: z.string(),
+    form_id: z.string().optional().describe('With form_id: the form these figures describe.'),
     range: z.object({ from: z.string().nullable(), to: z.string().nullable(), time_zone: z.string() }),
     window: z.string(),
     metrics: z.object({
@@ -1277,8 +1397,20 @@ const getFormAnalytics: ToolDef = {
       median_time_to_complete_seconds: metric(METRIC_DEFINITIONS.median_time_to_complete_seconds, 'seconds'),
       partial_submits: metric(METRIC_DEFINITIONS.partial_submits),
       bookings: metric(METRIC_DEFINITIONS.bookings),
-    }),
+    }).optional().describe('With form_id: the form\'s figures.'),
     definitions: z.record(z.string(), z.string()),
+    scope: scopeOutput.optional(),
+    forms: z
+      .array(formFunnelRow)
+      .optional()
+      .describe('Several forms: one row per form, most submissions first (then most views, then name), the same definitions as one form.'),
+    totals: formFunnelTotals.optional(),
+    total_forms: z.number().optional().describe('Several forms: forms in the scope, before limit and offset.'),
+    next_offset: z.number().nullable().optional().describe('Several forms: pass as offset for the next rows; null on the last page.'),
+    missing_form_ids: z
+      .array(z.string())
+      .optional()
+      .describe('Ids in form_ids that are not forms of this workspace (unknown, deleted or another workspace\'s): left out, not counted.'),
     dropoff: z.object({
       mode: z.enum(['viewed', 'answered']),
       definition: z.string(),
@@ -1298,7 +1430,7 @@ const getFormAnalytics: ToolDef = {
         .object({ step_key: z.string().nullable(), question: z.string(), dropped: z.number(), dropoff_percent: z.number() })
         .nullable()
         .describe('The row that lost the most sessions, or null when nobody dropped.'),
-    }),
+    }).optional().describe('With form_id only: the drop-off per question.'),
     daily: z
       .array(
         z.object({
@@ -1321,9 +1453,12 @@ const getFormAnalytics: ToolDef = {
   }),
   async run(args: z.infer<typeof analyticsInput>, ctx) {
     checkWindow(args);
+    const scope = scopeOf(args);
+    if (scope.kind !== 'form') return formsAnalyticsResult(args, scope, ctx);
+    const formId = scope.formId;
     const caller = actingAs(ctx);
     const { backend } = ctx;
-    const a: FormAnalytics = await backend.formAnalytics(caller, args.form_id, {
+    const a: FormAnalytics = await backend.formAnalytics(caller, formId, {
       ...(args.from !== undefined ? { from: args.from } : {}),
       ...(args.to !== undefined ? { to: args.to } : {}),
       ...(args.time_zone !== undefined ? { timeZone: args.time_zone } : {}),
@@ -1369,7 +1504,7 @@ const getFormAnalytics: ToolDef = {
     }
     return {
       data: {
-        form_id: args.form_id,
+        form_id: formId,
         range: { from: iso(a.range.from), to: iso(a.range.to), time_zone: a.range.timeZone },
         window: WINDOW_DEFINITION,
         metrics: {
@@ -1408,10 +1543,76 @@ const getFormAnalytics: ToolDef = {
       summary: `Views ${a.views}, starts ${a.starts}, submissions ${a.submissions}, completion rate ${
         a.completionRate == null ? 'n/a (nobody started)' : `${a.completionRate}%`
       }.${warnings.length ? ` Note: ${warnings.join(' ')}` : ''}`,
-      affected: [args.form_id],
+      affected: [formId],
     };
   },
 };
+
+/** get_form_analytics over several forms: one row per form and the group's totals. */
+async function formsAnalyticsResult(
+  args: z.infer<typeof analyticsInput>,
+  scope: Exclude<Scope, { kind: 'form' }>,
+  ctx: ToolContext,
+): Promise<ToolResult> {
+  if (args.include_daily) oneFormOnly('include_daily', 'Leave include_daily out, or ask for one form at a time with form_id.');
+  const caller = actingAs(ctx);
+  const a = await ctx.backend
+    .formsAnalytics(caller, {
+      ...scopeQuery(scope, args.limit, args.offset),
+      ...(args.from !== undefined ? { from: args.from } : {}),
+      ...(args.to !== undefined ? { to: args.to } : {}),
+      ...(args.time_zone !== undefined ? { timeZone: args.time_zone } : {}),
+    })
+    .catch((error: unknown) => {
+      // The one 404 here: a folder that is not this workspace's.
+      if (error instanceof BackendError && error.status === 404) {
+        throw new ToolFailure(
+          'NOT_FOUND',
+          'Folder not found in this workspace.',
+          'Check the folder id with list_folders. An id from another workspace is reported the same way.',
+        );
+      }
+      throw error;
+    });
+  const forms = a.forms.map((f) => ({ form_id: f.id, name: f.name, folder_id: f.folderId, ...figuresOf(f) }));
+  const next = a.offset + a.forms.length < a.total ? a.offset + a.forms.length : null;
+  const warnings: string[] = [];
+  const odd = a.forms.filter((f) => f.submissions > f.starts).map((f) => `"${f.name}"`);
+  if (odd.length) {
+    warnings.push(
+      `More submissions than starts on ${odd.join(', ')}: some responses never opened the form in a browser (for example responses created through the API). Report submissions as the number of responses there; their views, starts and completion rate undercount them.`,
+    );
+  }
+  if (a.missing.length) {
+    warnings.push(`${a.missing.length} of the form_ids are not forms of this workspace and were left out: ${a.missing.join(', ')}.`);
+  }
+  const t = a.totals;
+  const top = a.forms
+    .slice(0, NAMED_IN_SUMMARY)
+    .map((f) => `"${f.name}" ${f.submissions}`)
+    .join(', ');
+  const where = scope.kind === 'folder' ? ' in the folder' : scope.kind === 'workspace' ? ' in the workspace' : '';
+  return {
+    data: {
+      scope: scopeEcho(scope),
+      range: { from: iso(a.range.from), to: iso(a.range.to), time_zone: a.range.timeZone },
+      window: WINDOW_DEFINITION,
+      definitions: { ...METRIC_DEFINITIONS, totals: TOTALS_DEFINITION },
+      forms,
+      totals: { forms: t.forms, ...figuresOf(t) },
+      total_forms: a.total,
+      next_offset: next,
+      missing_form_ids: a.missing,
+      ...(warnings.length ? { warnings } : {}),
+    },
+    summary: `${a.total} form${a.total === 1 ? '' : 's'}${where}: ${t.views} views, ${t.starts} starts, ${t.submissions} submissions, completion rate ${
+      t.completionRate == null ? 'n/a (nobody started)' : `${t.completionRate}%`
+    } in total; showing ${forms.length}${next != null ? ` (more from offset ${next})` : ''}, most submissions first${top ? `: ${top}` : ''}.${
+      warnings.length ? ` Note: ${warnings.join(' ')}` : ''
+    }`,
+    affected: a.forms.map((f) => f.id),
+  };
+}
 
 // --- get_form_guide -----------------------------------------------------------
 

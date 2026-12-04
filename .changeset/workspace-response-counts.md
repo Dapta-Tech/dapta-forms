@@ -1,0 +1,8 @@
+---
+'@quill/mcp': minor
+'@quill/db': minor
+'@quill/shared': minor
+'@quill/types': minor
+---
+
+Answer workspace-wide questions in one call. `list_forms` takes `counts`, a `from`/`to` window, `time_zone` and `sort: "responses"`, and then returns each form's responses (total, completed, partial, the latest one and the counts inside the window), counted in one grouped query, so a model ranks every form at once. `get_form_analytics` and `get_form_summary` also take `form_ids`, a `folder_id` or neither (the whole workspace) and return one row per form with the totals of the group, backed by the new `GET /v1/analytics/forms` and `GET /v1/analytics/forms/summary` routes. Without the new arguments every tool and `GET /v1/forms` answer exactly as before.
