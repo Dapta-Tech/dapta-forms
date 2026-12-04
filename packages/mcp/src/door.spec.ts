@@ -486,6 +486,22 @@ describe('the access a result reports', () => {
     expect(JSON.parse(h.audit.at(-1)!)).not.toHaveProperty('via');
   });
 
+  it('a staff person pinned to one workspace can search nothing and enter nothing else', async () => {
+    const acme = workspaceCaller();
+    const h = await boot({ door: { oauth: oauthSide({ t: { ...connection([acme]), isStaff: true } }).oauth } });
+    const c = await h.connect('t');
+    const found = structured<{ staff: boolean; can_search: boolean; workspaces: unknown[]; next_step: string }>(
+      await c.callTool({ name: 'list_my_workspaces', arguments: { search: 'initech' } }),
+    );
+    expect(found.staff).toBe(true);
+    expect(found.can_search).toBe(false);
+    expect(found.workspaces).toEqual([]);
+    expect(found.next_step).toMatch(/None of your workspaces matched/);
+    expect(errorText(await c.callTool({ name: 'list_forms', arguments: { workspace_id: 'acct-7' } }))).toMatch(/^NOT_FOUND/);
+    const who = await c.callTool({ name: 'whoami', arguments: {} });
+    expect((who as { content: Array<{ text: string }> }).content[0]!.text).toMatch(/You are staff of this deployment\./);
+  });
+
   it('says admin and member for those roles, and staff false for anyone else', async () => {
     const admin = workspaceCaller({ role: 'admin' });
     const h = await boot({ door: { oauth: oauthSide({ t: connection([admin]) }).oauth } });

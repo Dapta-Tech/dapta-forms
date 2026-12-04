@@ -335,6 +335,8 @@ describe('WorkspaceSwitcher on a phone and in a staff workspace', () => {
     await flush(50);
     expect(menu()).not.toBeNull();
     expect(document.activeElement).not.toBe($('workspace-search-input'));
+    // Focus still lands inside the menu (VoiceOver, a keyboard), on the first row.
+    expect(document.activeElement?.getAttribute('role')).toBe('menuitem');
   });
 
   it('still puts the caret in the search box with a mouse', async () => {

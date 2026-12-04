@@ -44,10 +44,13 @@ keep working.
 ## Choosing a workspace
 
 Every tool that acts in a workspace takes an optional `workspace_id`, and every
-result names the workspace it acted in: `workspace: { id, name, access }` in the
-structured content (`access` is `member`, or `staff` through a staff access
-grant; an API key always says `member`), and `In workspace "<name>":` at the
-start of the text summary.
+result names the workspace it acted in: `workspace: { id, name, access, staff }`
+in the structured content, and `In workspace "<name>" (<access>):` at the start
+of the text summary. `access` is the role the call acts with: `owner`, `admin`
+or `member` (the member's own role; an API key acts with its creator's role),
+or `staff` through a staff access grant. `staff` is true when the person is
+staff of the deployment, through a grant or as a member of their own
+workspace.
 
 - **API key:** one workspace, the key's. Leave `workspace_id` out.
 - **Signed in as a person:** the person may be a member of several workspaces.
@@ -90,7 +93,7 @@ email comes from AuthKit's JWT template, which the deployment configures with:
 ```
 
 Only `email_verified: true` counts. Such a person, next to an active
-membership of their own, gets `staff: true`: `list_my_workspaces(search=...)`
+membership of their own, gets `staff: true` and `can_search: true`: `list_my_workspaces(search=...)`
 finds the workspaces dForms already knows (by name, a member's email or a
 form's name; at least 3 letters or digits, at most 20), and naming one in
 `workspace_id` acts there as an `admin` through a staff access grant, minted

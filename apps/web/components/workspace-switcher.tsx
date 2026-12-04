@@ -165,16 +165,18 @@ export function WorkspaceSwitcher({
   // frames instead of firing once into the void.
   // Not on a touch screen: there the caret opens the keyboard over the list
   // the person came to tap, and iOS zooms in on the box (the zoom stayed on the
-  // page after a switch, shifted and without the chat's composer).
+  // page after a switch, shifted and without the chat's composer). There focus
+  // goes to the first row instead, so VoiceOver and a keyboard still land
+  // inside the menu, and no keyboard opens.
   useEffect(() => {
     if (!open || !showSearch) return;
-    if (typeof window.matchMedia === 'function' && !window.matchMedia('(pointer: fine)').matches) return;
+    const touch = typeof window.matchMedia === 'function' && !window.matchMedia('(pointer: fine)').matches;
     let frame = 0;
     let tries = 0;
     const attempt = () => {
-      const el = inputRef.current;
+      const el = touch ? listRef.current?.querySelector<HTMLElement>('[role="menuitem"]') : inputRef.current;
       if (el) {
-        el.focus();
+        el.focus({ preventScroll: touch });
         if (document.activeElement === el) return;
       }
       if (++tries < 10) frame = requestAnimationFrame(attempt);
@@ -376,7 +378,7 @@ export function WorkspaceSwitcher({
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={pending}
-        title={collapsed ? label : undefined}
+        title={collapsed ? (current?.accessGrant === 'staff' ? `${label} (${m.staff})` : label) : undefined}
         className={`flex w-full items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
           collapsed ? 'justify-center' : ''
         }`}

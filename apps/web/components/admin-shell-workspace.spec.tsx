@@ -51,7 +51,13 @@ const customer = ws({ accountId: 'acc-7', accountName: 'Initech', accessGrant: '
 let root: Root;
 let host: HTMLDivElement;
 
-function Shell(props: { workspaces: Workspace[]; current: string; staff?: boolean; locale?: 'en' | 'es' }) {
+function Shell(props: {
+  workspaces: Workspace[];
+  current: string;
+  staff?: boolean;
+  locale?: 'en' | 'es';
+  session?: { accountName: string; accessGrant: 'staff' | null };
+}) {
   const m = getMessages(props.locale ?? 'en').admin;
   return (
     <AdminShell
@@ -60,6 +66,7 @@ function Shell(props: { workspaces: Workspace[]; current: string; staff?: boolea
       accountNav={m.account.nav}
       workspaces={props.workspaces}
       currentAccountId={props.current}
+      currentWorkspace={props.session}
       staff={props.staff ?? false}
     >
       <p>page</p>
@@ -93,7 +100,7 @@ describe('AdminShell: the workspace in the phone top bar', () => {
   it('names the workspace when there are several, and opens the drawer from it', async () => {
     await mount({ workspaces: [own, other], current: 'acc-2' });
     expect(chip()!.textContent).toBe('Globex');
-    expect(chip()!.getAttribute('aria-label')).toBe('Workspace: Globex. Open the menu');
+    expect(chip()!.getAttribute('aria-label')).toBe('Workspace: Globex (open the menu)');
     expect(drawer().hasAttribute('inert')).toBe(true);
     await act(async () => chip()!.click());
     expect(drawer().hasAttribute('inert')).toBe(false);
@@ -101,8 +108,15 @@ describe('AdminShell: the workspace in the phone top bar', () => {
 
   it('adds the Staff mark for a workspace entered by the staff grant, in Spanish too', async () => {
     await mount({ workspaces: [own, customer], current: 'acc-7', staff: true, locale: 'es' });
-    expect(chip()!.textContent).toBe('InitechStaff');
-    expect(chip()!.getAttribute('aria-label')).toBe('Workspace: Initech. Abrir el menú');
+    // The mark first, so a long name truncates and the mark never does; read aloud too.
+    expect(chip()!.textContent).toBe('StaffInitech');
+    expect(chip()!.getAttribute('aria-label')).toBe('Staff, workspace: Initech (abrir el menú)');
+    expect(chip()!.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('falls back to the session workspace when the list failed to load', async () => {
+    await mount({ workspaces: [], current: 'acc-7', staff: true, session: { accountName: 'Initech', accessGrant: 'staff' } });
+    expect(chip()!.textContent).toBe('StaffInitech');
   });
 
   it('shows for staff with one workspace, and not for anyone else with one', async () => {

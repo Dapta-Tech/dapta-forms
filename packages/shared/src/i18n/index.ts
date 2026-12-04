@@ -609,6 +609,8 @@ export interface FormsMessages {
         staff: string;
         /** The phone top bar's workspace chip, read aloud: `{name}` is the workspace. It opens the menu. */
         current: string;
+        /** The same chip for a workspace entered by the staff grant: says Staff, as the chip shows. */
+        currentStaff: string;
         /** Eyebrow over estate rows the person never opened here (staff only). */
         estate: string;
         /** Staff search: why a row matched when its name did not. `{name}` is the form. */
@@ -4124,7 +4126,8 @@ export const en: FormsMessages = {
         searchEmpty: 'No workspace matches that.',
         searchClear: 'Clear search',
         staff: 'Staff',
-        current: 'Workspace: {name}. Open the menu',
+        current: 'Workspace: {name} (open the menu)',
+        currentStaff: 'Staff, workspace: {name} (open the menu)',
         estate: 'All workspaces',
         hintForm: 'Form: {name}',
         linkCode: 'Link code: {code}',
@@ -7486,7 +7489,8 @@ export const es: FormsMessages = {
         searchEmpty: 'Ningún workspace coincide.',
         searchClear: 'Limpiar búsqueda',
         staff: 'Staff',
-        current: 'Workspace: {name}. Abrir el menú',
+        current: 'Workspace: {name} (abrir el menú)',
+        currentStaff: 'Staff, workspace: {name} (abrir el menú)',
         estate: 'Todos los workspaces',
         hintForm: 'Formulario: {name}',
         linkCode: 'Código del link: {code}',

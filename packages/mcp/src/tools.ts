@@ -447,7 +447,10 @@ const listMyWorkspaces: ToolDef = {
   input: listMyWorkspacesInput,
   output: z.object({
     workspaces: z.array(workspaceItem),
-    staff: z.boolean().describe('True when you are staff of this deployment and can act in any workspace.'),
+    staff: z.boolean().describe('True when you are staff of this deployment (as in whoami), whether or not this connection can reach other workspaces.'),
+    can_search: z
+      .boolean()
+      .describe('True when this connection can search and act in any workspace (staff access): search with list_my_workspaces(search=...). False for every other connection, staff pinned to one workspace included.'),
     truncated: z
       .boolean()
       .describe('True when more workspaces apply than were returned (the limit, or the staff search cap): refine the search, or raise limit.'),
@@ -456,7 +459,10 @@ const listMyWorkspaces: ToolDef = {
   async run(args: z.infer<typeof listMyWorkspacesInput>, { credential, appUrl }) {
     const own = workspacesOf(credential);
     const staffAccess = isConnection(credential) ? credential.staff : undefined;
-    const staff = staffAccess !== undefined;
+    // Can search the estate and enter other workspaces (staff access); `staff`
+    // in the result says whether the person is staff, as whoami does.
+    const canSearch = staffAccess !== undefined;
+    const staff = isStaffPerson(credential);
     const limit = args.limit;
     const query = args.search?.trim() ?? '';
     const cut = (list: WorkspaceItem[], max = limit) => (max === undefined ? list : list.slice(0, max));
@@ -466,7 +472,7 @@ const listMyWorkspaces: ToolDef = {
       const more = own.length - workspaces.length;
       const nextStep = !isConnection(credential)
         ? 'This API key acts in this workspace only: leave workspace_id out.'
-        : staff
+        : canSearch
           ? 'These are only your own workspaces. You are staff of this deployment: to act in a customer\'s workspace, search with list_my_workspaces(search=<part of its name>) and confirm the result with the user. Send workspace_id on every call, even with one workspace.'
           : own.length === 0
             ? `Ask the user to ${openDFormsOnce(appUrl)}`
@@ -475,18 +481,18 @@ const listMyWorkspaces: ToolDef = {
               : 'Ask the user which workspace to use, by name, then pass its id as workspace_id on every call. If the user switches, use the new id from then on and say so.';
       const step = more > 0 ? `${nextStep} ${more} more not shown: raise limit, or search by name.` : nextStep;
       return {
-        data: { workspaces, staff, truncated: more > 0, next_step: step },
+        data: { workspaces, staff, can_search: canSearch, truncated: more > 0, next_step: step },
         summary:
           workspaces.length === 0
-            ? `No workspace${staff ? ' of your own' : ' yet'}. ${step}`
+            ? `No workspace${canSearch ? ' of your own' : ' yet'}. ${step}`
             : `${workspaces.length} workspace${workspaces.length === 1 ? '' : 's'}: ${listed(workspaces)}. ${step}`,
       };
     }
 
     // No workspace at all: the step to take, whatever was searched.
-    if (isConnection(credential) && !staff && own.length === 0) {
+    if (isConnection(credential) && !canSearch && own.length === 0) {
       const step = `Ask the user to ${openDFormsOnce(appUrl)}`;
-      return { data: { workspaces: [], staff, truncated: false, next_step: step }, summary: `No workspace yet. ${step}` };
+      return { data: { workspaces: [], staff, can_search: canSearch, truncated: false, next_step: step }, summary: `No workspace yet. ${step}` };
     }
 
     const needle = normalizeWorkspaceSearch(query);
@@ -537,20 +543,20 @@ const listMyWorkspaces: ToolDef = {
       workspaces = cut(mine);
     }
     const refine = truncated
-      ? staff
+      ? canSearch
         ? ` More workspaces matched than the ${workspaces.length} shown: ask the user for more of the name (or the account name) and search again.`
         : ' More matched than shown: raise limit, or search with more of the name.'
       : '';
     const nextStep =
       (workspaces.length === 0
-        ? staff
+        ? canSearch
           ? 'Nothing matched. Ask the user for another part of the workspace name, a member email or a form name.'
           : 'None of your workspaces matched. Call list_my_workspaces without search to see them all.'
-        : staff
+        : canSearch
           ? 'Show these to the user by name and account, and ask which one they mean (matched_on says why each one matched). Confirm it even when only one matched; never pick one yourself. Then send its id as workspace_id on every call.'
           : 'Ask the user which workspace to use, by name, then pass its id as workspace_id on every call.') + refine;
     return {
-      data: { workspaces, staff, truncated, next_step: nextStep },
+      data: { workspaces, staff, can_search: canSearch, truncated, next_step: nextStep },
       summary:
         workspaces.length === 0
           ? `No workspace matched. ${nextStep}`
