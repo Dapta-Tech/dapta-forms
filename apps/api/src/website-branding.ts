@@ -28,6 +28,8 @@ const SUBRESOURCE_TIMEOUT_MS = 4_000;
 const MAX_IMAGE_URL = 2048;
 /** Logo candidates returned. */
 const MAX_LOGOS = 8;
+/** An inline SVG longer than this can never fit an image URL once encoded. */
+const MAX_SVG_MARKUP = 8192;
 
 export type LogoSource =
   | 'json_ld'
@@ -124,7 +126,7 @@ function parseAttrs(raw: string): Record<string, string> {
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 /** Elements whose content is text up to their closing tag. */
-const RAW_TEXT = new Set(['script', 'style', 'title', 'textarea', 'noscript']);
+const RAW_TEXT = new Set(['script', 'style', 'title', 'textarea']);
 
 const LOGOISH = /logo|brand/i;
 /** Sections of a page full of other companies' logos. */
@@ -158,37 +160,72 @@ export function scanHtml(html: string): Scan {
   const out: Scan = { base: null, title: null, metas: [], links: [], imgs: [], svgs: [], jsonLd: [], styles: [], styleAttrs: [] };
   const stack: Frame[] = [];
   const lower = html.toLowerCase();
-  const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
   const within = (key: keyof Omit<Frame, 'name'>) => stack.some((f) => f[key]);
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(html))) {
-    if (!m[2]) continue; // a comment
-    const name = m[2].toLowerCase();
-    const closing = m[1] === '/';
+  // A hand-written scanner rather than one regex over the page: a hostile page
+  // (thousands of `<a ` with no `>`, an unclosed comment or quote) made the
+  // regex backtrack in quadratic time and hold the event loop for seconds.
+  // Every step here moves forward, and a tag or comment that never closes ends
+  // the scan, as it ends the markup a browser would read.
+  const NAME = /\/?([a-zA-Z][a-zA-Z0-9:-]*)/y;
+  let pos = 0;
+  for (;;) {
+    const lt = html.indexOf('<', pos);
+    if (lt < 0) break;
+    if (html.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      if (end < 0) break;
+      pos = end + 3;
+      continue;
+    }
+    NAME.lastIndex = lt + 1;
+    const nm = NAME.exec(html);
+    if (!nm) {
+      pos = lt + 1;
+      continue;
+    }
+    let gt = NAME.lastIndex;
+    let quote = '';
+    for (; gt < html.length; gt++) {
+      const c = html[gt];
+      if (quote) {
+        if (c === quote) quote = '';
+      } else if (c === '"' || c === "'") quote = c;
+      else if (c === '>') break;
+    }
+    if (gt >= html.length) break;
+    const rawAttrs = html.slice(NAME.lastIndex, gt);
+    const start = lt;
+    pos = gt + 1;
+    const name = nm[1]!.toLowerCase();
+    const closing = html[lt + 1] === '/';
     if (closing) {
       const at = stack.map((f) => f.name).lastIndexOf(name);
       if (at >= 0) stack.length = at;
       continue;
     }
-    const tag: Tag = { name, attrs: parseAttrs(m[3] ?? '') };
-    const selfClosing = /\/\s*$/.test(m[3] ?? '');
+    const tag: Tag = { name, attrs: parseAttrs(rawAttrs) };
+    const selfClosing = rawAttrs.trimEnd().endsWith('/');
     if (tag.attrs.style && out.styleAttrs.length < 2000) out.styleAttrs.push({ tag: name, style: tag.attrs.style, classes: classIdOf(tag) });
 
     if (RAW_TEXT.has(name) && !selfClosing) {
-      const end = lower.indexOf(`</${name}`, re.lastIndex);
-      const text = html.slice(re.lastIndex, end < 0 ? html.length : end);
-      re.lastIndex = end < 0 ? html.length : end;
+      const end = lower.indexOf(`</${name}`, pos);
+      const text = html.slice(pos, end < 0 ? html.length : end);
+      pos = end < 0 ? html.length : end;
       if (name === 'title' && out.title === null) out.title = decodeEntities(text).replace(/\s+/g, ' ').trim();
       else if (name === 'style' && !/print/i.test(tag.attrs.media ?? '')) out.styles.push(text);
       else if (name === 'script' && /ld\+json/i.test(tag.attrs.type ?? '')) out.jsonLd.push(text);
       continue;
     }
     if (name === 'svg' && !selfClosing) {
-      const end = lower.indexOf('</svg>', re.lastIndex);
+      const end = lower.indexOf('</svg>', pos);
       const stop = end < 0 ? html.length : end + 6;
       const inLogo = within('logo') || LOGOISH.test(classIdOf(tag)) || /logo/i.test(tag.attrs['aria-label'] ?? '');
-      if (inLogo || within('header')) out.svgs.push({ markup: html.slice(m.index, stop), inHeader: within('header'), inLogo });
-      re.lastIndex = stop;
+      // Only the length of a large one is kept: it can never fit an image URL.
+      if (inLogo || within('header')) {
+        const markup = stop - start <= MAX_SVG_MARKUP ? html.slice(start, stop) : '';
+        out.svgs.push({ markup, inHeader: within('header'), inLogo });
+      }
+      pos = stop;
       continue;
     }
     if (name === 'base' && out.base === null && tag.attrs.href) out.base = tag.attrs.href;
@@ -228,16 +265,35 @@ function absolute(raw: string | undefined, base: string): string | null {
   }
 }
 
-/** The first URL of a `srcset`, or of the largest width when they say. */
-function fromSrcset(srcset: string | undefined): string | undefined {
+/**
+ * The URL of the largest candidate of a `srcset` (the first one when none
+ * says a size). Parsed as the HTML standard does: a URL runs to the next
+ * whitespace (it may hold commas, as image CDNs write them), trailing commas
+ * end it, and its descriptor runs to the next comma.
+ */
+export function fromSrcset(srcset: string | undefined): string | undefined {
   if (!srcset) return undefined;
-  const items = srcset
-    .split(/,\s+/)
-    .map((part) => part.trim().split(/\s+/))
-    .filter((p) => p[0]);
+  const items: Array<{ url: string; size: number }> = [];
+  let i = 0;
+  const n = srcset.length;
+  const space = (c: string | undefined) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
+  while (i < n && items.length < 64) {
+    while (i < n && (space(srcset[i]) || srcset[i] === ',')) i++;
+    let j = i;
+    while (j < n && !space(srcset[j])) j++;
+    let url = srcset.slice(i, j);
+    let descriptor = '';
+    i = j;
+    if (url.endsWith(',')) url = url.replace(/,+$/, '');
+    else {
+      const comma = srcset.indexOf(',', i);
+      descriptor = srcset.slice(i, comma < 0 ? n : comma).trim();
+      i = comma < 0 ? n : comma + 1;
+    }
+    if (url) items.push({ url, size: Number(descriptor.replace(/[wx]$/, '')) || 0 });
+  }
   if (!items.length) return undefined;
-  const width = (p: string[]) => Number((p[1] ?? '').replace(/[wx]$/, '')) || 0;
-  return items.sort((a, b) => width(b) - width(a))[0]![0];
+  return items.reduce((best, it) => (it.size > best.size ? it : best)).url;
 }
 
 // --- Colours ------------------------------------------------------------------
@@ -323,13 +379,80 @@ export function isNeutral(hex: string): boolean {
 /** Every literal colour inside a declaration's value. */
 function colorsIn(value: string): string[] {
   const out: string[] = [];
-  const re = /#[0-9a-f]{3,8}\b|(?:rgba?|hsla?)\([^)]*\)/gi;
+  // `url(#gradient)` names an element, not a colour. The function's argument
+  // is bounded, so an unclosed `rgb(` repeated cannot scan to the end each time.
+  const re = /#[0-9a-f]{3,8}\b|(?:rgba?|hsla?)\([^)]{0,64}\)/gi;
+  value = withoutUrls(value);
   let m: RegExpExecArray | null;
   while ((m = re.exec(value))) {
     const hex = hexOf(m[0]);
     if (hex) out.push(hex);
   }
   return out;
+}
+
+/** A CSS value without its `url(...)` parts (an unclosed one runs to the end). */
+function withoutUrls(value: string): string {
+  const lower = value.toLowerCase();
+  let at = lower.indexOf('url(');
+  if (at < 0) return value;
+  let out = '';
+  let pos = 0;
+  while (at >= 0) {
+    out += value.slice(pos, at);
+    const close = value.indexOf(')', at + 4);
+    if (close < 0) return out;
+    pos = close + 1;
+    at = lower.indexOf('url(', pos);
+  }
+  return out + value.slice(pos);
+}
+
+/** CSS without its comments; an unclosed one runs to the end. */
+function withoutComments(css: string): string {
+  let out = '';
+  let pos = 0;
+  for (;;) {
+    const open = css.indexOf('/*', pos);
+    if (open < 0) return out + css.slice(pos);
+    out += css.slice(pos, open);
+    const close = css.indexOf('*/', open + 2);
+    if (close < 0) return out;
+    pos = close + 2;
+  }
+}
+
+/**
+ * The innermost `selector { declarations }` rules of a stylesheet, in order:
+ * an at-rule's block (`@media ... {`) is stepped into, and a statement such as
+ * `@charset "UTF-8";` or `@import url(x.css);` before a rule is not part of its
+ * selector. Linear: every step moves forward, and each brace is found once.
+ */
+function cssRules(css: string): Array<{ selector: string; body: string }> {
+  const rules: Array<{ selector: string; body: string }> = [];
+  let pos = 0;
+  let nextOpen = -2;
+  let nextClose = -2;
+  for (;;) {
+    if (nextOpen !== -1 && nextOpen < pos) nextOpen = css.indexOf('{', pos);
+    if (nextOpen < 0) break;
+    const open = nextOpen;
+    if (nextClose !== -1 && nextClose <= open) nextClose = css.indexOf('}', open + 1);
+    if (nextClose < 0) break;
+    const innerOpen = css.indexOf('{', open + 1);
+    if (innerOpen >= 0 && innerOpen < nextClose) {
+      // `@media screen {` (or a broken rule): what follows holds the rules.
+      pos = open + 1;
+      continue;
+    }
+    let selector = css.slice(pos, open);
+    const lastClose = selector.lastIndexOf('}');
+    if (lastClose >= 0) selector = selector.slice(lastClose + 1);
+    selector = selector.slice(selector.lastIndexOf(';') + 1);
+    rules.push({ selector, body: css.slice(open + 1, nextClose) });
+    pos = nextClose + 1;
+  }
+  return rules;
 }
 
 // --- CSS ----------------------------------------------------------------------
@@ -355,13 +478,23 @@ const TEXT_SELECTOR = /^(?:html|body|:root|h1|h2|h3)(?:\s*,\s*(?:html|body|:root
 
 /** `var(--x, fallback)` replaced by what `--x` holds, one level deep. */
 function resolveVars(value: string, vars: Map<string, string>): string {
-  return value.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^)]*))?\)/g, (_m, name: string, fallback?: string) => vars.get(name) ?? fallback ?? '');
+  return value.replace(/var\(\s{0,16}(--[\w-]{1,128})\s{0,16}(?:,\s{0,16}([^)]{0,256}))?\)/g, (_m, name: string, fallback?: string) => vars.get(name) ?? fallback ?? '');
 }
 
-/** The first family of a `font-family` list, without quotes. */
-function firstFamily(value: string): string | null {
-  const first = value.split(',')[0]?.trim().replace(/^["']|["']$/g, '').trim();
+/** Typefaces that draw icons, not text: never a brand's typeface. */
+const ICON_FONT = /awesome|icomoon|icon|glyph|dashicons|material symbols|fontello|eicons|elementor|slick|swiper|bootstrap-icons|feather/i;
+
+/**
+ * The first family of a `font-family` list, without quotes. The names
+ * next/font generates (`__Inter_d65c78`, `__DM_Sans_Fallback_1a2b3c`) read as
+ * the typeface they load.
+ */
+export function firstFamily(value: string): string | null {
+  let first = value.split(',')[0]?.trim().replace(/^["']|["']$/g, '').trim();
+  const next = first?.match(/^__(.+?)(?:_Fallback)?_[0-9a-f]{6}$/i);
+  if (next) first = next[1]!.replace(/_/g, ' ');
   if (!first || /^(?:inherit|initial|unset|sans-serif|serif|monospace|system-ui|-apple-system|var\()/i.test(first)) return null;
+  if (ICON_FONT.test(first)) return null;
   return first;
 }
 
@@ -378,13 +511,10 @@ export function analyzeCss(sources: string[]): CssFacts {
   };
   const rules: Array<{ selector: string; decls: Array<[string, string]> }> = [];
   for (const source of sources) {
-    const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
-    const re = /([^{}]+)\{([^{}]*)\}/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(css))) {
-      const selector = m[1]!.trim().replace(/\s+/g, ' ');
+    for (const rule of cssRules(withoutComments(source))) {
+      const selector = rule.selector.trim().replace(/\s+/g, ' ');
       const decls: Array<[string, string]> = [];
-      for (const d of m[2]!.split(';')) {
+      for (const d of rule.body.split(';')) {
         const i = d.indexOf(':');
         if (i <= 0) continue;
         decls.push([d.slice(0, i).trim().toLowerCase(), d.slice(i + 1).replace(/!important/i, '').trim()]);
@@ -484,8 +614,10 @@ function googleFamilies(href: string): string[] {
  * anyway.
  */
 export function svgDataUrl(markup: string): string | null {
+  if (!markup || markup.length > MAX_SVG_MARKUP) return null;
   let svg = markup
     .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<(title|desc|metadata)[\s>][\s\S]*?<\/\1>/gi, '')
     .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
     .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/>\s+</g, '><')
@@ -563,13 +695,17 @@ export interface PageFacts {
   svgTooLarge: boolean;
 }
 
+/** Title parts that name a page, never the site. */
+const GENERIC_TITLE = /^(?:home|homepage|home page|inicio|p[aá]gina de inicio|p[aá]gina principal|welcome|bienvenidos?|bienvenidas?|official site|sitio oficial|index)$/i;
+
 function siteNameFromTitle(title: string | null): string | null {
   if (!title) return null;
   const parts = title
     .split(/\s[|\-\u2013\u2014\u00b7:\u2022]\s/)
     .map((p) => p.trim())
-    .filter((p) => p.length >= 2);
-  if (parts.length <= 1) return title.slice(0, 80) || null;
+    .filter((p) => p.length >= 2 && !GENERIC_TITLE.test(p));
+  if (!parts.length) return null;
+  if (parts.length === 1) return parts[0]!.slice(0, 80);
   return [...parts].sort((a, b) => a.length - b.length)[0]!.slice(0, 80);
 }
 
@@ -588,7 +724,11 @@ export function readPage(html: string, pageUrl: string): PageFacts {
   for (const { tag, inHeader, inLogo, inOthers, inFooter } of scan.imgs) {
     const a = tag.attrs;
     if (a.width === '1' || a.height === '1') continue;
-    const src = a.src && !/^data:image\/gif/i.test(a.src) ? a.src : (a['data-src'] ?? fromSrcset(a.srcset ?? a['data-srcset']));
+    // Lazy loaders put a placeholder (a transparent gif, an empty SVG) in src
+    // and the real image in data-src or srcset: a data: src loses to those.
+    const lazy = a['data-src'] ?? a['data-lazy-src'] ?? a['data-original'] ?? fromSrcset(a.srcset ?? a['data-srcset'] ?? a['data-lazy-srcset']);
+    const dataSrc = a.src && /^data:/i.test(a.src);
+    const src = a.src && !dataSrc ? a.src : (lazy ?? (dataSrc && !/^data:image\/gif/i.test(a.src!) && a.src!.length > 200 ? a.src : undefined));
     const self = LOGOISH.test(`${a.class ?? ''} ${a.id ?? ''} ${a.alt ?? ''} ${a.title ?? ''}`) || /logo/i.test(src ?? '');
     if (!self && !inLogo) continue;
     if (inOthers) add(src, 'img', 'low');
@@ -600,6 +740,9 @@ export function readPage(html: string, pageUrl: string): PageFacts {
   let svgTooLarge = false;
   for (const svg of scan.svgs) {
     if (!svg.inLogo) continue;
+    // A wordmark set as <text> draws with fonts an <img> does not have, and
+    // its text would reach the model verbatim inside the data URL.
+    if (/<text[\s>]/i.test(svg.markup)) continue;
     const url = svgDataUrl(svg.markup);
     if (url) logos.push({ url, source: 'inline_svg', confidence: svg.inHeader ? 'medium' : 'low', https: true });
     else svgTooLarge = true;
@@ -642,7 +785,7 @@ export function readPage(html: string, pageUrl: string): PageFacts {
 
   return {
     base,
-    siteName: ogSite ?? appName ?? ld.names[0]?.trim() ?? siteNameFromTitle(scan.title),
+    siteName: ogSite ?? appName ?? (ld.names.map((n) => n.trim()).find(Boolean) || null) ?? siteNameFromTitle(scan.title),
     logos,
     themeColor,
     tileColor,
@@ -803,8 +946,16 @@ export async function readWebsiteBranding(url: URL, opts: ReadOptions = {}): Pro
     Promise.all(page.stylesheets.slice(0, MAX_STYLESHEETS).map((s) => sub(s, MAX_CSS_BYTES, 'text/css,*/*;q=0.1'))),
     page.manifest ? sub(page.manifest, MAX_MANIFEST_BYTES, 'application/manifest+json,application/json,*/*;q=0.1') : Promise.resolve(null),
   ]);
-  const css: string[] = [...page.inlineCss];
+  // Inline CSS (style elements and attributes) spends the same budget as the
+  // stylesheets, first: a page can hold 1.5 MB of it.
+  const css: string[] = [];
   let budget = MAX_TOTAL_CSS_BYTES;
+  for (const piece of page.inlineCss) {
+    if (budget <= 0) break;
+    const text = piece.slice(0, budget);
+    budget -= text.length;
+    css.push(text);
+  }
   for (const s of sheets) {
     if (!s || HTML_TYPES.has(s.contentType) || budget <= 0) continue;
     const text = bodyText(s).slice(0, budget);

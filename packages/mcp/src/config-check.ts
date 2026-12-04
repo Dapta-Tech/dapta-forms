@@ -342,8 +342,11 @@ export function configWarnings(config: unknown): string[] {
     }
     for (const key of ['backgroundImage', 'logo'] as const) {
       const url = branding[key];
-      if (typeof url === 'string' && /^http:\/\//i.test(url.trim())) {
+      const value = typeof url === 'string' ? url.trim() : '';
+      if (/^http:\/\//i.test(value)) {
         warnings.push(`config.branding.${key} is an http URL: the form page is served over https, so browsers block the image. Use its https address.`);
+      } else if (value && !/^(?:https:\/\/|data:image\/)/i.test(value)) {
+        warnings.push(`config.branding.${key} is not a full https URL, so the form page cannot load it. Use the image's whole address, starting with https://.`);
       }
     }
   }

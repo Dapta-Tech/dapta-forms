@@ -7,7 +7,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   DEFAULT_POLICY,
@@ -179,6 +179,22 @@ beforeAll(async () => {
     res.end(gzipSync('<title>Zipped</title>'));
   });
   routes.set('/error', (_req, res) => res.writeHead(503).end('down'));
+  routes.set('/br', (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'br' });
+    res.end(brotliCompressSync('<title>Brotli</title>'));
+  });
+  routes.set('/deflate', (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'deflate' });
+    res.end(deflateSync('<title>Deflate</title>'));
+  });
+  routes.set('/stacked', (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip, br' });
+    res.end(brotliCompressSync(gzipSync('<title>Twice</title>')));
+  });
+  routes.set('/exact', (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('x'.repeat(1000));
+  });
 });
 
 afterAll(async () => {
@@ -215,8 +231,21 @@ describe('safeFetch', () => {
 
   it('refuses a redirect to a metadata IP literal and to an IPv4-mapped loopback literal', async () => {
     expect((await failure(safeFetch(site('/to-metadata-ip'), opts()))).code).toBe('URL_NOT_ALLOWED');
-    expect((await failure(safeFetch(site('/to-mapped-ip'), opts({ policy: STRICT })))).code).toBe('URL_NOT_ALLOWED');
+    // POLICY lets exactly 127.0.0.1 through, so the first hop is served and
+    // only the redirect to the same machine, written as IPv6, is refused.
+    const before = hits.length;
+    expect((await failure(safeFetch(site('/to-mapped-ip'), opts()))).code).toBe('URL_NOT_ALLOWED');
+    expect(hits.slice(before)).toEqual(['/to-mapped-ip']);
   });
+
+  it.each(['2130706433', '0x7f.1', '0177.0.0.1', '127.1', '0x7f000001'])(
+    'refuses the loopback written as %s, before any request',
+    async (host) => {
+      const before = hits.length;
+      expect((await failure(safeFetch(`http://${host}:${port}/page`, opts({ policy: STRICT })))).code).toBe('URL_NOT_ALLOWED');
+      expect(hits.length).toBe(before);
+    },
+  );
 
   it('refuses a redirect to another scheme', async () => {
     expect((await failure(safeFetch(site('/to-ftp'), opts()))).code).toBe('URL_NOT_ALLOWED');
@@ -271,6 +300,18 @@ describe('safeFetch', () => {
   it('decompresses gzip', async () => {
     const res = await safeFetch(site('/gzip'), opts());
     expect(res.body.toString()).toBe('<title>Zipped</title>');
+  });
+
+  it('decompresses brotli and deflate, and refuses stacked encodings it cannot undo', async () => {
+    expect((await safeFetch(site('/br'), opts())).body.toString()).toBe('<title>Brotli</title>');
+    expect((await safeFetch(site('/deflate'), opts())).body.toString()).toBe('<title>Deflate</title>');
+    expect((await failure(safeFetch(site('/stacked'), opts()))).code).toBe('WEBSITE_UNREADABLE');
+  });
+
+  it('does not call a body that ends exactly at the cap truncated', async () => {
+    const res = await safeFetch(site('/exact'), opts({ maxBytes: 1000 }));
+    expect(res.body.length).toBe(1000);
+    expect(res.truncated).toBe(false);
   });
 
   it('reports the status of a page that is not there', async () => {

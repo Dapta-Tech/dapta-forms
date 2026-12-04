@@ -86,7 +86,8 @@ export const NOT_WRITE_TOOLS: ReadonlySet<string> = new Set(['get_form_guide', '
 
 /**
  * The tools whose result carries text a member of the public typed (answers,
- * files, delivery payloads, stored choice values). The assistant skips its
+ * files, delivery payloads, stored choice values), or that a third party's
+ * website wrote (its name, typefaces and logo markup). The assistant skips its
  * memory extraction for a turn that called any of them.
  */
 export const READS_RESPONSES_TOOLS: ReadonlySet<string> = new Set([
@@ -95,6 +96,7 @@ export const READS_RESPONSES_TOOLS: ReadonlySet<string> = new Set([
   'get_response',
   'get_response_facets',
   'get_response_file',
+  'get_website_branding',
   'list_deliveries',
   'list_responses',
   'search_answers',

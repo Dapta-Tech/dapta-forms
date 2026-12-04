@@ -30,7 +30,7 @@ import { DEFAULT_POLICY, normalizeWebsiteUrl, safeFetch, WebsiteFetchError, type
 const formIdsSchema = z.object({ formIds: z.array(z.string().min(1)).min(1).max(500) });
 const websiteQuerySchema = z.object({ url: z.string().trim().min(1, 'Send the address of a website in `url`.').max(2048) });
 
-/** Website reads per member: 10 at once, then one every 6 seconds. Each one makes up to six outbound requests. */
+/** Website reads per member and per API pod: a burst of 10, then one every 6 seconds. Each one makes up to six outbound requests. */
 export const WEBSITE_READS_BURST = 10;
 export const WEBSITE_READS_PER_MINUTE = 10;
 
@@ -75,6 +75,7 @@ export class BrandingController {
     const { allowed, retryAfterMs } = this.websiteLimiter.take(`website:${p.memberId}`);
     if (!allowed) {
       const retryAfterSec = Math.max(1, Math.ceil(retryAfterMs / 1000));
+      (req as { res?: { setHeader?: (k: string, v: string) => void } }).res?.setHeader?.('Retry-After', String(retryAfterSec));
       throw new HttpException(
         { error: 'RATE_LIMITED', message: `Too many website reads. Retry in ${retryAfterSec} s.`, retryAfterSec },
         HttpStatus.TOO_MANY_REQUESTS,

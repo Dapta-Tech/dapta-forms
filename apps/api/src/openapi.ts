@@ -805,7 +805,7 @@ export const openapiSpec = {
       get: {
         summary: 'Read the branding of a public website (host)',
         description:
-          'Query { url }: a public http or https website (https assumed without a scheme). Answers what its markup says about the brand: { url, siteName, logos: [{ url, source, confidence, https }], colors: { primary, background, foreground, candidates }, fonts: { detected, fontFamily }, suggested, notes }. suggested holds only what was found, in the fields of the brand kit and of a form branding. Any member; nothing is read from the workspace and nothing is stored. The fetch reaches public addresses only: ports 80 and 443, no credentials, every resolved address checked on the connection itself and again on each redirect (at most 5), 8 seconds and 1.5 MB at most. 10 reads a minute per member.',
+          'Query { url }: a public http or https website (https assumed without a scheme). Answers what its markup says about the brand: { url, siteName, logos: [{ url, source, confidence, https }], colors: { primary, background, foreground, candidates }, fonts: { detected, fontFamily }, suggested, notes }. suggested holds only what was found, in the fields of the brand kit and of a form branding. Any member; nothing is read from the workspace and nothing is stored. The fetch reaches public addresses only: ports 80 and 443, no credentials, every resolved address checked on the connection itself and again on each redirect (at most 5), 8 seconds and 1.5 MB at most. A burst of 10 reads per member, then one every 6 seconds; a 429 carries Retry-After.',
         security: [{ hostSession: [] }],
         parameters: [{ name: 'url', in: 'query', required: true, schema: { type: 'string' } }],
         responses: {

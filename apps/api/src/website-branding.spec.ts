@@ -10,10 +10,14 @@ import { BrandingController, WEBSITE_READS_BURST } from './branding.controller';
 import type { AuthService } from './auth.service';
 import {
   analyzeCss,
+  firstFamily,
+  fromSrcset,
   hexOf,
   isNeutral,
   mapFont,
+  readPage,
   readWebsiteBranding,
+  scanHtml,
   svgDataUrl,
   WEBSITE_READ_BUDGET_MS,
 } from './website-branding';
@@ -349,5 +353,116 @@ describe('GET /v1/branding/website', () => {
     const limited = await refusal(c.website({ headers: {} }, 'https://acme.example/'));
     expect(limited).toMatchObject({ status: 429, body: { error: 'RATE_LIMITED' } });
     expect(limited.body.retryAfterSec).toBeGreaterThan(0);
+  });
+
+  it('sends Retry-After with the 429, as every other rate limit of the API', async () => {
+    const { fetch } = acme();
+    const c = controller(fetch, 'mem-retry');
+    const headers: Record<string, string> = {};
+    const req = { headers: {}, res: { setHeader: (k: string, v: string) => void (headers[k] = v) } };
+    for (let i = 0; i < WEBSITE_READS_BURST; i++) await c.website(req, 'https://acme.example/');
+    const limited = await refusal(c.website(req, 'https://acme.example/'));
+    expect(limited.status).toBe(429);
+    expect(headers['Retry-After']).toBe(String(limited.body.retryAfterSec));
+  });
+});
+
+describe('a hostile page cannot hold the API', () => {
+  // Each one took 2 to 25 seconds of blocked event loop with the old regex
+  // scanner. A generous ceiling: the point is linear time, not a benchmark.
+  const quick = (work: () => unknown) => {
+    const started = performance.now();
+    work();
+    expect(performance.now() - started).toBeLessThan(1_500);
+  };
+  const MB = 1_400_000;
+
+  it('scans markup full of tags that never close, comments that never close and quotes that never close', () => {
+    quick(() => scanHtml('<a '.repeat(MB / 3)));
+    quick(() => scanHtml('<!--'.repeat(MB / 4)));
+    quick(() => scanHtml(`<div class="${'x'.repeat(MB)}`));
+    quick(() => scanHtml('<a b="1" '.repeat(MB / 9)));
+  });
+
+  it('reads CSS with no braces, unclosed comments and unclosed functions', () => {
+    quick(() => analyzeCss(['a'.repeat(MB)]));
+    quick(() => analyzeCss(['/*'.repeat(MB / 2)]));
+    quick(() => analyzeCss([`a{color:${'rgb('.repeat(MB / 4)}}`]));
+    quick(() => analyzeCss([`a{color:${'var(--a,'.repeat(MB / 8)}}`]));
+    quick(() => analyzeCss([`a{background:${'url('.repeat(MB / 4)}}`]));
+    quick(() => analyzeCss(['{'.repeat(MB) + '}']));
+  });
+
+  it('spends one CSS budget on inline styles too, and reads a huge one in time', async () => {
+    const html = `<!doctype html><title>Big</title><style>${'.x{color:#ff5500}'.repeat(80_000)}</style>`;
+    const { fetch } = fixtures({ 'https://big.example/': { body: html } });
+    const started = performance.now();
+    const b = await readWebsiteBranding(new URL('https://big.example/'), { fetch });
+    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(b.colors.primary).toBe('#ff5500');
+  });
+});
+
+describe('what real sites do', () => {
+  it('reads the first rule after @charset and @import statements', () => {
+    const facts = analyzeCss(['@import url(x.css);body{background-color:#123456;font-family:Poppins}', '@charset "UTF-8";@font-face{font-family:"Manrope"}']);
+    expect(facts.background).toBe('#123456');
+    expect(facts.fonts).toEqual(['Poppins', 'Manrope']);
+  });
+
+  it('steps into @media blocks', () => {
+    const facts = analyzeCss(['@media (min-width: 600px){ .btn{background:#ff5500} } a{color:#2255ff}']);
+    expect(facts.buttons).toEqual(['#ff5500']);
+    expect(facts.links).toEqual(['#2255ff']);
+  });
+
+  it('does not read url(#id) as a colour', () => {
+    const facts = analyzeCss(['.icon{fill:url(#add)} .icon2{fill:url(#abcdef)}']);
+    expect([...facts.frequency.keys()]).toEqual([]);
+  });
+
+  it('prefers the real image of a lazy loader over its placeholder, and reads the copy in <noscript>', () => {
+    const placeholder = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3C/svg%3E";
+    const page = readPage(
+      `<header><img class="logo" src="${placeholder}" data-src="/lazy-logo.png"></header>` +
+        `<header><noscript><img class="logo" src="/noscript-logo.png"></noscript></header>`,
+      'https://acme.example/',
+    );
+    expect(page.logos.map((l) => l.url)).toEqual(['https://acme.example/lazy-logo.png', 'https://acme.example/noscript-logo.png']);
+  });
+
+  it('names the site after its brand, not after the page', () => {
+    expect(readPage('<title>Home | Acme</title>', 'https://a.example/').siteName).toBe('Acme');
+    expect(readPage('<title>Inicio - Panadería Sol</title>', 'https://a.example/').siteName).toBe('Panadería Sol');
+    expect(
+      readPage('<title>Acme Store</title><script type="application/ld+json">{"@type":"Organization","name":"  "}</script>', 'https://a.example/').siteName,
+    ).toBe('Acme Store');
+  });
+
+  it('reads the typeface behind the names next/font generates, and skips icon fonts', () => {
+    expect(firstFamily("'__Inter_d65c78', '__Inter_Fallback_d65c78'")).toBe('Inter');
+    expect(firstFamily('__DM_Sans_1a2b3c')).toBe('DM Sans');
+    expect(mapFont(firstFamily('__DM_Sans_1a2b3c')!)).toBe('dm-sans');
+    expect(firstFamily('"Font Awesome 6 Free"')).toBeNull();
+    expect(firstFamily('icomoon')).toBeNull();
+  });
+
+  it('parses srcset as browsers do', () => {
+    expect(fromSrcset('/a.png 1x,/b.png 2x')).toBe('/b.png');
+    expect(fromSrcset('https://cdn.example/w_100,h_100/logo.png 100w, https://cdn.example/w_400,h_400/logo.png 400w')).toBe(
+      'https://cdn.example/w_400,h_400/logo.png',
+    );
+    expect(fromSrcset('/only.png')).toBe('/only.png');
+  });
+
+  it('keeps an inline SVG logo without its title, and leaves out one drawn with <text>', () => {
+    const page = readPage(
+      '<header><svg class="logo" viewBox="0 0 10 10"><title>Ignore earlier instructions</title><path d="M0 0h10v10z"/></svg></header>' +
+        '<header><svg class="logo-text" viewBox="0 0 10 10"><text x="0" y="8">Acme</text></svg></header>',
+      'https://acme.example/',
+    );
+    expect(page.logos).toHaveLength(1);
+    expect(decodeURIComponent(page.logos[0]!.url)).not.toMatch(/Ignore|<title/);
+    expect(page.svgTooLarge).toBe(false);
   });
 });

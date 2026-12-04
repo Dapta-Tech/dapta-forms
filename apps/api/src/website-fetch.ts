@@ -21,14 +21,17 @@
  *   - redirects are followed by hand, at most `MAX_REDIRECTS`, each hop
  *     checked again by the same rules;
  *   - one deadline for the whole read, a body cap counted after
- *     decompression (a small gzip cannot inflate into memory), and no cookies.
+ *     decompression (a small gzip cannot inflate into memory), and no cookies;
+ *   - agents of its own, without keep-alive and without any proxy, so no
+ *     socket is reused past the lookup and no proxy resolves the host for us
+ *     (the global agent may follow `NODE_USE_ENV_PROXY`).
  *
  * Nothing read is stored. Tests inject `policy` (which addresses and ports
  * pass) and a resolver; production uses the defaults.
  */
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
-import { request as httpRequest, type IncomingMessage } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import { Agent as HttpAgent, request as httpRequest, type IncomingMessage } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { Readable } from 'node:stream';
@@ -299,28 +302,42 @@ interface Hop {
   resource?: FetchedResource;
 }
 
-function decoded(res: IncomingMessage): Readable {
+/** Fresh connections only: every request goes through the guarded lookup, and never through a proxy. */
+const HTTP_AGENT = new HttpAgent({ keepAlive: false });
+const HTTPS_AGENT = new HttpsAgent({ keepAlive: false });
+
+/** The body stream, decompressed; null for an encoding it cannot undo (one it never asked for, or several stacked). */
+function decoded(res: IncomingMessage): Readable | null {
   const enc = String(res.headers['content-encoding'] ?? '').trim().toLowerCase();
+  if (enc === '' || enc === 'identity') return res;
   if (enc === 'gzip' || enc === 'x-gzip') return res.pipe(createGunzip());
   if (enc === 'deflate') return res.pipe(createInflate());
   if (enc === 'br') return res.pipe(createBrotliDecompress());
-  return res;
+  return null;
 }
 
 function once(url: URL, opts: FetchOptions, policy: FetchPolicy, timeoutMs: number): Promise<Hop> {
   return new Promise<Hop>((resolve, reject) => {
     let settled = false;
+    let body: Readable | null = null;
     const finish = (fn: () => void) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       fn();
     };
-    const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
+    /** Stops the socket AND the decompressor, which would otherwise keep inflating what it buffered. */
+    const stop = () => {
+      req.destroy();
+      if (body && !body.destroyed) body.destroy();
+    };
+    const https = url.protocol === 'https:';
+    const send = https ? httpsRequest : httpRequest;
     const req = send(
       url,
       {
         method: 'GET',
+        agent: https ? HTTPS_AGENT : HTTP_AGENT,
         lookup: guardedLookup(policy),
         headers: {
           'User-Agent': BROWSER_USER_AGENT,
@@ -348,7 +365,12 @@ function once(url: URL, opts: FetchOptions, policy: FetchPolicy, timeoutMs: numb
         const chunks: Buffer[] = [];
         let size = 0;
         let truncated = false;
-        const body = decoded(res);
+        body = decoded(res);
+        if (!body) {
+          res.resume();
+          req.destroy();
+          return finish(() => reject(unreadable('The website sent its page in an encoding that cannot be read.')));
+        }
         const done = () =>
           finish(() =>
             resolve({
@@ -358,12 +380,12 @@ function once(url: URL, opts: FetchOptions, policy: FetchPolicy, timeoutMs: numb
         body.on('data', (chunk: Buffer) => {
           if (settled) return;
           const room = opts.maxBytes - size;
-          if (chunk.length >= room) {
+          if (chunk.length > room) {
             if (room > 0) chunks.push(chunk.subarray(0, room));
             size = opts.maxBytes;
             truncated = true;
             done();
-            req.destroy();
+            stop();
             return;
           }
           chunks.push(chunk);
@@ -376,7 +398,7 @@ function once(url: URL, opts: FetchOptions, policy: FetchPolicy, timeoutMs: numb
     );
     const timer = setTimeout(() => {
       finish(() => reject(unreadable('The website took too long to answer.')));
-      req.destroy();
+      stop();
     }, timeoutMs);
     req.on('error', (err) => {
       if (err instanceof BlockedAddress) return finish(() => reject(notAllowed('That address is not a public website.')));
