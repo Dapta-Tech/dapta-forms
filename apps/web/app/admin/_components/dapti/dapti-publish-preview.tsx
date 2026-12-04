@@ -29,10 +29,22 @@ export function PublishPreview({ formId, m }: { formId: string; m: DaptiMessages
 
   const r = m.renders;
   if (form === 'loading') {
+    // The same boxes as the pictures (the count line, two captions, two 5:4
+    // screens, side by side or stacked by the same rule), so the card has its
+    // final height before the form arrives and does not jump when it does.
     return (
-      <div aria-hidden className="mt-3 grid grid-cols-2 gap-2" data-testid="dapti-publish-preview-loading">
-        <span className="aspect-[5/4] animate-pulse rounded-xl bg-muted" />
-        <span className="aspect-[5/4] animate-pulse rounded-xl bg-muted" />
+      <div aria-hidden className="mt-3" data-testid="dapti-publish-preview-loading">
+        <span className="mb-2 block h-5 w-36 animate-pulse rounded-full bg-muted" />
+        <div className="@container">
+          <div className={PICTURES_GRID}>
+            {[0, 1].map((i) => (
+              <span key={i} className="block min-w-0">
+                <span className="mb-1.5 block h-5 w-20 animate-pulse rounded-full bg-muted" />
+                <span className="block aspect-[5/4] animate-pulse rounded-xl bg-muted" />
+              </span>
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
@@ -51,7 +63,7 @@ export function PublishPreview({ formId, m }: { formId: string; m: DaptiMessages
       ) : null}
       <div role="group" aria-label={r.compareLabel} className="@container">
         {/* Two pictures side by side once each has room for its whole screen (a 320px phone stacks them); a lone draft keeps the width of one. */}
-        <div className={live ? 'grid grid-cols-1 gap-2 @[19rem]:grid-cols-2 @lg:gap-3' : 'grid max-w-[18rem] grid-cols-1'}>
+        <div className={live ? PICTURES_GRID : 'grid max-w-[18rem] grid-cols-1'}>
           {live ? <FormThumbnail config={live} label={r.published} m={m} locale={locale} /> : null}
           <FormThumbnail config={form.config} label={r.draft} m={m} locale={locale} draft />
         </div>
@@ -59,6 +71,9 @@ export function PublishPreview({ formId, m }: { formId: string; m: DaptiMessages
     </div>
   );
 }
+
+/** Two pictures side by side once each has room for its whole screen, else one below the other. */
+const PICTURES_GRID = 'grid grid-cols-1 gap-2 @[19rem]:grid-cols-2 @lg:gap-3';
 
 /**
  * The ground a form with no colours of its own is drawn on: the pre-rebrand

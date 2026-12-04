@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * The chat's three data renders, end to end against the stand-in in
@@ -99,6 +99,24 @@ async function capture(page: Page, name: string, testId: string) {
   await page.screenshot({ path: path.join(CAPTURES, `${name}.png`) });
 }
 
+/** The card's Publicar button sits whole inside the message list, and nothing on the page covers it. */
+async function publishInSight(page: Page, card: Locator) {
+  const accept = card.getByTestId('dapti-confirm-accept');
+  await expect(accept).toBeVisible();
+  const [button, list] = await Promise.all([
+    accept.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+    page.getByTestId('dapti-log').evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+  ]);
+  expect(button.top).toBeGreaterThanOrEqual(list.top - 1);
+  expect(button.bottom).toBeLessThanOrEqual(list.bottom + 1);
+  const hit = await accept.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.bottom - 2);
+    return top === el || el.contains(top);
+  });
+  expect(hit).toBe(true);
+}
+
 test.beforeAll(async () => {
   const deadline = Date.now() + 60_000;
   for (;;) {
@@ -165,6 +183,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(b!.right).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
     await expect(card.getByTestId('dapti-confirm-accept')).toHaveText('Publicar');
     await noSideScroll(page);
+    await publishInSight(page, card);
     const size = isPhone(page) ? 'phone-375' : 'desktop-1440-preview-open';
     await capture(page, `publish-${size}-${theme}`, 'dapti-publish-preview');
 
@@ -174,10 +193,12 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('dapti-preview')).toHaveCount(0);
       await expect(thumbs).toHaveCount(2);
       await noSideScroll(page);
+      await publishInSight(page, card);
       await capture(page, `publish-desktop-1440-preview-closed-${theme}`, 'dapti-publish-preview');
       await page.setViewportSize({ width: 768, height: 1024 });
       await expect(thumbs).toHaveCount(2);
       await noSideScroll(page);
+      await publishInSight(page, card);
       await capture(page, `publish-tablet-768-${theme}`, 'dapti-publish-preview');
       // A 320px phone has no room for two whole screens: they stack, and
       // neither cuts its logo or its button.
@@ -196,6 +217,35 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('a publish card whose pictures arrive late keeps its buttons in sight above the composer', async ({ page, context }, info) => {
+  await context.addCookies([{ name: 'quill_locale', value: 'es', domain: 'localhost', path: '/' }]);
+  const formId = await createForm(`Registro tarde ${info.project.name}`, { primaryColor: '#ef4444', background: '#ffffff' });
+  await saveDraft(formId, { primaryColor: '#7c3aed', background: '#faf7ff' });
+  // The form read by the pictures answers late: the card is drawn first, then grows.
+  let reads = 0;
+  await page.route(`**/api/dapti/forms/${formId}`, async (route) => {
+    reads += 1;
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await setTurns([{ tool: 'dforms_update_form', input: { form_id: formId }, answer: publishCard() }]);
+  // A short phone: the card with its pictures is taller than the list, so its
+  // top and its buttons cannot both be in sight; the buttons are what count.
+  await page.setViewportSize(isPhone(page) ? { width: 375, height: 667 } : { width: 1440, height: 900 });
+  await openHome(page);
+  await send(page, 'Cambia el color a morado');
+  const card = page.locator('[data-dcb-type="dcb-confirm"]').last();
+  await expect(card.getByTestId('dapti-publish-preview-loading')).toBeVisible();
+  await expect(card.getByTestId('dapti-publish-thumb')).toHaveCount(2, { timeout: 10_000 });
+  expect(reads).toBeGreaterThan(0);
+  // Let any scroll the growth started settle.
+  await page.waitForTimeout(600);
+  await expect(card.getByTestId('dapti-confirm-accept')).toHaveText('Publicar');
+  // Whole inside the list, and nothing on the page covers it (the docked composer on a phone).
+  await publishInSight(page, card);
+  await noSideScroll(page);
+});
 
 test('a form never published pictures only its draft', async ({ page, context }) => {
   await context.addCookies([{ name: 'quill_locale', value: 'es', domain: 'localhost', path: '/' }]);

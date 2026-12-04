@@ -55,6 +55,11 @@ const LITE_MESSAGES = [getMessages('en').admin.home.dapti.upgradeLiteMessage, ge
 const COMPOSER_FOCUS =
   'focus-visible:outline-2! focus-visible:-outline-offset-2! focus-visible:outline-solid! focus-visible:outline-[var(--focus)]!';
 /** The most the composer grows to, in px (`max-h-40`): past it, its text scrolls. */
+/** How close to the end of the list still counts as "at the bottom". */
+const PINNED_SLACK_PX = 32;
+/** How long a question that waits stays in sight while it grows (a card's pictures loading). */
+const WAITING_STICK_MS = 8000;
+
 const COMPOSER_MAX_PX = 160;
 
 /** The same-origin route that talks to Dapti for the browser. */
@@ -451,6 +456,34 @@ export function DaptiChat({
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  // Whether the person is at the bottom of the list. Content that grows on
+  // its own after it is drawn (a publish card's pictures arriving, an image
+  // loading) keeps them there, so the buttons of the newest card never end
+  // up under the composer. Scrolled up to read, nothing moves.
+  const pinned = useRef(true);
+  /** Until when a question that waits is kept in sight as it grows (`waitingScroll`). */
+  const stickUntil = useRef(0);
+  const column = useRef<HTMLDivElement | null>(null);
+  const releaseStick = useCallback(() => {
+    stickUntil.current = 0;
+  }, []);
+  const onListScroll = useCallback(() => {
+    const el = scroller.current;
+    if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight <= PINNED_SLACK_PX;
+  }, []);
+  useEffect(() => {
+    const el = scroller.current;
+    const inner = column.current;
+    if (!el || !inner || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const waiting = Date.now() < stickUntil.current ? el.querySelector<HTMLElement>('[data-dapti-waiting]') : null;
+      if (waiting) waiting.scrollIntoView({ block: 'end', behavior: 'auto' });
+      else if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
+
   const messagesOut = useRef(onMessages);
   messagesOut.current = onMessages;
   useEffect(() => {
@@ -470,11 +503,17 @@ export function DaptiChat({
 
   // A turn ended on a question that waits: bring it, with its buttons, into
   // the window (the page too, not only the history box). Only at the end of
-  // the turn, never while tokens stream.
+  // the turn, never while tokens stream. Its bottom edge, where the buttons
+  // are: a card taller than the list (a publish card with its pictures, on a
+  // phone) shows its buttons, not its title. For a while after, a card that
+  // grows (its pictures arrive) is brought back the same way, until the
+  // person scrolls, taps or types in the list themselves.
   useEffect(() => {
     if (!waitingScroll) return;
     const el = scroller.current?.querySelector<HTMLElement>('[data-dapti-waiting]');
-    el?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    if (!el) return;
+    stickUntil.current = Date.now() + WAITING_STICK_MS;
+    el.scrollIntoView({ block: 'end', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }, [waitingScroll]);
 
   // The docked bar's height, for the space the page keeps free under it.
@@ -1159,8 +1198,13 @@ export function DaptiChat({
         )}
         aria-live="polite"
         aria-busy={streaming}
+        onScroll={onListScroll}
+        onWheel={releaseStick}
+        onTouchStart={releaseStick}
+        onKeyDown={releaseStick}
       >
         <div
+          ref={column}
           // `overflow-wrap: anywhere` is inherited: an address or a word longer
           // than the column breaks wherever it must, in a message, an option
           // of a card or a file name, instead of widening the list. Single
