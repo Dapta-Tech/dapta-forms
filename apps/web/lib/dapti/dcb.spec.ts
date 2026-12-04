@@ -83,6 +83,45 @@ describe('parseDcbYaml', () => {
   });
 });
 
+describe('toDaptiBlock: the preview fields of a select', () => {
+  it('keeps kind and the option fields Dapti wrote, a quoted hex and an inline image intact', () => {
+    const svg = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 4 4%22/%3E';
+    const block = toDaptiBlock(
+      'dcb-select',
+      parseDcbYaml(
+        [
+          'kind: Color',
+          'question: Q',
+          'options:',
+          '  - label: "Verde #3DDC84"',
+          '    color: "#3DDC84"',
+          '    current: true',
+          '  - label: Logo',
+          `    image: "${svg}"`,
+          '    hint: Más probable',
+          '    font: Inter',
+          '    current: no',
+        ].join('\n'),
+      ),
+    );
+    expect(block).toEqual({
+      type: 'dcb-select',
+      question: 'Q',
+      allowOther: true,
+      kind: 'color',
+      options: [
+        { label: 'Verde #3DDC84', description: '', color: '#3DDC84', current: true },
+        { label: 'Logo', description: '', image: svg, hint: 'Más probable', font: 'Inter' },
+      ],
+    });
+  });
+
+  it('parses a card without them exactly as before: no kind, no extra keys', () => {
+    const block = toDaptiBlock('dcb-select', parseDcbYaml('question: Q\noptions:\n  - label: A\n  - label: B'));
+    expect(block).toEqual({ type: 'dcb-select', question: 'Q', allowOther: true, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] });
+  });
+});
+
 describe('splitDaptiSegments', () => {
   it('splits an answer into markdown and typed blocks', () => {
     const segments = splitDaptiSegments(CREATE_FORM_ANSWER);
