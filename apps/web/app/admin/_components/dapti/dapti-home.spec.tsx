@@ -1032,16 +1032,23 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     expect(userTexts()).toEqual(['Agrega una pregunta']);
     expect(q('[data-testid="dapti-home"]')!.getAttribute('data-dapti-full')).toBe('true');
     expect(railAutoCollapsed()).toBe(true);
-    await settle();
-    expect(reads()).toBe(before);
     expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
 
-    // Again: still drawn at once.
+    // The stored copy is read again behind it; it went on differently here
+    // (the stub stores another exchange), so it replaces what is on screen.
+    await waitFor(() => userTexts()[0] === 'Crea un form de leads');
+    expect(reads()).toBe(before + 1);
+
+    // Again: drawn at once from that copy, and the same stored copy leaves it as it is.
     await navigateBack();
-    expect(userTexts()).toEqual(['Agrega una pregunta']);
+    expect(userTexts()).toEqual(['Crea un form de leads']);
+    const chat = q('[data-testid="dapti-chat"]');
+    await waitFor(() => reads() === before + 2);
+    await settle();
+    expect(q('[data-testid="dapti-chat"]')).toBe(chat);
     // A reload has no memory of it: the stored conversation is read again.
     await remount();
-    expect(reads()).toBe(before + 1);
+    expect(reads()).toBe(before + 3);
     expect(userTexts()).toEqual(['Crea un form de leads']);
   });
 

@@ -86,7 +86,7 @@ export default async function AdminHome({
       <div data-dapti-home="" data-testid="admin-home-scroll" className="md:flex md:min-h-0 md:flex-1 md:flex-col md:overflow-y-auto">
       <div
         data-testid="admin-home"
-        className="mx-auto w-full max-w-[1520px] px-4 py-8 has-[[data-dapti-phone]]:py-3 sm:px-8 md:flex md:flex-1 md:flex-col md:py-10 md:has-[[data-dapti-full]]:min-h-0 md:has-[[data-dapti-full]]:pb-3 md:has-[[data-dapti-full]]:pt-0"
+        className="mx-auto w-full max-w-[1520px] px-4 py-8 has-[[data-dapti-phone]]:py-3 sm:px-8 md:flex md:flex-1 md:flex-col md:py-10 md:has-[[data-dapti-full]]:min-h-0 md:has-[[data-dapti-full]]:max-w-none md:has-[[data-dapti-full]]:pb-3 md:has-[[data-dapti-full]]:pt-0"
       >
         {/* The page's heading whatever the chat shows (the greeting leaves with the
             first message): the home is the chat. */}

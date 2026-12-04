@@ -1731,6 +1731,17 @@ describe('DaptiChat, a turn that goes silent', () => {
     expect((streamPosts()[0]![1] as RequestInit).signal?.aborted).toBe(true);
   });
 
+  it('gives up after a minute on a turn Dapti never starts after its opening counter', async () => {
+    silentStream([USAGE_FREE]);
+    await sendFirst();
+    await act(async () => vi.advanceTimersByTime(55_000));
+    expect(status()).toBe('streaming');
+    await act(async () => vi.advanceTimersByTime(6_000));
+    await settle();
+    expect(status()).toBe('unavailable');
+    expect(streamPosts()).toHaveLength(1);
+  });
+
   it('gives up on a request that never comes back, with a retry that sends once', async () => {
     fetchMock.mockImplementationOnce(
       (_url: string, init: RequestInit) =>
@@ -1766,7 +1777,8 @@ describe('DaptiChat, a turn that goes silent', () => {
     });
     await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
     await settle();
-    await act(async () => vi.advanceTimersByTime(121_000));
+    // The composer is not held for long: a few seconds after the last event.
+    await act(async () => vi.advanceTimersByTime(6_000));
     await settle();
     expect(status()).toBe('done');
     expect(onTurnEnd).toHaveBeenCalledWith('finished', expect.anything());
@@ -1784,7 +1796,7 @@ describe('DaptiChat, a turn that goes silent', () => {
       return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     });
     await sendFirst();
-    await act(async () => ctrl.enqueue(encoder.encode(sseText([USAGE_FREE]))));
+    await act(async () => ctrl.enqueue(encoder.encode(sseText([USAGE_FREE, { data: { type: 'token', content: 'Ok' } }]))));
     for (let i = 0; i < 5; i++) {
       await act(async () => vi.advanceTimersByTime(100_000));
       await act(async () => ctrl.enqueue(encoder.encode(sseText([{ data: { type: 'token', content: '.' } }]))));

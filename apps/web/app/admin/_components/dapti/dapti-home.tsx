@@ -344,7 +344,9 @@ function resumedInFlight(flight: DaptiRecoveryTarget, stored: DaptiResumedConver
   return {
     conversationId: stored?.conversationId ?? flight.conversationId,
     messages: [
-      ...resumedChatMessages(before),
+      // The turn in flight follows: a stored copy of its question is not a
+      // question left without an answer.
+      ...resumedChatMessages(before).filter((m) => m.lostBy !== 'history'),
       { id: 'flight-question', role: 'user', text: flight.question, tools: [], status: 'done' },
       { id: 'flight-answer', role: 'assistant', text: '', tools: [], status: 'still_working', lostBy: 'reload' },
     ],
@@ -833,8 +835,25 @@ export function DaptiHome({
   endRecoveredRef.current = endRecoveredTurn;
   useEffect(() => {
     forgetOtherWorkspaces(workspace);
-    // Drawn at once from what the home showed before the person left it.
-    if (snapshot) return;
+    // Drawn at once from what the home showed before the person left it, then
+    // read again behind it: the conversation may have gone on meanwhile (in
+    // another tab, an answer stored late). Only a different conversation
+    // replaces what is on screen, and never once the person acted.
+    if (snapshot) {
+      let live = true;
+      void fetchConversation(snapshot.conversationId).then((stored) => {
+        if (!live || acted.current || !stored || stored === 'gone') return;
+        const next = resumedFrom(stored);
+        const shown = snapshot.messages;
+        const same =
+          next.messages.length === shown.length &&
+          next.messages.every((m, i) => m.role === shown[i]!.role && m.text === shown[i]!.text && m.status === shown[i]!.status);
+        if (!same) resetRef.current(next);
+      });
+      return () => {
+        live = false;
+      };
+    }
     if (analytics.fromOnboarding) {
       dropOnboardingParam();
       if (claimOnboardingStart(workspace)) {

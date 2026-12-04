@@ -22,18 +22,26 @@ export const DAPTI_RECOVERY_TIMING = {
 
 /**
  * How long the chat waits on a silent turn, in ms. Nothing from Dapti for
- * `quietMs` and "Thinking" says it is taking longer than usual; no response
- * at all for `connectMs` (the stream route gives up on Dapti after 30 s, so
- * this only trips when the request itself never comes back), or no event for
- * `idleMs` once the stream is open (a step on a big form takes up to a
- * minute), and the chat stops waiting: the turn is looked for in the stored
- * conversation, as a dropped connection is, and is never sent again by
- * itself.
+ * `quietMs` and "Thinking" says it is taking longer than usual. The chat
+ * stops waiting after:
+ *  - `connectMs` with no response at all (the stream route gives up on Dapti
+ *    after 30 s, so this only trips when the request never comes back);
+ *  - `firstEventMs` with nothing after the turn's opening counter (the route
+ *    answers with that first event at once, so a turn Dapti never starts
+ *    working on is caught here, not after `idleMs`);
+ *  - `idleMs` with no event once the turn is under way (a step on a big
+ *    form takes up to a minute);
+ *  - `finishMs` once Dapti sent its last event but the stream did not close
+ *    (the answer is whole: the turn ends as finished).
+ * A turn given up on is looked for in the stored conversation, as a dropped
+ * connection is, and is never sent again by itself.
  */
 export const DAPTI_STALL_TIMING = {
   quietMs: 20_000,
   connectMs: 45_000,
+  firstEventMs: 60_000,
   idleMs: 120_000,
+  finishMs: 5_000,
   tickMs: 1_000,
 };
 

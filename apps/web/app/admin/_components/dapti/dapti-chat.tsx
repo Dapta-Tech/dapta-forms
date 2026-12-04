@@ -150,6 +150,8 @@ interface WorkspaceMove {
 /** A turn to look for: the assistant message it fills and what to look for. */
 interface Recovery extends DaptiRecoveryTarget {
   assistantId: string;
+  /** A stored question with no answer in a resumed conversation, not a turn of this page. */
+  old?: boolean;
 }
 
 /**
@@ -450,7 +452,7 @@ export function DaptiChat({
     const last = list[list.length - 1];
     const asked = list[list.length - 2];
     if (!id || last?.role !== 'assistant' || last.lostBy !== 'history' || asked?.role !== 'user') return;
-    recoveries.current.set(last.id, { assistantId: last.id, conversationId: id, question: asked.text, sentAt: 0 });
+    recoveries.current.set(last.id, { assistantId: last.id, conversationId: id, question: asked.text, sentAt: 0, old: true });
   }, [initialConversationId, initialMessages]);
 
   // A turn ended on a question that waits: bring it, with its buttons, into
@@ -511,7 +513,9 @@ export function DaptiChat({
         // The turn may still have spent a message: the counter catches up.
         void refreshUsage();
       }
-      onRecovery?.(found);
+      // A stored question found answered after all is an old turn: the home's
+      // end-of-turn work (its analytics, a jump to Preview) is not for it.
+      if (!target.old) onRecovery?.(found);
     },
     [patch, onRecovery, refreshUsage],
   );
@@ -610,6 +614,8 @@ export function DaptiChat({
        */
       let lastHeard = Date.now();
       let responded = false;
+      /** Events heard so far: the first is the turn's opening counter. */
+      let heardEvents = 0;
       let stalled = false;
       let quiet = false;
       const heard = () => {
@@ -625,7 +631,14 @@ export function DaptiChat({
           quiet = true;
           setQuietId(assistantId);
         }
-        if (silent >= (responded ? DAPTI_STALL_TIMING.idleMs : DAPTI_STALL_TIMING.connectMs)) {
+        const limit = finished
+          ? DAPTI_STALL_TIMING.finishMs
+          : !responded
+            ? DAPTI_STALL_TIMING.connectMs
+            : heardEvents < 2
+              ? DAPTI_STALL_TIMING.firstEventMs
+              : DAPTI_STALL_TIMING.idleMs;
+        if (silent >= limit) {
           stalled = true;
           clearInterval(watchdog);
           controller.abort();
@@ -680,6 +693,7 @@ export function DaptiChat({
           return;
         }
         for await (const event of readSseStream(res.body)) {
+          heardEvents += 1;
           heard();
           answer = applyDaptiEvent(answer, event).message;
           patch(assistantId, (msg) => applyDaptiEvent(msg, event).message);
