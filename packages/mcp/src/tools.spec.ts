@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { BackendError } from './backend';
 import { NOW, analytics, bootHarness, errorText, form, structured, type Harness, type HarnessOptions } from './__tests__/harness';
-import { TOOLS } from './tools';
+import { TOOLS, accessOf } from './tools';
 
 const open: Harness[] = [];
 async function boot(opts: HarnessOptions = {}) {
@@ -403,5 +403,15 @@ describe('get_form_guide, choosing a workspace', () => {
     const { c } = await client();
     const guide = structured<{ workspaces: string[] }>(await c.callTool({ name: 'get_form_guide', arguments: { part: 'rules' } }));
     expect(guide.workspaces.join(' ')).toContain('list_my_workspaces');
+  });
+});
+
+describe('accessOf', () => {
+  it('names owner and admin, says staff through a grant, and reads any other role as member', () => {
+    expect(accessOf('owner', undefined)).toBe('owner');
+    expect(accessOf('admin', 'member')).toBe('admin');
+    expect(accessOf('member', undefined)).toBe('member');
+    expect(accessOf('viewer', undefined)).toBe('member');
+    expect(accessOf('owner', 'staff')).toBe('staff');
   });
 });

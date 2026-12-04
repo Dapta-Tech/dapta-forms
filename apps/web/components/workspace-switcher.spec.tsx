@@ -317,3 +317,52 @@ describe('WorkspaceSwitcher rows with the same name', () => {
     expect(detail(option('data-account-id', 'acc-2'))).toBe('1 miembro');
   });
 });
+
+describe('WorkspaceSwitcher on a phone and in a staff workspace', () => {
+  const two = [ws({ accountId: 'acc-1', accountName: 'Acme' }), ws({ accountId: 'acc-2', accountName: 'Initech', accessGrant: 'staff' })];
+  const realMatchMedia = window.matchMedia;
+  const pointer = (fine: boolean) => {
+    window.matchMedia = ((q: string) => ({ matches: q === '(pointer: fine)' ? fine : false, media: q })) as typeof window.matchMedia;
+  };
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
+
+  it('leaves the search box unfocused on a touch screen, so no keyboard or zoom comes up', async () => {
+    pointer(false);
+    mount({ workspaces: two, currentAccountId: 'acc-1', staff: true });
+    await openMenu();
+    await flush(50);
+    expect(menu()).not.toBeNull();
+    expect(document.activeElement).not.toBe($('workspace-search-input'));
+    // Focus still lands inside the menu (VoiceOver, a keyboard), on the first row.
+    expect(document.activeElement?.getAttribute('role')).toBe('menuitem');
+  });
+
+  it('still puts the caret in the search box with a mouse', async () => {
+    pointer(true);
+    mount({ workspaces: two, currentAccountId: 'acc-1', staff: true });
+    await openMenu();
+    await flush(50);
+    expect(document.activeElement).toBe($('workspace-search-input'));
+  });
+
+  it('writes the search box at 16px on a touch screen (iOS zooms below that)', async () => {
+    mount({ workspaces: two, currentAccountId: 'acc-1', staff: true });
+    await openMenu();
+    const cls = $('workspace-search-input')!.className.split(/\s+/);
+    expect(cls).toContain('text-base');
+    expect(cls).toContain('pointer-fine:text-sm');
+    expect(cls).not.toContain('text-sm');
+  });
+
+  it('marks the trigger Staff only when the current workspace is entered by the staff grant', () => {
+    mount({ workspaces: two, currentAccountId: 'acc-2', staff: true, locale: 'es' });
+    expect($('workspace-current')!.textContent).toBe('Initech');
+    expect($('workspace-current-staff')!.textContent).toBe('Staff');
+    act(() => root!.unmount());
+    container!.remove();
+    mount({ workspaces: two, currentAccountId: 'acc-1', staff: true });
+    expect($('workspace-current-staff')).toBeNull();
+  });
+});

@@ -25,6 +25,7 @@ import {
   isNavGroupActive,
   isNavItemActive,
   navGroupStorageKey,
+  t,
   type AnnouncementCopy,
   type AnnouncementRailItem,
   type AnnouncementVideo,
@@ -1036,6 +1037,7 @@ export function AdminShell({
   themePref = 'light',
   workspaces = [],
   currentAccountId,
+  currentWorkspace: sessionWorkspace,
   staff = false,
   announcement = null,
   playbooksNew = 0,
@@ -1058,6 +1060,11 @@ export function AdminShell({
   currentAccountId?: string;
   /** Staff of the deployment: the switcher's search reaches the whole estate. */
   staff?: boolean;
+  /**
+   * The current workspace as the session knows it, for the phone chip when
+   * `workspaces` lacks it (the list failed to load and came back empty).
+   */
+  currentWorkspace?: { accountName: string; accessGrant: 'staff' | null };
   /** The announcement this person gets, or null (see `ShellAnnouncement`). */
   announcement?: ShellAnnouncement | null;
   /**
@@ -1077,7 +1084,23 @@ export function AdminShell({
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // A workspace switch lands on the same path (`/admin`), so nothing else
+  // closes the drawer it was made from: it stayed open over the new
+  // workspace's page. Closed when the workspace changes (set during render,
+  // React's pattern for state that follows a prop).
+  const [drawerAccount, setDrawerAccount] = useState(currentAccountId);
+  if (drawerAccount !== currentAccountId) {
+    setDrawerAccount(currentAccountId);
+    setDrawerOpen(false);
+  }
   const navGroups = useNavGroupsOpen(pathname);
+  const listedWorkspace = currentAccountId ? workspaces.find((w) => w.accountId === currentAccountId) : undefined;
+  // From the list, or from the session when the list failed to load: staff in
+  // a customer workspace must still see where they are.
+  const currentWorkspace = listedWorkspace ?? sessionWorkspace;
+  const mobileWorkspace =
+    currentWorkspace && (staff || workspaces.length > 1 || currentWorkspace.accessGrant === 'staff') ? currentWorkspace : null;
+  const mobileWorkspaceStaff = mobileWorkspace?.accessGrant === 'staff';
   const [referralOpen, setReferralOpen] = useState(false);
   // Where the referral dialog was opened from, for its open, copy and share events.
   const [referralSurface, setReferralSurface] = useState<ReferralSurface>('menu');
@@ -1482,6 +1505,31 @@ export function AdminShell({
         <span className="flex items-center min-[360px]:hidden">
           <BrandMark className="h-6 w-auto text-foreground" labelled />
         </span>
+        {/* Which workspace this is, on a phone too (the switcher lives in the
+            drawer): with several workspaces, and always for staff, with the
+            Staff mark when it is entered by the staff grant. Opens the drawer. */}
+        {mobileWorkspace ? (
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label={t(mobileWorkspaceStaff ? messages.workspaces.currentStaff : messages.workspaces.current, {
+              name: mobileWorkspace.accountName,
+            })}
+            aria-expanded={drawerOpen}
+            data-testid="mobile-workspace-chip"
+            className="flex min-h-11 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-muted"
+          >
+            {/* The Staff mark first, so a long name truncates and the mark never does. */}
+            {mobileWorkspaceStaff ? (
+              <span aria-hidden className="shrink-0 rounded-sm bg-muted px-1 py-0.5 text-2xs font-medium">
+                {messages.workspaces.staff}
+              </span>
+            ) : null}
+            <span aria-hidden className="truncate">
+              {mobileWorkspace.accountName}
+            </span>
+          </button>
+        ) : null}
         {/* A page's own actions on a phone, beside the title instead of on a
             row of their own (the home's chat portals Conversations and New
             conversation here). Empty on every other page. */}
@@ -1540,6 +1588,7 @@ export function AdminShell({
               currentAccountId={currentAccountId}
               collapsed={railCollapsed}
               staff={staff}
+              currentFallback={sessionWorkspace}
               m={messages.workspaces}
             />
           ) : null}
@@ -1610,6 +1659,7 @@ export function AdminShell({
               workspaces={workspaces}
               currentAccountId={currentAccountId}
               staff={staff}
+              currentFallback={sessionWorkspace}
               m={messages.workspaces}
             />
           ) : null}

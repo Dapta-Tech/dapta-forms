@@ -114,6 +114,12 @@ export interface McpStaffAccess {
    * no live workspace has this id.
    */
   enter(workspaceId: string): Promise<McpCaller | null>;
+  /**
+   * True when this access reaches one workspace only (a host that pins the
+   * connection to it, as the in-app assistant does): results then say the
+   * connection cannot search other workspaces (`can_search: false`).
+   */
+  pinned?: boolean;
 }
 
 /**
@@ -138,6 +144,13 @@ export interface McpConnection {
   workspaces: McpCaller[];
   /** Present only when the person is staff of the deployment on this request. */
   staff?: McpStaffAccess;
+  /**
+   * True when the host judged the person staff of the deployment on this
+   * request but gave the connection no `staff` access (one pinned to a single
+   * workspace, as the in-app assistant's member connection). Reported in
+   * results (`staff: true`) and usage only; it opens nothing.
+   */
+  isStaff?: boolean;
 }
 
 /** Who the door let in: an API key (one workspace) or an MCP connection (a person). */

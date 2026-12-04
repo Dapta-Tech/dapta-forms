@@ -607,6 +607,10 @@ export interface FormsMessages {
         searchClear: string;
         /** Marks a workspace the person is in by access grant (deployment staff), or an estate row. */
         staff: string;
+        /** The phone top bar's workspace chip, read aloud: `{name}` is the workspace. It opens the menu. */
+        current: string;
+        /** The same chip for a workspace entered by the staff grant: says Staff, as the chip shows. */
+        currentStaff: string;
         /** Eyebrow over estate rows the person never opened here (staff only). */
         estate: string;
         /** Staff search: why a row matched when its name did not. `{name}` is the form. */
@@ -4122,6 +4126,8 @@ export const en: FormsMessages = {
         searchEmpty: 'No workspace matches that.',
         searchClear: 'Clear search',
         staff: 'Staff',
+        current: 'Workspace: {name} (open the menu)',
+        currentStaff: 'Staff {name}, a workspace you are in as staff (open the menu)',
         estate: 'All workspaces',
         hintForm: 'Form: {name}',
         linkCode: 'Link code: {code}',
@@ -7493,6 +7499,8 @@ export const es: FormsMessages = {
         searchEmpty: 'Ningún workspace coincide.',
         searchClear: 'Limpiar búsqueda',
         staff: 'Staff',
+        current: 'Workspace: {name} (abrir el menú)',
+        currentStaff: 'Staff {name}, un workspace en el que estás como staff (abrir el menú)',
         estate: 'Todos los workspaces',
         hintForm: 'Formulario: {name}',
         linkCode: 'Código del link: {code}',
