@@ -611,27 +611,31 @@ export function DaptiHome({
     [analytics],
   );
 
-  const showForm = useCallback((id: string) => {
+  /** Show a form in the preview; false when it stays out of sight (the person closed it). */
+  const showForm = useCallback((id: string): boolean => {
     setTouched((list) => (list.some((f) => f.id === id) ? list : [...list, { id, name: null }]));
     // A form the person closed stays closed: only read again in place when it
     // is the one the preview keeps (so "Show preview" brings back its draft).
     if (closedRef.current.includes(id)) {
       if (activeFormRef.current === id) setVersion((n) => n + 1);
-      return;
+      return false;
     }
     setActiveFormId(id);
     setPreviewAside(false);
     setVersion((n) => n + 1);
+    return true;
   }, []);
 
   /** The conversation the chat is in, kept in the tab for a reload. */
   const keepConversation = useCallback(
     (id: string | null) => {
+      // A form closed before the first turn named its conversation goes with
+      // it; another conversation (resumed, new) never inherits this list.
+      const firstName = conversationRef.current === null && id !== null;
       conversationRef.current = id;
       setConversationId(id);
       storeConversation(workspace, id);
-      // A form closed before the first turn named its conversation.
-      if (closedRef.current.length) storeClosedForms(id, closedRef.current);
+      if (firstName && closedRef.current.length) storeClosedForms(id, closedRef.current);
     },
     [workspace],
   );
@@ -675,9 +679,11 @@ export function DaptiHome({
       const change = previewChangeFor(event);
       if (change?.kind === 'form') {
         if (!change.created) setEditedFormId(change.formId);
-        showForm(change.formId);
-        changedThisTurn.current = true;
-        shownThisTurn.current = true;
+        // A write to a form the person closed changes nothing in sight.
+        if (showForm(change.formId)) {
+          changedThisTurn.current = true;
+          shownThisTurn.current = true;
+        }
       } else if (change?.kind === 'refresh') {
         setVersion((n) => n + 1);
         changedThisTurn.current = true;
@@ -690,6 +696,8 @@ export function DaptiHome({
         // A folder or a link page: the form on screen is not what the turn is about.
         if (!shownThisTurn.current) setPreviewAside(true);
       } else if (change?.kind === 'deleted') {
+        // Read and then deleted in the same turn: nothing to open at its end.
+        readThisTurn.current.delete(change.formId);
         setTouched((list) => list.filter((f) => f.id !== change.formId));
         setActiveFormId((current) => (current === change.formId ? null : current));
       }
@@ -770,7 +778,7 @@ export function DaptiHome({
       setWaiting(asks);
       if (!narrowNow(narrowRef.current)) return;
       setTab('chat');
-      if (reply.formIds.length) setPreviewFresh(true);
+      if (reply.formIds.some((id) => !closedRef.current.includes(id))) setPreviewFresh(true);
     },
     [props, router],
   );
@@ -796,8 +804,12 @@ export function DaptiHome({
   );
 
   // A deleted form leaves the last other one on screen, if there is one.
+  // One the person closed stays out of sight: "Show preview" brings it back.
   useEffect(() => {
-    if (activeFormId === null && touched.length) setActiveFormId(touched[touched.length - 1]!.id);
+    if (activeFormId !== null || !touched.length) return;
+    const next = touched[touched.length - 1]!.id;
+    setActiveFormId(next);
+    if (closedRef.current.includes(next)) setPreviewAside(true);
   }, [activeFormId, touched]);
 
   const onLoaded = useCallback((form: DaptiPreviewForm) => {
@@ -818,6 +830,11 @@ export function DaptiHome({
       keepHomeSnapshot(workspace, null);
     }
     setResumed(next);
+    // The forms closed in the conversation coming in, before anything reads
+    // the list: never the ones of the conversation going away.
+    const closed = readClosedForms(next?.conversationId ?? null);
+    closedRef.current = closed;
+    setClosedForms(closed);
     keepConversation(next?.conversationId ?? null);
     // A turn caught mid answer keeps its marker until its reply is found.
     if (!next?.recovery) storeInflight(workspace, null);
@@ -825,10 +842,11 @@ export function DaptiHome({
     // Each form once, where the conversation last showed it: the last one is shown.
     const ordered = next?.formIds ?? [];
     setTouched(ordered.map((id) => ({ id, name: null })));
-    setActiveFormId(ordered[ordered.length - 1] ?? null);
+    const last = ordered[ordered.length - 1] ?? null;
+    setActiveFormId(last);
     setEditedFormId(null);
-    setPreviewAside(Boolean(next?.previewAside));
-    setClosedForms(readClosedForms(next?.conversationId ?? null));
+    // A form the person closed in it stays closed after a reload or a resume.
+    setPreviewAside(Boolean(next?.previewAside) || (last !== null && closed.includes(last)));
     setPreviewFresh(false);
     setVersion((n) => n + 1);
     setTab('chat');
@@ -1105,6 +1123,7 @@ export function DaptiHome({
                 storeClosedForms(conversationRef.current, next);
               }
               setPreviewAside(false);
+              setPreviewFresh(false);
               setVersion((n) => n + 1);
               if (narrowNow(narrowRef.current)) setTab('preview');
             }}
@@ -1291,6 +1310,7 @@ export function DaptiHome({
                   setClosedForms(next);
                   storeClosedForms(conversationRef.current, next);
                 }
+                setPreviewFresh(false);
                 setActiveFormId(id);
                 setVersion((n) => n + 1);
               }}
@@ -1308,6 +1328,9 @@ export function DaptiHome({
                 setPreviewAside(true);
                 setPreviewFresh(false);
                 setTab('chat');
+                // The button went with the panel: focus lands on "Show
+                // preview", which brings it back, not on the page.
+                requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="dapti-preview-show"]')?.focus());
               }}
               accountCode={accountCode}
               locale={locale}

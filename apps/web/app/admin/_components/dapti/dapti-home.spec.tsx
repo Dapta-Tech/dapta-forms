@@ -528,24 +528,67 @@ describe('DaptiHome', () => {
   });
 
   it('never says Published over a read still in flight', async () => {
-    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_2' } })));
-    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_2' } })));
+    FORMS.frm_1!.hasDraft = false;
+    streams.push(sse(writeTurn('dforms_publish_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
     await mount();
-    await ask('Uno');
-    expect(q('[data-testid="dapti-preview-status"]')).not.toBeNull();
-    // The next read hangs: the last label could be stale, so none shows.
+    await ask('Publícalo');
+    expect(q('[data-testid="dapti-preview-status"]')!.textContent).toBe(messages.home.daptiHome.published);
+    // The next read hangs: "Published" would now be stale, so no label shows.
     let release!: (r: Response) => void;
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
-      url === '/api/dapti/forms/frm_2' ? new Promise<Response>((r) => (release = r)) : base(url, init),
+      url === '/api/dapti/forms/frm_1' ? new Promise<Response>((r) => (release = r)) : base(url, init),
     );
-    await ask('Dos');
+    await ask('Cambia el título');
     expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-state')).toBe('loading');
     expect(q('[data-testid="dapti-preview-status"]')).toBeNull();
-    FORMS.frm_2!.hasDraft = true;
-    await act(async () => release(json(FORMS.frm_2)));
+    FORMS.frm_1!.hasDraft = true;
+    await act(async () => release(json(FORMS.frm_1)));
     await settle();
     expect(q('[data-testid="dapti-preview-status"]')!.textContent).toBe(messages.home.daptiHome.draftPending);
+  });
+
+  it('keeps a closed form closed after a resume, and never gives its closed list to another conversation', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_2' } }, 'c-new')));
+    sessionStorage.setItem('dapti:closed:c-old', JSON.stringify(['frm_2']));
+    await mount();
+    // c-old's last form is frm_2, closed in it: it opens aside.
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    await act(async () => (q('[data-testid="dapti-history-row"]') as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    expect(q('[data-testid="dapti-preview-show"]')).not.toBeNull();
+    // A new conversation starts with nothing closed, and c-old keeps its list.
+    await act(async () => (q('[data-testid="dapti-new-chat"]') as HTMLButtonElement).click());
+    await ask('Edita la encuesta');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+    expect(JSON.parse(sessionStorage.getItem('dapti:closed:c-old')!)).toEqual(['frm_2']);
+    expect(sessionStorage.getItem('dapti:closed:c-new')).toBeNull();
+  });
+
+  it('on a phone, a write to a closed form adds no dot, and a deleted form never falls back to a closed one', async () => {
+    narrow = true;
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_2' } })));
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_delete_form', { input: { form_id: 'frm_2' } })));
+    await mount();
+    await ask('Uno');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+    await act(async () => (q('[data-testid="dapti-preview-close"]') as HTMLButtonElement).click());
+    await settle();
+    // Focus lands on the button that brings it back.
+    expect(document.activeElement).toBe(q('[data-testid="dapti-preview-show"]'));
+    await ask('Dos');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+    await act(async () => (q('[data-testid="dapti-tab-chat"]') as HTMLButtonElement).click());
+    await ask('Tres');
+    expect(q('[data-testid="dapti-preview-dot"]')).toBeNull();
+    await ask('Borra la encuesta');
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    expect(q('[data-testid="dapti-tabs"]')).toBeNull();
   });
 
   it('never reopens a form the person closed in this conversation, until they bring it back', async () => {
