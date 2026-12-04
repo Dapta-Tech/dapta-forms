@@ -487,6 +487,9 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
     const listed = (await (await callTool(h, 'list_my_workspaces', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
     expect(listed.isError, listed.content[0]?.text).toBeUndefined();
     expect(listed.structuredContent!.staff).toBe(true);
+    // Pinned to this one workspace: never told it can search the estate.
+    expect(listed.structuredContent!.can_search).toBe(false);
+    expect(String(listed.structuredContent!.next_step)).not.toMatch(/search=/);
 
     const found = (await (await callTool(h, 'list_my_workspaces', { args: { search: 'Acme' }, scope: staffScope(p) })).json()) as ToolResult;
     expect(found.isError, found.content[0]?.text).toBeUndefined();
@@ -497,6 +500,10 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
     // Listing and searching enter nothing.
     expect(await rowsOf(h, p.id)).toHaveLength(0);
     expect(h.staffLog).toHaveLength(0);
+    // whoami acts in the pinned workspace (it enters it) and never offers a search either.
+    const first = (await (await callTool(h, 'whoami', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+    expect(first.structuredContent!.staff).toBe(true);
+    expect(String(first.structuredContent!.next_step)).not.toMatch(/search=/);
 
     // whoami, which acts in the workspace, says staff too.
     const who = (await (await callTool(h, 'whoami', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
@@ -534,6 +541,13 @@ describe('staff of the deployment on POST /internal/dapti/tools/:name', () => {
     expect(line.via).toBeUndefined();
     expect(h.staffLog).toHaveLength(0);
     expect(await rowsOf(h, p.id)).toHaveLength(1);
+    const listed = (await (await callTool(h, 'list_my_workspaces', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+    expect(listed.structuredContent).toMatchObject({ staff: true, can_search: false });
+    // An owner reads as owner (it used to say member, and brand kit changes were refused).
+    await h.db.run(sql`UPDATE member SET role = ${'owner'} WHERE id = ${memberId}`);
+    const owned = (await (await callTool(h, 'get_brand_kit', { args: {}, scope: staffScope(p) })).json()) as ToolResult;
+    expect(owned.isError, owned.content[0]?.text).toBeUndefined();
+    expect(owned.structuredContent!.workspace).toEqual({ id: IAM_WORKSPACE, name: 'Acme Inc.', access: 'owner', staff: true });
   });
 
   it('never replaces a disabled membership or a pending invitation: 403 and nothing created', async () => {

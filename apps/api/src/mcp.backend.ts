@@ -447,6 +447,8 @@ export async function internalRouteStaffConnection(
       if (!pinned(workspaceId)) return null;
       return enterThroughStaffGrant(db, person, null, label, account, log, 'dapti');
     },
+    // One workspace only: results never offer a search for another.
+    pinned: true,
   };
   return { personId: person.id, email: person.email, label, workspaces: [], staff };
 }

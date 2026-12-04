@@ -1098,7 +1098,8 @@ export function AdminShell({
   // From the list, or from the session when the list failed to load: staff in
   // a customer workspace must still see where they are.
   const currentWorkspace = listedWorkspace ?? sessionWorkspace;
-  const mobileWorkspace = currentWorkspace && (staff || workspaces.length > 1) ? currentWorkspace : null;
+  const mobileWorkspace =
+    currentWorkspace && (staff || workspaces.length > 1 || currentWorkspace.accessGrant === 'staff') ? currentWorkspace : null;
   const mobileWorkspaceStaff = mobileWorkspace?.accessGrant === 'staff';
   const [referralOpen, setReferralOpen] = useState(false);
   // Where the referral dialog was opened from, for its open, copy and share events.
@@ -1587,6 +1588,7 @@ export function AdminShell({
               currentAccountId={currentAccountId}
               collapsed={railCollapsed}
               staff={staff}
+              currentFallback={sessionWorkspace}
               m={messages.workspaces}
             />
           ) : null}
@@ -1657,6 +1659,7 @@ export function AdminShell({
               workspaces={workspaces}
               currentAccountId={currentAccountId}
               staff={staff}
+              currentFallback={sessionWorkspace}
               m={messages.workspaces}
             />
           ) : null}

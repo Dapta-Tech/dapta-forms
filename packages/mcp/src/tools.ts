@@ -183,9 +183,9 @@ const listed = (workspaces: Array<{ name: string; role: string; account_name?: s
     )
     .join(', ');
 
-/** True for a person signed in who is staff of the deployment on this request. */
+/** True for a staff connection that can search and enter any workspace (staff access not pinned to one). */
 function isStaffConnection(credential: McpCredential): boolean {
-  return isConnection(credential) && credential.staff !== undefined;
+  return isConnection(credential) && credential.staff !== undefined && credential.staff.pinned !== true;
 }
 
 
@@ -461,7 +461,7 @@ const listMyWorkspaces: ToolDef = {
     const staffAccess = isConnection(credential) ? credential.staff : undefined;
     // Can search the estate and enter other workspaces (staff access); `staff`
     // in the result says whether the person is staff, as whoami does.
-    const canSearch = staffAccess !== undefined;
+    const canSearch = isStaffConnection(credential);
     const staff = isStaffPerson(credential);
     const limit = args.limit;
     const query = args.search?.trim() ?? '';
@@ -474,7 +474,9 @@ const listMyWorkspaces: ToolDef = {
         ? 'This API key acts in this workspace only: leave workspace_id out.'
         : canSearch
           ? 'These are only your own workspaces. You are staff of this deployment: to act in a customer\'s workspace, search with list_my_workspaces(search=<part of its name>) and confirm the result with the user. Send workspace_id on every call, even with one workspace.'
-          : own.length === 0
+          : staffAccess
+            ? 'This connection acts in one workspace only, through staff access chosen by the app: keep acting there, and never offer another workspace.'
+            : own.length === 0
             ? `Ask the user to ${openDFormsOnce(appUrl)}`
             : own.length === 1
               ? 'Use this workspace without asking: workspace_id is optional while it is the only one.'
@@ -490,7 +492,7 @@ const listMyWorkspaces: ToolDef = {
     }
 
     // No workspace at all: the step to take, whatever was searched.
-    if (isConnection(credential) && !canSearch && own.length === 0) {
+    if (isConnection(credential) && !staffAccess && own.length === 0) {
       const step = `Ask the user to ${openDFormsOnce(appUrl)}`;
       return { data: { workspaces: [], staff, can_search: canSearch, truncated: false, next_step: step }, summary: `No workspace yet. ${step}` };
     }

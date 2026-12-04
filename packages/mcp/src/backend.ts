@@ -113,6 +113,12 @@ export interface McpStaffAccess {
    * no live workspace has this id.
    */
   enter(workspaceId: string): Promise<McpCaller | null>;
+  /**
+   * True when this access reaches one workspace only (a host that pins the
+   * connection to it, as the in-app assistant does): results then say the
+   * connection cannot search other workspaces (`can_search: false`).
+   */
+  pinned?: boolean;
 }
 
 /**

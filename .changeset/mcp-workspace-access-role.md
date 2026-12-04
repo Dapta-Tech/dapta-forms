@@ -17,6 +17,8 @@ MCP results say the role a call acts with, and whether the person is staff of th
   enter any workspace), and its `staff` now says whether the person is staff,
   as `whoami` does: a staff person pinned to one workspace gets `staff: true`
   and `can_search: false`.
+- `McpStaffAccess.pinned`: staff access that reaches one workspace only (the
+  in-app assistant) reports `can_search: false` and never offers a search.
 - `McpConnection.isStaff`: a host that pins a staff person to one workspace
   (no `staff` access to other workspaces) can still report them as staff. It
   is reported only; it opens nothing.

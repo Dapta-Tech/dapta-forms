@@ -110,12 +110,20 @@ describe('AdminShell: the workspace in the phone top bar', () => {
     await mount({ workspaces: [own, customer], current: 'acc-7', staff: true, locale: 'es' });
     // The mark first, so a long name truncates and the mark never does; read aloud too.
     expect(chip()!.textContent).toBe('StaffInitech');
-    expect(chip()!.getAttribute('aria-label')).toBe('Staff, workspace: Initech (abrir el menú)');
+    expect(chip()!.getAttribute('aria-label')).toBe('Staff Initech, un workspace en el que estás como staff (abrir el menú)');
     expect(chip()!.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('falls back to the session workspace when the list failed to load', async () => {
     await mount({ workspaces: [], current: 'acc-7', staff: true, session: { accountName: 'Initech', accessGrant: 'staff' } });
+    expect(chip()!.textContent).toBe('StaffInitech');
+    // The drawer's switcher trigger falls back the same way.
+    expect(host.querySelector('[data-testid="workspace-current"]')!.textContent).toBe('Initech');
+    expect(host.querySelector('[data-testid="workspace-current-staff"]')).not.toBeNull();
+  });
+
+  it('shows for a workspace entered by the staff grant even when the person no longer reads as staff', async () => {
+    await mount({ workspaces: [customer], current: 'acc-7' });
     expect(chip()!.textContent).toBe('StaffInitech');
   });
 

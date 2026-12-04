@@ -89,6 +89,7 @@ export function WorkspaceSwitcher({
   currentAccountId,
   collapsed = false,
   staff = false,
+  currentFallback,
   m,
 }: {
   workspaces: Workspace[];
@@ -96,6 +97,8 @@ export function WorkspaceSwitcher({
   collapsed?: boolean;
   /** Staff of the deployment: the search box is always shown and reaches the whole estate. */
   staff?: boolean;
+  /** The current workspace as the session knows it, when `workspaces` lacks it (the list failed to load). */
+  currentFallback?: { accountName: string; accessGrant: 'staff' | null };
   m: Messages;
 }) {
   const [open, setOpen] = useState(false);
@@ -185,7 +188,8 @@ export function WorkspaceSwitcher({
     return () => cancelAnimationFrame(frame);
   }, [open, showSearch]);
 
-  const current = workspaces.find((w) => w.accountId === currentAccountId);
+  const current: { accountName: string; accessGrant: 'staff' | null } | undefined =
+    workspaces.find((w) => w.accountId === currentAccountId) ?? currentFallback;
   const label = current?.accountName ?? m.unknown;
 
   // Own workspaces first (the prop list, filtered client-side, plus any own row
