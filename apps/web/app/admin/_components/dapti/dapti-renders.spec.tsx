@@ -147,6 +147,60 @@ describe('publish card pictures', () => {
   });
 });
 
+describe('publish card pictures, other designs', () => {
+  const ground = (state: string) =>
+    q(`[data-testid="dapti-publish-thumb"][data-state="${state}"] [role="img"] > div`) as HTMLElement;
+
+  it('draws a form with no colours of its own on the dark legacy ground, as its page does', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola', { primaryColor: '#7c3aed' }), liveConfig: config('Hola') }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(ground('published').style.background).toMatch(/#0a0c0e|rgb\(10, 12, 14\)/);
+  });
+
+  it('paints an image ground under its overlay, and loads a custom face once, cleaned', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({
+        hasDraft: true,
+        config: config('Hola', {
+          background: '#ffffff',
+          backgroundStyle: 'image',
+          backgroundImage: 'https://cdn.example.com/bg.jpg',
+          fontFamily: 'custom',
+          customFont: { name: 'Brand\n}*{display:none}', url: 'https://cdn.example.com/brand.woff2' },
+        } as FormConfig['branding']),
+        liveConfig: config('Hola', { background: '#ffffff' }),
+      }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(ground('draft').style.backgroundImage).toContain('https://cdn.example.com/bg.jpg');
+    const faces = qa('[data-testid="dapti-publish-preview"] style').map((el) => el.textContent ?? '');
+    expect(faces).toHaveLength(1);
+    // A line break or a brace in the name never closes the rule.
+    expect(faces[0]!.match(/}/g)).toHaveLength(1);
+    expect(faces[0]).toContain('font-family:"Brand*display:none"');
+  });
+
+  it('keeps the form it first saw when the conversation moves on to more forms', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola'), liveConfig: config('Hola') }));
+    const { onSend } = await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    await act(async () => {
+      root!.render(
+        <DaptiBlockView block={block(PUBLISH)} m={es} onSend={onSend} answer={null} disabled={false} daptaUrl={null} confirmState="open" conversationFormId={null} />,
+      );
+    });
+    for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(['/api/dapti/forms/frm_1']);
+    expect(qa('[data-testid="dapti-publish-thumb"]')).toHaveLength(2);
+  });
+
+  it('drops the pictures when the card goes stale', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola'), liveConfig: config('Hola') }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1', confirmState: 'stale', disabled: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(q('[data-testid="dapti-publish-preview"]')).toBeNull();
+  });
+});
+
 describe('publish card helpers', () => {
   const confirm = (label: string): Extract<DaptiBlock, { type: 'dcb-confirm' }> => ({
     type: 'dcb-confirm',
@@ -270,7 +324,10 @@ describe('dcb-responses', () => {
     expect(rows[0]!.querySelector('summary')!.textContent).toContain('Laura Gómez');
     expect(rows[0]!.querySelector('summary')!.textContent).toContain('Hoy, 9:42 a. m. · Café del Parque · <script>alert(1)</script>');
     expect(q('script')).toBeNull();
-    expect(rows[0]!.querySelector('[data-testid="dapti-response-score"]')!.getAttribute('aria-label')).toBe('Puntaje 82');
+    // The number is shown, the words are read (a plain span cannot carry a name).
+    const pill = rows[0]!.querySelector('[data-testid="dapti-response-score"]')!;
+    expect(pill.querySelector('[aria-hidden]')!.textContent).toBe('82');
+    expect(pill.querySelector('.sr-only')!.textContent).toBe('Puntaje 82');
     expect(rows[1]!.querySelector('[data-testid="dapti-response-score"]')).toBeNull();
     expect([...rows[0]!.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Empresa', 'Comentarios']);
     expect(rows[0]!.querySelector('a')!.getAttribute('href')).toBe('/admin/forms/frm_1/submissions?response=r_1');

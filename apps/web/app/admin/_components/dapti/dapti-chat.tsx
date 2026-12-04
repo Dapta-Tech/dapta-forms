@@ -189,7 +189,7 @@ export function DaptiChat({
   daptaUrl,
   daptaHandoff = Boolean(PLATFORM_URL),
   formId = null,
-  conversationFormId = null,
+  conversationFormId,
   initialConversationId = null,
   initialMessages,
   initialRecovery = null,
@@ -230,7 +230,7 @@ export function DaptiChat({
   /** The form the person has open, if any; the server reads its name and status. */
   formId?: string | null;
   /**
-   * The form the conversation is about (the one its preview shows, even put
+   * The conversation's form when it has exactly one (even with the preview put
    * aside): a publish card that names no form pictures this one's draft.
    */
   conversationFormId?: string | null;
@@ -1216,7 +1216,7 @@ export function DaptiChat({
                   daptaUrl={daptaUrl}
                   daptaHandoff={daptaHandoff}
                   origin={origin}
-                  conversationFormId={conversationFormId ?? formId}
+                  conversationFormId={conversationFormId === undefined ? formId : conversationFormId}
                   linkChips={linkChips}
                   tooLongLine={tooLongLine}
                   limitScreen={i === lastIndex ? limitScreen : null}

@@ -150,6 +150,7 @@ describe('toResponses', () => {
     ['a score that is not a number', 'form_id: f\nrows:\n  - response_id: a\n    name: A\n    score: alto'],
     ['a total under the rows shown', 'form_id: f\ntotal: "0"\nrows:\n  - response_id: a\n    name: A'],
     ['a link at the top', 'form_id: f\nlink: /admin\nrows:\n  - response_id: a\n    name: A'],
+    ['the same response twice', 'form_id: f\nrows:\n  - response_id: a\n    name: A\n  - response_id: a\n    name: B'],
   ])('refuses %s', (_, body) => {
     expect(responses(body)).toBeNull();
   });
@@ -173,6 +174,15 @@ describe('the blocks in an answer', () => {
     expect(card('frm_1')).toMatchObject({ kind: 'block', block: { type: 'dcb-confirm', formId: 'frm_1' } });
     const bad = card('"../../x"');
     expect(bad?.kind === 'block' && bad.block.type === 'dcb-confirm' && 'formId' in bad.block).toBe(false);
+  });
+});
+
+describe('keys that name an object\'s own machinery', () => {
+  it('are never fields, so they cannot smuggle keys past the schema', () => {
+    const data = parseDcbYaml('bars:\n  - label: A\n    value: "1"\n__proto__:\n  title: smuggled\nconstructor: x');
+    expect(Object.getPrototypeOf(data)).toBe(Object.prototype);
+    expect(Object.keys(data)).toEqual(['bars']);
+    expect(toMetrics(data)!.title).toBe('');
   });
 });
 

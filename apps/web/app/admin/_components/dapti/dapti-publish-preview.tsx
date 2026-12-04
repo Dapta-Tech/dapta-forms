@@ -50,7 +50,8 @@ export function PublishPreview({ formId, m }: { formId: string; m: DaptiMessages
         </p>
       ) : null}
       <div role="group" aria-label={r.compareLabel} className="@container">
-        <div className="grid grid-cols-1 gap-2 @[15rem]:grid-cols-2 @lg:gap-3">
+        {/* Two pictures side by side once the card has room; a lone draft keeps the width of one. */}
+        <div className={live ? 'grid grid-cols-1 gap-2 @[15rem]:grid-cols-2 @lg:gap-3' : 'grid max-w-[18rem] grid-cols-1'}>
           {live ? <FormThumbnail config={live} label={r.published} m={m} locale={locale} /> : null}
           <FormThumbnail config={form.config} label={r.draft} m={m} locale={locale} draft />
         </div>
@@ -67,14 +68,16 @@ export function PublishPreview({ formId, m }: { formId: string; m: DaptiMessages
 const LEGACY = {
   background: '#0a0c0e',
   foreground: '#e8edf2',
-  card: '#101418',
   input: 'rgba(148, 170, 190, 0.58)',
   primary: 'hsl(68 76% 61%)',
   onPrimary: '#0c0e07',
 } as const;
 
-const CARD_RADIUS = { sharp: '0.15em', soft: '0.9em', round: '1.6em' } as const;
-const BUTTON_RADIUS = { sharp: '0.1em', soft: '0.45em', round: '999px' } as const;
+// `public-form.css` radius roles (`--pf-radius`, `--pf-radius-sm`, `--pf-radius-btn`), in em
+// of the picture's type: a `round` form has pill buttons but 14px fields, never pill fields.
+const CARD_RADIUS = { sharp: '0.12em', soft: '1em', round: '1.5em' } as const;
+const INPUT_RADIUS = { sharp: '0.12em', soft: '0.5em', round: '0.9em' } as const;
+const BUTTON_RADIUS = { sharp: '0.12em', soft: '0.5em', round: '999px' } as const;
 
 /** One version's first screen: logo, first question, two fields and the button, in its own colours, font and shapes. */
 function FormThumbnail({
@@ -100,7 +103,6 @@ function FormThumbnail({
 
   const background = vars['--background'] ?? LEGACY.background;
   const foreground = vars['--foreground'] ?? LEGACY.foreground;
-  const card = vars['--card'] ?? LEGACY.card;
   const input = vars['--input'] ?? LEGACY.input;
   const primary = vars['--pf-primary'] ?? LEGACY.primary;
   const onPrimary = vars['--pf-btn-text'] ?? vars['--pf-primary-contrast'] ?? LEGACY.onPrimary;
@@ -125,7 +127,11 @@ function FormThumbnail({
     design.buttonStyle === 'outline'
       ? { background: 'transparent', color: foreground, border: `0.1em solid ${primary}` }
       : design.buttonStyle === 'soft'
-        ? { background: `color-mix(in srgb, ${primary} 18%, ${card})`, color: foreground }
+        ? {
+            background: `color-mix(in srgb, ${primary} 18%, ${background})`,
+            color: foreground,
+            border: `0.07em solid color-mix(in srgb, ${primary} 32%, transparent)`,
+          }
         : { background: primary, color: onPrimary };
 
   const alt = screen.question
@@ -170,8 +176,8 @@ function FormThumbnail({
           <p className="m-0 line-clamp-2 font-bold leading-[1.2] [overflow-wrap:anywhere]" style={{ fontSize: '1.08em' }}>
             {screen.question}
           </p>
-          <span className="block w-full shrink-0" style={{ height: '1.9em', border: `0.08em solid ${input}`, borderRadius: BUTTON_RADIUS[design.radius] }} />
-          <span className="block w-full shrink-0" style={{ height: '1.9em', border: `0.08em solid ${input}`, borderRadius: BUTTON_RADIUS[design.radius] }} />
+          <span className="block w-full shrink-0" style={{ height: '1.9em', border: `0.08em solid ${input}`, borderRadius: INPUT_RADIUS[design.radius], background }} />
+          <span className="block w-full shrink-0" style={{ height: '1.9em', border: `0.08em solid ${input}`, borderRadius: INPUT_RADIUS[design.radius], background }} />
           <span
             className="flex shrink-0 items-center justify-center truncate px-[1em] font-semibold"
             style={{

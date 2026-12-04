@@ -119,11 +119,12 @@ export function ResponsesBody({ block, m }: { block: Extract<DaptiBlock, { type:
                   <span className="flex shrink-0 items-center gap-2">
                     {row.score ? (
                       <span
-                        aria-label={t(r.score, { score: row.score })}
                         className="rounded-full bg-signal/15 px-2.5 py-1 text-[13px] font-bold tabular-nums text-signal-ink"
                         data-testid="dapti-response-score"
                       >
-                        {row.score}
+                        {/* A plain span cannot carry a name: the number is shown, the words are read. */}
+                        <span aria-hidden>{row.score}</span>
+                        <span className="sr-only">{t(r.score, { score: row.score })}</span>
                       </span>
                     ) : null}
                     <i aria-hidden className="pi pi-chevron-down text-muted-foreground transition-transform group-open:rotate-180" style={{ fontSize: 12 }} />

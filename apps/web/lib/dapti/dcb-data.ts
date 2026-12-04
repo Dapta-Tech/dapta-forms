@@ -187,6 +187,8 @@ export function toResponses(data: DcbRecord): DcbResponses | null {
         answers,
       };
     });
+    // Each row is one response: the same id twice is a contradiction.
+    if (new Set(rows.map((r) => r.responseId)).size !== rows.length) fail();
     let total: number | null = null;
     const rawTotal = text(data.total, 20);
     if (rawTotal) {

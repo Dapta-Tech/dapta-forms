@@ -45,15 +45,27 @@ export function formFontStack(font: FormFont, customName?: string | null): strin
 
 /**
  * The `@font-face` rule for an author-supplied face, or null when there isn't
- * one. `font-display: swap` keeps the form readable while the file loads — a
+ * one. `font-display: swap` keeps the form readable while the file loads: a
  * form that renders invisible text until a third-party font arrives is worse
  * than one that reflows.
  */
 export function customFontFace(name: string, url: string): string {
   // The family name is quoted and its own quotes stripped; the URL is quoted and
   // validated as http(s) by the schema. Both sinks are inside a CSS string, so
-  // neither can terminate the rule and inject a new one.
-  const family = name.replace(/["\\]/g, '');
-  const src = url.replace(/["\\)]/g, '');
+  // neither can terminate the rule and inject a new one. A line break or other
+  // control character would end the string as a bad token and let a `}` close
+  // the rule, so those go too, with braces, `;` and `<` (a `</style>`).
+  const family = printable(name).replace(/["\\{};<>]/g, '');
+  const src = printable(url).replace(/["\\){};<>\s]/g, '');
   return `@font-face{font-family:"${family}";src:url("${src}");font-display:swap;}`;
+}
+
+/** The text without control characters (U+0000 to U+001F and U+007F). */
+function printable(value: string): string {
+  let out = '';
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (code > 0x1f && code !== 0x7f) out += ch;
+  }
+  return out;
 }

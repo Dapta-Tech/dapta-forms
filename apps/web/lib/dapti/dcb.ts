@@ -97,8 +97,13 @@ function scalar(value: string): Scalar | Scalar[] {
 /** The first `:` that separates a key from its value (a URL's `https:` is not one: it never follows a key). */
 function splitKey(line: string): [string, string] | null {
   const m = /^([A-Za-z0-9_-]+)\s*:(.*)$/.exec(line);
-  return m ? [m[1]!, m[2]!] : null;
+  // A key that names an object's own machinery is never a field: `__proto__`
+  // would set the record's prototype and slip its keys past a strict schema.
+  if (!m || RESERVED_KEYS.has(m[1]!)) return null;
+  return [m[1]!, m[2]!];
 }
+
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
  * DCB bodies are flat YAML: `key: value`, plus one level of either a list of

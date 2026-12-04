@@ -318,9 +318,13 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', conve
   const chosen = block.confirm.trim();
   const say = (plain: string, named: string) => (chosen ? t(named, { label: chosen }) : plain);
   const c = m.confirmCard;
+  // A card that names no form keeps the conversation's form it first saw: a
+  // form touched later in the conversation is not the one it was about.
+  const firstConversationForm = useRef<string | null>(null);
+  if (firstConversationForm.current === null && conversationFormId) firstConversationForm.current = conversationFormId;
   // A publish card still open shows what it publishes; once answered, the
   // draft it pictured is gone (published or thrown away), so the pictures go too.
-  const publishFormId = confirmState === 'open' ? publishCardFormId(block, conversationFormId) : null;
+  const publishFormId = confirmState === 'open' ? publishCardFormId(block, firstConversationForm.current) : null;
   // Answered: the buttons give way to one line that says what became of it.
   const outcome =
     confirmState === 'running' ? (

@@ -32,17 +32,17 @@ function norm(v: string | null | undefined): string {
 }
 
 /**
- * The design settings a person sees on the form, each counted once. The axes
- * go through `resolveDesign`, so an absent value and its default are the same
- * setting, and a setting the form ignores (an overlay with no image) is not a
- * change.
+ * The design settings the two pictures draw, each counted once, so the count
+ * never names a change the pictures cannot show. The axes go through
+ * `resolveDesign`, so an absent value and its default are the same setting,
+ * and a setting the form ignores (an overlay with no image) is not a change.
  */
 function designFacts(config: FormConfig): Record<string, string> {
   const b = config.branding ?? {};
   const d = resolveDesign(b);
   return {
     primaryColor: norm(b.primaryColor),
-    logo: norm(b.logo),
+    logo: norm(firstScreen(config).logo),
     background: norm(b.background),
     foreground: norm(b.foreground),
     buttonTextColor: d.buttonStyle === 'solid' ? norm(b.buttonTextColor) : '',
@@ -50,12 +50,7 @@ function designFacts(config: FormConfig): Record<string, string> {
     background_: `${d.backgroundStyle}:${norm(d.backgroundImage)}:${d.backgroundImage ? d.backgroundOverlay : ''}`,
     radius: d.radius,
     button: `${d.buttonStyle}:${d.buttonFullWidth}`,
-    progress: d.progressStyle,
-    logoLayout: `${d.logoSize}:${d.logoPosition}`,
-    content: `${d.contentAlign}:${d.contentWidth}`,
-    transition: d.transition,
-    header: `${d.showHeader}:${d.density}`,
-    badge: d.badgeSize,
+    align: d.contentAlign,
   };
 }
 
