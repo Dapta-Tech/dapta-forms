@@ -4,11 +4,15 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
 import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmState } from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
+import { resolveChoice } from '@/lib/dapti/choice-preview';
+import { publicLinkOf } from '@/lib/dapti/public-link';
 import type { DcbType } from '@/lib/dapti/dcb-types';
 import { copyHandoffPrompt, requestDaptaHandoff } from '@/lib/dapti/handoff-client';
 import { cn } from '@/lib/cn';
 import { DaptaMark } from '@/components/brand/dapta-logo';
 import { useToast } from '@/components/toast';
+import { ChoiceGrid, LogoChoice } from './dapti-choice';
+import { DaptiInlineLink, LINK_LEAD, LINK_TRAIL, useDaptiLinks } from './dapti-public-link';
 
 export type DaptiMessages = FormsMessages['admin']['home']['dapti'];
 
@@ -101,9 +105,22 @@ function optionClass(selected: boolean) {
 function SelectBlock({ block, m, onSend, answer, disabled }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-select' }> }) {
   const [other, setOther] = useState('');
   const answered = answer !== null;
+  // Fonts, colors or logos: each option drawn as what it sets (`lib/dapti/choice-preview.ts`).
+  const choice = resolveChoice(block);
+  if (choice?.kind === 'logo') {
+    return (
+      <Frame type={block.type}>
+        {block.question ? <p className="mb-3 font-semibold text-foreground">{block.question}</p> : null}
+        <LogoChoice choice={{ ...choice, kind: 'logo' }} question={block.question} m={m} onSend={onSend} answer={answer} disabled={disabled} />
+      </Frame>
+    );
+  }
   return (
     <Frame type={block.type}>
       {block.question ? <p className="mb-3 font-semibold text-foreground">{block.question}</p> : null}
+      {choice ? (
+        <ChoiceGrid choice={{ ...choice, kind: choice.kind }} question={block.question} m={m} onSend={onSend} answer={answer} disabled={disabled} />
+      ) : (
       <div className="flex flex-col gap-2" role="group" aria-label={block.question || undefined}>
         {block.options.map((o) => (
           <button
@@ -122,6 +139,7 @@ function SelectBlock({ block, m, onSend, answer, disabled }: BlockProps & { bloc
           </button>
         ))}
       </div>
+      )}
       {block.allowOther && !answered ? (
         <form
           className="mt-2 flex gap-2"
@@ -203,15 +221,44 @@ function trimUrl(raw: string): string {
 /**
  * A card's text with its web addresses as links, each on one line that ends
  * in an ellipsis when it is wider than the card. A trailing period or comma
- * stays text.
+ * stays text. A public form or page of this app is the same link as in the
+ * answer's text (`DaptiInlineLink`): its slug, a copy icon after it.
  */
 function Linkified({ text }: { text: string }) {
-  const parts: ReactNode[] = [];
+  const links = useDaptiLinks();
+  // The text between the addresses, and each address with where it starts.
+  const pieces: (string | { url: string; start: number })[] = [];
   let last = 0;
   for (const match of text.matchAll(URL_IN_TEXT)) {
     const start = match.index ?? 0;
     const url = trimUrl(match[0]);
-    if (start > last) parts.push(text.slice(last, start));
+    pieces.push(text.slice(last, start), { url, start });
+    last = start + url.length;
+  }
+  pieces.push(text.slice(last));
+  const parts: ReactNode[] = [];
+  pieces.forEach((piece, i) => {
+    if (typeof piece === 'string') {
+      if (piece) parts.push(piece);
+      return;
+    }
+    const { url, start } = piece;
+    const publicLink = links ? publicLinkOf(url, links.origin) : null;
+    if (publicLink && links) {
+      // The brackets and punctuation touching it ("(", ").") go with it, so
+      // the line never breaks between them, as in the answer's text.
+      const before = parts.length && typeof parts[parts.length - 1] === 'string' ? (parts[parts.length - 1] as string) : '';
+      const lead = LINK_LEAD.exec(before)?.[0];
+      if (lead) parts[parts.length - 1] = before.slice(0, -lead.length);
+      const after = pieces[i + 1];
+      let trail = typeof after === 'string' ? LINK_TRAIL.exec(after)?.[0] : undefined;
+      // Only punctuation before the next address: an opening quote at its
+      // end belongs to that address, not this one.
+      if (trail && trail === after && typeof pieces[i + 2] === 'object') trail = trail.replace(/["'“‘]+$/, '') || undefined;
+      if (trail) pieces[i + 1] = (after as string).slice(trail.length);
+      parts.push(<DaptiInlineLink key={start} link={publicLink} label={publicLink.slug} setup={links} lead={lead} trail={trail} />);
+      return;
+    }
     parts.push(
       <a
         key={start}
@@ -225,9 +272,7 @@ function Linkified({ text }: { text: string }) {
         {url}
       </a>,
     );
-    last = start + url.length;
-  }
-  if (last < text.length) parts.push(text.slice(last));
+  });
   return <>{parts}</>;
 }
 

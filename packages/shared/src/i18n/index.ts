@@ -699,6 +699,8 @@ export interface FormsMessages {
         previewError: string;
         previewGone: string;
         openInBuilder: string;
+        /** A choice card's option is drawn in the preview for now (hover or focus): nothing is saved. */
+        choicePreviewing: string;
         draft: string;
         published: string;
         /** The preview draws edits that are not published yet. */
@@ -893,6 +895,30 @@ export interface FormsMessages {
           memoryLink: string;
         };
         otherPlaceholder: string;
+        /**
+         * A choice card whose options are fonts, colors or logos
+         * (`dcb-select` with `kind`, `lib/dapti/choice-preview.ts`): each
+         * option is drawn as what it sets.
+         */
+        choice: {
+          /** The option that is the value in use now. */
+          current: string;
+          /** The sample line under a font option, in that font, when the form has no question yet. */
+          fontSample: string;
+          /** The sample button drawn in each color. */
+          colorButton: string;
+          /** Sends the logo picked in the grid. */
+          logoUse: string;
+          /**
+           * The other way out of a logo card: asks Dapti for another logo (it
+           * asks for the image's address; nothing is uploaded from the chat).
+           */
+          logoOther: string;
+          /** What "Another logo" sends, as the person. */
+          logoOtherMessage: string;
+          /** A logo that cannot be drawn here: `{host}` is the site it comes from. */
+          logoUnavailable: string; // {host}
+        };
         confirmDefault: string;
         cancelDefault: string;
         open: string;
@@ -1056,12 +1082,18 @@ export interface FormsMessages {
           charCount: string;
           /** Past the limit: Send is off, and the same line when the server refused the length. // {limit} */
           tooLong: string;
-          /** The link chip of a public form or page: opens it in a new tab. */
+          /** A public form or page alone on its line, drawn as a card: opens it in a new tab. */
           linkOpen: string;
-          /** Copies its address. */
+          /** The card's Copy: copies its address. */
           linkCopy: string;
-          /** After a copy. */
+          /** After a copy, on the card and on the copy icon of a link in the text. */
           linkCopied: string;
+          /** After a copy the browser refused. */
+          linkCopyFailed: string;
+          /** The copy icon right after a public link in the text: its tooltip and its name for a screen reader. */
+          linkCopyLink: string;
+          /** Read after a public link's name by a screen reader: the link opens in a new tab. */
+          linkNewTab: string;
         };
       };
     };
@@ -4239,6 +4271,7 @@ export const en: FormsMessages = {
         previewError: 'The preview could not load. Open the form in the builder.',
         previewGone: 'This form was deleted.',
         openInBuilder: 'Open in the builder',
+        choicePreviewing: 'Preview only, not saved',
         draft: 'Draft',
         published: 'Published',
         draftPending: 'Unpublished draft',
@@ -4373,6 +4406,15 @@ export const en: FormsMessages = {
           memoryLink: 'See what it remembers',
         },
         otherPlaceholder: 'Type another answer',
+        choice: {
+          current: 'Current',
+          fontSample: 'Aa Bb Cc 123',
+          colorButton: 'Continue',
+          logoUse: 'Use this logo',
+          logoOther: 'Another logo',
+          logoOtherMessage: 'I want to use another logo',
+          logoUnavailable: 'Image from {host}',
+        },
         confirmDefault: 'Confirm',
         cancelDefault: 'Edit',
         open: 'Open',
@@ -4465,6 +4507,9 @@ export const en: FormsMessages = {
           linkOpen: 'Open',
           linkCopy: 'Copy',
           linkCopied: 'Copied',
+          linkCopyFailed: 'Could not copy',
+          linkCopyLink: 'Copy link',
+          linkNewTab: 'opens in a new tab',
         },
       },
     },
@@ -7640,6 +7685,7 @@ export const es: FormsMessages = {
         previewError: 'No se pudo cargar la vista previa. Ábrelo en el builder.',
         previewGone: 'Este form se eliminó.',
         openInBuilder: 'Abrir en el builder',
+        choicePreviewing: 'Solo vista previa, sin guardar',
         draft: 'Borrador',
         published: 'Publicado',
         draftPending: 'Borrador sin publicar',
@@ -7774,6 +7820,15 @@ export const es: FormsMessages = {
           memoryLink: 'Ver lo que recuerda',
         },
         otherPlaceholder: 'Escribe otra respuesta',
+        choice: {
+          current: 'Actual',
+          fontSample: 'Aa Bb Cc 123',
+          colorButton: 'Continuar',
+          logoUse: 'Usar este logo',
+          logoOther: 'Otro logo',
+          logoOtherMessage: 'Quiero usar otro logo',
+          logoUnavailable: 'Imagen de {host}',
+        },
         confirmDefault: 'Confirmar',
         cancelDefault: 'Editar',
         open: 'Abrir',
@@ -7866,6 +7921,9 @@ export const es: FormsMessages = {
           linkOpen: 'Abrir',
           linkCopy: 'Copiar',
           linkCopied: 'Copiado',
+          linkCopyFailed: 'No se pudo copiar',
+          linkCopyLink: 'Copiar link',
+          linkNewTab: 'se abre en una pestaña nueva',
         },
       },
     },
