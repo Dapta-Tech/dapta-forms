@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { t } from '@quill/shared';
+import { getMessages, t } from '@quill/shared';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   answerAfter,
@@ -48,6 +48,8 @@ import { DaptiWorkspaceChanged } from './dapti-workspace';
  * the page's padding (`admin/page.tsx`) in the bar docked to a phone's screen.
  */
 const SIDE = { card: 'px-4 sm:px-6', dock: 'px-4 sm:px-8' } as const;
+/** What the upgrade card's Lite button sends, in every language: the chat's language may change after the click. */
+const LITE_MESSAGES = [getMessages('en').admin.home.dapti.upgradeLiteMessage, getMessages('es').admin.home.dapti.upgradeLiteMessage];
 /** The composer's one focus indicator (see the textarea). */
 const COMPOSER_FOCUS =
   'focus-visible:outline-2! focus-visible:-outline-offset-2! focus-visible:outline-solid! focus-visible:outline-[var(--focus)]!';
@@ -1354,7 +1356,7 @@ function AssistantMessage({
   // sent it, or the last that takes a typed answer. The rest stay unanswered,
   // and past the reply they can no longer be clicked.
   const blocks = segments.flatMap((seg) => (seg.kind === 'block' ? [seg.block] : []));
-  const owner = answeredBlock(blocks, answer, [m.upgradeLiteMessage]);
+  const owner = answeredBlock(blocks, answer, LITE_MESSAGES);
   let blockIndex = 0;
   // The block the turn ends on, when it waits for the person: the chat scrolls
   // it into view at the end of the turn (`data-dapti-waiting`).

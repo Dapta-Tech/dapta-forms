@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
 import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmState } from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
@@ -252,28 +252,31 @@ function StatusRow({ icon, children, tone, claimFocus = false }: { icon: string;
   const ref = useRef<HTMLParagraphElement | null>(null);
   // The clicked button is gone: keyboard focus lands here, not on the page.
   // Only a confirm card's line claims it: every other card of the same
-  // message reads as answered too, and must not take it first.
-  const [takeFocus] = useState(() => claimFocus && Date.now() - answeredAt < 3000);
-  useEffect(() => {
-    if (!takeFocus) return;
-    answeredAt = 0;
-    const active = document.activeElement;
-    if (!active || active === document.body) ref.current?.focus({ preventScroll: true });
-  }, [takeFocus]);
-  // Taken away while it holds focus (the card is drawn again): the line drawn
-  // in its place takes the focus over. A layout cleanup runs while the line is
-  // still on the page, so it can still tell it had focus.
+  // message reads as answered too, and must not take it first. Decided in a
+  // layout effect, not while rendering: when the card is drawn again, the
+  // cleanup of the line it replaces (below) runs first, in the same commit,
+  // and hands the focus over through `answeredAt`.
   useLayoutEffect(() => {
     const el = ref.current;
+    if (!claimFocus || !el) return;
+    if (Date.now() - answeredAt < 3000) {
+      answeredAt = 0;
+      const active = document.activeElement;
+      if (!active || active === document.body) {
+        el.tabIndex = -1;
+        el.focus({ preventScroll: true });
+      }
+    }
+    // Taken away while it holds focus: the line drawn in its place takes it
+    // over. A layout cleanup runs while the line is still on the page.
     return () => {
-      if (claimFocus && el && document.activeElement === el) markAnswered();
+      if (document.activeElement === el) markAnswered();
     };
   }, [claimFocus]);
   return (
     <p
       ref={ref}
       role="status"
-      tabIndex={takeFocus ? -1 : undefined}
       data-testid="dapti-confirm-outcome"
       className={cn('mt-3 flex items-start gap-2 text-sm', tone === 'danger' ? 'text-destructive' : 'text-muted-foreground')}
     >

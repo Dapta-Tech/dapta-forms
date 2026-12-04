@@ -359,9 +359,9 @@ const TYPED_PHONE = /^\+?[\d\s().-]{6,24}$/;
  * the number a phone card sends, the message the upgrade card's Lite button
  * sends (`liteMessages`: its default words). The protocol words of a confirm
  * card answer only that card, which keeps its own state. Anything else was
- * typed: it answers the last block that takes a typed answer, a select or a
- * template pick, or a phone card when it reads as a number. The upgrade card
- * is answered only by its own button.
+ * typed: a number goes to the last phone card, anything else (or a number
+ * with no phone card) to the last block that takes a typed answer, a select
+ * or a template pick. The upgrade card is answered only by its own button.
  */
 export function answeredBlock(blocks: readonly DaptiBlock[], reply: string | null, liteMessages: readonly string[]): number | null {
   if (reply === null) return null;
@@ -380,9 +380,9 @@ export function answeredBlock(blocks: readonly DaptiBlock[], reply: string | nul
         return false;
     }
   };
-  const typed = (b: DaptiBlock): boolean =>
-    b.type === 'dcb-select' || b.type === 'dcb-template-select' || (b.type === 'dcb-phone-input' && TYPED_PHONE.test(v));
-  for (const test of [own, typed]) {
+  const typedPhone = (b: DaptiBlock): boolean => b.type === 'dcb-phone-input' && TYPED_PHONE.test(v);
+  const typed = (b: DaptiBlock): boolean => b.type === 'dcb-select' || b.type === 'dcb-template-select';
+  for (const test of [own, typedPhone, typed]) {
     for (let i = blocks.length - 1; i >= 0; i--) if (test(blocks[i]!)) return i;
   }
   return null;
@@ -446,13 +446,16 @@ const WORKING: ReadonlySet<DaptiMessageStatus> = new Set(['streaming', 'recoveri
 
 /** What a confirmed card says, from the turn that answered its yes. */
 function afterYes(reply: DaptiChatMessage | undefined): DaptiConfirmState {
-  if (!reply || reply.role !== 'assistant' || WORKING.has(reply.status)) return 'running';
+  if (!reply || (reply.role === 'assistant' && WORKING.has(reply.status))) return 'running';
+  // The person spoke again with no reply in between (a stored conversation
+  // keeps a question whose turn never ended): nobody knows what ran.
+  if (reply.role !== 'assistant') return 'uncertain';
   if (!UNFINISHED.has(reply.status)) return 'confirmed';
   const writes = reply.tools.filter((tool) => isDformsWriteTool(tool.name));
-  // It stopped, but its change ran: done. It stopped while a change may have
-  // run: say so, never "not finished" (a retry could run it twice).
-  if (writes.some((tool) => tool.status === 'done')) return 'confirmed';
+  // It stopped while a change may have run: say so, never "not finished" nor
+  // "done" (a retry could run it twice). It stopped after every change ran: done.
   if (writes.some((tool) => tool.status === 'unknown' || tool.status === 'running')) return 'uncertain';
+  if (writes.some((tool) => tool.status === 'done')) return 'confirmed';
   return 'failed';
 }
 

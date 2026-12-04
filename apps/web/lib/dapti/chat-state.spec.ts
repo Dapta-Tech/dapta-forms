@@ -168,6 +168,8 @@ describe('answeredBlock', () => {
     expect(answeredBlock([select, template, upgrade], 'Un azul oscuro', LITE)).toBe(1);
     expect(answeredBlock([select, phone, upgrade], 'Un azul oscuro', LITE)).toBe(0);
     expect(answeredBlock([select, phone], '300 123 4567', LITE)).toBe(1);
+    // A typed number goes to the phone card even with a select after it.
+    expect(answeredBlock([phone, select], '300 123 4567', LITE)).toBe(0);
     expect(answeredBlock([phone, upgrade], 'No tengo WhatsApp', LITE)).toBeNull();
     expect(answeredBlock([upgrade], 'Mejor no', LITE)).toBeNull();
   });
@@ -415,6 +417,9 @@ describe('daptiConfirmStates', () => {
     expect(yes()).toEqual(['running']);
     for (const status of ['streaming', 'recovering', 'still_working'] as const) expect(yes({ ...dapti(''), status }), status).toEqual(['running']);
     expect(yes(dapti('Listo.'))).toEqual(['confirmed']);
+    // A stored conversation where the person spoke again before any reply:
+    // never a spinner forever, nor "done".
+    expect(yes(user('¿Y ahora?'))).toEqual(['uncertain']);
     for (const status of ['error', 'interrupted', 'unavailable', 'lost', 'limit', 'workspace_changed', 'too_long'] as const) {
       // Stopped with no change run: not finished.
       expect(yes({ ...dapti(''), status }), status).toEqual(['failed']);
@@ -424,6 +429,9 @@ describe('daptiConfirmStates', () => {
       // Stopped while its change may have run: never "not finished", a retry could run it twice.
       expect(yes({ ...dapti('', write('unknown')), status }), status).toEqual(['uncertain']);
       expect(yes({ ...dapti('', write('running')), status }), status).toEqual(['uncertain']);
+      // One change ran and another may have: still "may have run".
+      const both = [...write('done'), ...write('unknown')];
+      expect(yes({ ...dapti('', both), status }), status).toEqual(['uncertain']);
     }
     // A cancel is never "failed": nothing was asked to run.
     const cancelled = [dapti(card('Crear Leads')), user(CANCEL_MESSAGE), { ...dapti(''), status: 'error' as const }];

@@ -1063,6 +1063,8 @@ for (const theme of ['light', 'dark'] as const) test(`the composer draws one foc
   await send(page, 'Agrega una pregunta');
   if (!isPhone(page)) await expect(page.getByTestId('dapti-preview')).toBeVisible();
   else await page.getByTestId('dapti-tab-chat').click();
+  // The theme really applied: the dark run measures the dark `--focus`.
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
   const input = page.getByTestId('dapti-input');
   // From the keyboard: Shift+Tab from the send button lands in the box.
   await input.fill('Quiero un formulario de contacto');
