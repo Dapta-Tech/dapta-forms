@@ -360,9 +360,22 @@ export const EDIT_MESSAGE = 'Quiero editar';
  * answered it with one of its buttons (or typed the same protocol words).
  * `open`: no answer yet, and it can still run. `stale`: no answer, and it can
  * no longer run: a newer card replaced it, or a later turn already ran a
- * dForms change.
+ * dForms change. `failed`: confirmed, but the turn that answered it ended
+ * without finishing (an error, a lost connection, a limit), so the card never
+ * says it was done.
  */
-export type DaptiConfirmState = 'open' | 'confirmed' | 'cancelled' | 'stale';
+export type DaptiConfirmState = 'open' | 'confirmed' | 'cancelled' | 'stale' | 'failed';
+
+/** How a turn ends when it did not finish what it was asked: a confirmed card is not "done" after one. */
+const UNFINISHED: ReadonlySet<DaptiMessageStatus> = new Set([
+  'error',
+  'interrupted',
+  'unavailable',
+  'lost',
+  'limit',
+  'workspace_changed',
+  'too_long',
+]);
 
 /**
  * What a person's message says to a confirm card, or null when it says
@@ -405,13 +418,16 @@ export function daptiConfirmStates(messages: DaptiChatMessage[]): DaptiConfirmSt
     const next = cards[k + 1];
     const end = next ? next.message : messages.length;
     let first = true;
-    let answer: 'confirmed' | 'cancelled' | null = null;
+    let answer: 'confirmed' | 'cancelled' | 'failed' | null = null;
     let wrote = false;
     for (let j = message + 1; j < end && !answer; j++) {
       const msg = messages[j]!;
       if (msg.role === 'user') {
         answer = confirmAnswer(msg.text, first);
         first = false;
+        // The turn that answered a "yes" did not finish: not done.
+        const reply = messages[j + 1];
+        if (answer === 'confirmed' && reply?.role === 'assistant' && UNFINISHED.has(reply.status)) answer = 'failed';
       } else if (ranWrite(msg)) {
         wrote = true;
       }

@@ -1022,8 +1022,15 @@ export function DaptiChat({
             placeholder={m.placeholder}
             aria-label={m.placeholder}
             data-testid="dapti-input"
+            // One focus indicator, drawn inside the box: the border turns the
+            // focus colour and an inset ring doubles it to 2 px. Nothing is
+            // drawn outside the box, so the chat's scroll and clip boxes can
+            // never cut it. Inline, because the global `:focus-visible`
+            // outline is unlayered and beats any utility: left on, it drew a
+            // second ring 2 px outside the border, clipped at the column's edge.
+            style={{ outline: 'none' }}
             className={cn(
-              'max-h-40 min-w-0 flex-1 resize-none overflow-y-hidden border border-border text-base leading-6 text-foreground placeholder:text-faint focus:border-foreground/40 focus:outline-none',
+              'max-h-40 min-w-0 flex-1 resize-none overflow-y-hidden border border-border text-base leading-6 text-foreground placeholder:text-faint focus:border-[var(--focus)] focus:inset-ring focus:inset-ring-[var(--focus)]',
               frameless
                 ? 'min-h-14 rounded-3xl bg-card py-4 pl-5 pr-16 shadow-sm'
                 : 'min-h-11 rounded-2xl bg-background px-4 py-2.5',
@@ -1118,7 +1125,10 @@ export function DaptiChat({
           // this box as their containing block, so they scroll and clip with
           // it. Left unpositioned, a label further down than the window
           // escaped every scroll box above it and made the page itself taller.
-          'relative overflow-y-auto',
+          // Only up and down: nothing in a message is wider than the column
+          // (long words wrap, tables scroll inside their own box), and the
+          // list never draws a side-to-side scrollbar even if something is.
+          'relative overflow-y-auto overflow-x-hidden',
           dock ? 'px-0 py-3' : frameless ? cn('px-0', empty ? 'pb-4 pt-0' : 'py-5') : cn(SIDE.card, bare ? 'pb-2 pt-10 sm:pt-12' : 'py-5'),
           fill ? 'min-h-0 flex-1' : empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]',
           // The phone's start page fills the room above the docked composer
@@ -1129,7 +1139,11 @@ export function DaptiChat({
         aria-busy={streaming}
       >
         <div
-          className={cn(DAPTI_COLUMN, 'flex flex-col gap-6', fill && starting && empty && 'my-auto')}
+          // `overflow-wrap: anywhere` is inherited: an address or a word longer
+          // than the column breaks wherever it must, in a message, an option
+          // of a card or a file name, instead of widening the list. Single
+          // line labels that truncate are unaffected (they never wrap).
+          className={cn(DAPTI_COLUMN, 'flex flex-col gap-6 [overflow-wrap:anywhere]', fill && starting && empty && 'my-auto')}
           data-testid="dapti-column"
         >
           {restoringView ? (
@@ -1161,9 +1175,15 @@ export function DaptiChat({
           ) : (
             messages.map((msg, i) =>
               msg.role === 'user' ? (
-                <div key={msg.id} className="flex justify-end" data-testid="dapti-user-message">
+                // The label sits outside the row that pushes the bubble right:
+                // an `sr-only` box placed at the end of a flex row stuck out
+                // 1 px past the column (its -1 px margin), and that pixel gave
+                // the whole message list a side-to-side scrollbar.
+                <div key={msg.id} data-testid="dapti-user-message">
                   <p className="sr-only">{m.you}</p>
-                  <UserBubble text={msg.text} m={m} />
+                  <div className="flex justify-end">
+                    <UserBubble text={msg.text} m={m} />
+                  </div>
                 </div>
               ) : (
                 <AssistantMessage
@@ -1239,7 +1259,7 @@ function UserBubble({ text, m }: { text: string; m: DaptiMessages }) {
         data-testid="dapti-user-text"
         data-folded={folds ? String(!open) : undefined}
         className={cn(
-          'max-w-full whitespace-pre-wrap break-words rounded-[18px] bg-muted px-4 py-2.5 text-base leading-[1.6] text-foreground',
+          'max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[18px] bg-muted px-4 py-2.5 text-base leading-[1.6] text-foreground',
           folds && !open && 'line-clamp-8',
         )}
       >

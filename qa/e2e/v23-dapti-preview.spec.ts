@@ -38,6 +38,8 @@ interface Turn {
   answer?: string;
   /** The turn's counter event, as Dapti sends it. */
   usage?: Record<string, unknown>;
+  /** Extra keys of the final answer (files, reports). */
+  final?: Record<string, unknown>;
 }
 
 /** An answer that ends on a question Dapti waits for, as in the publish step of a phone session. */
@@ -886,4 +888,186 @@ test('a stored question with no answer says so when the conversation opens', asy
   await expect(page.getByTestId('dapti-lost')).toHaveAttribute('data-lost-by', 'history');
   await page.getByTestId('dapti-ask-again').click();
   await expect(page.getByTestId('dapti-input')).toHaveValue('Build a customer satisfaction survey');
+});
+
+/** Everything wide a reply can carry: none of it may widen the message list. */
+const LONG_URL = 'https://example.com/en?srsltid=AY6E9635MJonr1eJ-SNvZ1dxwyZi0oeE8A2HH1QxICxXeww7b8E3jtkr';
+const WIDE_ANSWER = [
+  `Revisé ${LONG_URL}${LONG_URL} y \`${LONG_URL}${LONG_URL}\`, y [este enlace largo](${LONG_URL}).`,
+  '',
+  `| ${Array.from({ length: 10 }, (_, i) => `Columna ${i + 1}`).join(' | ')} |`,
+  `| ${Array.from({ length: 10 }, () => '---').join(' | ')} |`,
+  `| ${Array.from({ length: 10 }, (_, i) => (i === 0 ? LONG_URL : `valor largo de la celda ${i + 1}`)).join(' | ')} |`,
+  '',
+  '```',
+  `const enlace = "${LONG_URL}${LONG_URL}${LONG_URL}";`,
+  '```',
+  '',
+  '```dcb-card',
+  `title: ${LONG_URL}`,
+  `subtitle: ${LONG_URL}`,
+  `description: Tu form público ${LONG_URL}${LONG_URL}`,
+  'link: /admin/forms',
+  '```',
+  '',
+  '```dcb-select',
+  `question: ¿Cuál? ${LONG_URL}`,
+  'options:',
+  `  - label: ${LONG_URL}`,
+  `    description: ${LONG_URL}`,
+  '  - label: Otra',
+  '```',
+  '',
+  '```dcb-template-select',
+  'question: Elige una plantilla',
+  'options:',
+  `  - label: ${LONG_URL}`,
+  `    description: ${LONG_URL}`,
+  '```',
+  '',
+  '```dcb-phone-input',
+  `label: ¿Tu número? ${LONG_URL}`,
+  '```',
+  '',
+  '```dcb-context-panel',
+  `label: ${LONG_URL}`,
+  'route: /admin/forms',
+  '```',
+  '',
+  '```dcb-upgrade',
+  'lang: es',
+  '```',
+  '',
+  '```dcb-web-call',
+  `agent_name: ${LONG_URL}`,
+  '```',
+  '',
+  '```dcb-dapta-handoff',
+  `title: ${LONG_URL}`,
+  `prompt: Llama a quienes respondan ${LONG_URL}`,
+  '```',
+  '',
+  '```dcb-confirm',
+  `title: Cambiar a morado ${LONG_URL}`,
+  `description: Tu form público ${LONG_URL}${LONG_URL} cambiará a morado.`,
+  'fields:',
+  '  - label: Enlace',
+  `    value: ${LONG_URL}${LONG_URL}`,
+  'confirm: Cambiar a morado',
+  'cancel: Cancelar',
+  '```',
+].join('\n');
+const WIDE_FINAL = {
+  research_docs: [
+    {
+      file_base64: 'bmFtZSxzY29yZQpBLDEwCkIsOAo=',
+      file_name: `respuestas-${'x'.repeat(120)}.csv`,
+      title: `Respuestas ${LONG_URL}`,
+      row_count: 2,
+      column_count: 10,
+    },
+  ],
+  artifact_data: [{ artifact_ref: 'a', status: 'created', artifact_id: 'art-1', lineage_id: 'l-1', version: 1, title: `Resumen ${LONG_URL}${LONG_URL}` }],
+};
+
+/**
+ * The list scrolls up and down only. Every element of the conversation ends
+ * inside the list's box, except what sits in a table's own scroller (it
+ * scrolls there, behind its fade). Fails on a single pixel, as the 1 px that
+ * once gave the whole list a side-to-side scrollbar.
+ */
+async function noSideScroll(page: Page) {
+  const report = await page.getByTestId('dapti-log').evaluate((log) => {
+    const box = log.getBoundingClientRect();
+    const wide: string[] = [];
+    for (const el of log.querySelectorAll<HTMLElement>('*')) {
+      if (el.closest('[data-testid="dapti-table"]') && el.getAttribute('data-testid') !== 'dapti-table') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      // Past the right edge is what scrolls (left to right text); past the
+      // left only a visible box counts (a screen reader label sits at -1 px).
+      if (r.right > box.right + 0.5 || (r.left < box.left - 0.5 && r.width > 1)) {
+        wide.push(`${el.tagName.toLowerCase()}[${el.getAttribute('data-testid') ?? el.className.toString().slice(0, 40)}] ${Math.round(r.left)}..${Math.round(r.right)}`);
+      }
+    }
+    return { scrollWidth: log.scrollWidth, clientWidth: log.clientWidth, wide: wide.slice(0, 5) };
+  });
+  expect(report.wide, 'elements wider than the message list').toEqual([]);
+  expect(report.scrollWidth, 'message list scrollWidth').toBeLessThanOrEqual(report.clientWidth);
+  // Nor the page.
+  const page_ = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  expect(page_.sw).toBeLessThanOrEqual(page_.cw);
+}
+
+test('nothing in a conversation scrolls side to side: long addresses, a 10 column table, a long code line and every card', async ({ page }) => {
+  const formId = await createForm('Ancho e2e', 'Pregunta');
+  await setTurns([{ tool: 'dforms_update_form', input: { form_id: formId }, answer: WIDE_ANSWER, final: WIDE_FINAL }]);
+  await openHome(page);
+  await send(page, `Mira esto ${LONG_URL}`);
+  // Desktop: the preview opened beside the chat, so the column fills it (the
+  // narrow case where the list once overflowed). Phone: the column fills the screen.
+  if (!isPhone(page)) await expect(page.getByTestId('dapti-preview')).toBeVisible();
+  else await page.getByTestId('dapti-tab-chat').click();
+  for (const type of ['dcb-card', 'dcb-select', 'dcb-template-select', 'dcb-confirm', 'dcb-phone-input', 'dcb-context-panel', 'dcb-upgrade', 'dcb-web-call', 'dcb-dapta-handoff']) {
+    await expect(page.locator(`[data-dcb-type="${type}"]`), type).toBeVisible();
+  }
+  await expect(page.getByTestId('dapti-file')).toBeVisible();
+  await expect(page.getByTestId('dapti-artifact')).toBeVisible();
+  await expect(page.getByTestId('dapti-table')).toBeVisible();
+  await noSideScroll(page);
+
+  // The confirm card, answered: its buttons give way to one quiet line.
+  await page.getByTestId('dapti-confirm-accept').click();
+  const card = page.locator('[data-dcb-type="dcb-confirm"]');
+  await expect(card).toHaveAttribute('data-confirm-state', /confirmed|failed/);
+  await expect(card.getByRole('button')).toHaveCount(0);
+  await expect(card.getByTestId('dapti-confirm-outcome')).toBeVisible();
+  // Its addresses are links that end in an ellipsis inside the card.
+  const cardBox = (await card.boundingBox())!;
+  for (const link of await card.getByTestId('dapti-card-link').all()) {
+    const box = (await link.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 0.5);
+  }
+  await noSideScroll(page);
+});
+
+test('the composer draws one focus indicator, whole on every side, inside every box that clips it', async ({ page }) => {
+  const formId = await createForm('Foco e2e', 'Pregunta');
+  await setTurns([{ tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' }]);
+  await openHome(page);
+  await send(page, 'Agrega una pregunta');
+  if (!isPhone(page)) await expect(page.getByTestId('dapti-preview')).toBeVisible();
+  else await page.getByTestId('dapti-tab-chat').click();
+  const input = page.getByTestId('dapti-input');
+  await input.focus();
+  await page.keyboard.type('Quiero un formulario de contacto');
+  const state = await input.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--focus)';
+    document.body.appendChild(probe);
+    const focus = getComputedStyle(probe).color;
+    probe.remove();
+    // The indicator's extent: the box, plus any outline drawn around it.
+    const r = el.getBoundingClientRect();
+    const out = s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
+    const ring = { l: r.left - out, t: r.top - out, r: r.right + out, b: r.bottom + out };
+    const cut: string[] = [];
+    for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      const ps = getComputedStyle(p);
+      if (ps.position === 'fixed') break; // nothing above a fixed box clips it
+      if (ps.overflowX === 'visible' && ps.overflowY === 'visible') continue;
+      const pr = p.getBoundingClientRect();
+      const l = pr.left + p.clientLeft;
+      const t = pr.top + p.clientTop;
+      if (ring.l < l - 0.5 || ring.t < t - 0.5 || ring.r > l + p.clientWidth + 0.5 || ring.b > t + p.clientHeight + 0.5) {
+        cut.push(p.getAttribute('data-testid') ?? p.tagName);
+      }
+    }
+    return { outline: s.outlineStyle, border: s.borderTopColor, focus, cut };
+  });
+  // No second ring outside the border: the border itself turns the focus colour.
+  expect(state.outline).toBe('none');
+  expect(state.border).toBe(state.focus);
+  expect(state.cut, 'boxes that clip the focus indicator').toEqual([]);
 });

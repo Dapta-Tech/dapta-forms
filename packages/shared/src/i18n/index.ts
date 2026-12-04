@@ -935,10 +935,16 @@ export interface FormsMessages {
         confirmCard: {
           /** Cancel when Dapti names none. It cancels: it never asks to edit. */
           cancel: string;
-          /** Under a confirmed card. */
+          /** A confirmed card whose button had no label of its own. */
           done: string;
-          /** Under a cancelled card. */
+          /** A confirmed card: `{label}` is the button the person chose, as plain text. */
+          doneWith: string;
+          /** A cancelled card. */
           cancelled: string;
+          /** Confirmed, but the turn that answered it did not finish (its message, with what to do, is right under). */
+          failed: string;
+          /** The same, with `{label}`: the button the person chose. */
+          failedWith: string;
           /** A `dcb-confirm` still streaming in. */
           preparingConfirm: string;
           /** A `dcb-select` or `dcb-template-select` still streaming in. */
@@ -4358,7 +4364,10 @@ export const en: FormsMessages = {
         confirmCard: {
           cancel: 'Cancel',
           done: 'Done',
+          doneWith: 'Done: {label}',
           cancelled: 'Cancelled',
+          failed: 'Not finished. The message below says what to do.',
+          failedWith: 'Not finished: {label}. The message below says what to do.',
           preparingConfirm: 'Preparing confirmation',
           preparingOptions: 'Preparing options',
           preparing: 'Preparing',
@@ -7719,7 +7728,10 @@ export const es: FormsMessages = {
         confirmCard: {
           cancel: 'Cancelar',
           done: 'Hecho',
+          doneWith: 'Hecho: {label}',
           cancelled: 'Cancelado',
+          failed: 'No se terminó. El mensaje de abajo dice qué hacer.',
+          failedWith: 'No se terminó: {label}. El mensaje de abajo dice qué hacer.',
           preparingConfirm: 'Preparando la confirmación',
           preparingOptions: 'Preparando las opciones',
           preparing: 'Preparando',

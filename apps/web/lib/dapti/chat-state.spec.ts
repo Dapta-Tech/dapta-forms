@@ -370,6 +370,20 @@ describe('daptiConfirmStates', () => {
     expect(daptiConfirmStates(cancelled)[0]).toEqual(['cancelled']);
   });
 
+  it('reads a confirmed card as failed when the turn that answered it did not finish, and as confirmed while it runs', () => {
+    for (const status of ['error', 'interrupted', 'unavailable', 'lost', 'limit', 'workspace_changed', 'too_long'] as const) {
+      const list = [dapti(card('Crear Leads')), user('Confirmo: Crear form'), { ...dapti(''), status }];
+      expect(daptiConfirmStates(list)[0], status).toEqual(['failed']);
+    }
+    for (const status of ['streaming', 'recovering', 'still_working', 'done'] as const) {
+      const list = [dapti(card('Crear Leads')), user('Confirmo: Crear form'), { ...dapti(''), status }];
+      expect(daptiConfirmStates(list)[0], status).toEqual(['confirmed']);
+    }
+    // A cancel is never "failed": nothing was asked to run.
+    const cancelled = [dapti(card('Crear Leads')), user(CANCEL_MESSAGE), { ...dapti(''), status: 'error' as const }];
+    expect(daptiConfirmStates(cancelled)[0]).toEqual(['cancelled']);
+  });
+
   it('reads a legacy "Quiero editar" right after the card as cancelled, and later as nothing', () => {
     const legacy = [dapti(card('Borrar respuesta')), user(EDIT_MESSAGE), dapti('¿Qué quieres cambiar?')];
     expect(daptiConfirmStates(legacy)[0]).toEqual(['cancelled']);
