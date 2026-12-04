@@ -19,6 +19,7 @@ export function FormTabs({
   labels,
   name,
   hasDraft,
+  live,
   statusLabels,
   actions,
 }: {
@@ -37,6 +38,8 @@ export function FormTabs({
   name: string;
   /** Whether the form holds unpublished changes. Left out, no chip is drawn. */
   hasDraft?: boolean;
+  /** False when the form was never published (its live version has no steps). */
+  live?: boolean;
   statusLabels?: PublishChipLabels;
   /** The screen's own controls (an export, a date range), on the right. */
   actions?: ReactNode;
@@ -70,7 +73,7 @@ export function FormTabs({
             <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight">{name}</h1>
             {typeof hasDraft === 'boolean' && statusLabels ? (
               <span className="shrink-0">
-                <PublishChip hasDraft={hasDraft} labels={statusLabels} testId="form-status" />
+                <PublishChip hasDraft={hasDraft} live={live} labels={statusLabels} testId="form-status" />
               </span>
             ) : null}
           </div>

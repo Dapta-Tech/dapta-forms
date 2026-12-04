@@ -228,8 +228,30 @@ export interface FormSummary {
    * as "what is public is the latest", true as "there are edits not yet live".
    */
   hasDraft: boolean;
+  /**
+   * How many steps the LIVE config has: what the public link serves. Zero for
+   * a form that was never published with a step (created unpublished, or
+   * blank from the dashboard): its public link shows no form, only a notice
+   * that it is not published yet.
+   */
+  liveStepCount: number;
   createdAt: number;
   updatedAt: number;
+}
+
+/** The number of steps of the live `config` column, counted in the database (0 when it has none). */
+function liveStepCountSql(db: Db): SQL {
+  return db.dialect === 'postgres'
+    ? sql`CASE WHEN jsonb_typeof(config -> 'steps') = 'array' THEN jsonb_array_length(config -> 'steps') ELSE 0 END`
+    : // json_valid first: one malformed TEXT row must not fail the whole list.
+      sql`CASE WHEN json_valid(config) THEN (CASE WHEN json_type(config, '$.steps') = 'array' THEN json_array_length(config, '$.steps') ELSE 0 END) ELSE 0 END`;
+}
+
+/** True when a stored config has at least one step: a version someone could answer. */
+export function configHasSteps(config: unknown): boolean {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return false;
+  const steps = (config as { steps?: unknown }).steps;
+  return Array.isArray(steps) && steps.length > 0;
 }
 
 function mapForm(r: Record<string, unknown>): FormRow {
@@ -241,8 +263,13 @@ function mapForm(r: Record<string, unknown>): FormRow {
     config: parseJsonColumn(r.config, { version: 1, steps: [] }),
     draftConfig: r.draft_config == null ? null : parseJsonColumn(r.draft_config, null),
     publishedAt: r.published_at == null ? null : Number(r.published_at),
+    // A previous version with no step (a blank form published before it was
+    // filled, kept by an older publish) is nothing to go back to: a revert
+    // refuses it, so it is not offered either.
     previousPublishedAt:
-      r.previous_config == null || r.previous_published_at_ms == null
+      r.previous_config == null ||
+      r.previous_published_at_ms == null ||
+      !configHasSteps(parseJsonColumn<unknown>(r.previous_config, null))
         ? null
         : Number(r.previous_published_at_ms),
     brandAppliedAt: r.brand_applied_at == null ? null : Number(r.brand_applied_at),
@@ -364,7 +391,7 @@ export async function listForms(db: Db, accountId: string): Promise<FormSummary[
     // forms would otherwise haul fifty configs to answer a yes-or-no question.
     // The comparison comes back as a boolean on Postgres and as 0/1 on SQLite.
     sql`SELECT id, name, slug, brand_applied_at, folder_id, created_at, updated_at,
-               (draft_config IS NOT NULL) AS has_draft
+               (draft_config IS NOT NULL) AS has_draft, ${liveStepCountSql(db)} AS live_steps
         FROM form
         WHERE account_id = ${accountId} ORDER BY updated_at DESC, created_at DESC`,
   );
@@ -375,6 +402,7 @@ export async function listForms(db: Db, accountId: string): Promise<FormSummary[
     brandAppliedAt: r.brand_applied_at == null ? null : Number(r.brand_applied_at),
     folderId: r.folder_id == null ? null : String(r.folder_id),
     hasDraft: r.has_draft === true || Number(r.has_draft) === 1,
+    liveStepCount: Number(r.live_steps) || 0,
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   }));
@@ -485,6 +513,29 @@ export async function getFormById(db: Db, accountId: string, id: string): Promis
  */
 export type FormCreatedVia = 'web' | 'api' | 'mcp' | 'chat';
 
+/**
+ * The keys of a config that a form born UNPUBLISHED keeps live, around an
+ * empty `steps`: its language (the notice its public link shows is in it),
+ * its layout and look (so a discard of the draft, which leaves this shell,
+ * keeps the form on brand), and its destinations (they apply to the live form
+ * only; a draft never holds them). None of it is public: the public read of a
+ * form with no live step serves only its language (see `publicForm`).
+ */
+const UNPUBLISHED_SHELL_KEYS = ['language', 'layout', 'branding', 'destinations'] as const;
+
+/**
+ * The live config of a form created unpublished (`createForm` with
+ * `draftConfig`): no steps, so its public link serves nothing of the draft.
+ * Pure.
+ */
+export function unpublishedShell(config: unknown): Record<string, unknown> {
+  const shell: Record<string, unknown> = { version: 1, steps: [] };
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return shell;
+  const src = config as Record<string, unknown>;
+  for (const key of UNPUBLISHED_SHELL_KEYS) if (src[key] !== undefined) shell[key] = src[key];
+  return shell;
+}
+
 export async function createForm(
   db: Db,
   accountId: string,
@@ -499,6 +550,16 @@ export async function createForm(
      * principal, never from request input. Omitted (seeding) leaves it NULL.
      */
     createdVia?: FormCreatedVia | null;
+    /**
+     * Born UNPUBLISHED: the config the author wrote goes into `draft_config`,
+     * and `config` (what the public link serves) is the empty shell passed in
+     * `config`. `publishForm` later makes the draft live, exactly as for any
+     * draft. `destinations` never stage in a draft (see `saveDraftConfig`), so
+     * they are dropped here: the caller puts them in the live `config` it
+     * passes (`unpublishedShell` keeps them).
+     * Omitted: the form is live at once with `config`, as it always was.
+     */
+    draftConfig?: unknown;
   },
   /**
    * `member.id` of the author, for per-user analytics (migration 0010).
@@ -509,6 +570,14 @@ export async function createForm(
   createdBy?: string | null,
 ): Promise<CrudResult<FormRow>> {
   const config = input.config ?? { version: 1, steps: [] };
+  let draftConfig: unknown = null;
+  if (input.draftConfig !== undefined && input.draftConfig !== null) {
+    draftConfig = input.draftConfig;
+    if (typeof draftConfig === 'object' && !Array.isArray(draftConfig)) {
+      const { destinations: _destinations, ...rest } = draftConfig as Record<string, unknown>;
+      draftConfig = rest;
+    }
+  }
   // A folder is named by id and must be this account's: filing a form into a
   // stranger's folder would leak its existence and misfile the form.
   const folderId = input.folderId ?? null;
@@ -525,8 +594,9 @@ export async function createForm(
     const now = Date.now();
     try {
       await db.run(
-        sql`INSERT INTO form (id, account_id, name, slug, config, created_by, created_via, folder_id, created_at, updated_at)
+        sql`INSERT INTO form (id, account_id, name, slug, config, draft_config, created_by, created_via, folder_id, created_at, updated_at)
             VALUES (${id}, ${accountId}, ${input.name}, ${slug}, ${jsonParam(config)},
+                    ${draftConfig === null ? null : jsonParam(draftConfig)},
                     ${createdBy ?? null}, ${input.createdVia ?? null}, ${folderId}, ${now}, ${now})`,
       );
     } catch (error) {
@@ -873,6 +943,12 @@ export async function publishForm(
   if (live && live.destinations !== undefined) next.destinations = live.destinations;
   else delete next.destinations;
   const now = Date.now();
+  // A live config with no step was never published (created unpublished, or
+  // blank): there is no version to go back to, so the first publish keeps no
+  // previous one. A revert would otherwise "unpublish" the form back to an
+  // empty shell, dated the day it was created. Decided in SQL on the row as
+  // it is written, so a revert landing between the read and this write is
+  // never lost.
   // RETURNING, so the caller LEARNS whether this call is the one that published
   // rather than inferring it. `draft_config IS NOT NULL` in the WHERE already
   // makes the write exactly-once; without a row back, two concurrent publishes
@@ -889,8 +965,9 @@ export async function publishForm(
   const fired = await db.get<{ id: string }>(
     sql`UPDATE form
         SET config = ${jsonParam(next)}, draft_config = NULL,
-            previous_config = config,
-            previous_published_at_ms = COALESCE(published_at, created_at),
+            previous_config = CASE WHEN ${liveStepCountSql(db)} > 0 THEN config ELSE NULL END,
+            previous_published_at_ms = CASE WHEN ${liveStepCountSql(db)} > 0
+                                            THEN COALESCE(published_at, created_at) ELSE NULL END,
             published_at = ${now}, updated_at = ${now}
         WHERE account_id = ${accountId} AND id = ${id} AND draft_config IS NOT NULL
           ${staleGuard(expectedUpdatedAt)}
@@ -940,16 +1017,12 @@ export async function discardDraft(
  * How many steps the LIVE config of each form of the account has, by form id
  * (drafts never count: only what the public link serves). Zero for a form
  * whose live config has no steps, which is a form that never published any:
- * its public link serves an empty form. Counted in the database so a list of
+ * its public link serves no form (a not published notice). Counted in the database so a list of
  * forms does not haul every config to answer it.
  */
 export async function listLiveStepCounts(db: Db, accountId: string): Promise<Map<string, number>> {
-  const count =
-    db.dialect === 'postgres'
-      ? sql`CASE WHEN jsonb_typeof(config -> 'steps') = 'array' THEN jsonb_array_length(config -> 'steps') ELSE 0 END`
-      : sql`CASE WHEN json_type(config, '$.steps') = 'array' THEN json_array_length(config, '$.steps') ELSE 0 END`;
   const rows = await db.all<{ id: unknown; steps: unknown }>(
-    sql`SELECT id, ${count} AS steps FROM form WHERE account_id = ${accountId}`,
+    sql`SELECT id, ${liveStepCountSql(db)} AS steps FROM form WHERE account_id = ${accountId}`,
   );
   return new Map(rows.map((r) => [String(r.id), Number(r.steps) || 0]));
 }
@@ -1048,6 +1121,10 @@ export async function duplicateForm(
 ): Promise<CrudResult<FormRow>> {
   const src = await getFormById(db, accountId, id);
   if (!src) return { ok: false, reason: 'NOT_FOUND' };
+  // A form never published (no live step) holds all its work in the draft:
+  // the copy is born unpublished too, with that draft, never as an empty form.
+  const srcSteps = (src.config as { steps?: unknown } | null)?.steps;
+  const unpublished = !(Array.isArray(srcSteps) && srcSteps.length > 0) && src.draftConfig != null;
   return createForm(
     db,
     accountId,
@@ -1059,6 +1136,7 @@ export async function duplicateForm(
       // NOT verbatim: the HubSpot mirror-form pointer is the original's, and a
       // copy that inherits it delivers its submissions AS the original.
       config: withoutOwnedMirrorState(src.config),
+      ...(unpublished ? { draftConfig: src.draftConfig } : {}),
       createdVia,
     },
     createdBy,

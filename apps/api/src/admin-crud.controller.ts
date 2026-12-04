@@ -49,6 +49,7 @@ import {
   updateForm,
   upsertNotificationSetting,
   withoutOwnedMirrorState,
+  unpublishedShell,
   type CrudResult,
   getMemberProfileRaw,
   setMemberLocale,
@@ -761,10 +762,27 @@ export class AdminCrudController {
     config = withNewFormBranding(config);
     // `p.memberId` and `createdVia` come from the resolved principal, never the body.
     const via = createdVia(p);
+    // `publish: false`: born unpublished. Everything above ran on the config as
+    // sent (the same checks, the same brand kit), and it becomes the draft; the
+    // live config is an empty shell, so the public link shows nothing of it
+    // until POST /v1/forms/:id/publish.
+    const unpublished = input.publish === false;
+    const { publish: _publish, ...fields } = input;
     const created = unwrapCrud(
-      await createForm(this.db, p.accountId, { ...input, config, createdVia: via }, p.memberId),
+      await createForm(
+        this.db,
+        p.accountId,
+        unpublished
+          ? { ...fields, config: unpublishedShell(config), draftConfig: config, createdVia: via }
+          : { ...fields, config, createdVia: via },
+        p.memberId,
+      ),
     );
-    await this.productAnalytics?.captureForMember('form_created', p, { form_id: created.id, via });
+    await this.productAnalytics?.captureForMember('form_created', p, {
+      form_id: created.id,
+      via,
+      ...(unpublished ? { unpublished: true } : {}),
+    });
     const view = await this.formView(p.accountId, created);
     return verdict.warnings.length ? { ...view, warnings: verdict.warnings } : view;
   }

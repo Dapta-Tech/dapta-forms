@@ -211,6 +211,7 @@ export default async function SubmissionsPage({
         labels={{ ...m.nav, forms: m.chrome.nav.forms }}
         name={form.name}
         hasDraft={form.draftConfig != null}
+        live={(form.config.steps?.length ?? 0) > 0}
         statusLabels={m.forms}
         actions={
           <>

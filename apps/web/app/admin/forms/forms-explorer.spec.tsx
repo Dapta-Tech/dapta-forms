@@ -82,6 +82,8 @@ function render(overrides: Partial<FormsExplorerProps> = {}) {
       statusLiveHint: "Live",
       statusUnpublished: "Unpublished changes",
       statusUnpublishedHint: "Not live yet",
+      statusNotPublished: "Not published",
+      statusNotPublishedHint: "Nobody can answer it yet",
       completionValue: "{n}%",
       noCompletion: "No data",
     },
@@ -201,6 +203,27 @@ describe("FormsExplorer", () => {
     expect((html.match(/data-testid="form-row"/g) ?? []).length).toBe(3);
     expect((html.match(/data-status="live"/g) ?? []).length).toBe(1);
     expect((html.match(/data-status="unpublished"/g) ?? []).length).toBe(1);
+  });
+
+  it("says a form never published is not published, whether or not a draft waits", () => {
+    const form = { name: "F", slug: "f", brandAppliedAt: null, folderId: null, createdAt: 1, updatedAt: 1 };
+    const html = render({
+      folders: [],
+      forms: [
+        { ...form, id: "created-unpublished", hasDraft: true, liveStepCount: 0 },
+        { ...form, id: "discarded", hasDraft: false, liveStepCount: 0 },
+        { ...form, id: "live", hasDraft: true, liveStepCount: 2 },
+        // An API without the count: read as live, as before the field.
+        { ...form, id: "older-api", hasDraft: false },
+      ],
+    });
+    expect((html.match(/data-status="not-published"/g) ?? []).length).toBe(2);
+    expect((html.match(/data-status="unpublished"/g) ?? []).length).toBe(1);
+    expect((html.match(/data-status="live"/g) ?? []).length).toBe(1);
+    expect(html).toContain("Not published");
+    // The row's link and copy button say it too, for the two never published.
+    expect((html.match(/aria-label="Copy link\. Not published"/g) ?? []).length).toBe(2);
+    expect((html.match(/aria-label="Copy link"/g) ?? []).length).toBe(2);
   });
 
   it("turns the two figures into the links they stand for, and falls back to words without them", () => {

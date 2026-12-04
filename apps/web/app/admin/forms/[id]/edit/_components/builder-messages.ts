@@ -79,6 +79,11 @@ export interface BuilderMessages {
     qr: string;
     qrTitle: string;
     qrIntro: string;
+    /**
+     * The form was never published (its live version has no steps): what its
+     * link, embed and QR code show until the first publish.
+     */
+    notLive: string;
     qrAlt: string;
     qrDownloadPng: string;
     qrDownloadSvg: string;
@@ -739,6 +744,7 @@ const en: BuilderMessages = {
     openForm: 'Open form',
     qr: 'QR code',
     qrTitle: 'QR code for this form',
+    notLive: 'Not published yet: until you publish, this link only says the form is not published, and nobody can answer it.',
     qrIntro:
       'Print it on a flyer or put it on a slide. Scanning it opens the same link Copy link gives you, and it keeps working if you edit the link later.',
     qrAlt: 'QR code that opens this form',
@@ -1251,6 +1257,7 @@ const es: BuilderMessages = {
     openForm: 'Abrir formulario',
     qr: 'Código QR',
     qrTitle: 'Código QR de este formulario',
+    notLive: 'Aún no está publicado: hasta que lo publiques, este enlace solo dice que el formulario no está publicado y nadie puede responderlo.',
     qrIntro:
       'Imprímelo en un volante o ponlo en una diapositiva. Al escanearlo abre el mismo enlace que Copiar enlace, y sigue funcionando si luego editas el enlace.',
     qrAlt: 'Código QR que abre este formulario',

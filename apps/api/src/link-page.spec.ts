@@ -33,12 +33,15 @@ let formIds: string[];
 const asOwner = (): ReqLike => ({ headers: {} });
 const asEmail = (email: string): ReqLike => ({ headers: { 'x-quill-email': email } });
 
-async function addForm(account: string, slug: string, name: string): Promise<string> {
+/** A live form: one step. A form with none was never published and stays off the public page. */
+const LIVE_CONFIG = JSON.stringify({ version: 1, steps: [{ key: 'q', type: 'text', question: 'Q?' }] });
+
+async function addForm(account: string, slug: string, name: string, live = true): Promise<string> {
   const id = randomUUID();
   const now = Date.now() + formIds.length;
   await db.run(
     sql`INSERT INTO form (id, account_id, name, slug, config, created_at, updated_at)
-        VALUES (${id}, ${account}, ${name}, ${slug}, ${'{"version":1,"steps":[]}'}, ${now}, ${now})`,
+        VALUES (${id}, ${account}, ${name}, ${slug}, ${live ? LIVE_CONFIG : '{"version":1,"steps":[]}'}, ${now}, ${now})`,
   );
   formIds.push(id);
   return id;
@@ -126,6 +129,17 @@ describe('workspace link page', () => {
     await db.run(sql`DELETE FROM form WHERE id = ${a}`);
     const page = await publicApi.linkPage(accountCode);
     expect(page.buttons).toEqual([{ type: 'form', label: 'Form B', slug: 'b' }]);
+  });
+
+  it('keeps the button of a form never published off the public page until it is live', async () => {
+    const a = await addForm(accountId, 'a', 'Form A');
+    const draft = await addForm(accountId, 'draft', 'Secret draft', false);
+    await editor.put(asOwner(), {
+      page: { version: 1, enabled: true, items: [{ type: 'form', formId: draft }, { type: 'form', formId: a }] },
+    });
+    const page = await publicApi.linkPage(accountCode);
+    expect(page.buttons).toEqual([{ type: 'form', label: 'Form A', slug: 'a' }]);
+    expect(JSON.stringify(page)).not.toContain('Secret draft');
   });
 
   it('never stores a button for another workspace’s form', async () => {

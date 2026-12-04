@@ -107,6 +107,8 @@ interface ServerVersion {
   saved: SavedContent;
   hasDraft: boolean;
   previousPublishedAt: number | null;
+  /** Whether the live version has steps (false: never published). Absent: unknown, kept as it was. */
+  live?: boolean;
   locks?: Record<string, string[]>;
   publicPath?: string;
 }
@@ -197,6 +199,7 @@ export function FormEditor({
   m,
   initialHasDraft = false,
   initialPreviousPublishedAt = null,
+  initialLive = true,
   updatedAt,
   lockedValues = {},
   uploads,
@@ -214,6 +217,12 @@ export function FormEditor({
   initialHasDraft?: boolean;
   /** When the version a revert would bring back went live; null = nothing to revert to. */
   initialPreviousPublishedAt?: number | null;
+  /**
+   * Whether the LIVE version has steps when the page loaded. False: the form
+   * was never published, so its link only says so, and the sharing controls
+   * say it too until a publish makes it live.
+   */
+  initialLive?: boolean;
   /** Server row's last-write stamp — gates the crash-recovery offer. */
   updatedAt?: number;
   /**
@@ -277,6 +286,8 @@ export function FormEditor({
    * is most likely to press next.
    */
   const [publicPath, setPublicPath] = useState(initialPublicPath);
+  /** Whether the live version has steps: false until the first publish of a form never published. */
+  const [live, setLive] = useState(initialLive);
   /**
    * Locked option values, as STATE rather than the prop they arrive as: a step
    * key can be renamed in this session and the locks are filed under it.
@@ -450,6 +461,7 @@ export function FormEditor({
     if (view.locks) mergeLocks(view.locks);
     else refreshLocks();
     if (view.publicPath) setPublicPath(view.publicPath);
+    if (view.live !== undefined) setLive(view.live);
     const stored = view.saved.config as FormConfig;
     const opened = openConfig(stored);
     const before = latest.current.config.steps;
@@ -518,7 +530,9 @@ export function FormEditor({
     saved: SavedContent;
     hasDraft: boolean;
     previousPublishedAt: number | null;
+    live: boolean;
   }) {
+    setLive(res.live);
     if (res.hasDraft) {
       stampRef.current = res.updatedAt;
       lastSavedRef.current = res.saved;
@@ -1272,6 +1286,7 @@ export function FormEditor({
               formId={id}
               formName={name}
               onRenamed={setPublicPath}
+              live={live}
               labels={{
                 copyLink: bm.shell.copyLink,
                 copied: bm.shell.copied,
@@ -1288,6 +1303,7 @@ export function FormEditor({
                 qrDownloadPng: bm.shell.qrDownloadPng,
                 qrDownloadSvg: bm.shell.qrDownloadSvg,
                 qrPngFailed: bm.shell.qrPngFailed,
+                notLive: bm.shell.notLive,
                 renameLink: bm.shell.renameLink,
                 renameTitle: bm.shell.renameTitle,
                 renameIntro: bm.shell.renameIntro,
@@ -1320,9 +1336,10 @@ export function FormEditor({
               flush={autosave.flush}
               getSaveCount={() => saveCountRef.current - saveBaseRef.current}
               getStamp={() => stampRef.current}
-              onPublished={(stamp, saved) => {
+              onPublished={(stamp, saved, nowLive) => {
                 stampRef.current = stamp;
                 lastSavedRef.current = saved;
+                setLive(nowLive);
               }}
               onStale={resolveStale}
               onPendingChange={setUnpublished}
@@ -1649,6 +1666,7 @@ export function FormEditor({
             config={config}
             name={name}
             publicPath={publicPath}
+            live={live}
             locale={locale}
             layout={layout}
             onTitleChange={setTitle}

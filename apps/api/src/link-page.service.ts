@@ -177,7 +177,8 @@ export class LinkPageService {
     const page = parseStoredLinkPage(found.page.config);
     if (!page?.enabled) return null;
     const [forms, kit, showAttribution] = await Promise.all([
-      listLinkPageForms(this.db, found.accountId),
+      // Never published forms stay off the public page until they go live.
+      listLinkPageForms(this.db, found.accountId, { liveOnly: true }),
       getAccountBranding(this.db, found.accountId),
       this.attribution ? this.attribution.showFor(found.accountId) : true,
     ]);

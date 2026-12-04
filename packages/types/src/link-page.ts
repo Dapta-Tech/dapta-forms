@@ -321,6 +321,11 @@ export interface LinkPageFormRef {
   name: string;
   /** The author's public title, when the form has one. */
   title: string | null;
+  /**
+   * False for a form never published (its live version has no step): the
+   * public page leaves its button out until it is published. Absent: live.
+   */
+  live?: boolean;
 }
 
 export type PublicLinkPageButton =
@@ -415,7 +420,8 @@ export function resolveLinkPage(
       continue;
     }
     const form = byId.get(item.formId);
-    if (!form) continue;
+    // A deleted form, or one never published: no button (yet).
+    if (!form || form.live === false) continue;
     buttons.push({ type: 'form', label: form.title?.trim() || form.name, slug: form.slug });
   }
 

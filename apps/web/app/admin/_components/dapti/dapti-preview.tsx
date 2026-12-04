@@ -135,15 +135,21 @@ export function DaptiPreview({
   // draft and says so; once published (or the draft discarded) it draws the
   // live form. Only for a read that answered: while the next read is in
   // flight the last label could be stale (a "Published" over a new draft).
-  const status =
-    shown && state === 'ready'
-      ? shown.hasDraft
-        ? m.draftPending
-        : shown.config.steps.length === 0
-          ? m.draft
-          : m.published
-      : null;
   const publicPath = shown ? publicFormPath(accountCode, shown.slug) : null;
+  // Never published: the live version has no steps (a form Dapti created
+  // unpublished, or one never published from the builder). Its link only says
+  // it is not published, so it is not offered as a form to share.
+  // A draft read with no live config (an older route) is not known to be
+  // unpublished, and keeps the controls it always had.
+  const live = !shown
+    ? true
+    : shown.hasDraft
+      ? !shown.liveConfig || (shown.liveConfig.steps?.length ?? 0) > 0
+      : shown.config.steps.length > 0;
+  // A form never published says "Not published", draft or not, as the forms
+  // list and the builder do: it is not an edit pending over a live form.
+  const status =
+    shown && state === 'ready' ? (!live ? m.notPublished : shown.hasDraft ? m.draftPending : m.published) : null;
   const override = useChoiceOverride(overrideStore);
   const overrideFont = override?.fontFamily;
   const overrideColor = override?.primaryColor;
@@ -205,7 +211,7 @@ export function DaptiPreview({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {narrow && publicPath ? (
+          {narrow && publicPath && live ? (
             <>
               <button
                 type="button"
@@ -285,6 +291,7 @@ export function DaptiPreview({
             focus={focus}
             onDeviceChange={setDevice}
             publicPath={publicPath ?? ''}
+            live={live}
             config={drawnConfig ?? shown.config}
             name={shown.name}
             locale={locale}

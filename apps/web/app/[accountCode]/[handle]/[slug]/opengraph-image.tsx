@@ -100,7 +100,10 @@ export default async function OgImage({
   params: Promise<{ accountCode: string; slug: string }>;
 }) {
   const { accountCode, slug } = await params;
-  const form = await getPublicForm(accountCode, slug);
+  const found = await getPublicForm(accountCode, slug);
+  // A form never published (no live step) gets the neutral "no form" card:
+  // nothing of its name or look is shared before it goes live.
+  const form = found && Array.isArray(found.config.steps) && found.config.steps.length > 0 ? found : null;
 
   const config = form?.config;
   const cover = config?.cover;

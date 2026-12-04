@@ -224,6 +224,20 @@ describe("revertForm", () => {
     expect(await getFormById(db, accountId, formId)).toEqual(before);
   });
 
+  it("refuses a legacy previous version with no step, and does not offer it", async () => {
+    // An older publish of a blank form kept its empty config as the previous.
+    await db.run(
+      sql`UPDATE form SET previous_config = ${JSON.stringify({ version: 1, steps: [] })},
+            previous_published_at_ms = ${Date.now() - 1000}
+          WHERE id = ${formId}`,
+    );
+    const before = (await getFormById(db, accountId, formId))!;
+    expect(before.previousPublishedAt).toBeNull();
+    const out = await revertForm(db, accountId, formId);
+    expect(out).toMatchObject({ ok: false, reason: "NOTHING_TO_REVERT" });
+    expect(await getFormById(db, accountId, formId)).toEqual(before);
+  });
+
   it("retries when another write lands between its read and its write", async () => {
     await publish("A");
     // A write (a draft save in another tab) lands right after the first read.

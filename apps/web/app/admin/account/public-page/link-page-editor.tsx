@@ -625,9 +625,16 @@ export function LinkPageEditor({
                             {row.type === 'form' ? m.formTag : m.linkTag}
                           </span>
                           {row.type === 'form' ? (
-                            <p className="truncate text-sm text-foreground">
-                              {formsById.get(row.formId)?.title || formsById.get(row.formId)?.name}
-                            </p>
+                            <>
+                              <p className="truncate text-sm text-foreground">
+                                {formsById.get(row.formId)?.title || formsById.get(row.formId)?.name}
+                              </p>
+                              {formsById.get(row.formId)?.live === false ? (
+                                <p data-testid="link-page-form-not-published" className="text-xs text-muted-foreground">
+                                  {m.formNotPublished}
+                                </p>
+                              ) : null}
+                            </>
                           ) : (
                             <div className="mt-1 grid gap-2">
                               <Input

@@ -234,7 +234,7 @@ const formSummaryShape = {
     .boolean()
     .nullable()
     .describe(
-      'False when the live version has no steps: the form was never published with a question, so public_url opens an empty form and is not ready to share until publish_form makes a draft live. Null when unknown.',
+      'False when the live version has no steps: the form was never published with a question, so public_url shows only that the form is not published yet and is not ready to share until publish_form makes a draft live. Null when unknown.',
     ),
   created_at: z.string().nullable(),
   updated_at: z
@@ -274,7 +274,7 @@ const publishStateShape = {
     .string()
     .nullable()
     .describe(
-      'When publish_form last made a draft live. Null when publish_form never ran: the form serves what it was created with, which is an empty form when is_live is false.',
+      'When publish_form last made a draft live. Null when publish_form never ran: the form serves what it was created with, which is no form at all (a not published notice) when is_live is false.',
     ),
   previous_published_at: z
     .string()
@@ -293,8 +293,8 @@ function isObject(v: unknown): v is Record<string, unknown> {
 function linkLine(f: FormListItem | FormDetail): string {
   if (liveStepsOf(f) === 0) {
     return f.hasDraft
-      ? 'Its live version has no steps yet, so the public link opens an empty form: do not share it until publish_form makes the draft live.'
-      : 'It has no steps, so the public link opens an empty form: add steps with update_form and publish_form them before you share the link.';
+      ? 'It is not published yet (its live version has no steps), so the public link shows only a not published notice: do not share it until publish_form makes the draft live.'
+      : 'It has no steps and is not published, so the public link shows only a not published notice: add steps with update_form and publish_form them before you share the link.';
   }
   return f.publicUrl ? `Public link: ${f.publicUrl}` : 'This deployment has no public address configured, so there is no link to share.';
 }
@@ -738,7 +738,7 @@ const listForms: ToolDef = {
           : ''
       }${
         empty.length
-          ? ` Never published with a step, so their public link opens an empty form (do not share it): ${empty.join(', ')}.`
+          ? ` Never published with a step, so their public link shows only a not published notice (do not share it): ${empty.join(', ')}.`
           : ''
       }`,
     };
@@ -753,7 +753,7 @@ const getForm: ToolDef = {
   name: 'get_form',
   title: 'Get a form',
   description:
-    'One form with its public_url, publish state and config. `config` is the editable version: the unpublished draft when there is one (config_source "draft"), else the live config. update_form takes an edited copy of all of `config`, with expected_updated_at = updated_at. When is_live is false the public link opens an empty form, so it is not ready to share. Destinations (webhooks, HubSpot, Google Sheets and Salesforce) are not part of the config: they are listed apart in `destinations` (with their ids, secrets masked) and changed with set_destinations.',
+    'One form with its public_url, publish state and config. `config` is the editable version: the unpublished draft when there is one (config_source "draft"), else the live config. update_form takes an edited copy of all of `config`, with expected_updated_at = updated_at. When is_live is false the form is not published and its public link shows only a not published notice, so it is not ready to share. Destinations (webhooks, HubSpot, Google Sheets and Salesforce) are not part of the config: they are listed apart in `destinations` (with their ids, secrets masked) and changed with set_destinations.',
   write: false,
   workspace: 'required',
   annotations: READ,
@@ -813,13 +813,20 @@ const createFormInput = z.object({
     .optional()
     .describe('The last segment of the public link. Optional: derived from the name when left out.'),
   folder_id: z.string().max(64).optional().describe('File the new form in this folder of the workspace.'),
+  publish: z
+    .boolean()
+    .optional()
+    .describe(
+      'Default true: the form is live at once at its public_url. false: the form is created unpublished, the config saved as its draft (has_unpublished_draft true, is_live false) and its public link shows only that it is not published yet, so the user can review it first; publish_form then makes it live.',
+    ),
 });
 
 const createForm: ToolDef = {
   name: 'create_form',
   title: 'Create a form',
   description: [
-    'Create a form from a full config. It is live at once at a public link: the result carries the public_url to give the user.',
+    'Create a form from a full config. By default it is live at once at a public link: the result carries the public_url to give the user.',
+    'To let the user review it before anyone can answer it, pass publish: false: the form is created unpublished, with the config as its draft, and its public link shows only that it is not published yet. Show it, edit it with update_form if asked, then call publish_form to make it live.',
     'Not idempotent: after a failure or a timeout, list_forms shows whether the form was created before a retry.',
     'Rules: steps run in order; every step has a unique `key`, a `type` and a non-empty `question` (message, reveal and scheduler steps may skip it); a name, email or phone is asked with the name, email or phone type, not text; only fields from the config schema in get_form_guide are accepted.',
     'Step types: name, email, phone, multiple_choice, dropdown, slider, text, textarea, url, file, message, reveal, scheduler.',
@@ -830,7 +837,7 @@ const createForm: ToolDef = {
   ].join(' '),
   write: true,
   workspace: 'required',
-  // Live at once at a public link: it changes what the public internet sees.
+  // Live at once at a public link by default: it changes what the public internet sees.
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   input: createFormInput,
   output: z.object({ form: formSummary, ...publishStateShape, warnings: warningsField }),
@@ -844,18 +851,28 @@ const createForm: ToolDef = {
       config: args.config,
       ...(args.slug !== undefined ? { slug: args.slug } : {}),
       ...(args.folder_id !== undefined ? { folderId: args.folder_id } : {}),
+      ...(args.publish === false ? { publish: false } : {}),
     });
+    const unpublished = args.publish === false;
     const warnings = [...review.warnings];
     // Destinations saved but delivering nothing yet, as the route reports them.
     for (const w of f.destinationWarnings ?? []) warnings.push(`Destination ${w.index + 1} (${w.type}): ${w.message}`);
-    if (!('branding' in args.config) && isObject(f.config) && isObject(f.config.branding)) {
+    // Unpublished, the config the agent wrote is the draft: that is where dForms filled the branding.
+    const written = unpublished ? f.draftConfig : f.config;
+    if (!('branding' in args.config) && isObject(written) && isObject(written.branding)) {
       warnings.push(
         'dForms filled config.branding for you (the workspace brand kit, or the default look). Keep branding exactly as get_form returns it whenever you send update_form, or the draft loses that look.',
       );
     }
     return {
       data: { form: summaryOf(f), ...publishStateOf(f), ...(warnings.length ? { warnings } : {}) },
-      summary: `Created "${f.name}" (${f.id}).${liveStepsOf(f) === 0 ? '' : ' It is live now.'} ${linkLine(f)}${
+      summary: `Created "${f.name}" (${f.id})${
+        unpublished
+          ? ` unpublished: the config is saved as its draft and nobody can answer it yet. Show it to the user${
+              f.editorUrl ? ` (it opens in the builder at ${f.editorUrl})` : ''
+            }, then publish_form makes it live.`
+          : `.${liveStepsOf(f) === 0 ? '' : ' It is live now.'} ${linkLine(f)}`
+      }${
         warnings.length ? ` Note: ${warnings.join(' ')}` : ''
       }`,
       affected: [f.id],
@@ -973,7 +990,7 @@ const publishForm: ToolDef = {
   name: 'publish_form',
   title: 'Publish a form',
   description:
-    "Make the form's unpublished draft live at its public_url, replacing what respondents see now. The replaced version is kept: revert_form brings it back. With no draft pending this changes nothing and says so (nothing_published true), so a retry after a timeout is safe. Returns the public_url to give the user.",
+    "Make the form's unpublished draft live at its public_url, replacing what respondents see now (for a form created with publish: false, this is its first publish: nobody could answer it before). The replaced version is kept: revert_form brings it back (except on the first publish of a form never published: nothing was live, so there is nothing to revert to). With no draft pending this changes nothing and says so (nothing_published true), so a retry after a timeout is safe. Returns the public_url to give the user.",
   write: true,
   workspace: 'required',
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
@@ -1032,7 +1049,15 @@ const publishForm: ToolDef = {
     }
     return {
       data: { form: summaryOf(f), ...publishStateOf(f) },
-      summary: `"${f.name}" is live. ${linkLine(f)}`,
+      // A draft with no step published: nothing to answer. Over a live form
+      // that takes it offline (revert_form brings the replaced version back);
+      // over a form never published it stays unpublished.
+      summary:
+        liveStepsOf(f) === 0
+          ? f.previousPublishedAt != null
+            ? `"${f.name}" is no longer published: the draft had no steps. revert_form brings the previous version back. ${linkLine(f)}`
+            : `"${f.name}": the draft had no steps, so the form is still not published. ${linkLine(f)}`
+          : `"${f.name}" is live. ${linkLine(f)}`,
       affected: [f.id],
     };
   },
@@ -1078,7 +1103,7 @@ const discardDraft: ToolDef = {
   name: 'discard_draft',
   title: 'Discard unpublished edits',
   description:
-    'Throw away the unpublished draft (everything saved with update_form since the last publish), so the form goes back to what is live now. This is how to undo or drop changes that were not published. What respondents see does not change. The draft cannot be recovered, so it is best confirmed with the user first. With no draft pending it changes nothing. revert_form rolls back something already published.',
+    'Throw away the unpublished draft (everything saved with update_form since the last publish), so the form goes back to what is live now. This is how to undo or drop changes that were not published. What respondents see does not change. The draft cannot be recovered, so it is best confirmed with the user first. With no draft pending it changes nothing. revert_form rolls back something already published. On a form never published (is_live false, such as one made by create_form with publish: false) the draft is all there is: discarding it leaves the form empty and still unpublished, so to keep the work leave the draft as it is, and to remove the form use delete_form.',
   write: true,
   workspace: 'required',
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
@@ -1102,9 +1127,14 @@ const discardDraft: ToolDef = {
     // Without a stamp from the agent, the one just read: a draft saved in
     // between is someone else's work, never thrown away unseen.
     const f = await backend.discardDraft(caller, args.form_id, args.expected_updated_at ?? before.updatedAt);
+    // Never published: there was no live version to go back to.
+    const back =
+      liveStepsOf(f) === 0
+        ? 'It was never published, so it is now empty and still unpublished; delete_form removes it.'
+        : `The form is back to its live version. ${linkLine(f)}`;
     return {
       data: { form: summaryOf(f), ...publishStateOf(f), discarded: true },
-      summary: `Discarded the unpublished draft of "${f.name}". The form is back to its live version. ${linkLine(f)}`,
+      summary: `Discarded the unpublished draft of "${f.name}". ${back}`,
       affected: [f.id],
     };
   },

@@ -140,6 +140,18 @@ describe('presign', () => {
     expect(await off.presign('acme', 'lead-qualifier', { sessionId: 's', stepKey: 'cv', name: 'a.pdf', size: 1, mime: 'application/pdf' } as never)).toMatchObject({ status: 404 });
   });
 
+  it('refuses a form never published (no live step, its questions only in the draft), signing nothing', async () => {
+    await db.run(
+      sql`UPDATE form SET config = ${JSON.stringify({ version: 1, steps: [] })}, draft_config = ${JSON.stringify(CONFIG)}
+          WHERE slug = 'lead-qualifier'`,
+    );
+    expect(await ask()).toMatchObject({ error: 'NOT_PUBLISHED', status: 404 });
+    // A legacy live config with no steps key at all: the same answer, never a 500.
+    await db.run(sql`UPDATE form SET config = ${JSON.stringify({ version: 1 })} WHERE slug = 'lead-qualifier'`);
+    expect(await ask()).toMatchObject({ error: 'NOT_PUBLISHED', status: 404 });
+    expect(storage.signed).toEqual([]);
+  });
+
   it('refuses a step that does not take a file', async () => {
     expect(await ask({ stepKey: 'work_email' })).toMatchObject({ status: 400 });
   });

@@ -28,6 +28,12 @@ export async function generateMetadata({
   if (!form) return { robots: PUBLIC_FORM_ROBOTS };
   const query = await searchParams;
   const lang = typeof query.lang === 'string' ? query.lang : undefined;
+  // Never published (no live step): the page says only that, so the metadata
+  // names nothing of the form either (not its private name, not its card).
+  if (!Array.isArray(form.config.steps) || form.config.steps.length === 0) {
+    const locale = await publicLocale(lang, form.config.language ?? null);
+    return { title: getMessages(locale).renderer.notPublishedTitle, robots: PUBLIC_FORM_ROBOTS };
+  }
   // NOTE: this function deliberately does NOT redirect, even though it runs
   // before the page and looks like the earlier, better place to do it. Next 16
   // has already begun streaming by the time either one resolves, so a redirect
@@ -163,6 +169,30 @@ export default async function PublicFormPage({
   // the middle segment is NOT moved: it serves the form where it is and leaves
   // the correction to that tag (see `canonicalFor`).
   redirectToCanonical({ accountCode, handle, slug }, form.slug, query);
+
+  // Never published: the live version has no steps (the form was created
+  // unpublished, or is still blank). Its draft is never read here, so nothing
+  // of it can leak; the link says the form is not published instead of
+  // drawing an empty form, and loads none of its tracking.
+  if (!Array.isArray(form.config.steps) || form.config.steps.length === 0) {
+    const m = getMessages(locale).renderer;
+    return (
+      <div lang={locale} className={embedded ? 'pf-embed-root' : undefined}>
+        {embedded ? <EmbedHeightReporter /> : null}
+        {/* Embedded, the reporter measures this root: a viewport min-height
+            would pin the host's frame open, so the notice keeps its own size. */}
+        <main
+          data-testid="form-not-published"
+          className={`mx-auto flex max-w-md flex-col items-center justify-center gap-3 px-6 text-center ${
+            embedded ? 'py-12' : 'min-h-dvh'
+          }`}
+        >
+          <h1 className="text-2xl font-semibold">{m.notPublishedTitle}</h1>
+          <p className="text-muted-foreground">{m.notPublishedBody}</p>
+        </main>
+      </div>
+    );
+  }
 
   // Third-party tags for the PUBLIC page only (admin renders none): per-form
   // config.tracking over NEXT_PUBLIC_* env defaults; nothing configured

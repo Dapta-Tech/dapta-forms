@@ -59,6 +59,7 @@ export function DesignPanel({
   config,
   name,
   publicPath,
+  live = true,
   locale,
   layout,
   onTitleChange,
@@ -77,6 +78,8 @@ export function DesignPanel({
   config: FormConfig;
   name: string;
   publicPath: string;
+  /** False while the form was never published: the preview's link says so. */
+  live?: boolean;
   locale: string;
   /** Slides or one page — the first decision, because it changes what several
    *  controls below even mean. */
@@ -741,6 +744,7 @@ export function DesignPanel({
           device={device}
           onDeviceChange={setDevice}
           publicPath={publicPath}
+          live={live}
           config={config}
           name={name}
           locale={locale}
