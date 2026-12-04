@@ -1,5 +1,5 @@
 import type { ToolDef } from '../tools';
-import { applyBrandKit, getBrandKit, revertBrandKit, updateBrandKit } from './branding';
+import { applyBrandKit, getBrandKit, getWebsiteBranding, revertBrandKit, updateBrandKit } from './branding';
 import { pingWebhook, setDestinations } from './destinations';
 import { createFolder, deleteFolder, listFolders, renameFolder } from './folders';
 import { deleteForm, duplicateForm, moveForm, setFormSlug } from './forms';
@@ -59,6 +59,7 @@ export const PARITY_TOOLS: readonly ToolDef[] = [
   updateBrandKit,
   applyBrandKit,
   revertBrandKit,
+  getWebsiteBranding,
   // Link pages
   listLinkPages,
   getLinkPage,
@@ -131,6 +132,7 @@ export const API_ROUTE_TOOLS: Readonly<Record<string, string>> = {
   'PUT /v1/branding': 'update_brand_kit',
   'POST /v1/branding/apply': 'apply_brand_kit',
   'POST /v1/branding/revert': 'revert_brand_kit',
+  'GET /v1/branding/website': 'get_website_branding',
 
   'GET /v1/link-page': 'get_link_page',
   'PUT /v1/link-page': 'update_link_page',

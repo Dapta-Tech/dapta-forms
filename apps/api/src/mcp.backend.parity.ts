@@ -33,6 +33,7 @@ import {
   type ResponseFilter,
   type VanityStatus,
   type WebhookPing,
+  type WebsiteBrandingView,
 } from '@quill/mcp';
 import type { AdminCrudController } from './admin-crud.controller';
 import type { AnalyticsController } from './analytics.controller';
@@ -98,7 +99,7 @@ export const MCP_PARITY_HANDLERS = {
   ],
   analytics: ['submission', 'exportCsv', 'deleteSubmission', 'deleteSubmissions', 'formSummary', 'submissionFacets', 'summaryAnswers'],
   destinations: ['putDestinations', 'pingWebhook'],
-  branding: ['get', 'put', 'apply', 'revert'],
+  branding: ['get', 'put', 'apply', 'revert', 'website'],
   linkPage: ['get', 'put', 'list', 'create', 'one', 'update', 'remove', 'duplicate'],
   integrations: ['list', 'webhooks', 'hubspotProperties', 'goHighLevelFieldList', 'calendlyEventTypes'],
 } as const;
@@ -367,6 +368,10 @@ export class ApiMcpBackend extends ApiFormsBackend implements FormsBackend {
 
   revertBrandKit(caller: McpCaller, formIds: string[]) {
     return run(() => this.parity().branding.revert(reqOf(caller), { formIds }));
+  }
+
+  websiteBranding(caller: McpCaller, url: string): Promise<WebsiteBrandingView> {
+    return run(() => this.parity().branding.website(reqOf(caller), url));
   }
 
   // --- Link page --------------------------------------------------------------

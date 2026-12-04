@@ -795,6 +795,7 @@ export interface FormsMessages {
             readFolders: { running: string; done: string };
             changeFolders: { running: string; done: string };
             readBrandKit: { running: string; done: string };
+            readWebsite: { running: string; done: string };
             changeBrandKit: { running: string; done: string };
             readNotifications: { running: string; done: string };
             changeNotifications: { running: string; done: string };
@@ -4257,6 +4258,7 @@ export const en: FormsMessages = {
             readFolders: { running: 'Looking at your folders', done: 'Looked at your folders' },
             changeFolders: { running: 'Updating your folders', done: 'Updated your folders' },
             readBrandKit: { running: 'Looking at your brand kit', done: 'Looked at your brand kit' },
+            readWebsite: { running: 'Reading the website', done: 'Read the website' },
             changeBrandKit: { running: 'Updating your brand kit', done: 'Updated your brand kit' },
             readNotifications: { running: 'Looking at your notifications', done: 'Looked at your notifications' },
             changeNotifications: { running: 'Updating your notifications', done: 'Updated your notifications' },
@@ -6536,6 +6538,7 @@ export const en: FormsMessages = {
           update_brand_kit: { what: 'Change the brand kit.', ask: 'Make my brand color green' },
           apply_brand_kit: { what: 'Apply the brand kit to a form.', ask: 'Apply my brand kit to the survey' },
           revert_brand_kit: { what: 'Take a form back to the design it had before the brand kit.', ask: 'Undo the brand kit on my survey' },
+          get_website_branding: { what: 'Read the logo, colors and typeface of a website, to use them as your brand.', ask: 'Use the branding of acme.com on my brand kit' },
           get_link_page: { what: 'Read one of the workspace’s public pages (the default one unless you name another): its buttons, socials and link.', ask: 'What does my workspace page show?' },
           update_link_page: { what: 'Edit, rename, publish or delete a public page, or make it the default.', ask: 'Add my contact form to the workspace page and publish it' },
           list_link_pages: { what: 'List the workspace’s public pages with their links and whether each is live.', ask: 'Which link pages does my workspace have?' },
@@ -6610,6 +6613,8 @@ export const en: FormsMessages = {
           SLUG_TAKEN: 'Another form already uses that slug. Pick another one.',
           SLUG_INVALID: 'Use lowercase letters, numbers and hyphens only.',
           NAME_TAKEN: 'A folder with that name already exists.',
+          URL_NOT_ALLOWED: 'The address is not a public website: only http and https on ports 80 and 443, with no user name or password, never a private or internal address.',
+          WEBSITE_UNREADABLE: 'The website did not answer with a web page: it is down, too slow, refused the request or serves something else. Check the address, or send the logo URL and colors by hand.',
           RATE_LIMITED: 'Too many requests. Wait the seconds in the `Retry-After` header (also `retryAfterSec` in the body), then continue.',
         },
         issueCodesTitle: 'Codes inside issues[]',
@@ -6738,6 +6743,8 @@ export const en: FormsMessages = {
           'Replaces the brand kit. New forms take it at once; existing forms only when you apply it.',
         'POST /v1/branding/apply': 'Applies the brand kit to the forms you name.',
         'POST /v1/branding/revert': 'Puts back the look the forms had before the brand kit was applied.',
+        'GET /v1/branding/website':
+          'Reads a public website and says what its markup shows of the brand: logo candidates with a confidence, the brand, background and text colors, the typefaces (with the `fontFamily` dForms has, when one matches) and the site name. `suggested` holds only what was found, ready for `PUT /v1/branding` or a form’s `branding`. Saves nothing. Any member, up to 10 reads a minute.',
         'GET /v1/link-page': 'The default page (`page`, null when there is none) with its `id` and `slug`, the workspace’s forms and brand kit, the page’s `publicUrl` and whether it is `live`. A stored WhatsApp number comes back as digits; send it back with a leading `+`.',
         'PUT /v1/link-page': 'Replaces the whole default page: read it first and send it back complete. Colors and type come from the brand kit unless the page sets its own `colors`. `{ "page": null }` deletes the page and its URL answers 404 again, when it is the workspace’s only page.',
         'GET /v1/link-pages': 'Every page of the workspace, the default first: its `id`, `slug`, internal `name`, whether it is the default and `live`, how many `buttons` it holds and its `publicUrl`.',
@@ -6814,6 +6821,7 @@ export const en: FormsMessages = {
         brandButtonStyle: 'How buttons are drawn.',
         brandClientLogos: 'Logos of your clients to show on the cover, up to 24.',
         formIds: 'The `id`s of the forms, 1 to 500.',
+        websiteUrl: 'The website, such as `https://example.com`. Without a scheme, https is assumed.',
         linkPage: 'The whole page with `version: 1`, or `null` to delete it.',
         linkPageEnabled: 'Live at the public URL. `false` (the default) answers 404 there.',
         linkPageName: 'The heading, up to 80 characters. Blank or absent shows the workspace name.',
@@ -7618,6 +7626,7 @@ export const es: FormsMessages = {
             readFolders: { running: 'Revisando tus carpetas', done: 'Revisé tus carpetas' },
             changeFolders: { running: 'Ordenando tus carpetas', done: 'Ordené tus carpetas' },
             readBrandKit: { running: 'Revisando tu kit de marca', done: 'Revisé tu kit de marca' },
+            readWebsite: { running: 'Leyendo el sitio web', done: 'Leí el sitio web' },
             changeBrandKit: { running: 'Actualizando tu kit de marca', done: 'Actualicé tu kit de marca' },
             readNotifications: { running: 'Revisando tus notificaciones', done: 'Revisé tus notificaciones' },
             changeNotifications: { running: 'Actualizando tus notificaciones', done: 'Actualicé tus notificaciones' },
@@ -9909,6 +9918,7 @@ export const es: FormsMessages = {
           update_brand_kit: { what: 'Cambia el kit de marca.', ask: 'Pon verde el color de mi marca' },
           apply_brand_kit: { what: 'Aplica el kit de marca a un formulario.', ask: 'Aplica mi kit de marca a la encuesta' },
           revert_brand_kit: { what: 'Devuelve un formulario al diseño que tenía antes del kit de marca.', ask: 'Quita el kit de marca de mi encuesta' },
+          get_website_branding: { what: 'Lee el logo, los colores y la tipografía de un sitio web, para usarlos como tu marca.', ask: 'Usa el branding de acme.com en mi kit de marca' },
           get_link_page: { what: 'Lee una de las páginas públicas del workspace (la principal, si no nombras otra): sus botones, redes y su enlace.', ask: '¿Qué muestra la página de mi workspace?' },
           update_link_page: { what: 'Edita, renombra, publica o borra una página pública, o la vuelve la principal.', ask: 'Agrega mi formulario de contacto a la página del workspace y publícala' },
           list_link_pages: { what: 'Lista las páginas públicas del workspace con sus enlaces y si cada una está publicada.', ask: '¿Qué páginas tiene mi workspace?' },
@@ -9983,6 +9993,8 @@ export const es: FormsMessages = {
           SLUG_TAKEN: 'Otro form ya usa ese slug. Elige otro.',
           SLUG_INVALID: 'Usa solo minúsculas, números y guiones.',
           NAME_TAKEN: 'Ya hay una carpeta con ese nombre.',
+          URL_NOT_ALLOWED: 'La dirección no es un sitio web público: solo http y https en los puertos 80 y 443, sin usuario ni contraseña, nunca una dirección privada o interna.',
+          WEBSITE_UNREADABLE: 'El sitio no respondió con una página web: está caído, tarda demasiado, rechazó la petición o sirve otra cosa. Revisa la dirección, o manda el logo y los colores a mano.',
           RATE_LIMITED: 'Demasiados requests. Espera los segundos del header `Retry-After` (también `retryAfterSec` en el body) y sigue.',
         },
         issueCodesTitle: 'Códigos dentro de issues[]',
@@ -10111,6 +10123,8 @@ export const es: FormsMessages = {
           'Reemplaza el brand kit. Los forms nuevos lo toman de inmediato; los que ya existen, solo cuando lo aplicas.',
         'POST /v1/branding/apply': 'Aplica el brand kit a los forms que indiques.',
         'POST /v1/branding/revert': 'Devuelve a los forms el estilo que tenían antes de aplicar el brand kit.',
+        'GET /v1/branding/website':
+          'Lee un sitio web público y dice lo que su código muestra de la marca: logos candidatos con su confianza, los colores de marca, fondo y texto, las tipografías (con el `fontFamily` de dForms, cuando hay uno igual) y el nombre del sitio. `suggested` trae solo lo encontrado, listo para `PUT /v1/branding` o el `branding` de un form. No guarda nada. Cualquier miembro, hasta 10 lecturas por minuto.',
         'GET /v1/link-page': 'La página principal (`page`, null si no hay) con su `id` y su `slug`, los forms y el brand kit del workspace, el `publicUrl` de la página y si está publicada (`live`). Un número de WhatsApp guardado vuelve como dígitos; envíalo de vuelta con un `+` adelante.',
         'PUT /v1/link-page': 'Reemplaza la página principal completa: léela primero y envíala entera. Los colores y la tipografía vienen del brand kit, salvo que la página tenga sus propios `colors`. `{ "page": null }` borra la página y su URL vuelve a dar 404, si es la única página del workspace.',
         'GET /v1/link-pages': 'Todas las páginas del workspace, la principal primero: su `id`, su `slug`, su nombre interno (`name`), si es la principal y si está publicada (`live`), cuántos botones tiene (`buttons`) y su `publicUrl`.',
@@ -10187,6 +10201,7 @@ export const es: FormsMessages = {
         brandButtonStyle: 'Cómo se dibujan los botones.',
         brandClientLogos: 'Logos de tus clientes para mostrar en la portada, hasta 24.',
         formIds: 'Los `id` de los forms, de 1 a 500.',
+        websiteUrl: 'El sitio web, como `https://example.com`. Sin esquema, se asume https.',
         linkPage: 'La página completa con `version: 1`, o `null` para borrarla.',
         linkPageEnabled: 'Publicada en la URL pública. `false` (por defecto) da 404 ahí.',
         linkPageName: 'El título, hasta 80 caracteres. Vacío o ausente muestra el nombre del workspace.',

@@ -329,6 +329,24 @@ export function configWarnings(config: unknown): string[] {
       'config.scoring.enabled is true but the form has no outcomes: every response gets a score, but no score picks a result message or redirect. Add outcomes if the score should choose the ending.',
     );
   }
+  const branding = isObj(config.branding) ? config.branding : null;
+  if (branding) {
+    const image = typeof branding.backgroundImage === 'string' ? branding.backgroundImage.trim() : '';
+    if (image && branding.backgroundStyle !== 'image') {
+      warnings.push(
+        'config.branding.backgroundImage is set but backgroundStyle is not "image", so the form does not show it. Set backgroundStyle to "image" to show the image.',
+      );
+    }
+    if (branding.backgroundStyle === 'image' && !image) {
+      warnings.push('config.branding.backgroundStyle is "image" but backgroundImage is empty, so the form shows its solid background colour.');
+    }
+    for (const key of ['backgroundImage', 'logo'] as const) {
+      const url = branding[key];
+      if (typeof url === 'string' && /^http:\/\//i.test(url.trim())) {
+        warnings.push(`config.branding.${key} is an http URL: the form page is served over https, so browsers block the image. Use its https address.`);
+      }
+    }
+  }
   return warnings;
 }
 

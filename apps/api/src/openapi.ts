@@ -801,6 +801,21 @@ export const openapiSpec = {
         },
       },
     },
+    '/v1/branding/website': {
+      get: {
+        summary: 'Read the branding of a public website (host)',
+        description:
+          'Query { url }: a public http or https website (https assumed without a scheme). Answers what its markup says about the brand: { url, siteName, logos: [{ url, source, confidence, https }], colors: { primary, background, foreground, candidates }, fonts: { detected, fontFamily }, suggested, notes }. suggested holds only what was found, in the fields of the brand kit and of a form branding. Any member; nothing is read from the workspace and nothing is stored. The fetch reaches public addresses only: ports 80 and 443, no credentials, every resolved address checked on the connection itself and again on each redirect (at most 5), 8 seconds and 1.5 MB at most. 10 reads a minute per member.',
+        security: [{ hostSession: [] }],
+        parameters: [{ name: 'url', in: 'query', required: true, schema: { type: 'string' } }],
+        responses: {
+          '200': { description: '{ url, siteName, logos, colors, fonts, suggested, notes }' },
+          '400': { description: 'BAD_REQUEST (no url), or URL_NOT_ALLOWED: not a public http(s) website' },
+          '422': { description: 'WEBSITE_UNREADABLE: the site did not answer with a web page in time' },
+          '429': { description: 'RATE_LIMITED' },
+        },
+      },
+    },
     '/v1/branding/apply': {
       post: {
         summary: 'Apply the brand kit to forms (host, admin/owner)',

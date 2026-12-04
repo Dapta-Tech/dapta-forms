@@ -1,0 +1,353 @@
+/**
+ * The website branding reader over fixture pages: no network, the fetcher is
+ * a map of URL to fixture. Also the route that serves it, with its errors
+ * and its per-member limit.
+ */
+import 'reflect-metadata';
+import { HttpException } from '@nestjs/common';
+import { describe, expect, it } from 'vitest';
+import { BrandingController, WEBSITE_READS_BURST } from './branding.controller';
+import type { AuthService } from './auth.service';
+import {
+  analyzeCss,
+  hexOf,
+  isNeutral,
+  mapFont,
+  readWebsiteBranding,
+  svgDataUrl,
+  WEBSITE_READ_BUDGET_MS,
+} from './website-branding';
+import { WebsiteFetchError, type FetchedResource, type WebsiteFetcher } from './website-fetch';
+
+interface Fixture {
+  body: string | Buffer;
+  type?: string;
+  truncated?: boolean;
+  /** Where the read ends up, when it redirected. */
+  finalUrl?: string;
+}
+
+/** A fetcher over fixtures, recording what was asked. */
+function fixtures(map: Record<string, Fixture>) {
+  const asked: Array<{ url: string; maxBytes: number; deadline: number }> = [];
+  const fetch: WebsiteFetcher = async (url, opts) => {
+    asked.push({ url, maxBytes: opts.maxBytes, deadline: opts.deadline });
+    const f = map[url];
+    if (!f) throw new WebsiteFetchError('WEBSITE_UNREADABLE', 'The website answered 404.');
+    const res: FetchedResource = {
+      url: f.finalUrl ?? url,
+      status: 200,
+      contentType: f.type ?? 'text/html',
+      charset: null,
+      body: Buffer.isBuffer(f.body) ? f.body : Buffer.from(f.body, 'utf8'),
+      truncated: f.truncated ?? false,
+    };
+    return res;
+  };
+  return { fetch, asked };
+}
+
+const ACME_HTML = `<!doctype html>
+<html><head>
+  <meta charset="utf-8">
+  <title>Home | Acme Rockets</title>
+  <meta name="theme-color" content="#FF5500">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111111">
+  <meta property="og:site_name" content="Acme Rockets">
+  <meta property="og:image" content="https://acme.example/og-banner.jpg">
+  <link rel="icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="stylesheet" href="/css/main.css">
+  <link rel="stylesheet" media="print" href="/css/print.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&family=Roboto&display=swap">
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","name":"Acme Rockets Inc","logo":{"@type":"ImageObject","url":"https://acme.example/brand/logo-full.png"}}]}</script>
+  <style>:root{--brand-primary:#ff5500;--color-background:#fffaf5}</style>
+</head><body>
+  <header class="site-header">
+    <a href="/" class="navbar-brand"><img src="/img/acme-logo.svg" alt="Acme"></a>
+    <nav><a href="/pricing">Pricing</a></nav>
+  </header>
+  <section class="clients"><img src="/img/client-logo-globex.png" alt="Globex logo"></section>
+  <script>var logo = "<img src='/fake-logo.png'>";</script>
+  <footer><img src="/img/footer-logo.png" class="logo"></footer>
+</body></html>`;
+
+const ACME_CSS = `
+body { font-family: "Poppins", sans-serif; color: #1a1a1c; background-color: #ffffff; }
+a { color: #ff5500; }
+a:hover { color: #cc4400; }
+.btn-primary, button[type=submit] { background-color: var(--brand-primary); color: #fff; }
+.badge { background: #2255ff; }
+/* .comment { color: #00ff00 } */
+`;
+
+const ACME_MANIFEST = JSON.stringify({
+  name: 'Acme',
+  theme_color: '#ff5500',
+  background_color: '#ffffff',
+  icons: [
+    { src: '/icon-192.png', sizes: '192x192' },
+    { src: '/icon-512.png', sizes: '512x512' },
+    { src: '/mono.png', sizes: '1024x1024', purpose: 'monochrome' },
+  ],
+});
+
+const acme = () =>
+  fixtures({
+    'https://acme.example/': { body: ACME_HTML },
+    'https://acme.example/css/main.css': { body: ACME_CSS, type: 'text/css' },
+    'https://acme.example/site.webmanifest': { body: ACME_MANIFEST, type: 'application/manifest+json' },
+  });
+
+describe('readWebsiteBranding over a full site', () => {
+  it('finds the logo, the brand colour, the page colours, the typeface and the name', async () => {
+    const { fetch, asked } = acme();
+    const b = await readWebsiteBranding(new URL('https://acme.example/'), { fetch });
+
+    expect(b.url).toBe('https://acme.example/');
+    expect(b.siteName).toBe('Acme Rockets');
+    // The two strongest logos are the JSON-LD one and the header one, both high.
+    expect(b.logos.slice(0, 2).map((l) => [l.url, l.source, l.confidence])).toEqual([
+      ['https://acme.example/brand/logo-full.png', 'json_ld', 'high'],
+      ['https://acme.example/img/acme-logo.svg', 'header_img', 'high'],
+    ]);
+    const byUrl = new Map(b.logos.map((l) => [l.url, l]));
+    expect(byUrl.get('https://acme.example/img/client-logo-globex.png')?.confidence).toBe('low');
+    expect(byUrl.get('https://acme.example/img/footer-logo.png')?.confidence).toBe('low');
+    expect(byUrl.get('https://acme.example/apple-touch-icon.png')?.source).toBe('apple_touch_icon');
+    expect(byUrl.get('https://acme.example/icon-512.png')?.source).toBe('manifest_icon');
+    expect(byUrl.has('https://acme.example/mono.png')).toBe(false);
+    // Markup inside a script is not a tag.
+    expect(byUrl.has('https://acme.example/fake-logo.png')).toBe(false);
+
+    expect(b.colors.primary).toBe('#ff5500');
+    expect(b.colors.candidates[0]).toEqual({ value: '#ff5500', sources: expect.arrayContaining(['theme_color', 'css_brand_variable', 'button', 'link']) });
+    expect(b.colors.candidates.map((c) => c.value)).toContain('#2255ff');
+    expect(b.colors.candidates.map((c) => c.value)).not.toContain('#00ff00');
+    expect(b.colors.background).toBe('#ffffff');
+    expect(b.colors.foreground).toBe('#1a1a1c');
+
+    expect(b.fonts.detected[0]).toBe('Poppins');
+    expect(b.fonts.detected).toContain('Roboto');
+    expect(b.fonts.fontFamily).toBe('poppins');
+
+    expect(b.suggested).toEqual({
+      logo: 'https://acme.example/brand/logo-full.png',
+      primaryColor: '#ff5500',
+      background: '#ffffff',
+      foreground: '#1a1a1c',
+      fontFamily: 'poppins',
+    });
+    expect(b.notes).toEqual([]);
+
+    // The print stylesheet and the Google Fonts CSS are never fetched.
+    expect(asked.map((a) => a.url).sort()).toEqual(
+      ['https://acme.example/', 'https://acme.example/css/main.css', 'https://acme.example/site.webmanifest'].sort(),
+    );
+  });
+
+  it('reads the whole site inside one budget', async () => {
+    const { fetch, asked } = acme();
+    let t = 1_000_000;
+    await readWebsiteBranding(new URL('https://acme.example/'), { fetch, now: () => t++ });
+    for (const a of asked) expect(a.deadline).toBeLessThanOrEqual(1_000_000 + WEBSITE_READ_BUDGET_MS);
+  });
+
+  it('keeps going when a stylesheet or the manifest fails', async () => {
+    const { fetch } = fixtures({ 'https://acme.example/': { body: ACME_HTML } });
+    const b = await readWebsiteBranding(new URL('https://acme.example/'), { fetch });
+    expect(b.colors.primary).toBe('#ff5500');
+    expect(b.logos[0]!.source).toBe('json_ld');
+  });
+
+  it('resolves relative URLs against the page reached after redirects, and against <base>', async () => {
+    const { fetch } = fixtures({
+      'https://old.example/': {
+        finalUrl: 'https://new.example/en/',
+        body: '<head><base href="https://cdn.example/assets/"></head><header><img class="logo" src="logo.png"></header>',
+      },
+    });
+    const b = await readWebsiteBranding(new URL('https://old.example/'), { fetch });
+    expect(b.url).toBe('https://new.example/en/');
+    expect(b.logos[0]!.url).toBe('https://cdn.example/assets/logo.png');
+  });
+});
+
+describe('readWebsiteBranding on harder pages', () => {
+  it('a site with no logo and no colour: empty lists and notes on what to ask for', async () => {
+    const { fetch } = fixtures({ 'https://plain.example/': { body: '<html><head><title>Plain</title></head><body><p>Hello</p></body></html>' } });
+    const b = await readWebsiteBranding(new URL('https://plain.example/'), { fetch });
+    expect(b.logos).toEqual([]);
+    expect(b.colors.primary).toBeNull();
+    expect(b.suggested).toEqual({});
+    expect(b.siteName).toBe('Plain');
+    expect(b.notes.join(' ')).toMatch(/No logo was found/);
+    expect(b.notes.join(' ')).toMatch(/hex code/);
+  });
+
+  it('refuses something that is not a web page', async () => {
+    const { fetch } = fixtures({ 'https://img.example/logo.png': { body: Buffer.from([0x89, 0x50, 0x4e, 0x47]), type: 'image/png' } });
+    const err = await readWebsiteBranding(new URL('https://img.example/logo.png'), { fetch }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(WebsiteFetchError);
+    expect((err as WebsiteFetchError).code).toBe('WEBSITE_UNREADABLE');
+    expect((err as Error).message).toContain('image/png');
+  });
+
+  it('reads HTML served with no content type', async () => {
+    const { fetch } = fixtures({ 'https://bare.example/': { body: '<!doctype html><title>Bare</title>', type: '' } });
+    expect((await readWebsiteBranding(new URL('https://bare.example/'), { fetch })).siteName).toBe('Bare');
+  });
+
+  it('reads the first part of an oversized page and says so', async () => {
+    const { fetch } = fixtures({
+      'https://huge.example/': { body: '<head><meta name="theme-color" content="#0a7cff"></head>' + 'x'.repeat(1000), truncated: true },
+    });
+    const b = await readWebsiteBranding(new URL('https://huge.example/'), { fetch });
+    expect(b.colors.primary).toBe('#0a7cff');
+    expect(b.notes.join(' ')).toMatch(/only its first part was read/);
+  });
+
+  it('does not offer an http logo as the suggestion, and says why', async () => {
+    const { fetch } = fixtures({ 'http://old.example/': { body: '<header><img src="/logo.png" alt="Old Co logo"></header>' } });
+    const b = await readWebsiteBranding(new URL('http://old.example/'), { fetch });
+    expect(b.logos[0]).toMatchObject({ url: 'http://old.example/logo.png', https: false });
+    expect(b.suggested.logo).toBeUndefined();
+    expect(b.notes.join(' ')).toMatch(/served over http/);
+  });
+
+  it('turns a small inline SVG logo into a data URL an <img> can show, without its scripts', async () => {
+    const svg = '<svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(2)</script><circle cx="5" cy="5" r="4" fill="#e11d48"/></svg>';
+    const { fetch } = fixtures({ 'https://svg.example/': { body: `<header><a class="logo" href="/">${svg}</a></header>` } });
+    const b = await readWebsiteBranding(new URL('https://svg.example/'), { fetch });
+    const logo = b.logos.find((l) => l.source === 'inline_svg')!;
+    expect(logo.url.startsWith('data:image/svg+xml,')).toBe(true);
+    const decoded = decodeURIComponent(logo.url.slice('data:image/svg+xml,'.length));
+    expect(decoded).toContain('<circle');
+    expect(decoded).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(decoded).not.toMatch(/script|onload/i);
+  });
+
+  it('says so when the inline SVG logo is too large to keep as a URL', async () => {
+    const path = `<path d="${'M0 0L1 1'.repeat(400)}"/>`;
+    const { fetch } = fixtures({ 'https://bigsvg.example/': { body: `<header><div class="logo"><svg viewBox="0 0 9 9">${path}</svg></div></header>` } });
+    const b = await readWebsiteBranding(new URL('https://bigsvg.example/'), { fetch });
+    expect(b.logos).toEqual([]);
+    expect(b.notes.join(' ')).toMatch(/inline SVG too large/);
+  });
+
+  it('names a typeface dForms does not offer without mapping it', async () => {
+    const { fetch } = fixtures({ 'https://font.example/': { body: '<style>body{font-family:"Comic Sans MS",cursive}</style>' } });
+    const b = await readWebsiteBranding(new URL('https://font.example/'), { fetch });
+    expect(b.fonts).toEqual({ detected: ['Comic Sans MS'], fontFamily: null });
+    expect(b.notes.join(' ')).toMatch(/not one of the typefaces dForms offers/);
+  });
+
+  it('skips an error page served as a stylesheet', async () => {
+    const { fetch } = fixtures({
+      'https://x.example/': { body: '<link rel="stylesheet" href="/a.css">' },
+      'https://x.example/a.css': { body: '<html><style>a{color:#ff0000}</style></html>', type: 'text/html' },
+    });
+    expect((await readWebsiteBranding(new URL('https://x.example/'), { fetch })).colors.primary).toBeNull();
+  });
+
+  it('reads at most four stylesheets', async () => {
+    const links = Array.from({ length: 7 }, (_, i) => `<link rel="stylesheet" href="/${i}.css">`).join('');
+    const map: Record<string, Fixture> = { 'https://many.example/': { body: links } };
+    for (let i = 0; i < 7; i++) map[`https://many.example/${i}.css`] = { body: 'a{color:#123456}', type: 'text/css' };
+    const { fetch, asked } = fixtures(map);
+    await readWebsiteBranding(new URL('https://many.example/'), { fetch });
+    expect(asked.filter((a) => a.url.endsWith('.css'))).toHaveLength(4);
+  });
+});
+
+describe('the colour and typeface helpers', () => {
+  it('parses the colour notations sites use', () => {
+    expect(hexOf('#F50')).toBe('#ff5500');
+    expect(hexOf('#ff5500cc')).toBe('#ff5500');
+    expect(hexOf('rgb(255, 85, 0)')).toBe('#ff5500');
+    expect(hexOf('rgb(255 85 0 / 0.9)')).toBe('#ff5500');
+    expect(hexOf('hsl(20, 100%, 50%)')).toBe('#ff5500');
+    expect(hexOf('rgba(255,85,0,0.1)')).toBeNull();
+    expect(hexOf('transparent')).toBeNull();
+    expect(hexOf('red')).toBeNull();
+  });
+
+  it('treats greys, near white and near black as neutral', () => {
+    expect(isNeutral('#777777')).toBe(true);
+    expect(isNeutral('#fdfdfd')).toBe(true);
+    expect(isNeutral('#0a0a0a')).toBe(true);
+    expect(isNeutral('#3ddc84')).toBe(false);
+  });
+
+  it('resolves var() and reads button and link colours, not hover states', () => {
+    const facts = analyzeCss([':root{--accent: #3ddc84} .btn{background:var(--accent)} a:hover{color:#ff0000} a{color:#2255ff}']);
+    expect(facts.brandVars).toEqual(['#3ddc84']);
+    expect(facts.buttons).toEqual(['#3ddc84']);
+    expect(facts.links).toEqual(['#2255ff']);
+  });
+
+  it('maps typeface names to the fontFamily values dForms has', () => {
+    expect(mapFont('Inter')).toBe('inter');
+    expect(mapFont('DM Sans')).toBe('dm-sans');
+    expect(mapFont('Playfair Display')).toBe('playfair');
+    expect(mapFont('Space Grotesk')).toBe('space-grotesk');
+    expect(mapFont('Helvetica')).toBeNull();
+  });
+
+  it('refuses an SVG data URL past 2,048 characters', () => {
+    expect(svgDataUrl(`<svg>${'<g/>'.repeat(1000)}</svg>`)).toBeNull();
+    expect(svgDataUrl('<div>not svg</div>')).toBeNull();
+  });
+});
+
+describe('GET /v1/branding/website', () => {
+  function controller(fetch: WebsiteFetcher, memberId = 'mem-1') {
+    const auth = { resolveHost: async () => ({ accountId: 'acc-1', memberId, role: 'member', via: 'session' }) } as unknown as AuthService;
+    const c = new BrandingController({} as never, auth);
+    c.websiteFetch = fetch;
+    return c;
+  }
+
+  async function refusal(work: Promise<unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+    try {
+      await work;
+    } catch (e) {
+      if (e instanceof HttpException) return { status: e.getStatus(), body: e.getResponse() as Record<string, unknown> };
+      throw e;
+    }
+    throw new Error('expected a refusal');
+  }
+
+  it('answers what the site shows, for any member, from a bare domain', async () => {
+    const { fetch } = acme();
+    const b = await controller(fetch).website({ headers: {} }, 'acme.example');
+    expect(b.suggested.primaryColor).toBe('#ff5500');
+  });
+
+  it('answers 400 without a url, and 400 URL_NOT_ALLOWED for an address that is not a public website', async () => {
+    const { fetch } = acme();
+    expect((await refusal(controller(fetch).website({ headers: {} }, undefined))).status).toBe(400);
+    const bad = await refusal(controller(fetch).website({ headers: {} }, 'https://acme.example:8080/'));
+    expect(bad).toMatchObject({ status: 400, body: { error: 'URL_NOT_ALLOWED' } });
+    const internal = await refusal(controller(fetch).website({ headers: {} }, 'file:///etc/passwd'));
+    expect(internal.body.error).toBe('URL_NOT_ALLOWED');
+  });
+
+  it('answers 422 WEBSITE_UNREADABLE when the site cannot be read', async () => {
+    const { fetch } = fixtures({});
+    expect(await refusal(controller(fetch).website({ headers: {} }, 'https://down.example/'))).toMatchObject({
+      status: 422,
+      body: { error: 'WEBSITE_UNREADABLE' },
+    });
+  });
+
+  it(`answers 429 RATE_LIMITED past ${WEBSITE_READS_BURST} reads in a row by one member, and not for another`, async () => {
+    const { fetch } = acme();
+    const c = controller(fetch);
+    for (let i = 0; i < WEBSITE_READS_BURST; i++) await c.website({ headers: {} }, 'https://acme.example/');
+    const limited = await refusal(c.website({ headers: {} }, 'https://acme.example/'));
+    expect(limited).toMatchObject({ status: 429, body: { error: 'RATE_LIMITED' } });
+    expect(limited.body.retryAfterSec).toBeGreaterThan(0);
+  });
+});

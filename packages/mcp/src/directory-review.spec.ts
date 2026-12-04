@@ -77,6 +77,7 @@ describe('connector directory review', () => {
         'delete_form',
         'delete_link_page',
         'duplicate_form',
+        'get_website_branding',
         'list_calendly_event_types',
         'list_event_types',
         'list_gohighlevel_fields',

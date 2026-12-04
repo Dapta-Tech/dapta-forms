@@ -44,6 +44,7 @@ const CLASSES: Record<string, 'WRITE' | 'NOT_WRITE' | 'READ'> = {
   whoami: 'NOT_WRITE',
   list_my_workspaces: 'NOT_WRITE',
   get_form_guide: 'NOT_WRITE',
+  get_website_branding: 'NOT_WRITE',
   list_forms: 'READ',
   get_form: 'READ',
   list_responses: 'READ',

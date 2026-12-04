@@ -112,6 +112,7 @@ export type ApiParamDoc =
   | 'brandButtonStyle'
   | 'brandClientLogos'
   | 'formIds'
+  | 'websiteUrl'
   // Link page
   | 'linkPage'
   | 'linkPageEnabled'
@@ -818,6 +819,31 @@ export const API_REFERENCE = {
     adminOnly: true,
     response: { reverted: [ID.form] },
   },
+  'GET /v1/branding/website': {
+    area: 'branding',
+    params: [{ name: 'url', in: 'query', type: 'URL', required: true, doc: 'websiteUrl', example: 'https://example.com' }],
+    status: 200,
+    response: {
+      url: 'https://example.com/',
+      siteName: 'Example',
+      logos: [{ url: 'https://example.com/logo.svg', source: 'header_img', confidence: 'high', https: true }],
+      colors: {
+        primary: '#3ddc84',
+        background: '#ffffff',
+        foreground: '#1a1a1c',
+        candidates: [{ value: '#3ddc84', sources: ['theme_color', 'button'] }],
+      },
+      fonts: { detected: ['Poppins'], fontFamily: 'poppins' },
+      suggested: {
+        logo: 'https://example.com/logo.svg',
+        primaryColor: '#3ddc84',
+        background: '#ffffff',
+        foreground: '#1a1a1c',
+        fontFamily: 'poppins',
+      },
+      notes: [],
+    },
+  },
 
   // Link page
   'GET /v1/link-page': {
@@ -1195,11 +1221,14 @@ export type ApiErrorCode =
   | 'SLUG_TAKEN'
   | 'SLUG_INVALID'
   | 'NAME_TAKEN'
+  | 'URL_NOT_ALLOWED'
+  | 'WEBSITE_UNREADABLE'
   | 'RATE_LIMITED';
 
 export const API_ERROR_CODES: readonly { status: number; code: ApiErrorCode }[] = [
   { status: 400, code: 'BAD_REQUEST' },
   { status: 400, code: 'STEPS_REQUIRED' },
+  { status: 400, code: 'URL_NOT_ALLOWED' },
   { status: 401, code: 'INVALID_API_KEY' },
   { status: 403, code: 'KEY_NOT_ALLOWED' },
   { status: 403, code: 'WORKSPACE_FORBIDDEN' },
@@ -1210,6 +1239,7 @@ export const API_ERROR_CODES: readonly { status: number; code: ApiErrorCode }[] 
   { status: 409, code: 'SLUG_TAKEN' },
   { status: 409, code: 'SLUG_INVALID' },
   { status: 409, code: 'NAME_TAKEN' },
+  { status: 422, code: 'WEBSITE_UNREADABLE' },
   { status: 429, code: 'RATE_LIMITED' },
 ];
 

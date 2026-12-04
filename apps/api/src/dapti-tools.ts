@@ -79,10 +79,10 @@ export type DaptiClass = 'WRITE' | 'NOT_WRITE' | 'READ';
 
 /**
  * The read-only tools that read no data of the workspace: the config guide,
- * the caller's own identity and the list of their workspaces. Every other
- * read-only tool is `READ`.
+ * the caller's own identity, the list of their workspaces and the branding of
+ * a public website. Every other read-only tool is `READ`.
  */
-export const NOT_WRITE_TOOLS: ReadonlySet<string> = new Set(['get_form_guide', 'list_my_workspaces', 'whoami']);
+export const NOT_WRITE_TOOLS: ReadonlySet<string> = new Set(['get_form_guide', 'get_website_branding', 'list_my_workspaces', 'whoami']);
 
 /**
  * The tools whose result carries text a member of the public typed (answers,

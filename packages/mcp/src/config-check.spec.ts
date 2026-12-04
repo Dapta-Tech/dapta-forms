@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { unknownFieldIssues } from './config-check';
+import { configWarnings, reviewConfig, unknownFieldIssues } from './config-check';
 
 const config = (destinations: unknown[]) => ({
   version: 1,
@@ -27,5 +27,29 @@ describe('a destination key sent inside settings', () => {
     expect(
       unknownFieldIssues(config([{ type: 'hubspot', enabled: true, fieldMappings: { email: 'email' }, settings: { note: true } }])),
     ).toEqual([]);
+  });
+});
+
+describe('a background image', () => {
+  const withBranding = (branding: Record<string, unknown>) => ({
+    version: 1,
+    steps: [{ key: 'email', type: 'email', question: 'Email?' }],
+    branding,
+  });
+
+  it('is accepted as a form field with no refusal and no warning when it is complete', () => {
+    const config = withBranding({ backgroundStyle: 'image', backgroundImage: 'https://example.com/bg.jpg', backgroundOverlay: 40 });
+    expect(reviewConfig(config)).toEqual({ issues: [], warnings: [] });
+  });
+
+  it('warns when the image is set but the style would not show it, and the other way round', () => {
+    expect(configWarnings(withBranding({ backgroundImage: 'https://example.com/bg.jpg' }))[0]).toMatch(/backgroundStyle is not "image"/);
+    expect(configWarnings(withBranding({ backgroundStyle: 'solid', backgroundImage: 'https://example.com/bg.jpg' }))).toHaveLength(1);
+    expect(configWarnings(withBranding({ backgroundStyle: 'image' }))[0]).toMatch(/backgroundImage is empty/);
+  });
+
+  it('warns about an http image, which the https form page blocks', () => {
+    const w = configWarnings(withBranding({ backgroundStyle: 'image', backgroundImage: 'http://example.com/bg.jpg', logo: 'http://example.com/l.png' }));
+    expect(w).toEqual([expect.stringMatching(/backgroundImage is an http URL/), expect.stringMatching(/logo is an http URL/)]);
   });
 });
