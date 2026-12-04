@@ -15,6 +15,8 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { createDb, migrate, seed, getPublishedForm, sql, type Db } from '@quill/db';
 import { AdminCrudController } from './admin-crud.controller';
 import { AdminService } from './admin.service';
+import { AnalyticsController } from './analytics.controller';
+import { AnalyticsService } from './analytics.service';
 import { AuthService } from './auth.service';
 import { LocalAuthProvider } from './auth.provider';
 import type { HostPrincipal, ReqLike } from './auth.provider';
@@ -132,6 +134,20 @@ describe('POST /v1/forms with publish: false', () => {
 
     expect(list.find((f) => f.id === draft.id)).toMatchObject({ hasDraft: true, liveStepCount: 0 });
     expect(list.find((f) => f.id === live.id)).toMatchObject({ hasDraft: false, liveStepCount: 2 });
+  });
+
+  it('has analytics like any form with no answers yet, alone and in the workspace view', async () => {
+    const draft = await controller.createForm(asOwner(), { name: 'Borrador', config: CONFIG, publish: false });
+    const analytics = new AnalyticsController(db, auth, new AnalyticsService(db));
+
+    const one = (await analytics.formAnalytics(asOwner(), draft.id)) as unknown as Record<string, unknown>;
+    expect(one).toMatchObject({ submissions: 0 });
+    const all = (await analytics.formsAnalytics(asOwner(), draft.id)) as unknown as {
+      forms: Array<{ id: string }>;
+      missing: string[];
+    };
+    expect(all.missing).toEqual([]);
+    expect(all.forms.map((f) => f.id)).toContain(draft.id);
   });
 
   it('refuses a publish that is not a boolean', async () => {
