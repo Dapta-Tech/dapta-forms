@@ -144,6 +144,21 @@ export function previewChangeFor(event: DaptiStreamEvent): PreviewChange | null 
 }
 
 /**
+ * The one form a dForms tool that only reads was about (`get_form`,
+ * `list_responses`, `get_form_analytics` with a `form_id`...), or null. A read
+ * of several forms (`form_ids`, a `folder_id`) or of none (`list_forms`, the
+ * whole workspace) is a list-type question: it names no form to show.
+ */
+export function formReadBy(event: DaptiStreamEvent): string | null {
+  if (event.type !== 'tool_result' || event.data?.success === false) return null;
+  const name = toolNameOf(event);
+  if (bareDformsTool(name) === null || isDformsWriteTool(name)) return null;
+  const input = record((event.data as Record<string, unknown>).input);
+  if (!input || input.form_ids != null || input.folder_id != null) return null;
+  return formId(input.form_id);
+}
+
+/**
  * The forms an earlier answer of Dapti points at, through the builder links of
  * its cards (`/admin/forms/<id>/edit`), oldest first. Used when a conversation
  * is resumed, to show the last form it worked on.

@@ -96,6 +96,27 @@ export function storeInflight(workspace: string, inflight: DaptiInflight | null)
   write(flightKey(workspace), inflight ? JSON.stringify(inflight) : null);
 }
 
+const closedKey = (conversationId: string) => `${PREFIX}closed:${conversationId}`;
+/** The most closed forms kept per conversation. */
+const MAX_CLOSED = 50;
+
+/** The forms the person closed in the preview during this conversation (this tab), oldest first. */
+export function readClosedForms(conversationId: string | null): string[] {
+  if (!conversationId || !CONVERSATION_ID.test(conversationId)) return [];
+  try {
+    const list = JSON.parse(storage()?.getItem(closedKey(conversationId)) ?? '[]') as unknown;
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string' && CONVERSATION_ID.test(id)).slice(-MAX_CLOSED) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Keep the forms the person closed in this conversation: the preview never opens them again on its own. */
+export function storeClosedForms(conversationId: string | null, formIds: readonly string[]): void {
+  if (!conversationId || !CONVERSATION_ID.test(conversationId)) return;
+  write(closedKey(conversationId), formIds.length ? JSON.stringify(formIds.slice(-MAX_CLOSED)) : null);
+}
+
 /** Forget this workspace's conversation and marker ("New conversation", the first `?start=chat`). */
 export function forgetConversation(workspace: string): void {
   storeConversation(workspace, null);

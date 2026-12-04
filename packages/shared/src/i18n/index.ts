@@ -688,6 +688,12 @@ export interface FormsMessages {
         openInBuilder: string;
         draft: string;
         published: string;
+        /** The preview draws edits that are not published yet. */
+        draftPending: string;
+        /** The preview's close button. */
+        closePreview: string;
+        /** The dot on a phone's Preview tab when a turn changed or opened the form. */
+        previewUpdated: string;
         /** Label of the list of forms the conversation touched, when there are several. */
         formsTouched: string;
         history: string;
@@ -4186,6 +4192,9 @@ export const en: FormsMessages = {
         openInBuilder: 'Open in the builder',
         draft: 'Draft',
         published: 'Published',
+        draftPending: 'Unpublished draft',
+        closePreview: 'Close preview',
+        previewUpdated: 'Preview updated',
         formsTouched: 'Forms in this chat',
         history: 'Conversations',
         historyTitle: 'Your conversations in dForms',
@@ -7557,6 +7566,9 @@ export const es: FormsMessages = {
         openInBuilder: 'Abrir en el builder',
         draft: 'Borrador',
         published: 'Publicado',
+        draftPending: 'Borrador sin publicar',
+        closePreview: 'Cerrar vista previa',
+        previewUpdated: 'Vista previa actualizada',
         formsTouched: 'Forms de este chat',
         history: 'Conversaciones',
         historyTitle: 'Tus conversaciones en dForms',

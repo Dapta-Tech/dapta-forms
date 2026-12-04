@@ -49,6 +49,7 @@ export function DaptiPreview({
   onSelect,
   onLoaded,
   onGone,
+  onClose,
   accountCode,
   locale,
   showAttribution,
@@ -67,6 +68,8 @@ export function DaptiPreview({
   onLoaded: (form: DaptiPreviewForm) => void;
   /** The form no longer exists. */
   onGone: (id: string) => void;
+  /** The person closed the preview. */
+  onClose?: () => void;
   accountCode: string;
   locale: string;
   showAttribution: boolean;
@@ -120,7 +123,18 @@ export function DaptiPreview({
   // The form on screen while the next read is in flight: the last one drawn, so
   // the frame never blanks between two writes.
   const shown = form;
-  const status = shown ? (shown.hasDraft || shown.config.steps.length === 0 ? m.draft : m.published) : null;
+  // Draft first: with edits waiting to be published the preview draws the
+  // draft and says so; once published (or the draft discarded) it draws the
+  // live form. Only for a read that answered: while the next read is in
+  // flight the last label could be stale (a "Published" over a new draft).
+  const status =
+    shown && state === 'ready'
+      ? shown.hasDraft
+        ? m.draftPending
+        : shown.config.steps.length === 0
+          ? m.draft
+          : m.published
+      : null;
   const publicPath = shown ? publicFormPath(accountCode, shown.slug) : null;
 
   async function copyLink() {
@@ -148,7 +162,16 @@ export function DaptiPreview({
             {shown?.name ?? ''}
           </span>
           {status ? (
-            <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">{status}</span>
+            <span
+              data-testid="dapti-preview-status"
+              data-draft={shown?.hasDraft ? '' : undefined}
+              className={cn(
+                'shrink-0 rounded-full border px-2 py-0.5 text-xs',
+                shown?.hasDraft ? 'border-signal-edge bg-signal/10 font-medium text-foreground' : 'border-border text-muted-foreground',
+              )}
+            >
+              {status}
+            </span>
           ) : null}
           {state === 'loading' ? (
             <i aria-hidden className="pi pi-spinner pi-spin shrink-0 text-muted-foreground" style={{ fontSize: 12 }} />
@@ -188,6 +211,18 @@ export function DaptiPreview({
             {m.openInBuilder}
             <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
           </a>
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              title={m.closePreview}
+              aria-label={m.closePreview}
+              data-testid="dapti-preview-close"
+              className={cn(HEADER_ICON, 'md:h-9 md:w-9')}
+            >
+              <i aria-hidden className="pi pi-times" style={{ fontSize: 14 }} />
+            </button>
+          ) : null}
         </div>
       </div>
 
