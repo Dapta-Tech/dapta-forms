@@ -17,6 +17,7 @@ import { getMessages } from '@quill/shared';
 import type { FormConfig } from '@quill/engine';
 import { splitDaptiSegments, type DaptiBlock } from '@/lib/dapti/dcb';
 import { designChangeCount, firstScreen, isPublishCard, publishCardFormId, wasPublished } from '@/lib/dapti/publish-preview';
+import { customFontFace, formFontStack } from '@/lib/font-stacks';
 import { DaptiBlockView, type BlockProps } from './dapti-blocks';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -180,9 +181,11 @@ describe('publish card pictures, other designs', () => {
     expect(faces[0]).toContain('font-family:"Brand*display:none"');
   });
 
-  it('keeps the form it first saw when the conversation moves on to more forms', async () => {
+  it('drops the pictures when the conversation no longer knows the card\'s form', async () => {
     fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola'), liveConfig: config('Hola') }));
     const { onSend } = await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(qa('[data-testid="dapti-publish-thumb"]')).toHaveLength(2);
+    // A second form joined the conversation: the one in front may not be the card's.
     await act(async () => {
       root!.render(
         <DaptiBlockView block={block(PUBLISH)} m={es} onSend={onSend} answer={null} disabled={false} daptaUrl={null} confirmState="open" conversationFormId={null} />,
@@ -190,7 +193,7 @@ describe('publish card pictures, other designs', () => {
     });
     for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(['/api/dapti/forms/frm_1']);
-    expect(qa('[data-testid="dapti-publish-thumb"]')).toHaveLength(2);
+    expect(q('[data-testid="dapti-publish-preview"]')).toBeNull();
   });
 
   it('drops the pictures when the card goes stale', async () => {
@@ -227,6 +230,15 @@ describe('publish card helpers', () => {
     expect(designChangeCount(live, config('Q', { primaryColor: '#7c3aed', radius: 'round', buttonStyle: 'outline' }))).toBe(3);
     // An overlay with no image is no change on screen.
     expect(designChangeCount(live, config('Q', { primaryColor: '#ef4444', backgroundOverlay: 80 }))).toBe(0);
+    // A setting the pictures do not draw is still a change: never "the design does not change".
+    expect(designChangeCount(live, config('Q', { primaryColor: '#ef4444', logoSize: 'lg' }))).toBe(1);
+    expect(designChangeCount(live, config('Q', { primaryColor: '#ef4444', showHeader: false }))).toBe(1);
+  });
+
+  it('names a custom face the same in its stack and its @font-face rule', () => {
+    const face = customFontFace('Acme; Display', 'https://cdn.example.com/a.woff2');
+    expect(face).toContain('font-family:"Acme Display"');
+    expect(formFontStack('custom', 'Acme; Display').startsWith('"Acme Display",')).toBe(true);
   });
 
   it('reads the first screen and whether a form was ever published', () => {
@@ -334,6 +346,11 @@ describe('dcb-responses', () => {
     expect(q('[data-testid="dapti-responses-count"]')!.textContent).toBe('2 de 48 respuestas');
     expect(q('[data-testid="dapti-responses-all"]')!.getAttribute('href')).toBe('/admin/forms/frm_1/submissions');
     expect(q('[data-testid="dapti-responses-all"]')!.textContent).toBe('Ver todas en Respuestas');
+  });
+
+  it('groups a large total the way the person reads numbers', async () => {
+    await render(block(RESPONSES.replace('total: "48"', 'total: "1240"')));
+    expect(q('[data-testid="dapti-responses-count"]')!.textContent).toMatch(/1[.,\u00a0\u202f]240/);
   });
 
   it('says nothing of a total when the card holds every response', async () => {

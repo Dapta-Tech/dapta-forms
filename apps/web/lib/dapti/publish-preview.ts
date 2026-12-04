@@ -31,16 +31,20 @@ function norm(v: string | null | undefined): string {
   return (v ?? '').trim().toLowerCase();
 }
 
+/** The `resolveDesign` axes `designFacts` reads apart, with the colors that go with them. */
+const READ_APART = new Set(['font', 'customFont', 'backgroundStyle', 'backgroundImage', 'backgroundOverlay', 'radius', 'buttonStyle', 'buttonFullWidth']);
+
 /**
- * The design settings the two pictures draw, each counted once, so the count
- * never names a change the pictures cannot show. The axes go through
+ * Every design setting of a form, each counted once. The axes go through
  * `resolveDesign`, so an absent value and its default are the same setting,
  * and a setting the form ignores (an overlay with no image) is not a change.
+ * Axes the pictures do not draw (logo size, progress bar, width...) count
+ * too: "the design does not change" is never said of a draft that changes one.
  */
 function designFacts(config: FormConfig): Record<string, string> {
   const b = config.branding ?? {};
   const d = resolveDesign(b);
-  return {
+  const facts: Record<string, string> = {
     primaryColor: norm(b.primaryColor),
     logo: norm(firstScreen(config).logo),
     background: norm(b.background),
@@ -50,8 +54,11 @@ function designFacts(config: FormConfig): Record<string, string> {
     background_: `${d.backgroundStyle}:${norm(d.backgroundImage)}:${d.backgroundImage ? d.backgroundOverlay : ''}`,
     radius: d.radius,
     button: `${d.buttonStyle}:${d.buttonFullWidth}`,
-    align: d.contentAlign,
   };
+  for (const [key, value] of Object.entries(d)) {
+    if (!READ_APART.has(key)) facts[`design.${key}`] = JSON.stringify(value ?? null);
+  }
+  return facts;
 }
 
 /** How many design settings the draft changes against the live form. */

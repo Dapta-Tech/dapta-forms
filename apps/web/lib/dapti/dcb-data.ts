@@ -218,6 +218,32 @@ export function submissionsPath(formId: string, responseId?: string): string {
   return responseId ? `${base}?response=${encodeURIComponent(responseId)}` : base;
 }
 
+/** YAML block scalars (`|`, `>-`, ...): the flat parser keeps none of their lines. */
+const BLOCK_SCALAR = /^[|>][-+]?$/;
+
+/**
+ * Whether a data block's body holds lines the flat parser would drop or cut:
+ * a line that is neither `key: value` nor a `- ` item (the rest of a value
+ * broken over lines), a YAML block scalar, or a quoted value that never
+ * closes. Such a body is shown as its text, never as a card that silently
+ * lost part of an answer.
+ */
+export function looseDataBody(body: string): boolean {
+  for (const raw of body.split('\n')) {
+    let line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (line === '-') return true;
+    if (line.startsWith('- ')) line = line.slice(2).trim();
+    const m = /^[A-Za-z0-9_-]+\s*:(.*)$/.exec(line);
+    if (!m) return true;
+    const value = m[1]!.trim();
+    if (BLOCK_SCALAR.test(value)) return true;
+    const quote = value[0];
+    if ((quote === '"' || quote === "'") && (value.length < 2 || value[value.length - 1] !== quote)) return true;
+  }
+  return false;
+}
+
 /** A delta that reads as a rise (`+18%`): drawn in the signal color; anything else stays quiet. */
 export function deltaRises(delta: string): boolean {
   return /^\+/.test(delta.trim());

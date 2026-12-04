@@ -38,7 +38,9 @@ const CURATED_STACKS: Record<Exclude<FormFont, 'custom'>, string> = {
 export function formFontStack(font: FormFont, customName?: string | null): string {
   if (font === 'custom') {
     const name = customName?.trim();
-    return name ? `"${name.replace(/"/g, '')}", ${SANS_FALLBACK}` : CURATED_STACKS.figtree;
+    // The same name the `@font-face` rule declares (`customFontFace`), or the face never applies.
+    const family = name ? fontFamilyName(name) : '';
+    return family ? `"${family}", ${SANS_FALLBACK}` : CURATED_STACKS.figtree;
   }
   return CURATED_STACKS[font];
 }
@@ -55,9 +57,17 @@ export function customFontFace(name: string, url: string): string {
   // neither can terminate the rule and inject a new one. A line break or other
   // control character would end the string as a bad token and let a `}` close
   // the rule, so those go too, with braces, `;` and `<` (a `</style>`).
-  const family = printable(name).replace(/["\\{};<>]/g, '');
+  const family = fontFamilyName(name);
   const src = printable(url).replace(/["\\){};<>\s]/g, '');
   return `@font-face{font-family:"${family}";src:url("${src}");font-display:swap;}`;
+}
+
+/**
+ * An author's family name as both the stack and the `@font-face` rule write
+ * it: no quotes, backslashes, braces, `;`, `<`, `>` or control characters.
+ */
+function fontFamilyName(name: string): string {
+  return printable(name).replace(/["\\{};<>]/g, '').trim();
 }
 
 /** The text without control characters (U+0000 to U+001F and U+007F). */

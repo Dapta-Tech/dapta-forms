@@ -179,6 +179,20 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(thumbs).toHaveCount(2);
       await noSideScroll(page);
       await capture(page, `publish-tablet-768-${theme}`, 'dapti-publish-preview');
+      // A 320px phone has no room for two whole screens: they stack, and
+      // neither cuts its logo or its button.
+      await page.setViewportSize({ width: 320, height: 700 });
+      await expect(thumbs).toHaveCount(2);
+      const [top, bottom] = await thumbs.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+      expect(bottom!.top).toBeGreaterThanOrEqual(top!.bottom - 1);
+      const clipped = await thumbs.evaluateAll((els) =>
+        els.map((el) => {
+          const screen = el.querySelector('[role="img"] > div')!;
+          return screen.scrollHeight > screen.clientHeight + 1;
+        }),
+      );
+      expect(clipped).toEqual([false, false]);
+      await noSideScroll(page);
     }
   });
 }
@@ -212,6 +226,7 @@ const METRICS = [
   '    delta: "+18%"',
   '  - value: "58%"',
   '    label: "Completan"',
+  '    delta: "+12 vs. ayer"',
   '  - value: "44"',
   '    label: "Forms activos"',
   'bars:',
@@ -250,6 +265,12 @@ for (const theme of ['light', 'dark'] as const) {
     // A delta never breaks after its sign ("+" on one line, "18%" on the next).
     const deltaLines = await card.getByText('+18%').evaluate((el) => el.getClientRects().length);
     expect(deltaLines).toBe(1);
+    // A long delta wraps inside its figure, never past it.
+    const spills = await card
+      .getByTestId('dapti-metrics-figures')
+      .locator(':scope > div')
+      .evaluateAll((els) => els.map((el) => el.scrollWidth > el.clientWidth + 1));
+    expect(spills).toEqual([false, false, false]);
     const widths = await card.locator('.bg-signal').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
     expect(widths[0]).toBeGreaterThan(widths[4]!);
     await noSideScroll(page);

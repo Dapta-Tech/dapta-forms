@@ -1,5 +1,5 @@
 import { DAPTA_HANDOFF_DCB_TYPES, isSupportedDcbType, type DcbType } from './dcb-types';
-import { toMetrics, toResponses, type DcbMetrics, type DcbResponses } from './dcb-data';
+import { looseDataBody, toMetrics, toResponses, type DcbMetrics, type DcbResponses } from './dcb-data';
 
 /**
  * Dapti's answers carry interactive blocks (DCB) as fenced code with a
@@ -78,8 +78,10 @@ function unquote(value: string): string {
   return /^(["']).*\1$/.test(v) ? v.slice(1, -1) : v;
 }
 
-function scalar(value: string): Scalar | Scalar[] {
+function scalar(value: string, plain = false): Scalar | Scalar[] {
   const v = value.trim();
+  // Text only: a title like `[Q4] resumen` or a quoted `"true"` stays as written.
+  if (plain) return unquote(v);
   // An inline list: `allowed_countries: [US, MX, CO]`.
   if (/^\[.*\]$/.test(v)) {
     return v
@@ -108,8 +110,10 @@ const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 /**
  * DCB bodies are flat YAML: `key: value`, plus one level of either a list of
  * `- key: value` items, a list of `- scalar`, or a map of `key: value`.
+ * `plain` keeps every top-level value as text (no inline lists, no booleans),
+ * for the data blocks, whose values are all text.
  */
-export function parseDcbYaml(body: string): DcbRecord {
+export function parseDcbYaml(body: string, { plain = false }: { plain?: boolean } = {}): DcbRecord {
   const out: DcbRecord = {};
   let openKey: string | null = null;
   let item: Record<string, string> | null = null;
@@ -129,7 +133,7 @@ export function parseDcbYaml(body: string): DcbRecord {
       const [key, value] = kv;
       item = null;
       if (value.trim()) {
-        out[key] = scalar(value);
+        out[key] = scalar(value, plain);
         openKey = null;
       } else {
         openKey = key;
@@ -286,6 +290,9 @@ function confirmTone(value: DcbValue | undefined): boolean {
   return str(value).toLowerCase() === 'danger';
 }
 
+/** The blocks whose every value is text (`dcb-data.ts`). */
+const DATA_BLOCK_TYPES: ReadonlySet<string> = new Set(['dcb-metrics', 'dcb-responses']);
+
 /** Split an assistant answer into markdown and the blocks the chat draws. */
 export function splitDaptiSegments(text: string): DaptiSegment[] {
   const segments: DaptiSegment[] = [];
@@ -303,7 +310,10 @@ export function splitDaptiSegments(text: string): DaptiSegment[] {
       segments.push({ kind: 'pending', type });
       continue;
     }
-    const block = toDaptiBlock(type, parseDcbYaml(body));
+    // The data blocks are all text: read without YAML's coercions, and only
+    // when every line was read (a value broken over lines falls back to text).
+    const data = DATA_BLOCK_TYPES.has(type) ? (looseDataBody(body) ? null : parseDcbYaml(body, { plain: true })) : parseDcbYaml(body);
+    const block = data ? toDaptiBlock(type, data) : null;
     segments.push(block ? { kind: 'block', block } : { kind: 'text', type, text: body.trim() });
   }
   pushMarkdown(text.slice(last));

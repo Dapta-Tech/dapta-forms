@@ -169,6 +169,22 @@ describe('the blocks in an answer', () => {
     expect(segments[1]).toEqual({ kind: 'text', type: 'dcb-metrics', text: 'title: Sin cifras' });
   });
 
+  it('shows a value broken over lines as text, never as a card that lost part of it', () => {
+    const responsesWith = (answer: string[]) =>
+      splitDaptiSegments(['```dcb-responses', 'form_id: frm_1', 'rows:', '  - response_id: r1', '    name: Ana', '    q1: Comentario', ...answer, '```'].join('\n'))[0];
+    expect(responsesWith(['    a1: |', '      Queremos mesa', '      cerca de la tarima'])?.kind).toBe('text');
+    expect(responsesWith(['    a1: "Queremos mesa cerca', '      de la tarima"'])?.kind).toBe('text');
+    expect(responsesWith(['    a1: Queremos mesa', '      cerca de la tarima'])?.kind).toBe('text');
+    expect(responsesWith(['    a1: "Queremos mesa: cerca de la tarima"'])?.kind).toBe('block');
+  });
+
+  it('keeps every value of a data block as written: no lists, no booleans', () => {
+    const metrics = (title: string) => splitDaptiSegments(`\`\`\`dcb-metrics\ntitle: ${title}\nbars:\n  - label: A\n    value: "3"\n\`\`\``)[0];
+    expect(metrics('[Q4] resumen [beta]')).toMatchObject({ kind: 'block', block: { title: '[Q4] resumen [beta]' } });
+    expect(metrics('true')).toMatchObject({ kind: 'block', block: { title: 'true' } });
+    expect(metrics('"false"')).toMatchObject({ kind: 'block', block: { title: 'false' } });
+  });
+
   it('reads form_id on a confirm card, and drops one that is not an id', () => {
     const card = (id: string) => splitDaptiSegments(`\`\`\`dcb-confirm\ntitle: "Publicar"\nconfirm: Publicar\ncancel: Descartar cambios\nform_id: ${id}\n\`\`\``)[0];
     expect(card('frm_1')).toMatchObject({ kind: 'block', block: { type: 'dcb-confirm', formId: 'frm_1' } });

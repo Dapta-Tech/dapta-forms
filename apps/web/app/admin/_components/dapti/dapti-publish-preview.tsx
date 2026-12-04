@@ -50,8 +50,8 @@ export function PublishPreview({ formId, m }: { formId: string; m: DaptiMessages
         </p>
       ) : null}
       <div role="group" aria-label={r.compareLabel} className="@container">
-        {/* Two pictures side by side once the card has room; a lone draft keeps the width of one. */}
-        <div className={live ? 'grid grid-cols-1 gap-2 @[15rem]:grid-cols-2 @lg:gap-3' : 'grid max-w-[18rem] grid-cols-1'}>
+        {/* Two pictures side by side once each has room for its whole screen (a 320px phone stacks them); a lone draft keeps the width of one. */}
+        <div className={live ? 'grid grid-cols-1 gap-2 @[19rem]:grid-cols-2 @lg:gap-3' : 'grid max-w-[18rem] grid-cols-1'}>
           {live ? <FormThumbnail config={live} label={r.published} m={m} locale={locale} /> : null}
           <FormThumbnail config={form.config} label={r.draft} m={m} locale={locale} draft />
         </div>

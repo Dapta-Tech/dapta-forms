@@ -4,6 +4,7 @@ import { t } from '@quill/shared';
 import type { DaptiBlock } from '@/lib/dapti/dcb';
 import { deltaRises, rowSummary, submissionsPath } from '@/lib/dapti/dcb-data';
 import { cn } from '@/lib/cn';
+import { clientLocale } from '@/lib/client-locale';
 import type { DaptiMessages } from './dapti-blocks';
 
 /**
@@ -17,6 +18,23 @@ const PILL =
 
 /** One column per figure up to three; four sit two by two until the card is wide. */
 const FIGURE_COLUMNS = ['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-2 @lg:grid-cols-4'];
+
+/** A count grouped the way the person reads numbers (1.240, 1,240). */
+function formatCount(n: number): string {
+  return new Intl.NumberFormat(clientLocale()).format(n);
+}
+
+/** A delta's first word (its signed number) never breaks; the rest wraps between words. */
+function Delta({ text }: { text: string }) {
+  const space = text.search(/\s/);
+  if (space < 0) return <>{text}</>;
+  return (
+    <>
+      <span className="whitespace-nowrap">{text.slice(0, space)}</span>
+      {text.slice(space)}
+    </>
+  );
+}
 
 export function MetricsBody({
   block,
@@ -40,8 +58,16 @@ export function MetricsBody({
               <dt className="order-2 text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
                 {f.label}
                 {f.delta ? (
-                  <span className={cn('ml-1 inline-block whitespace-nowrap font-semibold', deltaRises(f.delta) ? 'text-signal-ink' : 'text-muted-foreground')}>
-                    {f.delta}
+                  // Its own line, so a long one ("+12 vs. ayer") wraps inside the
+                  // figure, between words only: the sign stays with its number.
+                  <span
+                    className={cn(
+                      'block font-semibold',
+                      !/\s/.test(f.delta) && 'whitespace-nowrap',
+                      deltaRises(f.delta) ? 'text-signal-ink' : 'text-muted-foreground',
+                    )}
+                  >
+                    <Delta text={f.delta} />
                   </span>
                 ) : null}
               </dt>
@@ -85,6 +111,8 @@ export function MetricsBody({
               type="button"
               disabled={disabled}
               onClick={() => onSend(a.prompt)}
+              // What the button sends, before it is sent.
+              title={a.prompt}
               data-testid="dapti-metrics-action"
               className={PILL}
             >
@@ -157,7 +185,7 @@ export function ResponsesBody({ block, m }: { block: Extract<DaptiBlock, { type:
       </ul>
       {partial ? (
         <p className="mt-3 text-[13px] text-muted-foreground" data-testid="dapti-responses-count">
-          {t(r.responsesCount, { shown: String(block.rows.length), total: String(block.total) })}
+          {t(r.responsesCount, { shown: formatCount(block.rows.length), total: formatCount(block.total!) })}
         </p>
       ) : null}
       <a href={submissionsPath(block.formId)} data-testid="dapti-responses-all" className={cn(PILL, 'mt-3')}>
