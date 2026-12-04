@@ -40,11 +40,7 @@
     ".next-qa/types/**/*.ts",
     ".next-qa/dev/types/**/*.ts",
     ".next-onboarding/types/**/*.ts",
-    ".next-onboarding/dev/types/**/*.ts",
-    ".next-dapti-preview/types/**/*.ts",
-    ".next-dapti-preview/dev/types/**/*.ts",
-    ".next-dapti/types/**/*.ts",
-    ".next-dapti/dev/types/**/*.ts"
+    ".next-onboarding/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
