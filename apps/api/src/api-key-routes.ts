@@ -78,6 +78,8 @@ export const API_KEY_ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   // Analytics.
   'GET /v1/forms/:id/analytics',
   'GET /v1/forms/:id/summary',
+  'GET /v1/analytics/forms',
+  'GET /v1/analytics/forms/summary',
   'GET /v1/forms/:id/summary/:stepKey/answers',
 
   // Brand kit.

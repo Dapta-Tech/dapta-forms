@@ -33,6 +33,9 @@ import {
   type FormAnalytics,
   type FormDetail,
   type FormListItem,
+  type FormResponseCountsView,
+  type FormsScopeQuery,
+  type ListFormsQuery,
   type McpCaller,
   type McpConnection,
   type McpStaffAccess,
@@ -44,6 +47,7 @@ import {
   type WhoAmI,
   normalizeWorkspaceSearch,
 } from '@quill/mcp';
+import type { FormsAnalyticsResponse } from '@quill/types';
 import type { AdminCrudController } from './admin-crud.controller';
 import type { AnalyticsController } from './analytics.controller';
 import { API_KEY_PREFIX, hashApiKey } from './api-keys';
@@ -94,7 +98,7 @@ export const MCP_FORM_HANDLERS = [
   'discardDraft',
   'formSubmissions',
 ] as const;
-export const MCP_ANALYTICS_HANDLERS = ['formAnalytics'] as const;
+export const MCP_ANALYTICS_HANDLERS = ['formAnalytics', 'formsAnalytics'] as const;
 
 /** The handlers the backend calls. The controllers themselves in the app; fakes in a spec. */
 export interface McpHandlers {
@@ -726,16 +730,30 @@ export class ApiFormsBackend implements CoreFormsBackend {
     });
   }
 
-  listForms(caller: McpCaller): Promise<FormListItem[]> {
+  listForms(caller: McpCaller, query: ListFormsQuery = {}): Promise<FormListItem[]> {
     return run(async () => {
       // In parallel: the counts are only used once the route has resolved the
       // caller (it throws otherwise), and they read the same workspace.
       const [forms, live, creators] = await Promise.all([
-        this.handlers().forms.listForms(reqOf(caller)),
+        this.handlers().forms.listForms(reqOf(caller), {
+          ...(query.counts ? { counts: '1' } : {}),
+          ...(query.from !== undefined ? { from: query.from } : {}),
+          ...(query.to !== undefined ? { to: query.to } : {}),
+          ...(query.timeZone !== undefined ? { tz: query.timeZone } : {}),
+          ...(query.sort === 'responses' ? { sort: 'responses' } : {}),
+        }),
         listLiveStepCounts(this.db, caller.accountId),
         listFormCreators(this.db, caller.accountId),
       ]);
-      return forms.map((f) => ({ ...listItemOf(f), liveStepCount: live.get(f.id) ?? null, createdBy: creators.get(f.id) ?? null }));
+      return forms.map((f) => {
+        const responses = (f as { responses?: FormResponseCountsView }).responses;
+        return {
+          ...listItemOf(f),
+          liveStepCount: live.get(f.id) ?? null,
+          createdBy: creators.get(f.id) ?? null,
+          ...(responses ? { responses } : {}),
+        };
+      });
     });
   }
 
@@ -819,6 +837,21 @@ export class ApiFormsBackend implements CoreFormsBackend {
         offset: page.offset,
       };
     });
+  }
+
+  formsAnalytics(caller: McpCaller, query: FormsScopeQuery & AnalyticsQuery): Promise<FormsAnalyticsResponse> {
+    return run(() =>
+      this.handlers().analytics.formsAnalytics(
+        reqOf(caller),
+        query.formIds?.join(','),
+        query.folderId,
+        query.from,
+        query.to,
+        query.timeZone,
+        String(query.limit),
+        String(query.offset),
+      ),
+    );
   }
 
   formAnalytics(caller: McpCaller, formId: string, query: AnalyticsQuery): Promise<FormAnalytics> {

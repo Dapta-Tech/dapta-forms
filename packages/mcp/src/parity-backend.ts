@@ -13,7 +13,8 @@
  * issues for a body the route refuses).
  */
 import type { SubmissionFacets, SubmissionsSummary, SummaryAnswer } from '@quill/engine';
-import type { DestinationWarning, FormDetail, McpCaller, ResponseItem, ResponseStatus } from './backend';
+import type { FormsSummaryResponse } from '@quill/types';
+import type { DestinationWarning, FormDetail, FormsScopeQuery, McpCaller, ResponseItem, ResponseStatus } from './backend';
 
 /** One folder of the workspace. */
 export interface FolderItem {
@@ -272,6 +273,11 @@ export interface ApiParityBackend {
 
   // Analytics
   formSummary(caller: McpCaller, formId: string, filter: ResponseFilter): Promise<SubmissionsSummary>;
+  /** Several forms' responses and choice counts (`GET /v1/analytics/forms/summary`). */
+  formsSummary(
+    caller: McpCaller,
+    query: FormsScopeQuery & Pick<ResponseFilter, 'status' | 'from' | 'to'>,
+  ): Promise<FormsSummaryResponse>;
   responseFacets(caller: McpCaller, formId: string): Promise<SubmissionFacets>;
   searchAnswers(caller: McpCaller, formId: string, stepKey: string, query: AnswerSearchQuery): Promise<AnswerSearchPage>;
 

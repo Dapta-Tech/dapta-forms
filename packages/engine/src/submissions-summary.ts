@@ -339,17 +339,22 @@ export interface SubmissionFacets {
  * most picked first. Percentages are of the responses that answered.
  */
 export function summarizeFacets(steps: FormStep[], counts: FacetCounts): SubmissionFacets {
-  const choices: Record<string, SummaryOption[]> = {};
+  // Keys are form-authored and values respondent-supplied: read and written
+  // as own properties only, so `__proto__` or `toString` is only data.
+  const choices = Object.create(null) as Record<string, SummaryOption[]>;
   for (const step of steps) {
     if (!isFilterableChoiceStep(step)) continue;
-    const { answered, values } = counts.choices[step.key] ?? { answered: 0, values: {} };
+    const { answered, values } = (Object.hasOwn(counts.choices, step.key) ? counts.choices[step.key] : undefined) ?? {
+      answered: 0,
+      values: {} as Record<string, number>,
+    };
     const own = (step.options ?? []).map((o) => o.value);
     const known = new Set(own);
     const extra = Object.keys(values)
       .filter((v) => !known.has(v))
       .sort((a, b) => values[b]! - values[a]! || a.localeCompare(b));
     choices[step.key] = [...own, ...extra].map((value) => {
-      const count = values[value] ?? 0;
+      const count = (Object.hasOwn(values, value) ? values[value] : undefined) ?? 0;
       return { value, label: formatAnswerValue(step, value), count, percent: percentOf(count, answered) };
     });
   }

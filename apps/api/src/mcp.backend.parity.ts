@@ -1,6 +1,6 @@
 import { HttpException } from '@nestjs/common';
 import { getFormById, type Db } from '@quill/db';
-import { linkPageToInput } from '@quill/types';
+import { linkPageToInput, type FormsSummaryResponse } from '@quill/types';
 import {
   type Answers,
   type FormConfig as EngineConfig,
@@ -20,6 +20,7 @@ import {
   type FolderItem,
   type FormDetail,
   type FormsBackend,
+  type FormsScopeQuery,
   type LinkPageList,
   type LinkPageTarget,
   type LinkPageView,
@@ -96,7 +97,7 @@ export const MCP_PARITY_HANDLERS = {
     'myProfile',
     'vanity',
   ],
-  analytics: ['submission', 'exportCsv', 'deleteSubmission', 'deleteSubmissions', 'formSummary', 'submissionFacets', 'summaryAnswers'],
+  analytics: ['submission', 'exportCsv', 'deleteSubmission', 'deleteSubmissions', 'formSummary', 'formsSummary', 'submissionFacets', 'summaryAnswers'],
   destinations: ['putDestinations', 'pingWebhook'],
   branding: ['get', 'put', 'apply', 'revert'],
   linkPage: ['get', 'put', 'list', 'create', 'one', 'update', 'remove', 'duplicate'],
@@ -331,6 +332,24 @@ export class ApiMcpBackend extends ApiFormsBackend implements FormsBackend {
 
   formSummary(caller: McpCaller, formId: string, filter: ResponseFilter): Promise<SubmissionsSummary> {
     return run(() => this.parity().analytics.formSummary(reqOf(caller), formId, filterQuery(filter)));
+  }
+
+  formsSummary(
+    caller: McpCaller,
+    query: FormsScopeQuery & Pick<ResponseFilter, 'status' | 'from' | 'to'>,
+  ): Promise<FormsSummaryResponse> {
+    return run(() =>
+      this.parity().analytics.formsSummary(
+        reqOf(caller),
+        query.formIds?.join(','),
+        query.folderId,
+        query.status && query.status !== 'all' ? query.status : undefined,
+        query.from,
+        query.to,
+        String(query.limit),
+        String(query.offset),
+      ),
+    );
   }
 
   responseFacets(caller: McpCaller, formId: string): Promise<SubmissionFacets> {

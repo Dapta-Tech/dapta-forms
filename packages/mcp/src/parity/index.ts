@@ -124,6 +124,8 @@ export const API_ROUTE_TOOLS: Readonly<Record<string, string>> = {
 
   'GET /v1/forms/:id/analytics': 'get_form_analytics',
   'GET /v1/forms/:id/summary': 'get_form_summary',
+  'GET /v1/analytics/forms': 'get_form_analytics',
+  'GET /v1/analytics/forms/summary': 'get_form_summary',
   'GET /v1/forms/:id/submissions-facets': 'get_response_facets',
   'GET /v1/forms/:id/summary/:stepKey/answers': 'search_answers',
 

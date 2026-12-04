@@ -36,6 +36,8 @@ import {
   inviteMember,
   listFormDeliveries,
   listForms,
+  formResponseCounts,
+  getAccountTimezone,
   listMembers,
   publishForm,
   removeMember,
@@ -59,7 +61,7 @@ import {
 } from '@quill/db';
 import { revertForm } from '@quill/db';
 import { withNewFormBranding } from '@quill/engine';
-import { formLinks, type FormLinks } from '@quill/shared';
+import { formLinks, resolveTimeZone, type FormLinks } from '@quill/shared';
 import {
   defaultSubmissionTemplate,
   isSubmissionEmailKey,
@@ -113,7 +115,7 @@ import {
 import { goHighLevelMappingIssue } from './gohighlevel-mappings';
 import type { ServerEnv } from '@quill/config/env';
 import { assertAdmin, assertCanManageTarget, assertNotSelf, assertOwner } from './permissions';
-import { parseIntParam, parseKinds, parseOutboxStatuses } from './query-params';
+import { parseBound, parseIntParam, parseKinds, parseOutboxStatuses, parseTimeZone } from './query-params';
 import { parseSort, parseSubmissionFilter, workspaceZone, type FilterQuery } from './submission-filter';
 import type { CaptchaVerifier } from './captcha';
 import { AttributionService } from './attribution.service';
@@ -181,6 +183,15 @@ function hasCaptchaSwitch(config: unknown): boolean {
 /** The client shape of a folder: the account id never leaves the server. */
 function folderView(f: { id: string; name: string; createdAt: number; updatedAt: number }) {
   return { id: f.id, name: f.name, createdAt: f.createdAt, updatedAt: f.updatedAt };
+}
+
+/** The optional query of `GET /v1/forms`. */
+export interface ListFormsQuery {
+  counts?: unknown;
+  from?: unknown;
+  to?: unknown;
+  tz?: unknown;
+  sort?: unknown;
 }
 
 /** Host-authed CRUD for forms + submissions + members, and identity/vanity. */
@@ -601,11 +612,65 @@ export class AdminCrudController {
   }
 
   // --- Forms -------------------------------------------------------------
+  /**
+   * The workspace's forms, most recently updated first. Without a query the
+   * answer is exactly what it always was. With `counts=1`, a `from`/`to`
+   * window or `sort=responses`, each form also carries `responses`: how
+   * many it has (all, completed, partial), when the latest came in, and the
+   * same counts for responses STARTED in the window (`inRange`, null without
+   * one), all counted in one grouped query. The window reads like the
+   * Responses table's (`YYYY-MM-DD` in `tz`, else the workspace's zone, or
+   * epoch ms), so a count here equals that table's total for the same days.
+   * `sort=responses` puts the most responses first (in the window when one
+   * is given), the most recently updated first among equals.
+   */
   @Get('forms')
-  async listForms(@Req() req: ReqLike) {
+  async listForms(@Req() req: ReqLike, @Query() query: ListFormsQuery = {}) {
     const p = await this.auth.resolveHost(req);
     const link = await this.linker(p.accountId);
-    return (await listForms(this.db, p.accountId)).map(link);
+    const forms = (await listForms(this.db, p.accountId)).map(link);
+    if (Array.isArray(query.from) || Array.isArray(query.to)) {
+      throw new BadRequestException({ error: 'BAD_REQUEST', message: 'Send from and to once each.' });
+    }
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+    const from = str(query.from);
+    const to = str(query.to);
+    const byResponses = str(query.sort) === 'responses';
+    const counts = str(query.counts);
+    if (!byResponses && from === undefined && to === undefined && counts !== '1' && counts !== 'true') return forms;
+    const zone =
+      from !== undefined || to !== undefined
+        ? resolveTimeZone(parseTimeZone(str(query.tz)) ?? (await getAccountTimezone(this.db, p.accountId)), (m) =>
+            this.log.warn(m),
+          )
+        : 'UTC';
+    const range = { from: parseBound(from, false, zone), to: parseBound(to, true, zone) };
+    // A window that cannot be read must not turn into all time without a word.
+    if ((from !== undefined && range.from == null) || (to !== undefined && range.to == null)) {
+      throw new BadRequestException({
+        error: 'BAD_REQUEST',
+        message: 'from and to take epoch milliseconds, an ISO date-time or YYYY-MM-DD.',
+      });
+    }
+    const byForm = await formResponseCounts(this.db, p.accountId, range);
+    const windowed = range.from != null || range.to != null;
+    const withCounts = forms.map((f) => {
+      const c = byForm.get(f.id);
+      return {
+        ...f,
+        responses: {
+          total: c?.total ?? 0,
+          completed: c?.completed ?? 0,
+          partial: c?.partial ?? 0,
+          lastAt: c?.lastAt ?? null,
+          inRange: windowed ? (c?.inRange ?? { total: 0, completed: 0, partial: 0 }) : null,
+        },
+      };
+    });
+    if (!byResponses) return withCounts;
+    // Stable: equal counts keep the list's own order (most recently updated first).
+    const key = (f: (typeof withCounts)[number]) => f.responses.inRange?.total ?? f.responses.total;
+    return [...withCounts].sort((a, b) => key(b) - key(a));
   }
 
   @Get('forms/:id')

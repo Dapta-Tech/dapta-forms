@@ -86,7 +86,9 @@ export function parseOutboxStatuses(v: string | undefined): OutboxStatus[] | und
  * query binds each one as a parameter and scopes it to the caller's form, so a
  * malformed or foreign id simply matches nothing.
  */
-export function parseIdList(v: string | undefined): string[] | undefined {
+export function parseIdList(v: string | string[] | undefined): string[] | undefined {
   if (v == null) return undefined;
-  return [...new Set(v.split(',').map((s) => s.trim()).filter(Boolean))];
+  // A repeated query param (`?ids=a&ids=b`) arrives as an array: read it as one list.
+  const joined = Array.isArray(v) ? v.filter((x) => typeof x === 'string').join(',') : typeof v === 'string' ? v : '';
+  return [...new Set(joined.split(',').map((s) => s.trim()).filter(Boolean))];
 }

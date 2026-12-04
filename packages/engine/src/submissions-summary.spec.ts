@@ -296,4 +296,23 @@ describe('summary helpers', () => {
       ['old', 'old', 1, 33],
     ]);
   });
+
+  it('reads question keys and option values named like object members as plain data', () => {
+    const odd = [
+      { key: 'toString', type: 'dropdown', question: 'Odd', options: [{ value: 'constructor', label: 'C' }, { value: 'valueOf', label: 'V' }] },
+    ] as unknown as FormStep[];
+    // No counts for the question at all: every option is zero, never a function.
+    const empty = summarizeFacets(odd, { total: 0, completed: 0, partial: 0, choices: {} });
+    expect(empty.choices['toString']!.map((o) => o.count)).toEqual([0, 0]);
+    const counted = summarizeFacets(odd, {
+      total: 1,
+      completed: 1,
+      partial: 0,
+      choices: { toString: { answered: 1, values: { constructor: 1 } } },
+    });
+    expect(counted.choices['toString']!.map((o) => [o.value, o.count])).toEqual([
+      ['constructor', 1],
+      ['valueOf', 0],
+    ]);
+  });
 });

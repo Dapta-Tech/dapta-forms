@@ -119,7 +119,7 @@ owners and admins see such keys marked as created by Dapta staff.
 |---|---|---|
 | `whoami` | read | Who is connected (the key prefix, or the person signed in), every workspace it can act in with the role there, whether the person is `staff`, `next_step`, and, when a workspace applies, that workspace (with its `access`) and the member it acts as (every field `GET /v1/me` documents, `status` and `locale` included). |
 | `list_my_workspaces` | read | The workspaces this connection can act in: id, name, account name, role and access, plus what to do next. `search` filters them by name; for staff it searches every workspace dForms knows (see [Staff](#staff)). `limit` caps the list (default: all); `truncated` says when more applied. With a key, the key's one workspace. |
-| `list_forms` | read | Forms, most recently updated first, with id, `public_url`, whether edits are unpublished, `is_live` (false when the live version has no steps, so the link opens an empty form) and `created_by` (the member who created it, with `is_you` and `staff`; null when unknown). Filter by name, ignoring case and accents, and with `created_by: "me"` to the forms you created; page with `limit`/`offset`. |
+| `list_forms` | read | Forms, most recently updated first, with id, `public_url`, whether edits are unpublished, `is_live` (false when the live version has no steps, so the link opens an empty form) and `created_by` (the member who created it, with `is_you` and `staff`; null when unknown). Filter by name, ignoring case and accents, and with `created_by: "me"` to the forms you created; page with `limit`/`offset`. With `counts: true`, a `from`/`to` window or `sort: "responses"`, each form also carries `responses`: `total`, `completed`, `partial`, `last_response_at` and `in_window` (the same counts for responses started inside `from`/`to`, null without a window), all counted in one grouped query. `sort: "responses"` puts the most responses first (inside the window when there is one), so the first page is the top of the ranking and one call ranks every form of the workspace (`limit` up to 200 lists them all); `window` echoes the window asked. Without these arguments the answer is the same as before. |
 | `get_form` | read | One form: `public_url`, publish state, `is_live` and the config to edit (the pending draft when there is one). `destinations` are left out of the config and listed apart (the live form's, with their ids, secrets masked): the list `set_destinations` starts from. |
 | `create_form` | write | Creates a form from a full config. It is live at once; the result carries its `public_url`, and a warning when dForms filled `branding` in. Not idempotent. An enabled Google Sheets, Salesforce or HighLevel destination whose provider is not connected is refused with `INTEGRATION_NOT_CONNECTED`, as on `set_destinations`. |
 | `update_form` | write | Saves a new config as an unpublished draft (and can rename). Requires `expected_updated_at`; a form saved elsewhere since answers `STALE`. |
@@ -127,7 +127,7 @@ owners and admins see such keys marked as created by Dapta staff.
 | `revert_form` | **destructive** | Puts the previously published version back live; a second revert undoes the first. It rolls back a publish, never unpublished edits. |
 | `discard_draft` | **destructive** | Throws away the unpublished draft, so the form goes back to its live version. What respondents see does not change. |
 | `list_responses` | read | A page of responses: status, score, outcome, times, and the answers under `respondent_supplied`, each with its `step_key` and `type`. Answers to steps the form no longer has stay, marked `step_removed`. Each row carries `admin_url`, the response in the dashboard's Submissions (the page opens it wherever it sits in the list). |
-| `get_form_analytics` | read | The funnel the Results screen shows (views, starts, submissions, completion rate, median time, partials, bookings, drop-off per question), each metric with its definition, and `warnings` when the numbers do not add up as a funnel (responses created through the API). |
+| `get_form_analytics` | read | The funnel the Results screen shows (views, starts, submissions, completion rate, median time, partials, bookings, drop-off per question), each metric with its definition, and `warnings` when the numbers do not add up as a funnel (responses created through the API). With `form_ids` (up to 100), a `folder_id`, or none of `form_id`, `form_ids` and `folder_id` (the whole workspace), one row per form, most submissions first, plus `totals` for every form in the scope (a total rate comes from the summed counts, never an average); `missing_form_ids` lists ids that are not forms of the workspace. `include_daily` and the drop-off are for one form. |
 | `get_form_guide` | read | The rules, how to choose a workspace, step types, logic, the config JSON Schema and worked examples. |
 
 Beyond these, there is one tool for every other route the API reference
@@ -154,6 +154,7 @@ its REST route, with the same role rule and the same masking.
 | Responses | `DELETE /v1/submissions/:id` | `delete_response` | **destructive** |
 | Responses | `GET /v1/forms/:id/deliveries` | `list_deliveries` | read (failed and skipped unless `status` says otherwise) |
 | Analytics | `GET /v1/forms/:id/summary` | `get_form_summary` | read |
+| Analytics | `GET /v1/analytics/forms/summary` | `get_form_summary` (with `form_ids`, `folder_id` or neither) | read (per form its responses and its own choice questions with the top options, never merged across forms; `max_questions` and `max_options` cut the size and `questions_cut` and `options_cut` say what was cut) |
 | Analytics | `GET /v1/forms/:id/submissions-facets` | `get_response_facets` | read |
 | Analytics | `GET /v1/forms/:id/summary/:stepKey/answers` | `search_answers` | read |
 | Brand kit | `GET /v1/branding` | `get_brand_kit` | read |
@@ -187,7 +188,8 @@ The other routes of the reference map to the tools above: `GET /v1/forms` to
 `list_forms`, `POST /v1/forms` to `create_form`, `GET /v1/forms/:id` to
 `get_form`, `PUT /v1/forms/:id` to `update_form`, the publish and revert
 routes to `publish_form` and `revert_form`, `GET /v1/forms/:id/submissions` to
-`list_responses` and `GET /v1/forms/:id/analytics` to `get_form_analytics`.
+`list_responses`, and `GET /v1/forms/:id/analytics` and `GET /v1/analytics/forms` to
+`get_form_analytics`.
 `API_ROUTE_TOOLS` in `@quill/mcp` holds the mapping, and a spec in the API
 fails when a route added to the reference has no tool and is not on the
 explicit exclusion list (`API_ROUTE_EXCLUSIONS`, empty today). The summary is
@@ -251,7 +253,7 @@ the MCP exactly as over REST, because the tools run the API's own handlers.
 
 ### Dates
 
-`list_responses` and `get_form_analytics` take `from`/`to` as a day
+`list_forms`, `list_responses`, `get_form_analytics` and `get_form_summary` over several forms take `from`/`to` as a day
 (`YYYY-MM-DD`) or epoch milliseconds (an ISO instant works too).
 A value dForms cannot read (`2026-13-45`, `yesterday`, epoch seconds), a
 `from` after `to` or an unknown `time_zone` answers `VALIDATION_FAILED`

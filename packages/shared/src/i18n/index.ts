@@ -6690,7 +6690,7 @@ export const en: FormsMessages = {
       },
       endpoints: {
         'GET /v1/forms':
-          'Lists the workspace’s forms, most recently updated first, with their `publicUrl` and `editorUrl`.',
+          'Lists the workspace’s forms, most recently updated first, with their `publicUrl` and `editorUrl`. With `counts=1`, a `from`/`to` window or `sort=responses`, each form also carries `responses`: `total`, `completed`, `partial`, `lastAt` and `inRange` (the same counts for responses started in the window, `null` without one).',
         'POST /v1/forms':
           'Creates a form. The config is live at once. It is not idempotent: if a call fails or times out, list the forms before you try again. With an API key, an enabled Google Sheets or Salesforce destination in the config whose provider is not connected answers 400 `INTEGRATION_NOT_CONNECTED`, and `warnings` lists a spreadsheet destination with no sheet yet.',
         'GET /v1/forms/:id':
@@ -6730,6 +6730,10 @@ export const en: FormsMessages = {
           'The funnel: views, starts, completions, completion rate, time to complete, drop-off per step and a point per day.',
         'GET /v1/forms/:id/summary':
           'One card per question: how many picked each option, and the latest written answers. Takes the response filters.',
+        'GET /v1/analytics/forms':
+          'The funnel of several forms in one call: the whole workspace, a folder (`folderId`) or up to 100 forms (`formIds`). One row per form with views, starts, completions, completion rate, time to complete, partials and bookings, most completions first, and `totals` for every form in the scope. A total rate is the summed completions over the summed starts, never an average of rates.',
+        'GET /v1/analytics/forms/summary':
+          'What the responses of several forms answered, scoped like `GET /v1/analytics/forms`: per form its responses (total, completed, partial) and its own choice questions with how many picked each option, most responses first. Questions are never merged across forms.',
         'GET /v1/forms/:id/submissions-facets':
           'How many responses there are, completed and partial, and how many picked each option, before any filter.',
         'GET /v1/forms/:id/summary/:stepKey/answers': 'Searches the answers to one written question, newest first.',
@@ -6803,6 +6807,12 @@ export const en: FormsMessages = {
         deliveryKind: 'Kinds to include, separated by commas, such as `webhook`, `hubspot` or `email`.',
         deliveryLimit: 'How many deliveries to return. 50 by default.',
         tz: 'An IANA time zone (`America/Bogota`) to count days in. The workspace’s by default.',
+        listCounts: '`1` adds `responses` to every form, counted for the whole workspace in one query.',
+        listSort: '`updated` (the default) or `responses`: most responses first, in the `from`/`to` window when one is given.',
+        scopeFormIds: 'Only these forms, 1 to 100 `id`s separated by commas. An `id` that is not a form of this workspace comes back in `missing`. Not with `folderId`.',
+        scopeFolderId: 'Only the forms in this folder, by its `id` from `GET /v1/folders`. Leave out both `formIds` and `folderId` for the whole workspace.',
+        formsLimit: 'Forms per page.',
+        formsOffset: 'How many forms to skip, for the next page. `totals` always covers every form.',
         q: 'Text to look for anywhere in the answer. Leave it out to list them all.',
         answersLimit: 'Answers per page, up to 50.',
         brandLogo: 'The logo, as an https URL. `null` removes it.',
@@ -10063,7 +10073,7 @@ export const es: FormsMessages = {
       },
       endpoints: {
         'GET /v1/forms':
-          'Lista los forms del workspace, el último editado primero, con su `publicUrl` y su `editorUrl`.',
+          'Lista los forms del workspace, el último editado primero, con su `publicUrl` y su `editorUrl`. Con `counts=1`, una ventana `from`/`to` o `sort=responses`, cada form trae también `responses`: `total`, `completed`, `partial`, `lastAt` e `inRange` (lo mismo para las respuestas iniciadas en la ventana, `null` si no hay ventana).',
         'POST /v1/forms':
           'Crea un form. La config queda publicada de inmediato. No es idempotente: si una llamada falla o se demora demasiado, lista los forms antes de volver a intentar. Con una API key, un destino activo de Google Sheets o Salesforce en la config cuyo proveedor no está conectado responde 400 `INTEGRATION_NOT_CONNECTED`, y `warnings` lista un destino de hoja que todavía no tiene hoja.',
         'GET /v1/forms/:id':
@@ -10103,6 +10113,10 @@ export const es: FormsMessages = {
           'El embudo: vistas, inicios, respuestas completas, tasa de completado, tiempo para completar, abandono por paso y un punto por día.',
         'GET /v1/forms/:id/summary':
           'Una tarjeta por pregunta: cuántos eligieron cada opción y las últimas respuestas escritas. Acepta los filtros de respuestas.',
+        'GET /v1/analytics/forms':
+          'El embudo de varios forms en una sola llamada: todo el workspace, una carpeta (`folderId`) o hasta 100 forms (`formIds`). Una fila por form con vistas, inicios, respuestas completas, tasa de completado, tiempo para completar, parciales y agendamientos, el que más completó primero, y `totals` de todos los forms del alcance. Una tasa total es la suma de completas sobre la suma de inicios, nunca un promedio de tasas.',
+        'GET /v1/analytics/forms/summary':
+          'Qué respondieron las respuestas de varios forms, con el mismo alcance que `GET /v1/analytics/forms`: por form sus respuestas (total, completas, parciales) y sus propias preguntas de opción con cuántos eligieron cada opción, el que más respuestas tiene primero. Nunca se mezclan preguntas de forms distintos.',
         'GET /v1/forms/:id/submissions-facets':
           'Cuántas respuestas hay, completas y parciales, y cuántos eligieron cada opción, antes de cualquier filtro.',
         'GET /v1/forms/:id/summary/:stepKey/answers': 'Busca en las respuestas a una pregunta escrita, la más reciente primero.',
@@ -10176,6 +10190,12 @@ export const es: FormsMessages = {
         deliveryKind: 'Tipos a incluir, separados por comas, como `webhook`, `hubspot` o `email`.',
         deliveryLimit: 'Cuántos envíos devolver. 50 por defecto.',
         tz: 'Una zona horaria IANA (`America/Bogota`) para contar los días. Por defecto, la del workspace.',
+        listCounts: '`1` agrega `responses` a cada form, contadas para todo el workspace en una sola consulta.',
+        listSort: '`updated` (por defecto) o `responses`: el que más respuestas tiene primero, en la ventana `from`/`to` si la mandas.',
+        scopeFormIds: 'Solo estos forms, de 1 a 100 `id` separados por comas. Un `id` que no es un form de este workspace vuelve en `missing`. No junto con `folderId`.',
+        scopeFolderId: 'Solo los forms de esta carpeta, por su `id` de `GET /v1/folders`. Sin `formIds` ni `folderId` es todo el workspace.',
+        formsLimit: 'Forms por página.',
+        formsOffset: 'Cuántos forms saltar, para la página siguiente. `totals` siempre cubre todos los forms.',
         q: 'Texto a buscar en cualquier parte de la respuesta. Si no lo mandas, lista todas.',
         answersLimit: 'Respuestas por página, hasta 50.',
         brandLogo: 'El logo, como URL https. `null` lo quita.',

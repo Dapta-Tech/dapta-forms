@@ -21,6 +21,7 @@
  * other workspace (`McpConnection.staff`).
  */
 
+import type { FormsAnalyticsResponse } from '@quill/types';
 import type { ApiParityBackend } from './parity-backend';
 
 /** One member in one workspace: who a tool call acts as. */
@@ -218,6 +219,43 @@ export interface FormListItem {
    * the host does not record authorship.
    */
   createdBy?: FormCreator | null;
+  /**
+   * The form's responses, when the list was asked for counts
+   * (`ListFormsQuery`). Absent otherwise.
+   */
+  responses?: FormResponseCountsView;
+}
+
+/** How many responses a listed form has, as the Responses table counts them. */
+export interface FormResponseCountsView {
+  total: number;
+  completed: number;
+  partial: number;
+  /** The latest instant a response shows (completed, else partial, else started), epoch ms; null with none. */
+  lastAt: number | null;
+  /** The same counts for responses started inside the window; null without a window. */
+  inRange: { total: number; completed: number; partial: number } | null;
+}
+
+/** What a list of forms may also ask for. Nothing set: the list as it always was. */
+export interface ListFormsQuery {
+  /** Add `responses` to every form. */
+  counts?: boolean;
+  /** Start-time window: epoch ms, `YYYY-MM-DD` (a whole day in `timeZone`) or an ISO date-time. */
+  from?: string;
+  to?: string;
+  /** IANA zone the days are read in; default the workspace's. */
+  timeZone?: string;
+  /** `responses`: most responses first (in the window when one is given). Default: most recently updated first. */
+  sort?: 'updated' | 'responses';
+}
+
+/** Which forms a several-forms read covers: some ids, one folder, or (neither) the whole workspace. */
+export interface FormsScopeQuery {
+  formIds?: string[];
+  folderId?: string;
+  limit: number;
+  offset: number;
 }
 
 /** The member who created a form. */
@@ -373,7 +411,7 @@ export interface FormAnalytics {
  */
 export interface FormsBackend extends ApiParityBackend {
   whoami(caller: McpCaller): Promise<WhoAmI>;
-  listForms(caller: McpCaller): Promise<FormListItem[]>;
+  listForms(caller: McpCaller, query?: ListFormsQuery): Promise<FormListItem[]>;
   getForm(caller: McpCaller, formId: string): Promise<FormDetail>;
   createForm(caller: McpCaller, input: CreateFormInput): Promise<FormDetail>;
   updateForm(caller: McpCaller, formId: string, input: UpdateFormInput): Promise<FormDetail>;
@@ -386,6 +424,12 @@ export interface FormsBackend extends ApiParityBackend {
   discardDraft(caller: McpCaller, formId: string, expectedUpdatedAt?: number): Promise<FormDetail>;
   listResponses(caller: McpCaller, formId: string, query: ResponsesQuery): Promise<ResponsesPage>;
   formAnalytics(caller: McpCaller, formId: string, query: AnalyticsQuery): Promise<FormAnalytics>;
+  /**
+   * The headline funnel of several forms (`GET /v1/analytics/forms`): a page
+   * of rows and the totals of the whole scope. A folder outside the
+   * workspace is a 404; ids outside it come back in `missing`.
+   */
+  formsAnalytics(caller: McpCaller, query: FormsScopeQuery & AnalyticsQuery): Promise<FormsAnalyticsResponse>;
 }
 
 /** The methods of `FormsBackend` declared here, without the rest of the API reference. */

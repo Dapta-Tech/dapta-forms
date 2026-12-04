@@ -561,9 +561,9 @@ export const openapiSpec = {
       get: {
         summary: 'List forms (host)',
         description:
-          'Each item is { id, name, slug, brandAppliedAt, folderId, hasDraft, createdAt, updatedAt, publicUrl, editorUrl }. `hasDraft` is true while the form holds edits that have not been published; the public form keeps serving the last published config until then. `publicUrl` is the form\u2019s public link (the same one the dashboard copies, with the workspace\u2019s current code and the form\u2019s current slug) and `editorUrl` opens it in the builder; both are absolute URLs on PUBLIC_APP_URL, and null when the deployment does not set it. Every route that returns a form (create, get, update, slug, duplicate, publish) carries the same two fields.',
+          'Each item is { id, name, slug, brandAppliedAt, folderId, hasDraft, createdAt, updatedAt, publicUrl, editorUrl }. `hasDraft` is true while the form holds edits that have not been published; the public form keeps serving the last published config until then. `publicUrl` is the form\u2019s public link (the same one the dashboard copies, with the workspace\u2019s current code and the form\u2019s current slug) and `editorUrl` opens it in the builder; both are absolute URLs on PUBLIC_APP_URL, and null when the deployment does not set it. Every route that returns a form (create, get, update, slug, duplicate, publish) carries the same two fields. Optional `counts` (1 or true), `from`/`to` (epoch ms, ISO date-time, or YYYY-MM-DD read in `tz`, else the workspace time zone) and `sort` (updated|responses): with any of them each item also carries `responses` { total, completed, partial, lastAt, inRange }, where `inRange` is the same counts for responses started in the window (null without one), all counted in one query. `sort=responses` puts the most responses first (in the window when one is given), the most recently updated first among equals. Without these parameters the answer is unchanged.',
         security: [{ hostSession: [] }],
-        responses: { '200': { description: 'Forms' } },
+        responses: { '200': { description: 'Forms' }, '400': { description: 'A from or to that is not a date, or sent twice' } },
       },
       post: {
         summary: 'Create a form (host)',
@@ -669,6 +669,32 @@ export const openapiSpec = {
           '200': { description: 'Short-lived URLs for that file' },
           '404': { description: 'No such submission in this workspace, or no file on that question' },
           '503': { description: 'UPLOAD_UNAVAILABLE' },
+        },
+      },
+    },
+    '/v1/analytics/forms': {
+      get: {
+        summary: 'The funnel of several forms at once (host)',
+        description:
+          'Optional `formIds` (1 to 100 ids, comma separated) or `folderId` (not both); neither is the whole workspace. Returns { forms, totals, total, limit, offset, missing, range }: one row per form { id, name, folderId, views, starts, submissions, completionRate, timeToComplete, partialSubmits, bookings }, most submissions first, and `totals` for every form in the scope (a total rate comes from the summed counts, never an average). `missing` lists ids that are not forms of this workspace. Optional from/to (epoch ms or YYYY-MM-DD in `tz`, else the workspace time zone), limit (up to 100) and offset.',
+        security: [{ hostSession: [] }],
+        responses: {
+          '200': { description: 'One row per form and the totals' },
+          '400': { description: 'Both formIds and folderId, a blank or repeated folderId, or more than 100 ids' },
+          '404': { description: 'The folder is not in this workspace' },
+        },
+      },
+    },
+    '/v1/analytics/forms/summary': {
+      get: {
+        summary: 'What the responses of several forms answered (host)',
+        description:
+          'Scoped like GET /v1/analytics/forms. Per form its responses (total, completed, partial) and its own choice questions with how many picked each option, most responses first; questions are never merged across forms, and `otherQuestions` counts the questions not summarized here. Optional status (all|completed|partial), from/to (epoch ms or YYYY-MM-DD in the workspace time zone, bound by startedAt), limit (up to 100) and offset.',
+        security: [{ hostSession: [] }],
+        responses: {
+          '200': { description: 'One entry per form and the totals' },
+          '400': { description: 'Both formIds and folderId, a blank or repeated folderId, or more than 100 ids' },
+          '404': { description: 'The folder is not in this workspace' },
         },
       },
     },

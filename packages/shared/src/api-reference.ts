@@ -100,6 +100,12 @@ export type ApiParamDoc =
   | 'deliveryLimit'
   // Analytics
   | 'tz'
+  | 'listCounts'
+  | 'listSort'
+  | 'scopeFormIds'
+  | 'scopeFolderId'
+  | 'formsLimit'
+  | 'formsOffset'
   | 'q'
   | 'answersLimit'
   // Brand kit
@@ -439,6 +445,13 @@ export const API_REFERENCE = {
   // Forms
   'GET /v1/forms': {
     area: 'forms',
+    params: [
+      { name: 'counts', in: 'query', type: '1', doc: 'listCounts' },
+      { name: 'from', in: 'query', type: 'YYYY-MM-DD | epoch ms', doc: 'from' },
+      { name: 'to', in: 'query', type: 'YYYY-MM-DD | epoch ms', doc: 'to' },
+      { name: 'tz', in: 'query', type: 'IANA time zone', doc: 'tz' },
+      { name: 'sort', in: 'query', type: 'updated | responses', doc: 'listSort' },
+    ],
     status: 200,
     response: [
       {
@@ -757,6 +770,91 @@ export const API_REFERENCE = {
           recent: [TEXT_ANSWER],
         },
       ],
+    },
+  },
+  'GET /v1/analytics/forms': {
+    area: 'analytics',
+    params: [
+      { name: 'formIds', in: 'query', type: 'string', doc: 'scopeFormIds' },
+      { name: 'folderId', in: 'query', type: 'string', doc: 'scopeFolderId' },
+      { name: 'from', in: 'query', type: 'YYYY-MM-DD | epoch ms', doc: 'from', example: '2026-10-01' },
+      { name: 'to', in: 'query', type: 'YYYY-MM-DD | epoch ms', doc: 'to', example: '2026-10-31' },
+      { name: 'tz', in: 'query', type: 'IANA time zone', doc: 'tz' },
+      { name: 'limit', in: 'query', type: 'number', doc: 'formsLimit' },
+      { name: 'offset', in: 'query', type: 'number', doc: 'formsOffset' },
+    ],
+    status: 200,
+    response: {
+      forms: [
+        {
+          id: ID.form,
+          name: 'Talk to sales',
+          folderId: null,
+          views: 240,
+          starts: 180,
+          submissions: 96,
+          completionRate: 53.3,
+          timeToComplete: 74,
+          partialSubmits: 31,
+          bookings: 0,
+        },
+      ],
+      totals: {
+        forms: 1,
+        views: 240,
+        starts: 180,
+        submissions: 96,
+        completionRate: 53.3,
+        timeToComplete: 74,
+        partialSubmits: 31,
+        bookings: 0,
+      },
+      missing: [],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      range: { from: 1790812800000, to: 1793491199999, timeZone: 'America/Bogota' },
+    },
+  },
+  'GET /v1/analytics/forms/summary': {
+    area: 'analytics',
+    params: [
+      { name: 'formIds', in: 'query', type: 'string', doc: 'scopeFormIds' },
+      { name: 'folderId', in: 'query', type: 'string', doc: 'scopeFolderId' },
+      { name: 'status', in: 'query', type: 'all | completed | partial', doc: 'status' },
+      { name: 'from', in: 'query', type: 'YYYY-MM-DD | epoch ms', doc: 'from' },
+      { name: 'to', in: 'query', type: 'YYYY-MM-DD | epoch ms', doc: 'to' },
+      { name: 'limit', in: 'query', type: 'number', doc: 'formsLimit' },
+      { name: 'offset', in: 'query', type: 'number', doc: 'formsOffset' },
+    ],
+    status: 200,
+    response: {
+      forms: [
+        {
+          id: ID.form,
+          name: 'Talk to sales',
+          folderId: null,
+          total: 1,
+          completed: 1,
+          partial: 0,
+          questions: [
+            {
+              key: 'interest',
+              type: 'multiple_choice',
+              label: 'What are you interested in?',
+              answered: 1,
+              multiple: false,
+              options: CHOICE_COUNTS,
+            },
+          ],
+          otherQuestions: 3,
+        },
+      ],
+      totals: { forms: 1, total: 1, completed: 1, partial: 0 },
+      missing: [],
+      total: 1,
+      limit: 20,
+      offset: 0,
     },
   },
   'GET /v1/forms/:id/submissions-facets': {

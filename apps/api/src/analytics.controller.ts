@@ -17,10 +17,13 @@ import {
 import type { Db } from '@quill/db';
 import {
   getAccountTimezone,
+  getFolderById,
   getFormById,
   getMemberLocale,
   getSubmissionAnswersForAccount,
   MAX_BULK_SUBMISSIONS,
+  MAX_SCOPE_FORM_IDS,
+  type FormScope,
 } from '@quill/db';
 import { isTextSummaryStep } from '@quill/engine';
 import { formatIsoWithOffset, getMessages, resolveTimeZone } from '@quill/shared';
@@ -29,7 +32,7 @@ import { AuthService, type ReqLike } from './auth.service';
 import { AnalyticsService } from './analytics.service';
 import { DB } from './tokens';
 import { csvRow, exportColumns, UTF8_BOM } from './csv';
-import { parseBound, parseIdList, parseIntParam, parseTimeZone } from './query-params';
+import { parseBound, parseIdList, parseIntParam, parseStatus, parseTimeZone } from './query-params';
 import { parseSort, parseSubmissionFilter, workspaceZone, type FilterQuery } from './submission-filter';
 
 /** One stored submission as the CSV export reads it. */
@@ -83,6 +86,82 @@ export class AnalyticsController {
     );
     if (!result) throw new NotFoundException({ error: 'NOT_FOUND', message: 'Not found.' });
     return result;
+  }
+
+  /**
+   * The headline funnel of several forms at once: the whole workspace, one
+   * folder (`folderId`) or up to 100 forms (`formIds`, comma separated), one
+   * row per form with the metrics of `GET /v1/forms/:id/analytics` (no
+   * drop-off, no trend), most submissions first, and the totals of every form
+   * in the scope. A total rate is computed from the summed counts, never
+   * averaged. Days and bounds as the one-form route: `?tz=`, else the
+   * workspace's zone. Ids that are not forms of this workspace come back in
+   * `missing`; a folder of another workspace is a 404 like an unknown one.
+   */
+  @Get('analytics/forms')
+  async formsAnalytics(
+    @Req() req: ReqLike,
+    @Query('formIds') formIds?: string | string[],
+    @Query('folderId') folderId?: string | string[],
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('tz') tz?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const { ids, folder } = parseScope(formIds, folderId);
+    const p = await this.auth.resolveHost(req);
+    const scope = await this.scopeOf(p.accountId, ids, folder);
+    const zone = resolveTimeZone(parseTimeZone(tz) ?? (await getAccountTimezone(this.db, p.accountId)), (m) =>
+      this.log.warn(m),
+    );
+    return this.analytics.formsFunnel(
+      scope,
+      { from: parseBound(from, false, zone), to: parseBound(to, true, zone) },
+      zone,
+      pageOf(limit, offset, FORMS_ANALYTICS_PAGE),
+    );
+  }
+
+  /**
+   * What the responses of several forms answered, scoped like
+   * `GET /v1/analytics/forms`: per form its responses under `status`, `from`
+   * and `to` (bounding `startedAt`, as the one-form summary), and its choice
+   * questions with how many picked each option. Forms ask different
+   * questions, so nothing is merged across forms. Most responses first.
+   */
+  @Get('analytics/forms/summary')
+  async formsSummary(
+    @Req() req: ReqLike,
+    @Query('formIds') formIds?: string | string[],
+    @Query('folderId') folderId?: string | string[],
+    @Query('status') status?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const { ids, folder } = parseScope(formIds, folderId);
+    const p = await this.auth.resolveHost(req);
+    const scope = await this.scopeOf(p.accountId, ids, folder);
+    const zone = await workspaceZone(this.db, p.accountId, (m) => this.log.warn(m));
+    return this.analytics.formsSummary(
+      scope,
+      { status: parseStatus(status), from: parseBound(from, false, zone), to: parseBound(to, true, zone) },
+      pageOf(limit, offset, FORMS_SUMMARY_PAGE),
+    );
+  }
+
+  /** The scope of a several-forms read, checked: a folder must be this workspace's. */
+  private async scopeOf(accountId: string, formIds: string[] | undefined, folderId: string | undefined): Promise<FormScope> {
+    const folder = folderId;
+    if (folder !== undefined) {
+      if (!(await getFolderById(this.db, accountId, folder))) {
+        throw new NotFoundException({ error: 'NOT_FOUND', message: 'Not found.' });
+      }
+      return { accountId, folderId: folder };
+    }
+    return { accountId, formIds: formIds ?? null };
   }
 
   /**
@@ -341,4 +420,43 @@ const MAX_ID_LENGTH = 64;
 /** A plausible submission id: a non-empty string of bounded length. Ownership is the query's job. */
 function isSubmissionId(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= MAX_ID_LENGTH;
+}
+
+/** Page sizes of the several-forms routes: the default and the most one page holds. */
+const FORMS_ANALYTICS_PAGE = { size: 50, max: 100 } as const;
+const FORMS_SUMMARY_PAGE = { size: 20, max: 100 } as const;
+
+/** `limit` and `offset` held to the route's page bounds (a bad number is the default, not a 400). */
+function pageOf(limit: string | undefined, offset: string | undefined, bounds: { size: number; max: number }) {
+  const l = parseIntParam(limit);
+  const o = parseIntParam(offset);
+  return {
+    limit: l === undefined ? bounds.size : Math.min(Math.max(l, 1), bounds.max),
+    offset: o === undefined ? 0 : Math.max(o, 0),
+  };
+}
+
+/**
+ * `formIds` and `folderId` of a several-forms route. `formIds`: 1 to
+ * `MAX_SCOPE_FORM_IDS` ids (blanks and repeats dropped; a repeated param is
+ * one list). `folderId`: one id, never blank, never repeated, never together
+ * with `formIds`. Both absent is the whole workspace. Checked before the
+ * caller is resolved, like the CSV's `ids`: a malformed query is a 400
+ * whoever sends it, never a silent read of the whole workspace.
+ */
+function parseScope(formIds: unknown, folderId: unknown): { ids: string[] | undefined; folder: string | undefined } {
+  const bad = (message: string) => new BadRequestException({ error: 'BAD_REQUEST', message });
+  let folder: string | undefined;
+  if (folderId !== undefined) {
+    if (typeof folderId !== 'string') throw bad('Send one folderId.');
+    folder = folderId.trim();
+    if (!folder || folder.length > MAX_ID_LENGTH) throw bad('folderId must be a folder id.');
+  }
+  if (formIds !== undefined && typeof formIds !== 'string' && !Array.isArray(formIds)) throw bad('formIds must be ids separated by commas.');
+  const ids = parseIdList(formIds as string | string[] | undefined);
+  if (ids !== undefined && folder !== undefined) throw bad('Send formIds or folderId, not both.');
+  if (ids && (ids.length === 0 || ids.length > MAX_SCOPE_FORM_IDS || !ids.every((id) => id.length <= MAX_ID_LENGTH))) {
+    throw bad(`formIds must name 1 to ${MAX_SCOPE_FORM_IDS} forms.`);
+  }
+  return { ids, folder };
 }
