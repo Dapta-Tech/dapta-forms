@@ -2,18 +2,20 @@
 
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { resolveDesign, type FormConfig, type FormFont } from '@quill/engine';
-import { readableOn, t } from '@quill/shared';
+import { t } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import { formFontStack } from '@/lib/font-stacks';
 import { imageHost, normalizeHex, type ChoiceOption, type ResolvedChoice } from '@/lib/dapti/choice-preview';
 import type { DaptiMessages } from './dapti-blocks';
+import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 
 /**
  * A choice card whose options are fonts, colors or logos, drawn as what each
- * one sets: a font in its face with a sample line, a color as a swatch and a
- * sample button, a logo as its image. Picked the same way as any select (the
- * click sends the option's label), except a logo, which is chosen in the grid
- * and sent with "Use this logo".
+ * one sets, every tile the same shape: a preview on top (the form's question
+ * in the face, the color itself, the logo), then the name on one line and a
+ * quiet line under it (what Dapti said of the font, the hex). Picked the same
+ * way as any select (a tap on the tile sends the option's label), except a
+ * logo, which is chosen in the grid and sent with "Use this logo".
  */
 
 /** What a hover over an option draws in the live preview, for now: nothing is saved. */
@@ -110,35 +112,100 @@ function currentLabel(choice: ResolvedChoice, form: FormConfig | null, answered:
   return null;
 }
 
-/** The grid: 2 columns on a phone, more as the chat column widens (a container query, not the screen's width). */
+/**
+ * The grid: 2 columns on a phone, more as the chat column widens (a container
+ * query, not the screen's width). Every row as tall as the tallest tile
+ * (`auto-rows-fr`), so tiles side by side line up whatever their names.
+ */
 function gridClass(kind: ResolvedChoice['kind'], count: number): string {
-  if (count === 1) return 'grid-cols-1';
-  if (kind === 'font' && count > 3) return 'grid-cols-2 @lg:grid-cols-3 @2xl:grid-cols-4';
-  return count === 2 ? 'grid-cols-2' : 'grid-cols-2 @lg:grid-cols-3';
+  const columns =
+    count === 1
+      ? 'grid-cols-1'
+      : kind === 'font' && count > 3
+        ? 'grid-cols-2 @lg:grid-cols-3 @2xl:grid-cols-4'
+        : count === 2
+          ? 'grid-cols-2'
+          : 'grid-cols-2 @lg:grid-cols-3';
+  return cn('grid auto-rows-fr gap-2', columns, count === 1 && 'max-w-[16rem]');
 }
 
 /**
- * A tile: ringed when chosen; once the card is answered the others fade; while
- * the chat is busy (nothing answered yet) they all dim a little. Plain classes,
- * not `disabled:` variants, because a logo tile is a label, not a button.
+ * A tile, the same for a font, a color and a logo: the whole tile is the
+ * action. Ringed when chosen; once the card is answered the others fade;
+ * while the chat is busy (nothing answered yet) they all dim a little. Plain
+ * classes, not `enabled:` variants, because a logo tile is a label, not a button.
  */
 function tileClass(selected: boolean, answered: boolean, disabled: boolean) {
   return cn(
-    'relative flex min-h-11 w-full min-w-0 flex-col rounded-xl border p-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+    'relative flex h-full min-h-11 w-full min-w-0 flex-col gap-2 rounded-xl border p-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     selected
       ? 'border-signal-edge bg-signal/15 text-foreground shadow-[inset_0_0_0_1px_var(--signal-edge)]'
-      : 'border-border bg-background text-foreground enabled:hover:border-foreground/40 enabled:hover:bg-accent disabled:cursor-default',
+      : 'border-border bg-background text-foreground',
+    disabled ? 'cursor-default' : cn('cursor-pointer', !selected && 'hover:border-foreground/40 hover:bg-accent'),
     !selected && (answered ? 'opacity-50' : disabled && 'opacity-60'),
   );
 }
 
+/** The top of every tile: what the option looks like, the same height in all three kinds. */
+const PREVIEW = 'relative flex h-14 w-full shrink-0 items-center overflow-hidden rounded-lg';
+
+/** "Current", beside the name of the option that is the value in use. */
 function CurrentBadge({ m }: { m: DaptiMessages }) {
   return (
     <span
       data-testid="dapti-choice-current"
-      className="shrink-0 rounded-full border border-border px-1.5 py-px text-2xs font-medium leading-4 text-faint"
+      className="shrink-0 rounded-full border border-border px-1.5 text-2xs font-semibold leading-4 text-muted-foreground"
     >
       {m.choice.current}
+    </span>
+  );
+}
+
+/**
+ * Under the preview: the name on one line (cut with an ellipsis, whole on
+ * hover) with "Current" and the chosen check beside it, then quiet lines.
+ */
+function TileText({
+  name,
+  secondary,
+  font,
+  hint,
+  current,
+  chosen,
+  m,
+}: {
+  name: string;
+  secondary: string;
+  font?: string;
+  hint: string;
+  current: boolean;
+  chosen: boolean;
+  m: DaptiMessages;
+}) {
+  return (
+    <span className="flex w-full min-w-0 flex-col px-1 pb-0.5">
+      <span className="flex w-full min-w-0 items-center gap-1.5">
+        <span
+          data-testid="dapti-choice-label"
+          title={name}
+          className="block min-w-0 flex-1 truncate font-semibold leading-5 text-foreground"
+          style={font ? { fontFamily: font } : undefined}
+        >
+          {name}
+        </span>
+        {current ? <CurrentBadge m={m} /> : null}
+        {chosen ? <i aria-hidden className="pi pi-check shrink-0 text-foreground" style={{ fontSize: 12 }} /> : null}
+      </span>
+      {secondary ? (
+        <span data-testid="dapti-choice-secondary" title={secondary} className="block truncate text-xs leading-4 text-muted-foreground">
+          {secondary}
+        </span>
+      ) : null}
+      {hint ? (
+        <span data-testid="dapti-choice-hint" title={hint} className="mt-0.5 line-clamp-2 text-xs leading-4 text-muted-foreground">
+          {hint}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -146,48 +213,30 @@ function CurrentBadge({ m }: { m: DaptiMessages }) {
 function OptionBody({ option, kind, current, chosen, sample, m }: { option: ChoiceOption; kind: 'font' | 'color'; current: boolean; chosen: boolean; sample: string; m: DaptiMessages }) {
   const font = option.previewFont ? formFontStack(option.previewFont) : undefined;
   const color = option.previewColor;
-  // The label already names the hex most of the time; when it does not, the hex goes under it.
-  const hexShown = color && !option.label.toUpperCase().includes(color) ? color : null;
-  return (
-    <>
-      <span className="flex w-full min-w-0 items-start gap-2">
-        {kind === 'color' && color ? (
-          <span aria-hidden data-testid="dapti-choice-swatch" className="mt-px h-5 w-5 shrink-0 rounded-full ring-1 ring-inset ring-black/15 dark:ring-white/20" style={{ background: color }} />
-        ) : null}
-        <span
-          data-testid="dapti-choice-label"
-          className={cn('min-w-0 flex-1 [overflow-wrap:anywhere]', kind === 'font' ? 'text-base font-semibold leading-snug' : 'font-medium')}
-          style={font ? { fontFamily: font } : undefined}
-        >
-          {option.label}
-        </span>
-        {chosen ? <i aria-hidden className="pi pi-check mt-1 shrink-0" style={{ fontSize: 12 }} /> : null}
-      </span>
-      {/* On a line of its own: beside the label it would leave a narrow tile too little room for a hex. */}
-      {current ? (
-        <span className="mt-1 flex">
-          <CurrentBadge m={m} />
-        </span>
-      ) : null}
-      {hexShown ? <span className="mt-0.5 text-xs text-muted-foreground">{hexShown}</span> : null}
-      {kind === 'font' && font ? (
-        <span aria-hidden className="mt-1 block w-full truncate text-sm text-muted-foreground" style={{ fontFamily: font }}>
-          {sample}
-        </span>
-      ) : null}
-      {kind === 'color' && color ? (
+  const hint = option.hint || option.description;
+  if (kind === 'color') {
+    return (
+      <>
+        {/* The color itself, large: no sample button, nothing in it reads as an action. */}
         <span
           aria-hidden
-          data-testid="dapti-choice-button"
-          className="mt-2 inline-flex h-7 max-w-full items-center self-start rounded-md px-3 text-xs font-semibold ring-1 ring-inset ring-black/10 dark:ring-white/15"
-          style={{ background: color, color: readableOn(color) }}
-        >
-          <span className="truncate">{m.choice.colorButton}</span>
+          data-testid="dapti-choice-swatch"
+          className={cn(PREVIEW, 'ring-1 ring-inset ring-black/10 dark:ring-white/15', !color && 'bg-muted')}
+          style={color ? { background: color } : undefined}
+        />
+        <TileText name={option.name} secondary={color && option.name !== color ? color : ''} hint={hint} current={current} chosen={chosen} m={m} />
+      </>
+    );
+  }
+  return (
+    <>
+      {/* The form's own first question, set in the face. */}
+      <span aria-hidden data-testid="dapti-choice-sample" className={cn(PREVIEW, 'bg-muted px-3 text-foreground')}>
+        <span className="block min-w-0 truncate text-[15px] leading-6" style={font ? { fontFamily: font } : undefined}>
+          {sample}
         </span>
-      ) : null}
-      {option.hint || option.description ? (
-        <span className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{option.hint || option.description}</span>
-      ) : null}
+      </span>
+      <TileText name={option.name} secondary={option.detail} font={font} hint={hint} current={current} chosen={chosen} m={m} />
     </>
   );
 }
@@ -249,7 +298,7 @@ export function ChoiceGrid({
         aria-label={question || undefined}
         data-testid="dapti-choice-grid"
         data-choice-kind={choice.kind}
-        className={cn('grid gap-2', gridClass(choice.kind, choice.options.length))}
+        className={gridClass(choice.kind, choice.options.length)}
       >
         {choice.options.map((o) => {
           const chosen = answer === o.label;
@@ -297,7 +346,7 @@ function LogoThumb({ option, m }: { option: ChoiceOption; m: DaptiMessages }) {
     <span
       aria-hidden
       data-testid="dapti-choice-thumb"
-      className="mb-2 flex h-16 w-full items-center justify-center overflow-hidden rounded-lg bg-[repeating-conic-gradient(#d4d4d8_0_25%,#ffffff_0_50%)] bg-[length:12px_12px]"
+      className={cn(PREVIEW, 'justify-center bg-[repeating-conic-gradient(#d4d4d8_0_25%,#ffffff_0_50%)] bg-[length:12px_12px]')}
     >
       {/* A third party's image, drawn as it is: an img, never markup and never proxied. */}
       {src && !broken ? (
@@ -308,7 +357,7 @@ function LogoThumb({ option, m }: { option: ChoiceOption; m: DaptiMessages }) {
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setBroken(true)}
-          className="max-h-12 max-w-[80%] object-contain"
+          className="max-h-10 max-w-[80%] object-contain"
         />
       ) : (
         <span data-testid="dapti-choice-thumb-fallback" className="flex min-w-0 items-center gap-1.5 px-2 text-xs text-zinc-600">
@@ -352,7 +401,7 @@ export function LogoChoice({
         aria-label={question || undefined}
         data-testid="dapti-choice-grid"
         data-choice-kind="logo"
-        className={cn('grid gap-2', gridClass('logo', choice.options.length))}
+        className={gridClass('logo', choice.options.length)}
       >
         {choice.options.map((o) => {
           const selected = chosen === o.label;
@@ -361,11 +410,7 @@ export function LogoChoice({
               key={o.label}
               data-testid="dapti-choice-option"
               data-selected={selected ? '' : undefined}
-              className={cn(
-                tileClass(selected, answered, disabled),
-                'items-center text-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
-                disabled ? 'cursor-default' : 'cursor-pointer hover:border-foreground/40',
-              )}
+              className={cn(tileClass(selected, answered, disabled), 'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring')}
             >
               <input
                 type="radio"
@@ -377,25 +422,19 @@ export function LogoChoice({
                 className="sr-only"
               />
               <LogoThumb option={o} m={m} />
-              <span className="flex w-full min-w-0 items-start justify-center gap-1.5">
-                <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{o.label}</span>
-                {o.current ? <CurrentBadge m={m} /> : null}
-              </span>
-              {o.hint || o.description ? (
-                <span className="w-full text-xs text-muted-foreground [overflow-wrap:anywhere]">{o.hint || o.description}</span>
-              ) : null}
+              <TileText name={o.name} secondary="" hint={o.hint || o.description} current={Boolean(o.current)} chosen={answered && selected} m={m} />
             </label>
           );
         })}
       </div>
       {answered ? null : (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className={DAPTI_ACTIONS}>
           <button
             type="button"
             disabled={disabled || !picked}
             data-testid="dapti-choice-use"
             onClick={() => onSend(picked)}
-            className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:bg-muted disabled:text-muted-foreground"
+            className={daptiButton('primary')}
           >
             {m.choice.logoUse}
           </button>
@@ -404,7 +443,7 @@ export function LogoChoice({
             disabled={disabled}
             data-testid="dapti-choice-other"
             onClick={() => onSend(m.choice.logoOtherMessage)}
-            className="inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground enabled:hover:bg-accent disabled:opacity-60"
+            className={daptiButton('secondary')}
           >
             {m.choice.logoOther}
           </button>

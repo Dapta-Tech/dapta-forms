@@ -193,3 +193,29 @@ describe('numericColumns', () => {
     ).toEqual([true, true, true, false, true]);
   });
 });
+
+describe('a dForms face named in bold', () => {
+  const PROSE =
+    'Puedes elegir **Figtree**, **Poppins**, **Inter**, **DM Sans**, **Space Grotesk**, **Manrope**, **Work Sans**, **Fraunces** o **Playfair**.';
+
+  it('draws each face in itself, bold as before', async () => {
+    const el = await render(PROSE);
+    const bold = [...el.querySelectorAll('strong')];
+    expect(bold.map((b) => b.textContent)).toEqual(['Figtree', 'Poppins', 'Inter', 'DM Sans', 'Space Grotesk', 'Manrope', 'Work Sans', 'Fraunces', 'Playfair']);
+    const vars = ['figtree', 'poppins', 'inter', 'dm-sans', 'space-grotesk', 'manrope', 'work-sans', 'fraunces', 'playfair'];
+    bold.forEach((b, i) => {
+      expect(b.style.fontFamily).toContain(`--font-${vars[i]}`);
+      expect(b.className).toContain('font-semibold');
+    });
+  });
+
+  it('knows a face by its full name too', async () => {
+    const el = await render('O **Playfair Display**, con serifas.');
+    expect(el.querySelector('strong')!.style.fontFamily).toContain('--font-playfair');
+  });
+
+  it('leaves any other bold text in the chat font', async () => {
+    const el = await render('Edité **Formulario de contacto**, **Inter y Poppins** y **Interior**.');
+    expect([...el.querySelectorAll('strong')].map((b) => b.style.fontFamily)).toEqual(['', '', '']);
+  });
+});

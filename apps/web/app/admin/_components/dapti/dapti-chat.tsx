@@ -34,7 +34,9 @@ import {
 import { daptiFetch, readCurrentWorkspace, readWorkspaceChanged, type DaptiWorkspace } from '@/lib/dapti/workspace-pin';
 import { cn } from '@/lib/cn';
 import { PLATFORM_URL } from '@/lib/suite';
-import { DaptiBlockView, DaptiPendingBlock, DaptiRawBlock, type DaptiMessages } from './dapti-blocks';
+import { DaptiBlockView, DaptiPendingBlock, DaptiRawBlock, daptiMessagesIn, type DaptiMessages } from './dapti-blocks';
+import { textLocale } from '@/lib/dapti/block-locale';
+import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 import { DaptiAttachments } from './dapti-files';
 import { DAPTI_COLUMN } from './dapti-layout';
 import { DaptiMarkdown, type DaptiLinkChipSetup } from './dapti-markdown';
@@ -1414,6 +1416,9 @@ function AssistantMessage({
   workspaceNote?: string | null;
 }) {
   const segments = splitDaptiSegments(message.text);
+  // The language Dapti answered in, read from its text: the cards and files
+  // that carry no words of their own (figures, rows, a CSV) speak it too.
+  const answerLocale = textLocale(segments.flatMap((seg) => (seg.kind === 'markdown' ? [seg.text] : [])).join('\n'));
   // The text may still get more words: its last paragraph is not final yet.
   // (A turn being recovered is replaced whole when it comes back, never grown.)
   const growing = message.status === 'streaming';
@@ -1467,6 +1472,7 @@ function AssistantMessage({
                       daptaHandoff={daptaHandoff}
                       origin={origin}
                       conversationFormId={conversationFormId}
+                      answerLocale={answerLocale}
                     />
                   );
                   // On a phone the docked composer covers the bottom of the
@@ -1484,9 +1490,9 @@ function AssistantMessage({
           </div>
         </DaptiLinksProvider>
       ) : null}
-      <DaptiAttachments documents={message.documents} artifacts={message.artifacts} m={m} />
+      <DaptiAttachments documents={message.documents} artifacts={message.artifacts} m={daptiMessagesIn(answerLocale, m)} />
       {message.status === 'unavailable' ? (
-        <div className="rounded-2xl border border-border bg-background p-4 text-sm text-foreground" data-testid="dapti-unavailable" role="alert">
+        <div className="rounded-2xl border border-border bg-card p-4 text-sm text-foreground" data-testid="dapti-unavailable" role="alert">
           <p>
             {message.lostBy === 'drop'
               ? m.recovery.droppedMayHaveRun
@@ -1496,10 +1502,10 @@ function AssistantMessage({
                   ? m.recovery.stalledMayHaveRun
                   : m.unavailable}
           </p>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className={DAPTI_ACTIONS}>
             <Link
               href={builderHref}
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold sm:h-9 text-primary-foreground"
+              className={daptiButton('primary')}
             >
               {m.builderLink}
               <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
@@ -1508,7 +1514,7 @@ function AssistantMessage({
               type="button"
               onClick={onRetry}
               disabled={busy}
-              className="inline-flex h-11 items-center rounded-full border border-border px-4 text-sm font-semibold sm:h-9 hover:bg-accent disabled:opacity-60"
+              className={daptiButton('secondary')}
             >
               {m.retry}
             </button>
@@ -1550,7 +1556,7 @@ function AssistantMessage({
       ) : null}
       {message.status === 'lost' ? (
         <div
-          className="rounded-2xl border border-border bg-background p-4 text-sm text-foreground"
+          className="rounded-2xl border border-border bg-card p-4 text-sm text-foreground"
           data-testid="dapti-lost"
           data-lost-by={message.lostBy}
           role={message.lostBy === 'history' ? undefined : 'alert'}
@@ -1566,14 +1572,21 @@ function AssistantMessage({
                     ? m.recovery.lostHistory
                     : m.recovery.lostDrop}
           </p>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className={DAPTI_ACTIONS}>
+            <Link
+              href={builderHref}
+              className={daptiButton('primary')}
+            >
+              {m.builderLink}
+              <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
+            </Link>
             {message.lostBy === 'history' || message.lostBy === 'stall' ? (
               <button
                 type="button"
                 onClick={onAskAgain}
                 disabled={busy}
                 data-testid="dapti-ask-again"
-                className="inline-flex h-11 items-center rounded-full border border-border px-4 text-sm font-semibold sm:h-9 hover:bg-accent disabled:opacity-60"
+                className={daptiButton('secondary')}
               >
                 {m.recovery.askAgain}
               </button>
@@ -1583,17 +1596,10 @@ function AssistantMessage({
               onClick={onCheckAgain}
               disabled={busy || checking}
               data-testid="dapti-check-again"
-              className="inline-flex h-11 items-center rounded-full border border-border px-4 text-sm font-semibold sm:h-9 hover:bg-accent disabled:opacity-60"
+              className={daptiButton('secondary')}
             >
               {m.recovery.checkAgain}
             </button>
-            <Link
-              href={builderHref}
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold sm:h-9 text-primary-foreground"
-            >
-              {m.builderLink}
-              <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
-            </Link>
           </div>
         </div>
       ) : null}

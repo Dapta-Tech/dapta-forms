@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { daptiButton } from './dapti-buttons';
 import type { Inline } from '@/lib/markdown';
 import type { DaptiPublicLink } from '@/lib/dapti/public-link';
 
@@ -203,8 +204,7 @@ export function DaptiInlineLink({
   );
 }
 
-const CARD_BUTTON =
-  'relative inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border px-3.5 text-sm font-semibold text-foreground hover:bg-accent md:min-h-9';
+const CARD_BUTTON = daptiButton('secondary', 'relative');
 
 /**
  * A public link alone on its line: a card the width of the column, with its

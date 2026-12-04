@@ -6,15 +6,13 @@ import { deltaRises, rowSummary, submissionsPath } from '@/lib/dapti/dcb-data';
 import { cn } from '@/lib/cn';
 import { clientLocale } from '@/lib/client-locale';
 import type { DaptiMessages } from './dapti-blocks';
+import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 
 /**
  * The bodies of the two data cards (`dcb-metrics`, `dcb-responses`), drawn
  * inside the chat's card frame by `DaptiBlockView`. Every value is printed as
  * text; the only links are built here from ids.
  */
-
-const PILL =
-  'inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground enabled:hover:bg-accent disabled:opacity-60';
 
 /** One column per figure up to three; four sit two by two until the card is wide. */
 const FIGURE_COLUMNS = ['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-2 @lg:grid-cols-4'];
@@ -104,7 +102,7 @@ export function MetricsBody({
       ) : null}
       {block.note ? <p className="mt-3 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{block.note}</p> : null}
       {block.actions.length ? (
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className={DAPTI_ACTIONS}>
           {block.actions.map((a, i) => (
             <button
               key={i}
@@ -114,7 +112,7 @@ export function MetricsBody({
               // What the button sends, before it is sent.
               title={a.prompt}
               data-testid="dapti-metrics-action"
-              className={PILL}
+              className={daptiButton('secondary')}
             >
               {a.label}
             </button>
@@ -188,7 +186,7 @@ export function ResponsesBody({ block, m }: { block: Extract<DaptiBlock, { type:
           {t(r.responsesCount, { shown: formatCount(block.rows.length), total: formatCount(block.total!) })}
         </p>
       ) : null}
-      <a href={submissionsPath(block.formId)} data-testid="dapti-responses-all" className={cn(PILL, 'mt-3')}>
+      <a href={submissionsPath(block.formId)} data-testid="dapti-responses-all" className={daptiButton('secondary', 'mt-4')}>
         {r.responsesAll}
         <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
       </a>

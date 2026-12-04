@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 /**
  * The choice cards that show what each option sets: a font in its face with
- * the one in use marked, a color as a swatch and a sample button whose text
- * reads on it, a logo as an image to pick before "Use this logo". A hover or
+ * the one in use marked, a color as a swatch with its hex on a line of its
+ * own (no sample button), a logo as an image to pick before "Use this logo".
+ * Every tile the same shape, its name on one line. A hover or
  * focus draws a font on the live preview for now, and the form goes back when
  * it ends. The grid at 375 px and in a real browser is checked in
  * qa/e2e/v25-dapti-choice-preview.spec.ts.
@@ -10,7 +11,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getMessages, readableOn } from '@quill/shared';
+import { getMessages } from '@quill/shared';
 import type { FormConfig } from '@quill/engine';
 import { parseDcbYaml, toDaptiBlock } from '@/lib/dapti/dcb';
 import { DaptiBlockView } from './dapti-blocks';
@@ -212,20 +213,36 @@ describe('font cards', () => {
 });
 
 describe('color cards', () => {
-  it('draws a swatch and a sample button whose text reads on the color', async () => {
+  it('draws each color as a swatch, its name on one line and its hex under it, with no sample button', async () => {
     const { host, onSend } = await render(COLOR_CARD);
     const tiles = options(host);
     expect(tiles.map((t) => t.dataset.color)).toEqual(['#3DDC84', '#111827', '#B8F5D0']);
-    const button = (i: number) => tiles[i]!.querySelector<HTMLElement>('[data-testid="dapti-choice-button"]')!;
-    expect(button(0).textContent).toBe(en.choice.colorButton);
-    expect(sameColor(button(1).style.color, readableOn('#111827'))).toBe(true);
-    expect(sameColor(button(0).style.color, readableOn('#3DDC84'))).toBe(true);
-    expect(button(0).style.color).not.toBe(button(1).style.color);
-    // A label without its hex shows the hex under it.
-    expect(tiles[2]!.textContent).toContain('#B8F5D0');
-    expect(tiles[0]!.querySelector('[data-testid="dapti-choice-swatch"]')).not.toBeNull();
+    const text = (i: number, id: string) => tiles[i]!.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.textContent;
+    // The hex leaves the name ("Green #3DDC84" is "Green") and takes the line under it, in every tile.
+    expect([0, 1, 2].map((i) => text(i, 'dapti-choice-label'))).toEqual(['Green', 'Night', 'Mint']);
+    expect([0, 1, 2].map((i) => text(i, 'dapti-choice-secondary'))).toEqual(['#3DDC84', '#111827', '#B8F5D0']);
+    const swatch = tiles[1]!.querySelector<HTMLElement>('[data-testid="dapti-choice-swatch"]')!;
+    expect(sameColor(swatch.style.background, '#111827')).toBe(true);
+    expect(swatch.getAttribute('aria-hidden')).toBe('true');
+    // The tile is the only action: no button inside it, no word that reads as one.
+    expect(host.querySelector('[data-testid="dapti-choice-button"]')).toBeNull();
+    expect(tiles.every((t) => !t.querySelector('button'))).toBe(true);
+    expect(host.textContent).not.toContain('Continue');
     await act(async () => tiles[1]!.click());
     expect(onSend).toHaveBeenCalledWith('Night #111827');
+  });
+
+  it('keeps a long name on one line, cut with an ellipsis and whole on hover, and the rows the same height', async () => {
+    const { host } = await render(
+      'kind: color\nquestion: "¿Cuál quieres probar como color primario?"\noptions:\n  - label: "Oliva suave #6F7251"\n  - label: "Terracota #A65E43"\n  - label: "Ciruela apagada #745C70"',
+    );
+    const grid = host.querySelector<HTMLElement>('[data-testid="dapti-choice-grid"]')!;
+    expect(grid.className.split(' ')).toContain('auto-rows-fr');
+    const name = options(host)[2]!.querySelector<HTMLElement>('[data-testid="dapti-choice-label"]')!;
+    expect(name.textContent).toBe('Ciruela apagada');
+    expect(name.title).toBe('Ciruela apagada');
+    expect(name.className.split(' ')).toContain('truncate');
+    expect(options(host).every((t) => t.className.split(' ').includes('h-full'))).toBe(true);
   });
 
   it('marks the color in use from the form on screen', async () => {
@@ -324,6 +341,49 @@ describe('logo cards', () => {
     expect(options(host)[1]!.hasAttribute('data-selected')).toBe(true);
     expect(options(host)[0]!.className).toContain('opacity-50');
     expect(host.querySelector('[data-testid="dapti-choice-use"]')).toBeNull();
+  });
+});
+
+describe('font labels as Dapti writes them', () => {
+  it('finds the face at the start of each label, draws its name in it and the rest under it', async () => {
+    const { host, onSend } = await render(
+      'allow_other: false\nquestion: "¿Qué fuente prefieres?"\noptions:\n  - label: "Figtree (moderna y limpia)"\n  - label: "Fraunces: con serifas, editorial"\n  - label: "1. DM Sans, cercana"\n  - label: "Playfair Display"',
+    );
+    const grid = host.querySelector<HTMLElement>('[data-testid="dapti-choice-grid"]')!;
+    expect(grid.dataset.choiceKind).toBe('font');
+    const tiles = options(host);
+    expect(tiles.map((t) => t.dataset.font)).toEqual(['figtree', 'fraunces', 'dm-sans', 'playfair']);
+    const label = (i: number) => tiles[i]!.querySelector<HTMLElement>('[data-testid="dapti-choice-label"]')!;
+    expect([0, 1, 2, 3].map((i) => label(i).textContent)).toEqual(['Figtree', 'Fraunces', 'DM Sans', 'Playfair Display']);
+    expect(label(2).style.fontFamily).toContain('--font-dm-sans');
+    const detail = (i: number) => tiles[i]!.querySelector('[data-testid="dapti-choice-secondary"]')?.textContent ?? null;
+    expect([0, 1, 2, 3].map(detail)).toEqual(['moderna y limpia', 'con serifas, editorial', 'cercana', null]);
+    // The click still sends the label as Dapti wrote it.
+    await act(async () => tiles[0]!.click());
+    expect(onSend).toHaveBeenCalledWith('Figtree (moderna y limpia)');
+  });
+});
+
+describe('the language of the card', () => {
+  it('follows the conversation when the card is written in another language than the platform', async () => {
+    const font = await render(FONT_CARD.replace('question: Which font?', 'question: "¿Qué fuente quieres para el form?"'), { m: en });
+    expect(options(font.host)[0]!.querySelector('[data-testid="dapti-choice-current"]')?.textContent).toBe(es.choice.current);
+    await act(async () => root?.unmount());
+    root = undefined;
+    host?.remove();
+    const logo = await render(LOGO_CARD.replace('question: Which logo?', 'question: "¿Qué logo usamos en el form?"'), { m: en });
+    expect(logo.host.querySelector('[data-testid="dapti-choice-use"]')?.textContent).toBe(es.choice.logoUse);
+    const other = logo.host.querySelector<HTMLButtonElement>('[data-testid="dapti-choice-other"]')!;
+    expect(other.textContent).toBe(es.choice.logoOther);
+    await act(async () => other.click());
+    expect(logo.onSend).toHaveBeenCalledWith(es.choice.logoOtherMessage);
+  });
+
+  it('keeps the platform language when the card is only names', async () => {
+    const { host } = await render(SCREENSHOT.replace('question: Which font should QA-RR S8 Sim Evento use?', 'question: Fuentes'), { m: es });
+    expect(host.textContent).not.toContain('Current');
+    const marked = await render(FONT_CARD.replace('question: Which font?', 'question: Inter'), { m: es });
+    expect(options(marked.host)[0]!.textContent).toContain(es.choice.current);
   });
 });
 

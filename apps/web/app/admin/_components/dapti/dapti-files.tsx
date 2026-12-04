@@ -5,6 +5,7 @@ import type { DaptiArtifact, DaptiDocument } from '@/lib/dapti/chat-state';
 import { daptiFileBytes, daptiFileMimeType, safeDaptiFileName } from '@/lib/dapti/files';
 import { useToast } from '@/components/toast';
 import type { DaptiMessages } from './dapti-blocks';
+import { daptiButton } from './dapti-buttons';
 
 /**
  * The files and reports of one Dapti answer, drawn under its text: a card per
@@ -68,7 +69,7 @@ function FileCard({ doc, m }: { doc: DaptiDocument; m: DaptiMessages }) {
           if (!downloadDocument(doc)) toast.error(m.cards.fileFailed);
         }}
         aria-label={t(m.cards.fileDownloadLabel, { name })}
-        className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
+        className={daptiButton('primary')}
       >
         <i aria-hidden className="pi pi-download" style={{ fontSize: 12 }} />
         {m.cards.fileDownload}

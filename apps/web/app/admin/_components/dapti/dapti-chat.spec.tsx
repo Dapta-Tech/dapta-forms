@@ -739,14 +739,37 @@ describe('DaptiChat confirm cards', () => {
     expect(q('[data-testid="dapti-error"], [data-testid="dapti-unavailable"]')).not.toBeNull();
   });
 
-  it('writes the outcome in the language of the chat', async () => {
+  it('writes the outcome in the language the card is written in, whatever the platform language', async () => {
     const en = getMessages('en').admin.home.dapti;
-    fetchMock.mockResolvedValueOnce(answerTurn(CREATE)).mockResolvedValueOnce(answerTurn('Done.', [{ name: 'dforms_create_form', status: 'done' }]));
+    fetchMock.mockResolvedValueOnce(answerTurn(CREATE)).mockResolvedValueOnce(answerTurn('Listo.', [{ name: 'dforms_create_form', status: 'done' }]));
+    await mountWith({ m: en });
+    await type('Crea un form de leads');
+    await act(async () => buttonsOf(cards()[0]!)[0]!.click());
+    await settle();
+    expect(cards()[0]!.querySelector('[data-testid="dapti-confirm-outcome"]')?.textContent).toBe('Hecho: Crear form');
+  });
+
+  it('draws a card of figures and rows, and a file, in the language of the answer around it', async () => {
+    const en = getMessages('en').admin.home.dapti;
+    const es = getMessages('es').admin.home.dapti;
+    fetchMock.mockResolvedValueOnce(
+      answerTurn('Estas son las respuestas de tu form:\n\n```dcb-responses\nform_id: "f1"\nrows:\n  - response_id: "r1"\n    name: "Laura"\n```'),
+    );
+    await mountWith({ m: en });
+    await type('Muéstrame las respuestas');
+    expect(document.querySelector('[data-testid="dapti-responses-all"]')?.textContent).toContain(es.renders.responsesAll);
+  });
+
+  it('writes the outcome in the platform language when the card does not say its own', async () => {
+    const en = getMessages('en').admin.home.dapti;
+    fetchMock
+      .mockResolvedValueOnce(answerTurn('```dcb-confirm\ntitle: Leads Q1\nconfirm: OK\n```'))
+      .mockResolvedValueOnce(answerTurn('Done.', [{ name: 'dforms_create_form', status: 'done' }]));
     await mountWith({ m: en });
     await type('Create a leads form');
     await act(async () => buttonsOf(cards()[0]!)[0]!.click());
     await settle();
-    expect(cards()[0]!.querySelector('[data-testid="dapti-confirm-outcome"]')?.textContent).toBe('Done: Crear form');
+    expect(cards()[0]!.querySelector('[data-testid="dapti-confirm-outcome"]')?.textContent).toBe('Done: OK');
   });
 
   it('draws the web addresses of a card as links that stay inside the card', async () => {

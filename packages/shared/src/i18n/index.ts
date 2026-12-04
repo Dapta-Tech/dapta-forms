@@ -905,8 +905,6 @@ export interface FormsMessages {
           current: string;
           /** The sample line under a font option, in that font, when the form has no question yet. */
           fontSample: string;
-          /** The sample button drawn in each color. */
-          colorButton: string;
           /** Sends the logo picked in the grid. */
           logoUse: string;
           /**
@@ -4446,7 +4444,6 @@ export const en: FormsMessages = {
         choice: {
           current: 'Current',
           fontSample: 'Aa Bb Cc 123',
-          colorButton: 'Continue',
           logoUse: 'Use this logo',
           logoOther: 'Another logo',
           logoOtherMessage: 'I want to use another logo',
@@ -7877,7 +7874,6 @@ export const es: FormsMessages = {
         choice: {
           current: 'Actual',
           fontSample: 'Aa Bb Cc 123',
-          colorButton: 'Continuar',
           logoUse: 'Usar este logo',
           logoOther: 'Otro logo',
           logoOtherMessage: 'Quiero usar otro logo',

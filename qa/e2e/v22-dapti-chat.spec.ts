@@ -154,11 +154,12 @@ test('a CSV comes as a file card whose Download saves the file, never as base64'
   const card = page.getByTestId('dapti-file');
   await expect(card).toBeVisible({ timeout: 15_000 });
   await expect(card).toContainText('leads-q1-responses.csv');
-  await expect(card).toContainText('CSV · 2 rows · 2 columns');
+  // The answer around it is in Spanish, so the card's own words are too.
+  await expect(card).toContainText('CSV · 2 filas · 2 columnas');
   await expect(page.getByTestId('dapti-chat')).not.toContainText('bmFtZSxzY29yZQ');
 
   // The button fits a 375 px phone: it is inside the card, at least 44 px tall.
-  const button = card.getByRole('button', { name: 'Download leads-q1-responses.csv' });
+  const button = card.getByRole('button', { name: 'Descargar leads-q1-responses.csv' });
   const [cardBox, buttonBox] = [await card.boundingBox(), await button.boundingBox()];
   expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
   expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 1);
@@ -178,7 +179,8 @@ test('a report saved in Dapta shows as a card that says it opens there', async (
   const card = page.getByTestId('dapti-artifact');
   await expect(card).toHaveCount(1, { timeout: 15_000 });
   await expect(card).toContainText('Summary of Leads Q1');
-  await expect(card).toContainText('This report opens in Dapta.');
+  // In the language of the answer ("Preparé un resumen..."), not the platform's.
+  await expect(card).toContainText('Este reporte se abre en Dapta.');
 });
 
 test('a dcb-dapta-handoff block shows as a card, never as raw text', async ({ page }) => {
