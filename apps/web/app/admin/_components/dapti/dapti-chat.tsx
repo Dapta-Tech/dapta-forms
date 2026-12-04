@@ -5,6 +5,7 @@ import { t } from '@quill/shared';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   answerAfter,
+  answeredBlock,
   applyDaptiEvent,
   closeOpenTools,
   daptiConfirmStates,
@@ -1349,6 +1350,12 @@ function AssistantMessage({
 }) {
   const segments = splitDaptiSegments(message.text);
   let confirmIndex = 0;
+  // The person's next message answers one block at most: the one whose button
+  // sent it, or the last that takes a typed answer. The rest stay unanswered,
+  // and past the reply they can no longer be clicked.
+  const blocks = segments.flatMap((seg) => (seg.kind === 'block' ? [seg.block] : []));
+  const owner = answeredBlock(blocks, answer, [m.upgradeLiteMessage]);
+  let blockIndex = 0;
   // The block the turn ends on, when it waits for the person: the chat scrolls
   // it into view at the end of the turn (`data-dapti-waiting`).
   const waitingAt =
@@ -1374,15 +1381,16 @@ function AssistantMessage({
                 return <DaptiPendingBlock key={i} type={seg.type} m={m} />;
               case 'block': {
                 // A confirm card has its own state; every other block is
-                // answered by the next message, as before.
+                // answered only when the next message is its answer.
                 const confirmState = seg.block.type === 'dcb-confirm' ? (confirmStates[confirmIndex++] ?? 'stale') : undefined;
+                const own = blockIndex++ === owner ? answer : null;
                 const view = (
                   <DaptiBlockView
                     key={i}
                     block={seg.block}
                     m={m}
                     onSend={onSend}
-                    answer={answer}
+                    answer={own}
                     confirmState={confirmState}
                     disabled={busy || (confirmState ? confirmState !== 'open' : answer !== null)}
                     daptaUrl={daptaUrl}

@@ -1036,6 +1036,16 @@ test('nothing in a conversation scrolls side to side: long addresses, a 10 colum
   // page, and not taken by another card of the same message that now reads as
   // answered too (the phone and upgrade cards draw the same line).
   await expect(card.getByTestId('dapti-confirm-outcome')).toBeFocused();
+  // The click answered the confirm card only: the phone and upgrade cards of
+  // the same message stay unanswered (no "Confirmo: ..." as a phone number,
+  // no "Going on in Lite" nobody chose), and can no longer be clicked.
+  const phone = page.locator('[data-dcb-type="dcb-phone-input"]');
+  const upgrade = page.locator('[data-dcb-type="dcb-upgrade"]');
+  await expect(phone).not.toContainText('Confirmo');
+  await expect(phone.getByTestId('dapti-confirm-outcome')).toHaveCount(0);
+  await expect(phone.locator('input')).toBeDisabled();
+  await expect(upgrade.getByTestId('dapti-confirm-outcome')).toHaveCount(0);
+  await expect(upgrade).not.toContainText(/Sigues en Lite|Going on in Lite/);
   // Its addresses are links that end in an ellipsis inside the card.
   const cardBox = (await card.boundingBox())!;
   for (const link of await card.getByTestId('dapti-card-link').all()) {

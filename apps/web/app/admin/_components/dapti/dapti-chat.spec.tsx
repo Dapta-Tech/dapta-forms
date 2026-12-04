@@ -668,6 +668,37 @@ describe('DaptiChat confirm cards', () => {
     expect(document.activeElement).toBe(outcome);
   });
 
+  it('answers only the card the click came from: the phone and upgrade cards beside it stay unanswered', async () => {
+    const MIXED = ['```dcb-phone-input\nlabel: Tu WhatsApp\n```', '```dcb-upgrade\ncontinue_message: Sigue en Lite\n```', CREATE].join('\n\n');
+    fetchMock.mockResolvedValueOnce(answerTurn(MIXED)).mockResolvedValueOnce(answerTurn('Listo.'));
+    await mountWith();
+    await type('Crea un form de leads');
+    await act(async () => buttonsOf(cards()[0]!)[0]!.click());
+    await settle();
+    expect(cards()[0]!.getAttribute('data-confirm-state')).toBe('confirmed');
+    const phone = q('[data-dcb-type="dcb-phone-input"]')!;
+    const upgrade = q('[data-dcb-type="dcb-upgrade"]')!;
+    // Neither borrows the confirm card's words, nor says it was chosen.
+    expect(phone.textContent).not.toContain('Confirmo');
+    expect(phone.querySelector('[data-testid="dapti-confirm-outcome"]')).toBeNull();
+    expect(upgrade.textContent).not.toContain(es.upgradeChosen);
+    expect(upgrade.querySelector('[data-testid="dapti-confirm-outcome"]')).toBeNull();
+    // Past the reply, they can no longer be clicked.
+    expect((phone.querySelector('input') as HTMLInputElement).disabled).toBe(true);
+    // The status line of the card that was answered holds keyboard focus.
+    expect(document.activeElement).toBe(cards()[0]!.querySelector('[data-testid="dapti-confirm-outcome"]'));
+  });
+
+  it('marks the upgrade card chosen only when its own Lite button sent the reply', async () => {
+    fetchMock.mockResolvedValueOnce(answerTurn('```dcb-upgrade\ncontinue_message: Sigue en Lite\n```')).mockResolvedValueOnce(answerTurn('Listo.'));
+    await mountWith();
+    await type('Hazme un form');
+    const upgrade = () => q('[data-dcb-type="dcb-upgrade"]')!;
+    await act(async () => ([...upgrade().querySelectorAll('button')].pop() as HTMLButtonElement).click());
+    await settle();
+    expect(upgrade().querySelector('[data-testid="dapti-confirm-outcome"]')?.textContent).toBe(es.upgradeChosen);
+  });
+
   it('says Working on it, never Done, while the turn that answers the yes still runs', async () => {
     let close!: () => void;
     const body = new ReadableStream<Uint8Array>({ start: (controller) => { close = () => controller.close(); } });

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { DaptiBlock } from './dcb';
 import {
   CANCEL_MESSAGE,
   EDIT_MESSAGE,
   answerAfter,
+  answeredBlock,
   applyDaptiEvent,
   daptiConfirmStates,
   closeOpenTools,
@@ -131,6 +133,43 @@ describe('answerAfter', () => {
     ];
     expect(answerAfter(list, 1)).toBe('Publicarlo');
     expect(answerAfter(list, 3)).toBeNull();
+  });
+});
+
+describe('answeredBlock', () => {
+  const select = { type: 'dcb-select', question: 'Color', options: [{ label: 'Morado', description: '' }, { label: 'Verde', description: '' }], allowOther: true } as DaptiBlock;
+  const template = { type: 'dcb-template-select', question: 'Plantilla', options: [{ label: 'Leads', description: '' }] } as DaptiBlock;
+  const phone = { type: 'dcb-phone-input', label: 'WhatsApp', allowedCountries: ['CO'] } as DaptiBlock;
+  const upgrade = { type: 'dcb-upgrade', lang: null, continueMessage: '' } as DaptiBlock;
+  const confirm = { type: 'dcb-confirm', title: 'Cambiar', description: '', fields: [], confirm: 'Cambiar a morado', cancel: 'Cancelar' } as DaptiBlock;
+  const LITE = ['Sigue en modo Lite.'];
+
+  it('answers nothing before a reply', () => {
+    expect(answeredBlock([select, phone], null, LITE)).toBeNull();
+  });
+
+  it('gives a confirm card its own words and no other block borrows them', () => {
+    const blocks = [phone, upgrade, select, confirm];
+    for (const reply of ['Confirmo: Cambiar a morado', CANCEL_MESSAGE, EDIT_MESSAGE]) expect(answeredBlock(blocks, reply, LITE), reply).toBeNull();
+  });
+
+  it('answers the block whose button sent the reply, the last one when several could', () => {
+    const blocks = [select, template, phone, upgrade];
+    expect(answeredBlock(blocks, 'Morado', LITE)).toBe(0);
+    expect(answeredBlock(blocks, 'Leads', LITE)).toBe(1);
+    expect(answeredBlock(blocks, '+573001234567', LITE)).toBe(2);
+    expect(answeredBlock(blocks, 'Sigue en modo Lite.', LITE)).toBe(3);
+    expect(answeredBlock([upgrade], 'Dale con Lite', LITE)).toBeNull();
+    expect(answeredBlock([{ ...upgrade, continueMessage: 'Dale con Lite' } as DaptiBlock], 'Dale con Lite', LITE)).toBe(0);
+    expect(answeredBlock([select, { ...select }], 'Verde', LITE)).toBe(1);
+  });
+
+  it('gives a typed reply to the last block that takes one, never to the upgrade card', () => {
+    expect(answeredBlock([select, template, upgrade], 'Un azul oscuro', LITE)).toBe(1);
+    expect(answeredBlock([select, phone, upgrade], 'Un azul oscuro', LITE)).toBe(0);
+    expect(answeredBlock([select, phone], '300 123 4567', LITE)).toBe(1);
+    expect(answeredBlock([phone, upgrade], 'No tengo WhatsApp', LITE)).toBeNull();
+    expect(answeredBlock([upgrade], 'Mejor no', LITE)).toBeNull();
   });
 });
 

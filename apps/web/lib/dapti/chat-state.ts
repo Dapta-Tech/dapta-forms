@@ -1,4 +1,4 @@
-import { splitDaptiSegments } from './dcb';
+import { splitDaptiSegments, type DaptiBlock } from './dcb';
 import type { DaptiStreamEvent } from './sse';
 import { usageFromJson } from './usage';
 import { isDformsWriteTool } from './write-tools';
@@ -342,6 +342,50 @@ export function settleMessage(message: DaptiChatMessage, finished: boolean): Dap
 export function answerAfter(messages: DaptiChatMessage[], index: number): string | null {
   const next = messages[index + 1];
   return next?.role === 'user' ? next.text : null;
+}
+
+/** A phone number as the phone card sends it: the dial code and the digits. */
+const SENT_PHONE = /^\+\d{6,18}$/;
+/** A phone number as a person types it. */
+const TYPED_PHONE = /^\+?[\d\s().-]{6,24}$/;
+
+/**
+ * Which block of an assistant message the person's next message answers, as
+ * an index into its blocks (in order), or null for none. Only that block is
+ * drawn as answered: the others of the message never borrow the reply (a
+ * phone card never shows "Confirmo: ..." from the confirm card beside it).
+ *
+ * A block's own button wins: an option label of a select or a template pick,
+ * the number a phone card sends, the message the upgrade card's Lite button
+ * sends (`liteMessages`: its default words). The protocol words of a confirm
+ * card answer only that card, which keeps its own state. Anything else was
+ * typed: it answers the last block that takes a typed answer, a select or a
+ * template pick, or a phone card when it reads as a number. The upgrade card
+ * is answered only by its own button.
+ */
+export function answeredBlock(blocks: readonly DaptiBlock[], reply: string | null, liteMessages: readonly string[]): number | null {
+  if (reply === null) return null;
+  const v = reply.trim();
+  if (blocks.some((b) => b.type === 'dcb-confirm') && confirmAnswer(v, true)) return null;
+  const own = (b: DaptiBlock): boolean => {
+    switch (b.type) {
+      case 'dcb-select':
+      case 'dcb-template-select':
+        return b.options.some((o) => o.label === v);
+      case 'dcb-phone-input':
+        return SENT_PHONE.test(v);
+      case 'dcb-upgrade':
+        return v === b.continueMessage.trim() || liteMessages.some((msg) => msg.trim() === v);
+      default:
+        return false;
+    }
+  };
+  const typed = (b: DaptiBlock): boolean =>
+    b.type === 'dcb-select' || b.type === 'dcb-template-select' || (b.type === 'dcb-phone-input' && TYPED_PHONE.test(v));
+  for (const test of [own, typed]) {
+    for (let i = blocks.length - 1; i >= 0; i--) if (test(blocks[i]!)) return i;
+  }
+  return null;
 }
 
 /**
