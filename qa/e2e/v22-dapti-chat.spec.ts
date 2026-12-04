@@ -239,3 +239,90 @@ test('on a desktop the empty home shares one column, and a conversation fills th
   await expect(page.getByTestId('dapti-assistant-message')).toHaveCount(2, { timeout: 15_000 });
   expect(await railWidth()).toBe(240);
 });
+
+test('a public form link in a sentence stays on the line, alone on its line it is a card, and nothing scrolls sideways', async ({ page, baseURL }) => {
+  await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode: 'links', origin: baseURL }) });
+  await openHome(page);
+  // Typed before the page is interactive, the text is lost and Send stays off: type until it counts.
+  await expect(async () => {
+    await page.getByTestId('dapti-input').fill('Show me my first form');
+    await expect(page.getByTestId('dapti-send')).toBeEnabled({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  await page.getByTestId('dapti-send').click();
+  const answer = page.getByTestId('dapti-assistant-message').first();
+  await expect(answer).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+
+  // In the sentence: a link of the text, no taller than one line of it, and
+  // the paragraph keeps whole lines (nothing in it pushes a line taller).
+  const sentence = answer.getByTestId('dapti-markdown').locator('p').first();
+  const inline = sentence.getByTestId('dapti-link-inline');
+  await expect(inline).toHaveCount(1);
+  await expect(inline.getByRole('link')).toHaveAttribute('href', `${baseURL}/ab12cd/f/qa-rr-s8-sim-evento`);
+  await expect(inline.getByRole('link')).toHaveAttribute('target', '_blank');
+  await expect(inline.getByRole('button', { name: 'Copy link' })).toBeVisible();
+  const lines = await sentence.evaluate((p) => {
+    const lineHeight = parseFloat(getComputedStyle(p).lineHeight);
+    const box = p.querySelector('[data-testid="dapti-link-inline"]')!;
+    const parts = [box, ...box.querySelectorAll('a, button, i')];
+    const tallest = Math.max(...parts.flatMap((el) => [...el.getClientRects()].map((r) => r.height)));
+    const height = p.getBoundingClientRect().height;
+    return { lineHeight, tallest, height, lines: height / lineHeight };
+  });
+  expect(lines.tallest).toBeLessThanOrEqual(lines.lineHeight);
+  expect(Math.abs(lines.lines - Math.round(lines.lines))).toBeLessThan(0.05);
+  // The period after it stays on its line, glued to it.
+  await expect(inline).toContainText('.');
+
+  // Wherever it wraps (the long slug on a phone), the copy icon never starts a
+  // line alone: it sits on the line of the external-link icon.
+  const glued = await answer.getByTestId('dapti-link-inline').evaluateAll((els) =>
+    els.map((el) => {
+      const icon = el.querySelector('a i')!.getBoundingClientRect();
+      const copy = el.querySelector('button')!.getBoundingClientRect();
+      return Math.abs(icon.top + icon.height / 2 - (copy.top + copy.height / 2));
+    }),
+  );
+  for (const gap of glued) expect(gap).toBeLessThan(8);
+
+  // In a list item, a table cell and the confirm card: the same link of the text.
+  await expect(answer.locator('li [data-testid="dapti-link-inline"]')).toHaveCount(2);
+  await expect(answer.locator('td [data-testid="dapti-link-inline"]')).toHaveCount(2);
+  await expect(answer.locator('[data-dcb-type="dcb-confirm"] [data-testid="dapti-link-inline"]')).toHaveCount(1);
+
+  // Alone on its line: one card, the width of the answer.
+  const card = answer.getByTestId('dapti-link-card');
+  await expect(card).toHaveCount(1);
+  await expect(card.getByTestId('dapti-link-card-label')).toHaveText('qa-rr-s8-sim-evento');
+  const [cardBox, columnBox] = [await card.boundingBox(), await answer.getByTestId('dapti-markdown').first().boundingBox()];
+  expect(Math.abs(cardBox!.width - columnBox!.width)).toBeLessThanOrEqual(1);
+  for (const name of ['Open', 'Copy']) {
+    const button = card.getByRole(name === 'Open' ? 'link' : 'button', { name: new RegExp(`^${name}`) });
+    const box = (await button.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 1);
+    if ((page.viewportSize()?.width ?? 0) < 768) expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+
+  // On a touch screen the copy icon takes a 44 px tap without taking room in the line.
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  if (coarse) {
+    const copy = inline.getByRole('button', { name: 'Copy link' });
+    const hit = await copy.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      return [-20, 20].map((dy) => el.contains(document.elementFromPoint(x, y + dy)));
+    });
+    expect(hit).toEqual([true, true]);
+  }
+
+  // The message list and the page never scroll sideways.
+  const overflow = await page.evaluate(() => {
+    const log = document.querySelector('[data-testid="dapti-log"]')!;
+    return {
+      log: log.scrollWidth - log.clientWidth,
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
+  expect(overflow.log).toBeLessThanOrEqual(0);
+  expect(overflow.page).toBeLessThanOrEqual(0);
+});
