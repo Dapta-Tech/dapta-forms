@@ -241,25 +241,30 @@ describe('DaptiHome', () => {
     expect(bodies[1].conversationId).toBe('conv-1');
   });
 
-  it('on a phone, ends a turn that changed a form on the Preview tab', async () => {
+  it('on a phone, ends a turn that changed a form on Chat, with a dot on the Preview tab and no sheet', async () => {
     narrow = true;
     streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
     streams.push(sse(writeTurn('dforms_list_forms', {})));
     await mount();
     await ask('Agrega una pregunta');
-    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
-    expect(q('[data-testid="dapti-tab-preview"]')!.getAttribute('aria-selected')).toBe('true');
-    // The conversation is out of sight; the composer is not.
-    expect(q('[data-testid="dapti-log"]')!.hasAttribute('hidden')).toBe(true);
-    expect(q('[data-testid="dapti-input"]')).not.toBeNull();
+    // The answer stays in sight; Preview is one tap away and says it changed.
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+    expect(q('[data-testid="dapti-tab-chat"]')!.getAttribute('aria-selected')).toBe('true');
+    expect(q('[data-testid="dapti-log"]')!.hasAttribute('hidden')).toBe(false);
+    const dot = q('[data-testid="dapti-preview-dot"]')!;
+    expect(q('[data-testid="dapti-tab-preview"]')!.contains(dot)).toBe(true);
+    expect(dot.getAttribute('aria-label')).toBe(messages.home.daptiHome.previewUpdated);
     // It asked nothing: nothing waits.
     expect(q('[data-testid="dapti-waiting-dot"]')).toBeNull();
     expect(q('[data-testid="dapti-waiting-bar"]')).toBeNull();
 
-    // Back to the chat; a turn that only reads stays there.
+    // Seen: the dot goes. Back on Chat, a turn that only lists forms adds none.
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+    expect(q('[data-testid="dapti-preview-dot"]')).toBeNull();
     await act(async () => (q('[data-testid="dapti-tab-chat"]') as HTMLButtonElement).click());
     await ask('¿Cuántos forms tengo?');
     expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+    expect(q('[data-testid="dapti-preview-dot"]')).toBeNull();
   });
 
   it.each(Object.keys(WAITING_ANSWERS) as (keyof typeof WAITING_ANSWERS)[])(
@@ -295,7 +300,9 @@ describe('DaptiHome', () => {
       await ask('Publicar ahora');
       expect(q('[data-testid="dapti-waiting-dot"]')).toBeNull();
       expect(q('[data-testid="dapti-waiting-bar"]')).toBeNull();
-      expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
+      // The answer is on Chat; Preview only says the form changed.
+      expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+      expect(q('[data-testid="dapti-preview-dot"]')).not.toBeNull();
     },
   );
 
@@ -304,6 +311,7 @@ describe('DaptiHome', () => {
     streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } }, 'conv-9')));
     await mount();
     await ask('Crea el form');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
     expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
     const dock = q('[data-testid="dapti-dock"]')!;
     expect(dock).not.toBeNull();
@@ -348,6 +356,7 @@ describe('DaptiHome', () => {
     streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
     await mount();
     await ask('Agrega una pregunta');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
     expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
     // No address bar and no device switch: Copy link and Open live in the header.
     expect(q('[data-testid="preview-copy-link"]')).toBeNull();
@@ -465,6 +474,148 @@ describe('DaptiHome', () => {
     expect(q('[data-testid="dapti-preview"]')).not.toBeNull();
     await ask('Bórralo');
     expect(q('[data-testid="dapti-preview"]')).toBeNull();
+  });
+
+  it('opens the preview on the one form a turn read, never on a list-type question', async () => {
+    streams.push(sse(writeTurn('dforms_list_forms', {})));
+    streams.push(sse(writeTurn('dforms_get_form_analytics', { input: { form_ids: ['frm_1', 'frm_2'] } })));
+    streams.push(sse(writeTurn('dforms_get_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('¿Cuántos forms tengo?');
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    await ask('Compara mis forms');
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    await ask('¿Qué preguntas tiene Leads Q1?');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+    // Its pending draft, said as such.
+    expect(q('[data-testid="dapti-preview-status"]')!.textContent).toBe(messages.home.daptiHome.draftPending);
+  });
+
+  it('opens nothing when a turn read two different forms', async () => {
+    const twoReads: SseFrame[] = [
+      USAGE_FREE,
+      { data: { type: 'tool_result', conversation_id: 'conv-1', data: { tool: 'dforms_get_form', success: true, input: { form_id: 'frm_1' } } } },
+      { data: { type: 'tool_result', data: { tool: 'dforms_get_form', success: true, input: { form_id: 'frm_2' } } } },
+      { data: { type: 'final_response', conversation_id: 'conv-1', content: 'Listo.' } },
+      { data: { type: 'done' } },
+    ];
+    streams.push(sse(twoReads));
+    await mount();
+    await ask('¿En qué se parecen Leads Q1 y Encuesta?');
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+  });
+
+  it('draws the draft right after a write, then the published form after publish_form or discard_draft', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_publish_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_discard_draft', { input: { form_id: 'frm_1' } })));
+    const status = () => q('[data-testid="dapti-preview-status"]')!;
+    await mount();
+    await ask('Agrega una pregunta');
+    expect(status().textContent).toBe(messages.home.daptiHome.draftPending);
+    expect(status().hasAttribute('data-draft')).toBe(true);
+    FORMS.frm_1!.hasDraft = false;
+    await ask('Publícalo');
+    expect(status().textContent).toBe(messages.home.daptiHome.published);
+    expect(status().hasAttribute('data-draft')).toBe(false);
+    FORMS.frm_1!.hasDraft = true;
+    await ask('Cambia el título');
+    expect(status().textContent).toBe(messages.home.daptiHome.draftPending);
+    FORMS.frm_1!.hasDraft = false;
+    await ask('Descarta el borrador');
+    expect(status().textContent).toBe(messages.home.daptiHome.published);
+  });
+
+  it('never says Published over a read still in flight', async () => {
+    FORMS.frm_1!.hasDraft = false;
+    streams.push(sse(writeTurn('dforms_publish_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Publícalo');
+    expect(q('[data-testid="dapti-preview-status"]')!.textContent).toBe(messages.home.daptiHome.published);
+    // The next read hangs: "Published" would now be stale, so no label shows.
+    let release!: (r: Response) => void;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === '/api/dapti/forms/frm_1' ? new Promise<Response>((r) => (release = r)) : base(url, init),
+    );
+    await ask('Cambia el título');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-state')).toBe('loading');
+    expect(q('[data-testid="dapti-preview-status"]')).toBeNull();
+    FORMS.frm_1!.hasDraft = true;
+    await act(async () => release(json(FORMS.frm_1)));
+    await settle();
+    expect(q('[data-testid="dapti-preview-status"]')!.textContent).toBe(messages.home.daptiHome.draftPending);
+  });
+
+  it('keeps a closed form closed after a resume, and never gives its closed list to another conversation', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_2' } }, 'c-new')));
+    sessionStorage.setItem('dapti:closed:c-old', JSON.stringify(['frm_2']));
+    await mount();
+    // c-old's last form is frm_2, closed in it: it opens aside.
+    await act(async () => (q('[data-testid="dapti-history-toggle"]') as HTMLButtonElement).click());
+    await settle();
+    await act(async () => (q('[data-testid="dapti-history-row"]') as HTMLButtonElement).click());
+    await settle();
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    expect(q('[data-testid="dapti-preview-show"]')).not.toBeNull();
+    // A new conversation starts with nothing closed, and c-old keeps its list.
+    await act(async () => (q('[data-testid="dapti-new-chat"]') as HTMLButtonElement).click());
+    await ask('Edita la encuesta');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+    expect(JSON.parse(sessionStorage.getItem('dapti:closed:c-old')!)).toEqual(['frm_2']);
+    expect(sessionStorage.getItem('dapti:closed:c-new')).toBeNull();
+  });
+
+  it('on a phone, a write to a closed form adds no dot, and a deleted form never falls back to a closed one', async () => {
+    narrow = true;
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_2' } })));
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_delete_form', { input: { form_id: 'frm_2' } })));
+    await mount();
+    await ask('Uno');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+    await act(async () => (q('[data-testid="dapti-preview-close"]') as HTMLButtonElement).click());
+    await settle();
+    // Focus lands on the button that brings it back.
+    expect(document.activeElement).toBe(q('[data-testid="dapti-preview-show"]'));
+    await ask('Dos');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+    await act(async () => (q('[data-testid="dapti-tab-chat"]') as HTMLButtonElement).click());
+    await ask('Tres');
+    expect(q('[data-testid="dapti-preview-dot"]')).toBeNull();
+    await ask('Borra la encuesta');
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    expect(q('[data-testid="dapti-tabs"]')).toBeNull();
+  });
+
+  it('never reopens a form the person closed in this conversation, until they bring it back', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_get_form', { input: { form_id: 'frm_1' } })));
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_2' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    const close = q('[data-testid="dapti-preview-close"]') as HTMLButtonElement;
+    expect(close.getAttribute('aria-label')).toBe(messages.home.daptiHome.closePreview);
+    await act(async () => close.click());
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem('dapti:closed:conv-1')!)).toEqual(['frm_1']);
+    // Another write to it, or a turn about it: still closed.
+    await ask('Cambia el título');
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    await ask('¿Qué tiene Leads Q1?');
+    expect(q('[data-testid="dapti-preview"]')).toBeNull();
+    // A write to another form opens that one.
+    await ask('Ahora la encuesta');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+    // Closed again, then brought back by the person: open, and no longer closed.
+    await act(async () => (q('[data-testid="dapti-preview-close"]') as HTMLButtonElement).click());
+    await act(async () => (q('[data-testid="dapti-preview-show"]') as HTMLButtonElement).click());
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_2');
+    expect(JSON.parse(sessionStorage.getItem('dapti:closed:conv-1')!)).toEqual(['frm_1']);
   });
 
   it('lists the dForms conversations and resumes one, with its last form in the preview', async () => {
@@ -1077,7 +1228,7 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
 
   const createdEvents = () => capture.mock.calls.filter(([name]) => name === 'forms_form_created_in_chat');
 
-  it('reports the form a recovered answer created and, on a phone, ends on Preview', async () => {
+  it('reports the form a recovered answer created and, on a phone, stays on Chat with a dot on Preview', async () => {
     narrow = true;
     sessionStorage.setItem('dapti:conv:acme', 'c-fly');
     inflight('c-fly');
@@ -1087,7 +1238,8 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
 
     flight.land();
     await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'done');
-    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
+    expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
+    expect(q('[data-testid="dapti-preview-dot"]')).not.toBeNull();
     expect(createdEvents()).toEqual([
       [
         'forms_form_created_in_chat',

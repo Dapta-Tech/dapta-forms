@@ -7,9 +7,13 @@ import { test, expect, type Page } from '@playwright/test';
  *
  *  - each dForms write Dapti makes shows in the live preview, and the next one
  *    updates the same preview document, without reloading it;
- *  - on a phone the view jumps to the Preview tab after a turn that changed
- *    the form and asks nothing, and stays on Chat when Dapti asks something
- *    (a dot on Chat and a bar on Preview say so);
+ *  - on a phone a turn always ends on Chat: a dot on the Preview tab says
+ *    the form changed (no sheet opens on its own), and when Dapti asks
+ *    something a dot on Chat and a bar on Preview say so;
+ *  - the preview draws the draft right after a write, labeled "Unpublished
+ *    draft", and the live form once published; a turn about one form opens
+ *    it, a list-type question opens nothing, and a form the person closed is
+ *    never reopened on its own;
  *  - on a phone the composer is docked to the bottom of the screen from the
  *    first load, while the page scrolls and in the Preview tab, with the
  *    referral strip and the integrations banner on (qa/dev-dapti-preview.sh);
@@ -139,11 +143,17 @@ test('each write shows in the preview without reloading it, and the builder open
 
   await send(page, 'Agrega una pregunta');
   const preview = page.getByTestId('dapti-preview');
+  if (isPhone(page)) {
+    // The answer stays in sight: Preview says the form changed, no sheet opens.
+    await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'chat');
+    await expect(page.getByTestId('dapti-preview-dot')).toBeVisible();
+    await page.getByTestId('dapti-tab-preview').click();
+  }
   await expect(preview).toBeVisible();
   await expect(preview).toHaveAttribute('data-form-id', formId);
   if (isPhone(page)) {
-    // The turn changed the form: the phone shows it.
     await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'preview');
+    await expect(page.getByTestId('dapti-preview-dot')).toHaveCount(0);
     // The conversation is out of sight; the composer stays docked on Preview.
     await expect(page.getByTestId('dapti-log')).toBeHidden();
     await expect(page.getByTestId('dapti-input')).toBeVisible();
@@ -172,10 +182,13 @@ test('each write shows in the preview without reloading it, and the builder open
     expect(input.y + input.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   }
   await send(page, 'Cambia la pregunta');
+  if (isPhone(page)) {
+    await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'chat');
+    await page.getByTestId('dapti-tab-preview').click();
+  }
   await expect(frame.getByText('Pregunta cambiada por Dapti')).toBeVisible();
   const mark = await iframe.evaluate((el: HTMLIFrameElement) => (el.contentWindow as unknown as { __e2eMark?: number }).__e2eMark);
   expect(mark).toBe(42);
-  if (isPhone(page)) await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'preview');
 
   // "Open in the builder" opens the editor on the draft Dapti just wrote.
   const open = page.getByTestId('dapti-open-builder');
@@ -273,7 +286,8 @@ test('on a phone a turn that asks something ends on Chat, and Preview says Dapti
   // Answered from the card: the dot and the bar go, and the change shows.
   await select.getByRole('button', { name: /Publicar ahora/ }).click();
   await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
-  await expect(home).toHaveAttribute('data-tab', 'preview');
+  await expect(home).toHaveAttribute('data-tab', 'chat');
+  await expect(page.getByTestId('dapti-preview-dot')).toBeVisible();
   await expect(page.getByTestId('dapti-waiting-dot')).toHaveCount(0);
   await expect(page.getByTestId('dapti-waiting-bar')).toHaveCount(0);
 });
@@ -287,6 +301,7 @@ test('on a phone a message sent from Preview goes to the same conversation and s
   ]);
   await openHome(page);
   await send(page, 'Arma el form');
+  await page.getByTestId('dapti-tab-preview').click();
   await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'preview');
   await page.getByTestId('dapti-input').fill('¿Cuántas preguntas tiene?');
   await page.getByTestId('dapti-send').click();
@@ -349,6 +364,7 @@ test('on a phone the preview draws the form at its real size, with 44 px control
   await setTurns([{ tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' }]);
   await openHome(page);
   await send(page, 'Arma el form');
+  await page.getByTestId('dapti-tab-preview').click();
   await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'preview');
 
   const iframe = page.getByTestId('preview-iframe');
@@ -397,6 +413,7 @@ test('a write that adds a step opens the preview on it', async ({ page }) => {
   ]);
   await openHome(page);
   await send(page, 'Arma el form');
+  if (isPhone(page)) await page.getByTestId('dapti-tab-preview').click();
   const position = page.getByTestId('preview-position');
   // A first read starts on the first step, as always.
   await expect(position).toHaveText(isPhone(page) ? '1/2' : /1\D+2$/);
@@ -409,6 +426,7 @@ test('a write that adds a step opens the preview on it', async ({ page }) => {
   await saveDraft(formId, ['¿Cuál es tu nombre completo?', '¿Cuál es tu correo?', '¿Cuál es tu talla de camiseta?']);
   if (isPhone(page)) await page.getByTestId('dapti-tab-chat').click();
   await send(page, 'Agrega una pregunta de talla de camiseta');
+  if (isPhone(page)) await page.getByTestId('dapti-tab-preview').click();
   await expect(position).toHaveText(isPhone(page) ? '3/3' : /3\D+3$/);
   await expect(page.frameLocator('[data-testid="preview-iframe"]').getByText('¿Cuál es tu talla de camiseta?')).toBeVisible();
 });
@@ -888,6 +906,63 @@ test('a stored question with no answer says so when the conversation opens', asy
   await expect(page.getByTestId('dapti-lost')).toHaveAttribute('data-lost-by', 'history');
   await page.getByTestId('dapti-ask-again').click();
   await expect(page.getByTestId('dapti-input')).toHaveValue('Build a customer satisfaction survey');
+});
+
+test('the preview draws the unpublished draft after a write, and the live form once published', async ({ page }) => {
+  const formId = await createForm('Borrador e2e', 'Pregunta publicada');
+  await setTurns([
+    { tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo, quedó en borrador.' },
+    { tool: 'dforms_publish_form', input: { form_id: formId }, answer: 'Publicado.' },
+  ]);
+  await openHome(page);
+  // Dapti saves a draft (the test plays its part): the preview must draw it,
+  // never the published form under it.
+  await saveDraft(formId, 'Pregunta del borrador');
+  await send(page, 'Cambia la pregunta');
+  if (isPhone(page)) await page.getByTestId('dapti-tab-preview').click();
+  const status = page.getByTestId('dapti-preview-status');
+  await expect(status).toHaveText(/^(Borrador sin publicar|Unpublished draft)$/);
+  const frame = page.frameLocator('[data-testid="preview-iframe"]');
+  await expect(frame.getByText('Pregunta del borrador')).toBeVisible();
+  await expect(frame.getByText('Pregunta publicada')).toHaveCount(0);
+
+  const res = await fetch(`${API}/v1/forms/${formId}/publish`, { method: 'POST' });
+  expect(res.ok, `publish: ${res.status}`).toBe(true);
+  if (isPhone(page)) await page.getByTestId('dapti-tab-chat').click();
+  await send(page, 'Publícalo');
+  if (isPhone(page)) await page.getByTestId('dapti-tab-preview').click();
+  await expect(status).toHaveText(/^(Publicado|Published)$/);
+  await expect(frame.getByText('Pregunta del borrador')).toBeVisible();
+});
+
+test('a turn about one form opens it, a list-type question opens nothing, and a closed form stays closed', async ({ page }) => {
+  const formId = await createForm('Tema e2e', 'Pregunta del tema');
+  await setTurns([
+    { tool: 'dforms_list_forms', input: {}, answer: 'Tienes varios forms.' },
+    { tool: 'dforms_get_form', input: { form_id: formId }, answer: 'Tiene una pregunta.' },
+    { tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' },
+  ]);
+  await openHome(page);
+  await send(page, '¿Cuántos forms tengo?');
+  await expect(page.getByTestId('dapti-preview')).toHaveCount(0);
+  await expect(page.getByTestId('dapti-tabs')).toHaveCount(0);
+
+  await send(page, '¿Qué preguntas tiene Tema e2e?');
+  if (isPhone(page)) {
+    // No sheet on a phone: the tabs appear, Chat stays, Preview has a dot.
+    await expect(page.getByTestId('dapti-home')).toHaveAttribute('data-tab', 'chat');
+    await expect(page.getByTestId('dapti-preview-dot')).toBeVisible();
+    await page.getByTestId('dapti-tab-preview').click();
+  }
+  await expect(page.getByTestId('dapti-preview')).toHaveAttribute('data-form-id', formId);
+  await expect(page.frameLocator('[data-testid="preview-iframe"]').getByText('Pregunta del tema')).toBeVisible();
+
+  // Closed by the person: a write to the same form does not bring it back.
+  await page.getByTestId('dapti-preview-close').click();
+  await expect(page.getByTestId('dapti-preview')).toHaveCount(0);
+  await send(page, 'Agrega otra pregunta');
+  await expect(page.getByTestId('dapti-preview')).toHaveCount(0);
+  await expect(page.getByTestId('dapti-preview-show')).toBeVisible();
 });
 
 /** Everything wide a reply can carry: none of it may widen the message list. */

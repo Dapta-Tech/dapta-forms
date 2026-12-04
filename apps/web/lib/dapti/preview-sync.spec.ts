@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DaptiStreamEvent } from './sse';
-import { createdFormId, formIdsInText, previewChangeFor, toolAnalyticsFor } from './preview-sync';
+import { createdFormId, formIdsInText, formReadBy, previewChangeFor, toolAnalyticsFor } from './preview-sync';
 
 const result = (tool: string, data: Record<string, unknown> = {}): DaptiStreamEvent => ({
   type: 'tool_result',
@@ -97,6 +97,25 @@ describe('previewChangeFor, what the preview follows', () => {
   it('still ignores a failed quiet or elsewhere write', () => {
     expect(previewChangeFor(result('dforms_update_form_notification', { input: { form_id: 'frm_1' }, success: false }))).toBeNull();
     expect(previewChangeFor(result('dforms_delete_folder', { input: { folder_id: 'f' }, success: false }))).toBeNull();
+  });
+});
+
+describe('formReadBy', () => {
+  it('names the one form a dForms read was about', () => {
+    expect(formReadBy(result('dforms_get_form', { input: { form_id: 'frm_1' } }))).toBe('frm_1');
+    expect(formReadBy(result('dforms_list_responses', { input: JSON.stringify({ form_id: 'frm_2', limit: 10 }) }))).toBe('frm_2');
+    expect(formReadBy(result('dforms_get_form_analytics', { input: { form_id: 'frm_3' } }))).toBe('frm_3');
+  });
+
+  it('names none for a list-type read, a write, a failure, another tool or a bad id', () => {
+    expect(formReadBy(result('dforms_list_forms', { input: {} }))).toBeNull();
+    expect(formReadBy(result('dforms_get_form_analytics', { input: { form_ids: ['a', 'b'] } }))).toBeNull();
+    expect(formReadBy(result('dforms_get_form_analytics', { input: { form_id: 'a', folder_id: 'f' } }))).toBeNull();
+    expect(formReadBy(result('dforms_update_form', { input: { form_id: 'frm_1' } }))).toBeNull();
+    expect(formReadBy(result('dforms_get_form', { input: { form_id: 'frm_1' }, success: false }))).toBeNull();
+    expect(formReadBy(result('hubspot_get_contact', { input: { form_id: 'frm_1' } }))).toBeNull();
+    expect(formReadBy(result('dforms_get_form', { input: { form_id: '../x' } }))).toBeNull();
+    expect(formReadBy({ type: 'tool_started', data: { tool: 'dforms_get_form' } } as DaptiStreamEvent)).toBeNull();
   });
 });
 

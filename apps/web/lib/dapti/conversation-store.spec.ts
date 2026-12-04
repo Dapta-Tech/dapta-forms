@@ -6,15 +6,34 @@ import {
   forgetConversation,
   forgetOtherWorkspaces,
   hasConversationToRestore,
+  readClosedForms,
   readInflight,
   RESTORING_CLASS,
   restoreProbeScript,
   readStoredConversation,
+  storeClosedForms,
   storeConversation,
   storeInflight,
 } from './conversation-store';
 
 beforeEach(() => sessionStorage.clear());
+
+describe('the forms closed in a conversation', () => {
+  it('keeps them per conversation, and drops what is not an id', () => {
+    storeClosedForms('conv-1', ['frm_1', 'frm_2']);
+    expect(readClosedForms('conv-1')).toEqual(['frm_1', 'frm_2']);
+    expect(readClosedForms('conv-2')).toEqual([]);
+    expect(readClosedForms(null)).toEqual([]);
+    sessionStorage.setItem('dapti:closed:conv-3', JSON.stringify(['ok', '../x', 4]));
+    expect(readClosedForms('conv-3')).toEqual(['ok']);
+    sessionStorage.setItem('dapti:closed:conv-4', '{');
+    expect(readClosedForms('conv-4')).toEqual([]);
+    storeClosedForms('conv-1', []);
+    expect(sessionStorage.getItem('dapti:closed:conv-1')).toBeNull();
+    storeClosedForms(null, ['frm_1']);
+    expect(sessionStorage.length).toBe(2);
+  });
+});
 
 describe('the chat kept in the tab', () => {
   it('keeps the open conversation per workspace', () => {
