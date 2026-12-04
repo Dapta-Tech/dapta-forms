@@ -939,3 +939,333 @@ export async function firstEventAt(db: Db, formId: string): Promise<number | nul
   const candidates = [row?.e, row?.s].filter((v): v is number | string => v != null).map(Number);
   return candidates.length ? Math.min(...candidates) : null;
 }
+
+// --- Several forms at once (workspace overview) -------------------------------
+
+/**
+ * Which forms a several-forms read covers, always inside one account: the
+ * whole workspace, one folder, or a list of ids. An id from another account
+ * matches nothing, exactly like an id that never existed, because the scope
+ * is resolved in SQL against `form.account_id`.
+ */
+export interface FormScope {
+  accountId: string;
+  /** Only these forms. An empty list is no form at all. */
+  formIds?: readonly string[] | null;
+  /** Only the forms filed in this folder. */
+  folderId?: string | null;
+}
+
+/** The most form ids one several-forms read may name. */
+export const MAX_SCOPE_FORM_IDS = 100;
+
+/** `(SELECT id FROM form WHERE ...)`: the ids of the forms in `scope`, for `form_id IN`. */
+function scopedFormIds(scope: FormScope): SQL {
+  const ids =
+    scope.formIds == null
+      ? sql``
+      : scope.formIds.length === 0
+        ? sql`AND 1 = 0`
+        : sql`AND id IN (${bindIds(scope.formIds)})`;
+  const folder = scope.folderId != null ? sql`AND folder_id = ${scope.folderId}` : sql``;
+  return sql`(SELECT id FROM form WHERE account_id = ${scope.accountId} ${ids} ${folder})`;
+}
+
+/** One form a several-forms read covers. */
+export interface ScopedForm {
+  id: string;
+  name: string;
+  folderId: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** The forms in `scope`, most recently updated first (the forms list's own order). */
+export async function formsInScope(db: Db, scope: FormScope): Promise<ScopedForm[]> {
+  const rows = await db.all<Record<string, unknown>>(
+    sql`SELECT id, name, folder_id, created_at, updated_at FROM form
+        WHERE id IN ${scopedFormIds(scope)}
+        ORDER BY updated_at DESC, created_at DESC`,
+  );
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    folderId: r.folder_id == null ? null : String(r.folder_id),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  }));
+}
+
+/**
+ * The LIVE config of each of `formIds` in the account, in one query (a draft
+ * never counts: responses answer what was live). An id outside the account
+ * is absent from the map.
+ */
+export async function liveConfigsOf(db: Db, accountId: string, formIds: readonly string[]): Promise<Map<string, unknown>> {
+  if (formIds.length === 0) return new Map();
+  const rows = await db.all<{ id: unknown; config: unknown }>(
+    sql`SELECT id, config FROM form WHERE id IN ${scopedFormIds({ accountId, formIds })}`,
+  );
+  return new Map(rows.map((r) => [String(r.id), parseJsonColumn<unknown>(r.config, {})]));
+}
+
+/** How many responses a form has, as the Responses table counts them. */
+export interface FormResponseCounts {
+  /** Every response, completed or not (the table's `all`). */
+  total: number;
+  completed: number;
+  /** Saved partway and never completed (the table's `partial`). */
+  partial: number;
+  /** The latest instant any response shows in the table (completed, else partial, else started). */
+  lastAt: number | null;
+  /** The same counts for responses STARTED inside the range (the table's `from`/`to`); null without a range. */
+  inRange: { total: number; completed: number; partial: number } | null;
+}
+
+/**
+ * Response counts for every form of the account that has at least one
+ * response, in ONE grouped query (a form missing from the map has none). The
+ * statuses follow the Responses table, and the range bounds `started_at`
+ * exactly as its `from`/`to` do, so a count here equals the `total` that
+ * table (and `list_responses`) reports for the same window.
+ */
+export async function formResponseCounts(
+  db: Db,
+  accountId: string,
+  range?: DateRange,
+): Promise<Map<string, FormResponseCounts>> {
+  const bounded = range?.from != null || range?.to != null;
+  const inside = sql`1 = 1 ${andRange(sql`s.started_at`, range)}`;
+  const windowed = bounded
+    ? sql`, SUM(CASE WHEN ${inside} THEN 1 ELSE 0 END) AS range_total,
+           SUM(CASE WHEN ${inside} AND s.completed_at IS NOT NULL THEN 1 ELSE 0 END) AS range_completed,
+           SUM(CASE WHEN ${inside} AND s.completed_at IS NULL AND s.partial_at IS NOT NULL THEN 1 ELSE 0 END) AS range_partial`
+    : sql``;
+  const rows = await db.all<Record<string, unknown>>(
+    sql`SELECT s.form_id AS form_id, COUNT(*) AS total,
+          SUM(CASE WHEN s.completed_at IS NOT NULL THEN 1 ELSE 0 END) AS completed,
+          SUM(CASE WHEN s.completed_at IS NULL AND s.partial_at IS NOT NULL THEN 1 ELSE 0 END) AS partial,
+          MAX(COALESCE(s.completed_at, s.partial_at, s.started_at)) AS last_at
+          ${windowed}
+        FROM submission s
+        WHERE s.form_id IN (SELECT id FROM form WHERE account_id = ${accountId})
+        GROUP BY s.form_id`,
+  );
+  return new Map(
+    rows.map((r) => [
+      String(r.form_id),
+      {
+        total: Number(r.total ?? 0),
+        completed: Number(r.completed ?? 0),
+        partial: Number(r.partial ?? 0),
+        lastAt: r.last_at == null ? null : Number(r.last_at),
+        inRange: bounded
+          ? { total: Number(r.range_total ?? 0), completed: Number(r.range_completed ?? 0), partial: Number(r.range_partial ?? 0) }
+          : null,
+      },
+    ]),
+  );
+}
+
+/** The raw funnel of one form as {@link groupedFunnel} reads it. */
+export interface GroupedFunnelRow {
+  views: number;
+  starts: number;
+  partialSubmits: number;
+  bookings: number;
+  /** Completed responses in the window: the Submissions count. */
+  submissions: number;
+  /** Open-to-complete durations of those that have one, for the median. */
+  durationsMs: number[];
+}
+
+/**
+ * The funnel of every form in `scope` in four grouped queries, whatever the
+ * number of forms: the same definitions and the same cohort window (V5-D1) as
+ * `uniqueViewCount`, `startCount`, `partialCount`, `bookingCount` and
+ * `completedSubmissions`, grouped by form instead of run once per form. A
+ * form with no activity is absent from the map (all zeros). Durations come
+ * back per response because no portable SQL takes a median; the caller takes
+ * it, per form and for the group.
+ */
+export async function groupedFunnel(
+  db: Db,
+  scope: FormScope,
+  range?: DateRange,
+): Promise<Map<string, GroupedFunnelRow>> {
+  const forms = scopedFormIds(scope);
+  const bookingAnchor = sql`COALESCE(
+    (SELECT MIN(fe.created_at) FROM form_event fe
+     WHERE fe.form_id = b.form_id AND fe.session_id = b.session_id),
+    b.created_at
+  )`;
+  const [sessions, partials, bookings, completed] = await Promise.all([
+    // Views and starts: distinct sessions of each form whose cohort anchor
+    // (first event of any type) falls in the window.
+    db.all<{ form_id: string; views: number | string | null; starts: number | string | null }>(
+      sql`SELECT c.form_id AS form_id,
+            COUNT(DISTINCT CASE WHEN e.type = 'view' THEN e.session_id END) AS views,
+            COUNT(DISTINCT CASE WHEN e.type IN ('start', 'step_complete') THEN e.session_id END) AS starts
+          FROM (
+            SELECT form_id, session_id FROM form_event
+            WHERE form_id IN ${forms}
+            GROUP BY form_id, session_id
+            ${havingRange(sql`MIN(created_at)`, range)}
+          ) c
+          JOIN form_event e ON e.form_id = c.form_id AND e.session_id = c.session_id
+          WHERE e.type IN ('view', 'start', 'step_complete')
+          GROUP BY c.form_id`,
+    ),
+    db.all<{ form_id: string; n: number | string }>(
+      sql`SELECT s.form_id AS form_id, COUNT(*) AS n FROM submission s
+          WHERE s.form_id IN ${forms} AND s.completed_at IS NULL AND s.partial_at IS NOT NULL
+          ${andRange(submissionAnchor(), range)}
+          GROUP BY s.form_id`,
+    ),
+    db.all<{ form_id: string; n: number | string }>(
+      sql`SELECT b.form_id AS form_id, COUNT(DISTINCT b.session_id) AS n FROM booking_event b
+          WHERE b.form_id IN ${forms}
+          ${andRange(bookingAnchor, range)}
+          GROUP BY b.form_id`,
+    ),
+    db.all<{ form_id: string; completed_at: number | string; started_at: number | string; open_at: number | string | null }>(
+      sql`SELECT s.form_id AS form_id, s.completed_at AS completed_at, s.started_at AS started_at,
+                 (SELECT MIN(e.created_at) FROM form_event e
+                  WHERE e.form_id = s.form_id AND e.session_id = s.session_id AND e.type = 'view') AS open_at
+          FROM submission s
+          WHERE s.form_id IN ${forms} AND s.completed_at IS NOT NULL ${andRange(submissionAnchor(), range)}`,
+    ),
+  ]);
+  const out = new Map<string, GroupedFunnelRow>();
+  const row = (formId: string): GroupedFunnelRow => {
+    let r = out.get(formId);
+    if (!r) {
+      r = { views: 0, starts: 0, partialSubmits: 0, bookings: 0, submissions: 0, durationsMs: [] };
+      out.set(formId, r);
+    }
+    return r;
+  };
+  for (const s of sessions) {
+    const r = row(String(s.form_id));
+    r.views = Number(s.views ?? 0);
+    r.starts = Number(s.starts ?? 0);
+  }
+  for (const p of partials) row(String(p.form_id)).partialSubmits = Number(p.n);
+  for (const b of bookings) row(String(b.form_id)).bookings = Number(b.n);
+  for (const c of completed) {
+    const r = row(String(c.form_id));
+    r.submissions++;
+    // The duration rule of `completedSubmissions`: the first view, else a
+    // started_at strictly before completion, else unknown (never 0).
+    const completedAt = Number(c.completed_at);
+    const startedAt = Number(c.started_at);
+    const openAt = c.open_at == null ? null : Number(c.open_at);
+    const anchor = openAt ?? (startedAt < completedAt ? startedAt : null);
+    const dur = anchor == null ? null : completedAt - anchor;
+    if (dur != null && Number.isFinite(dur) && dur >= 0) r.durationsMs.push(dur);
+  }
+  return out;
+}
+
+/** The Summary's filter as a several-forms read takes it: status and the `started_at` window. */
+export type ScopeSubmissionFilter = Pick<SubmissionFilter, 'status' | 'from' | 'to'>;
+
+/**
+ * Status counts for every form in `scope` under the filter, and choice-option
+ * counts for the forms `keysByForm` names, aggregated in the database and
+ * grouped by form (three queries, whatever the number of forms). `keysByForm`
+ * names, per form, the choice questions to count: a key is only ever counted
+ * for the form that owns it, so two forms that reuse a key are never merged. The counts follow
+ * `submissionFacetCounts` (a trimmed pick counted once per response, blanks
+ * are no pick), under the filter the Summary applies. A form with no response
+ * matching is absent from the map.
+ */
+export async function groupedSummaryCounts(
+  db: Db,
+  scope: FormScope,
+  filter: ScopeSubmissionFilter,
+  keysByForm: ReadonlyMap<string, readonly string[]>,
+): Promise<Map<string, SubmissionFacetCounts>> {
+  const forms = scopedFormIds(scope);
+  const status =
+    filter.status === 'completed'
+      ? sql`AND submission.completed_at IS NOT NULL`
+      : filter.status === 'partial'
+        ? sql`AND submission.completed_at IS NULL AND submission.partial_at IS NOT NULL`
+        : sql``;
+  const where = sql`submission.form_id IN ${forms} ${status} ${andRange(sql`submission.started_at`, filter)}`;
+  // Choices are read only for the forms and keys named. A key another form
+  // also uses is read there too, and dropped below: a count lands only on
+  // the form that owns the key.
+  const counted = [...keysByForm.entries()].filter(([, keys]) => keys.length > 0);
+  const keyList = [...new Set(counted.flatMap(([, keys]) => keys))];
+  const owned = counted.length
+    ? sql`submission.form_id IN (${bindIds(counted.map(([formId]) => formId))}) AND field.key IN (${bindIds(keyList)})`
+    : null;
+  const pick =
+    db.dialect === 'postgres' ? sql`TRIM(picked.value #>> '{}')` : sql`TRIM(CAST(picked.value AS TEXT))`;
+  const picks =
+    owned == null
+      ? null
+      : db.dialect === 'postgres'
+        ? sql`FROM submission
+            CROSS JOIN LATERAL jsonb_each(
+              CASE WHEN jsonb_typeof(submission.data) = 'object' THEN submission.data ELSE '{}'::jsonb END
+            ) AS field(key, value)
+            CROSS JOIN LATERAL jsonb_array_elements(
+              CASE WHEN jsonb_typeof(field.value) = 'array' THEN field.value ELSE jsonb_build_array(field.value) END
+            ) AS picked(value)
+            WHERE ${where} AND (${owned})
+              AND jsonb_typeof(picked.value) IN ('string', 'number', 'boolean')
+              AND TRIM(picked.value #>> '{}') <> ''`
+        : sql`FROM submission
+            JOIN json_each(submission.data) AS field
+            JOIN json_each(CASE WHEN field.type = 'array' THEN field.value ELSE json_array(field.value) END) AS picked
+            WHERE ${where} AND (${owned})
+              AND picked.type NOT IN ('object', 'array', 'null')
+              AND TRIM(CAST(picked.value AS TEXT)) <> ''`;
+  const [totals, values, answered] = await Promise.all([
+    db.all<{ form_id: string; total: number | string; completed: number | string | null; partial: number | string | null }>(
+      sql`SELECT submission.form_id AS form_id, COUNT(*) AS total,
+            SUM(CASE WHEN submission.completed_at IS NOT NULL THEN 1 ELSE 0 END) AS completed,
+            SUM(CASE WHEN submission.completed_at IS NULL AND submission.partial_at IS NOT NULL THEN 1 ELSE 0 END) AS partial
+          FROM submission WHERE ${where}
+          GROUP BY submission.form_id`,
+    ),
+    picks == null
+      ? Promise.resolve([])
+      : db.all<{ form_id: string; key: string; value: string; n: number | string }>(
+          sql`SELECT submission.form_id AS form_id, field.key AS key, ${pick} AS value, COUNT(DISTINCT submission.id) AS n
+              ${picks}
+              GROUP BY submission.form_id, field.key, ${pick}`,
+        ),
+    picks == null
+      ? Promise.resolve([])
+      : db.all<{ form_id: string; key: string; n: number | string }>(
+          sql`SELECT submission.form_id AS form_id, field.key AS key, COUNT(DISTINCT submission.id) AS n
+              ${picks}
+              GROUP BY submission.form_id, field.key`,
+        ),
+  ]);
+  const out = new Map<string, SubmissionFacetCounts>();
+  for (const t of totals) {
+    const formId = String(t.form_id);
+    const choices: SubmissionFacetCounts['choices'] = {};
+    for (const key of keysByForm.get(formId) ?? []) choices[key] = { answered: 0, values: {} };
+    out.set(formId, {
+      total: Number(t.total ?? 0),
+      completed: Number(t.completed ?? 0),
+      partial: Number(t.partial ?? 0),
+      choices,
+    });
+  }
+  for (const r of answered) {
+    const c = out.get(String(r.form_id))?.choices[r.key];
+    if (c) c.answered = Number(r.n);
+  }
+  for (const r of values) {
+    const c = out.get(String(r.form_id))?.choices[r.key];
+    if (c) c.values[r.value] = Number(r.n);
+  }
+  return out;
+}

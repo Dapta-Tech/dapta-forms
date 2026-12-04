@@ -2321,6 +2321,82 @@ export const analyticsResponseSchema = z.object({
 });
 export type AnalyticsResponse = z.infer<typeof analyticsResponseSchema>;
 
+// --- Several forms at once (GET /v1/analytics/forms and /summary) ------------
+// ADDITIVE. The same metric definitions as `AnalyticsResponse`, one row per
+// form, plus the group's totals. A total that is a rate is computed from the
+// summed numerator and denominator (never an average of the rows' rates), and
+// the group's median time is the median of every completed response's time.
+
+/** The headline funnel of one form, as `AnalyticsResponse` defines each metric. */
+export interface FormFunnelMetrics {
+  views: number;
+  starts: number;
+  submissions: number;
+  /** submissions / starts as a percentage (1 decimal), capped at 100; null without starts. */
+  completionRate: number | null;
+  /** Median whole seconds from open to completion; null when none is derivable. */
+  timeToComplete: number | null;
+  partialSubmits: number;
+  bookings: number;
+}
+
+export interface FormsAnalyticsRow extends FormFunnelMetrics {
+  id: string;
+  name: string;
+  folderId: string | null;
+}
+
+export interface FormsAnalyticsResponse {
+  /** One page of forms, most submissions first (then most views, then name). */
+  forms: FormsAnalyticsRow[];
+  /** Every form in the scope summed, not only this page. */
+  totals: FormFunnelMetrics & { forms: number };
+  /** Requested form ids that are not forms of this workspace. */
+  missing: string[];
+  /** Forms in the scope, before limit and offset. */
+  total: number;
+  limit: number;
+  offset: number;
+  range: { from: number | null; to: number | null; timeZone: string };
+}
+
+/** One choice question of a form, as the several-forms summary counts it. */
+export interface FormsSummaryChoice {
+  key: string;
+  type: string;
+  label: string;
+  /** Responses that answered it. */
+  answered: number;
+  multiple: boolean;
+  /** Every option, most chosen first; percent of the people who answered. */
+  options: Array<{ value: string; label: string; count: number; percent: number }>;
+}
+
+export interface FormsSummaryRow {
+  id: string;
+  name: string;
+  folderId: string | null;
+  /** Responses the filter matches. */
+  total: number;
+  completed: number;
+  partial: number;
+  /** The form's choice questions (single or multiple choice, dropdown), in form order. */
+  questions: FormsSummaryChoice[];
+  /** Answering questions that are not choices (written, scale, file, booking): read them per form. */
+  otherQuestions: number;
+}
+
+export interface FormsSummaryResponse {
+  /** One page of forms, most responses first (then name). */
+  forms: FormsSummaryRow[];
+  /** Every form in the scope summed, not only this page. */
+  totals: { forms: number; total: number; completed: number; partial: number };
+  missing: string[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 // --- Submissions listing (paginated + filtered) ------------------------------
 // ADDITIVE: the admin submissions table response. `status` narrows to complete
 // or partial; `from`/`to` bound by startedAt; `limit`/`offset` paginate.
