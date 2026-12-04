@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { t } from '@quill/shared';
+import { getMessages, t } from '@quill/shared';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   answerAfter,
+  answeredBlock,
   applyDaptiEvent,
   closeOpenTools,
   daptiConfirmStates,
@@ -47,6 +48,11 @@ import { DaptiWorkspaceChanged } from './dapti-workspace';
  * the page's padding (`admin/page.tsx`) in the bar docked to a phone's screen.
  */
 const SIDE = { card: 'px-4 sm:px-6', dock: 'px-4 sm:px-8' } as const;
+/** What the upgrade card's Lite button sends, in every language: the chat's language may change after the click. */
+const LITE_MESSAGES = [getMessages('en').admin.home.dapti.upgradeLiteMessage, getMessages('es').admin.home.dapti.upgradeLiteMessage];
+/** The composer's one focus indicator (see the textarea). */
+const COMPOSER_FOCUS =
+  'focus-visible:outline-2! focus-visible:-outline-offset-2! focus-visible:outline-solid! focus-visible:outline-[var(--focus)]!';
 /** The most the composer grows to, in px (`max-h-40`): past it, its text scrolls. */
 const COMPOSER_MAX_PX = 160;
 
@@ -1022,12 +1028,20 @@ export function DaptiChat({
             placeholder={m.placeholder}
             aria-label={m.placeholder}
             data-testid="dapti-input"
-            className={cn(
-              'max-h-40 min-w-0 flex-1 resize-none overflow-y-hidden border border-border text-base leading-6 text-foreground placeholder:text-faint focus:border-foreground/40 focus:outline-none',
+            // One focus indicator, drawn inside the box: a 2 px outline in the
+            // focus colour pulled in over the border (offset -2 px), so the grey
+            // border never shows beside it and nothing is drawn outside the box
+            // for the chat's clip boxes to cut. An outline, not a shadow, so it
+            // stays in forced-colours mode. `!`, because the global
+            // `:focus-visible` outline is unlayered and beats any plain utility:
+            // left alone it drew a second ring 2 px outside the border. Kept
+            // out of `cn`: tailwind-merge folds these four into one.
+            className={`${cn(
+              'max-h-40 min-w-0 flex-1 resize-none overflow-y-hidden border border-border text-base leading-6 text-foreground placeholder:text-faint',
               frameless
                 ? 'min-h-14 rounded-3xl bg-card py-4 pl-5 pr-16 shadow-sm'
                 : 'min-h-11 rounded-2xl bg-background px-4 py-2.5',
-            )}
+            )} ${COMPOSER_FOCUS}`}
           />
           {streaming ? (
             <button
@@ -1118,7 +1132,10 @@ export function DaptiChat({
           // this box as their containing block, so they scroll and clip with
           // it. Left unpositioned, a label further down than the window
           // escaped every scroll box above it and made the page itself taller.
-          'relative overflow-y-auto',
+          // Only up and down: nothing in a message is wider than the column
+          // (long words wrap, tables scroll inside their own box), and the
+          // list never draws a side-to-side scrollbar even if something is.
+          'relative overflow-y-auto overflow-x-hidden',
           dock ? 'px-0 py-3' : frameless ? cn('px-0', empty ? 'pb-4 pt-0' : 'py-5') : cn(SIDE.card, bare ? 'pb-2 pt-10 sm:pt-12' : 'py-5'),
           fill ? 'min-h-0 flex-1' : empty ? 'min-h-0' : 'max-h-[60vh] min-h-[280px] sm:max-h-[560px]',
           // The phone's start page fills the room above the docked composer
@@ -1129,7 +1146,11 @@ export function DaptiChat({
         aria-busy={streaming}
       >
         <div
-          className={cn(DAPTI_COLUMN, 'flex flex-col gap-6', fill && starting && empty && 'my-auto')}
+          // `overflow-wrap: anywhere` is inherited: an address or a word longer
+          // than the column breaks wherever it must, in a message, an option
+          // of a card or a file name, instead of widening the list. Single
+          // line labels that truncate are unaffected (they never wrap).
+          className={cn(DAPTI_COLUMN, 'flex flex-col gap-6 [overflow-wrap:anywhere]', fill && starting && empty && 'my-auto')}
           data-testid="dapti-column"
         >
           {restoringView ? (
@@ -1161,9 +1182,15 @@ export function DaptiChat({
           ) : (
             messages.map((msg, i) =>
               msg.role === 'user' ? (
-                <div key={msg.id} className="flex justify-end" data-testid="dapti-user-message">
+                // The label sits outside the row that pushes the bubble right:
+                // an `sr-only` box placed at the end of a flex row stuck out
+                // 1 px past the column (its -1 px margin), and that pixel gave
+                // the whole message list a side-to-side scrollbar.
+                <div key={msg.id} data-testid="dapti-user-message">
                   <p className="sr-only">{m.you}</p>
-                  <UserBubble text={msg.text} m={m} />
+                  <div className="flex justify-end">
+                    <UserBubble text={msg.text} m={m} />
+                  </div>
                 </div>
               ) : (
                 <AssistantMessage
@@ -1239,7 +1266,7 @@ function UserBubble({ text, m }: { text: string; m: DaptiMessages }) {
         data-testid="dapti-user-text"
         data-folded={folds ? String(!open) : undefined}
         className={cn(
-          'max-w-full whitespace-pre-wrap break-words rounded-[18px] bg-muted px-4 py-2.5 text-base leading-[1.6] text-foreground',
+          'max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[18px] bg-muted px-4 py-2.5 text-base leading-[1.6] text-foreground',
           folds && !open && 'line-clamp-8',
         )}
       >
@@ -1325,6 +1352,12 @@ function AssistantMessage({
 }) {
   const segments = splitDaptiSegments(message.text);
   let confirmIndex = 0;
+  // The person's next message answers one block at most: the one whose button
+  // sent it, or the last that takes a typed answer. The rest stay unanswered,
+  // and past the reply they can no longer be clicked.
+  const blocks = segments.flatMap((seg) => (seg.kind === 'block' ? [seg.block] : []));
+  const owner = answeredBlock(blocks, answer, LITE_MESSAGES);
+  let blockIndex = 0;
   // The block the turn ends on, when it waits for the person: the chat scrolls
   // it into view at the end of the turn (`data-dapti-waiting`).
   const waitingAt =
@@ -1350,15 +1383,16 @@ function AssistantMessage({
                 return <DaptiPendingBlock key={i} type={seg.type} m={m} />;
               case 'block': {
                 // A confirm card has its own state; every other block is
-                // answered by the next message, as before.
+                // answered only when the next message is its answer.
                 const confirmState = seg.block.type === 'dcb-confirm' ? (confirmStates[confirmIndex++] ?? 'stale') : undefined;
+                const own = blockIndex++ === owner ? answer : null;
                 const view = (
                   <DaptiBlockView
                     key={i}
                     block={seg.block}
                     m={m}
                     onSend={onSend}
-                    answer={answer}
+                    answer={own}
                     confirmState={confirmState}
                     disabled={busy || (confirmState ? confirmState !== 'open' : answer !== null)}
                     daptaUrl={daptaUrl}

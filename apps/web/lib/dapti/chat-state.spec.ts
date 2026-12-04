@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { DaptiBlock } from './dcb';
 import {
   CANCEL_MESSAGE,
   EDIT_MESSAGE,
   answerAfter,
+  answeredBlock,
   applyDaptiEvent,
   daptiConfirmStates,
   closeOpenTools,
@@ -131,6 +133,45 @@ describe('answerAfter', () => {
     ];
     expect(answerAfter(list, 1)).toBe('Publicarlo');
     expect(answerAfter(list, 3)).toBeNull();
+  });
+});
+
+describe('answeredBlock', () => {
+  const select = { type: 'dcb-select', question: 'Color', options: [{ label: 'Morado', description: '' }, { label: 'Verde', description: '' }], allowOther: true } as DaptiBlock;
+  const template = { type: 'dcb-template-select', question: 'Plantilla', options: [{ label: 'Leads', description: '' }] } as DaptiBlock;
+  const phone = { type: 'dcb-phone-input', label: 'WhatsApp', allowedCountries: ['CO'] } as DaptiBlock;
+  const upgrade = { type: 'dcb-upgrade', lang: null, continueMessage: '' } as DaptiBlock;
+  const confirm = { type: 'dcb-confirm', title: 'Cambiar', description: '', fields: [], confirm: 'Cambiar a morado', cancel: 'Cancelar' } as DaptiBlock;
+  const LITE = ['Sigue en modo Lite.'];
+
+  it('answers nothing before a reply', () => {
+    expect(answeredBlock([select, phone], null, LITE)).toBeNull();
+  });
+
+  it('gives a confirm card its own words and no other block borrows them', () => {
+    const blocks = [phone, upgrade, select, confirm];
+    for (const reply of ['Confirmo: Cambiar a morado', CANCEL_MESSAGE, EDIT_MESSAGE]) expect(answeredBlock(blocks, reply, LITE), reply).toBeNull();
+  });
+
+  it('answers the block whose button sent the reply, the last one when several could', () => {
+    const blocks = [select, template, phone, upgrade];
+    expect(answeredBlock(blocks, 'Morado', LITE)).toBe(0);
+    expect(answeredBlock(blocks, 'Leads', LITE)).toBe(1);
+    expect(answeredBlock(blocks, '+573001234567', LITE)).toBe(2);
+    expect(answeredBlock(blocks, 'Sigue en modo Lite.', LITE)).toBe(3);
+    expect(answeredBlock([upgrade], 'Dale con Lite', LITE)).toBeNull();
+    expect(answeredBlock([{ ...upgrade, continueMessage: 'Dale con Lite' } as DaptiBlock], 'Dale con Lite', LITE)).toBe(0);
+    expect(answeredBlock([select, { ...select }], 'Verde', LITE)).toBe(1);
+  });
+
+  it('gives a typed reply to the last block that takes one, never to the upgrade card', () => {
+    expect(answeredBlock([select, template, upgrade], 'Un azul oscuro', LITE)).toBe(1);
+    expect(answeredBlock([select, phone, upgrade], 'Un azul oscuro', LITE)).toBe(0);
+    expect(answeredBlock([select, phone], '300 123 4567', LITE)).toBe(1);
+    // A typed number goes to the phone card even with a select after it.
+    expect(answeredBlock([phone, select], '300 123 4567', LITE)).toBe(0);
+    expect(answeredBlock([phone, upgrade], 'No tengo WhatsApp', LITE)).toBeNull();
+    expect(answeredBlock([upgrade], 'Mejor no', LITE)).toBeNull();
   });
 });
 
@@ -367,6 +408,33 @@ describe('daptiConfirmStates', () => {
     const confirmed = [dapti(card('Crear Leads')), user('¿Quién soy?'), dapti('Eres Ana.'), user('Confirmo: Crear form'), dapti('Listo.')];
     expect(daptiConfirmStates(confirmed)[0]).toEqual(['confirmed']);
     const cancelled = [dapti(card('Borrar respuesta')), user(CANCEL_MESSAGE), dapti('OK, no borré nada.')];
+    expect(daptiConfirmStates(cancelled)[0]).toEqual(['cancelled']);
+  });
+
+  it('reads a confirmed card from the turn that answered it: running, done, may have run, or not finished', () => {
+    const yes = (reply?: DaptiChatMessage) => daptiConfirmStates([dapti(card('Crear Leads')), user('Confirmo: Crear form'), ...(reply ? [reply] : [])])[0];
+    // No reply yet, or still working: nothing is known.
+    expect(yes()).toEqual(['running']);
+    for (const status of ['streaming', 'recovering', 'still_working'] as const) expect(yes({ ...dapti(''), status }), status).toEqual(['running']);
+    expect(yes(dapti('Listo.'))).toEqual(['confirmed']);
+    // A stored conversation where the person spoke again before any reply:
+    // never a spinner forever, nor "done".
+    expect(yes(user('¿Y ahora?'))).toEqual(['uncertain']);
+    for (const status of ['error', 'interrupted', 'unavailable', 'lost', 'limit', 'workspace_changed', 'too_long'] as const) {
+      // Stopped with no change run: not finished.
+      expect(yes({ ...dapti(''), status }), status).toEqual(['failed']);
+      expect(yes({ ...dapti('', write('failed')), status }), status).toEqual(['failed']);
+      // Stopped after its change ran: done.
+      expect(yes({ ...dapti('', write('done')), status }), status).toEqual(['confirmed']);
+      // Stopped while its change may have run: never "not finished", a retry could run it twice.
+      expect(yes({ ...dapti('', write('unknown')), status }), status).toEqual(['uncertain']);
+      expect(yes({ ...dapti('', write('running')), status }), status).toEqual(['uncertain']);
+      // One change ran and another may have: still "may have run".
+      const both = [...write('done'), ...write('unknown')];
+      expect(yes({ ...dapti('', both), status }), status).toEqual(['uncertain']);
+    }
+    // A cancel is never "failed": nothing was asked to run.
+    const cancelled = [dapti(card('Crear Leads')), user(CANCEL_MESSAGE), { ...dapti(''), status: 'error' as const }];
     expect(daptiConfirmStates(cancelled)[0]).toEqual(['cancelled']);
   });
 

@@ -888,6 +888,8 @@ export interface FormsMessages {
         upgradeBody: string;
         upgradeMax: string;
         upgradeLite: string;
+        /** The upgrade card once the person chose to go on in Lite. */
+        upgradeChosen: string;
         /** Sent back to Dapti when the card has no message of its own. */
         upgradeLiteMessage: string;
         handoffTitle: string;
@@ -940,10 +942,24 @@ export interface FormsMessages {
         confirmCard: {
           /** Cancel when Dapti names none. It cancels: it never asks to edit. */
           cancel: string;
-          /** Under a confirmed card. */
+          /** A confirmed card whose button had no label of its own. */
           done: string;
-          /** Under a cancelled card. */
+          /** A confirmed card: `{label}` is the button the person chose, as plain text. */
+          doneWith: string;
+          /** A cancelled card. */
           cancelled: string;
+          /** Confirmed, but the turn that answered it did not finish (its message, with what to do, is right under). */
+          failed: string;
+          /** The same, with `{label}`: the button the person chose. */
+          failedWith: string;
+          /** Confirmed, and the turn that answers it is still working. */
+          running: string;
+          /** The same, with `{label}`. */
+          runningWith: string;
+          /** Confirmed, and the turn stopped while its change may have run. */
+          uncertain: string;
+          /** The same, with `{label}`. */
+          uncertainWith: string;
           /** A `dcb-confirm` still streaming in. */
           preparingConfirm: string;
           /** A `dcb-select` or `dcb-template-select` still streaming in. */
@@ -4333,6 +4349,7 @@ export const en: FormsMessages = {
         upgradeBody: 'Dapti Max does it better and faster, but you can try Lite.',
         upgradeMax: 'Use Max in Dapta',
         upgradeLite: 'Try Lite anyway',
+        upgradeChosen: 'Going on in Lite',
         upgradeLiteMessage: 'Go ahead in Lite mode.',
         handoffTitle: 'This part happens in Dapta',
         handoffTitleNamed: '{name} lives in Dapta',
@@ -4366,7 +4383,14 @@ export const en: FormsMessages = {
         confirmCard: {
           cancel: 'Cancel',
           done: 'Done',
+          doneWith: 'Done: {label}',
           cancelled: 'Cancelled',
+          failed: 'Not finished. The message below says what to do.',
+          failedWith: 'Not finished: {label}. The message below says what to do.',
+          running: 'Working on it',
+          runningWith: 'Working on it: {label}',
+          uncertain: 'This may have run. Check the form before trying again.',
+          uncertainWith: 'May have run: {label}. Check the form before trying again.',
           preparingConfirm: 'Preparing confirmation',
           preparingOptions: 'Preparing options',
           preparing: 'Preparing',
@@ -7713,6 +7737,7 @@ export const es: FormsMessages = {
         upgradeBody: 'Dapti Max lo hace mejor y más rápido, pero puedes probar con Lite.',
         upgradeMax: 'Usar Max en Dapta',
         upgradeLite: 'Probar con Lite',
+        upgradeChosen: 'Sigues en Lite',
         upgradeLiteMessage: 'Sigue en modo Lite.',
         handoffTitle: 'Esta parte se hace en Dapta',
         handoffTitleNamed: '{name} vive en Dapta',
@@ -7746,7 +7771,14 @@ export const es: FormsMessages = {
         confirmCard: {
           cancel: 'Cancelar',
           done: 'Hecho',
+          doneWith: 'Hecho: {label}',
           cancelled: 'Cancelado',
+          failed: 'No se terminó. El mensaje de abajo dice qué hacer.',
+          failedWith: 'No se terminó: {label}. El mensaje de abajo dice qué hacer.',
+          running: 'En curso',
+          runningWith: 'En curso: {label}',
+          uncertain: 'Pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
+          uncertainWith: 'Pudo haberse ejecutado: {label}. Revisa el form antes de intentarlo de nuevo.',
           preparingConfirm: 'Preparando la confirmación',
           preparingOptions: 'Preparando las opciones',
           preparing: 'Preparando',
