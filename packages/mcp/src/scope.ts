@@ -11,7 +11,7 @@ import { validationFailure } from './support';
 /** The most form ids one call may name (the API's own cap). */
 export const MAX_FORM_IDS = 100;
 
-const oneId = z.string().min(1).max(64);
+const oneId = z.string().trim().min(1).max(64);
 
 export const scopeShape = {
   form_ids: z

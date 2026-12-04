@@ -574,3 +574,20 @@ describe('GET /v1/forms with response counts, over a public API key', () => {
     expect(then.find((f) => f.id === busy)!.responses!.inRange!.total).toBe(0);
   });
 });
+
+describe('GET /v1/analytics/forms scope parsing', () => {
+  it('reads a repeated formIds as one list, and refuses a blank, repeated or conflicting folderId with 400', async () => {
+    const h = await boot();
+    const { key } = await h.key();
+    const get = (q: string) => fetch(`${h.base}/v1/analytics/forms${q}`, { headers: { authorization: `Bearer ${key}` } });
+    const both = await get(`?formIds=${h.formId}&formIds=nope`);
+    expect(both.status).toBe(200);
+    const body = (await both.json()) as { forms: Array<{ id: string }>; missing: string[] };
+    expect(body.forms.map((f) => f.id)).toEqual([h.formId]);
+    expect(body.missing).toEqual(['nope']);
+    for (const q of ['?folderId=%20', '?folderId=a&folderId=b', `?folderId=a&formIds=${h.formId}`]) {
+      expect((await get(q)).status, q).toBe(400);
+      expect((await fetch(`${h.base}/v1/analytics/forms/summary${q}`, { headers: { authorization: `Bearer ${key}` } })).status, q).toBe(400);
+    }
+  });
+});

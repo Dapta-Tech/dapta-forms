@@ -101,17 +101,17 @@ export class AnalyticsController {
   @Get('analytics/forms')
   async formsAnalytics(
     @Req() req: ReqLike,
-    @Query('formIds') formIds?: string,
-    @Query('folderId') folderId?: string,
+    @Query('formIds') formIds?: string | string[],
+    @Query('folderId') folderId?: string | string[],
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('tz') tz?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    const ids = parseScopeIds(formIds, folderId);
+    const { ids, folder } = parseScope(formIds, folderId);
     const p = await this.auth.resolveHost(req);
-    const scope = await this.scopeOf(p.accountId, ids, folderId);
+    const scope = await this.scopeOf(p.accountId, ids, folder);
     const zone = resolveTimeZone(parseTimeZone(tz) ?? (await getAccountTimezone(this.db, p.accountId)), (m) =>
       this.log.warn(m),
     );
@@ -133,17 +133,17 @@ export class AnalyticsController {
   @Get('analytics/forms/summary')
   async formsSummary(
     @Req() req: ReqLike,
-    @Query('formIds') formIds?: string,
-    @Query('folderId') folderId?: string,
+    @Query('formIds') formIds?: string | string[],
+    @Query('folderId') folderId?: string | string[],
     @Query('status') status?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    const ids = parseScopeIds(formIds, folderId);
+    const { ids, folder } = parseScope(formIds, folderId);
     const p = await this.auth.resolveHost(req);
-    const scope = await this.scopeOf(p.accountId, ids, folderId);
+    const scope = await this.scopeOf(p.accountId, ids, folder);
     const zone = await workspaceZone(this.db, p.accountId, (m) => this.log.warn(m));
     return this.analytics.formsSummary(
       scope,
@@ -154,8 +154,8 @@ export class AnalyticsController {
 
   /** The scope of a several-forms read, checked: a folder must be this workspace's. */
   private async scopeOf(accountId: string, formIds: string[] | undefined, folderId: string | undefined): Promise<FormScope> {
-    const folder = folderId?.trim();
-    if (folder) {
+    const folder = folderId;
+    if (folder !== undefined) {
       if (!(await getFolderById(this.db, accountId, folder))) {
         throw new NotFoundException({ error: 'NOT_FOUND', message: 'Not found.' });
       }
@@ -437,21 +437,26 @@ function pageOf(limit: string | undefined, offset: string | undefined, bounds: {
 }
 
 /**
- * `formIds` of a several-forms route: 1 to `MAX_SCOPE_FORM_IDS` ids (blanks and
- * repeats dropped), never together with `folderId`. Absent is the whole
- * workspace (or the folder). Checked before the caller is resolved, like the
- * CSV's `ids`: a malformed query is a 400 whoever sends it.
+ * `formIds` and `folderId` of a several-forms route. `formIds`: 1 to
+ * `MAX_SCOPE_FORM_IDS` ids (blanks and repeats dropped; a repeated param is
+ * one list). `folderId`: one id, never blank, never repeated, never together
+ * with `formIds`. Both absent is the whole workspace. Checked before the
+ * caller is resolved, like the CSV's `ids`: a malformed query is a 400
+ * whoever sends it, never a silent read of the whole workspace.
  */
-function parseScopeIds(formIds: string | undefined, folderId: string | undefined): string[] | undefined {
-  const ids = parseIdList(formIds);
-  if (ids !== undefined && folderId?.trim()) {
-    throw new BadRequestException({ error: 'BAD_REQUEST', message: 'Send formIds or folderId, not both.' });
+function parseScope(formIds: unknown, folderId: unknown): { ids: string[] | undefined; folder: string | undefined } {
+  const bad = (message: string) => new BadRequestException({ error: 'BAD_REQUEST', message });
+  let folder: string | undefined;
+  if (folderId !== undefined) {
+    if (typeof folderId !== 'string') throw bad('Send one folderId.');
+    folder = folderId.trim();
+    if (!folder || folder.length > MAX_ID_LENGTH) throw bad('folderId must be a folder id.');
   }
+  if (formIds !== undefined && typeof formIds !== 'string' && !Array.isArray(formIds)) throw bad('formIds must be ids separated by commas.');
+  const ids = parseIdList(formIds as string | string[] | undefined);
+  if (ids !== undefined && folder !== undefined) throw bad('Send formIds or folderId, not both.');
   if (ids && (ids.length === 0 || ids.length > MAX_SCOPE_FORM_IDS || !ids.every((id) => id.length <= MAX_ID_LENGTH))) {
-    throw new BadRequestException({
-      error: 'BAD_REQUEST',
-      message: `formIds must name 1 to ${MAX_SCOPE_FORM_IDS} forms.`,
-    });
+    throw bad(`formIds must name 1 to ${MAX_SCOPE_FORM_IDS} forms.`);
   }
-  return ids;
+  return { ids, folder };
 }

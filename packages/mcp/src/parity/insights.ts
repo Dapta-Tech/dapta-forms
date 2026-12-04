@@ -1,7 +1,7 @@
 import * as z from 'zod4';
 import type { QuestionSummary, SummaryAnswer, SummaryOption } from '@quill/engine';
 import { untrusted } from '../support';
-import { READ, actingAs, iso, workspaceId, type ToolContext, type ToolDef, type ToolResult } from '../tools';
+import { READ, actingAs, checkWindow, iso, workspaceId, type ToolContext, type ToolDef, type ToolResult } from '../tools';
 import { oneFormOnly, scopeEcho, scopeOf, scopeOutput, scopeQuery, scopeShape, type Scope } from '../scope';
 import type { FormsSummaryChoice } from '@quill/types';
 import { attempt, filterOf, formIdArg, plural, responseFilterShape, FORM_MISSING, type ResponseFilterArgs } from './shared';
@@ -129,6 +129,10 @@ export const getFormSummary: ToolDef = {
       .optional()
       .describe('With form_id: every answering question of the form.'),
     scope: scopeOutput.optional(),
+    range: z
+      .object({ from: z.string().nullable(), to: z.string().nullable() })
+      .optional()
+      .describe('Several forms: the from/to window as asked (a day is read in the workspace time zone); null for no bound.'),
     forms: z.array(formSummaryRow).optional().describe('Several forms: one entry per form, most responses first (then name).'),
     totals: z
       .object({ forms: z.number(), total: z.number(), completed: z.number(), partial: z.number() })
@@ -143,7 +147,11 @@ export const getFormSummary: ToolDef = {
   }),
   async run(args: z.infer<typeof summaryInput> & ResponseFilterArgs, ctx) {
     const scope = scopeOf(args);
-    if (scope.kind !== 'form') return formsSummaryResult(args, scope, ctx);
+    if (scope.kind !== 'form') {
+      // A window dForms cannot read must not turn into all time without a word.
+      checkWindow(args);
+      return formsSummaryResult(args, scope, ctx);
+    }
     const s = await attempt(ctx.backend.formSummary(actingAs(ctx), scope.formId, filterOf(args)), FORM_MISSING);
     const questions = s.questions.map((q: QuestionSummary) => {
       const base = { step_key: q.key, type: q.type, question: q.label, kind: q.kind, answered: q.answered };
@@ -210,6 +218,7 @@ async function formsSummaryResult(
   return {
     data: {
       scope: scopeEcho(scope),
+      range: { from: args.from ?? null, to: args.to ?? null },
       forms,
       totals: s.totals,
       total_forms: s.total,

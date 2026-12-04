@@ -87,6 +87,19 @@ describe('list_forms with response counts', () => {
     expect(h.calls.some((x) => x.method === 'listForms')).toBe(false);
   });
 
+  it('carries a whole ranking of 85+ forms in one page when the call counts, and says how to read the rest', async () => {
+    const many = Array.from({ length: 230 }, (_, i) => counted(`f-${i}`, `Form ${i}`, 230 - i, null));
+    const { c } = await client({ backend: { listForms: async () => many } });
+    const ranked = await c.callTool({ name: 'list_forms', arguments: { sort: 'responses' } });
+    const out = structured<{ forms: unknown[]; next_offset: number | null }>(ranked);
+    expect(out.forms).toHaveLength(200);
+    expect(out.next_offset).toBe(200);
+    expect((ranked.content as Array<{ text: string }>)[0]!.text).toContain('30 more not shown: call again with offset 200.');
+    // Without counting, the page stays at its old default.
+    const plain = structured<{ forms: unknown[] }>(await c.callTool({ name: 'list_forms', arguments: {} }));
+    expect(plain.forms).toHaveLength(50);
+  });
+
   it('tells a model to rank in one call', async () => {
     const { c } = await client();
     const { tools } = await c.listTools();
@@ -120,7 +133,7 @@ describe('get_form_analytics over several forms', () => {
       warnings?: string[];
     }>(result);
     expect(h.calls.map((x) => x.method)).toEqual(['formsAnalytics']);
-    expect(h.calls[0]!.args).toEqual([{ formIds: ['form-1', 'form-2'], limit: 50, offset: 0, from: '2026-10-01' }]);
+    expect(h.calls[0]!.args).toEqual([{ formIds: ['form-1', 'form-2'], limit: 100, offset: 0, from: '2026-10-01' }]);
     expect(out.scope).toEqual({ kind: 'forms', form_ids: ['form-1', 'form-2'] });
     expect(out.forms.map((f) => f.form_id)).toEqual(['form-1', 'form-2']);
     // Null stays null on a row: nobody started.
@@ -243,6 +256,25 @@ describe('get_form_summary over several forms', () => {
   it('answers NOT_FOUND for a folder outside the workspace', async () => {
     const { c } = await client();
     expect(errorText(await c.callTool({ name: 'get_form_summary', arguments: { folder_id: 'nope' } }))).toContain('Folder not found');
+  });
+
+  it('refuses a window it cannot read, and echoes the window it read', async () => {
+    const { c, h } = await client();
+    const text = errorText(await c.callTool({ name: 'get_form_summary', arguments: { folder_id: 'folder-1', from: 'last week' } }));
+    expect(text).toContain('VALIDATION_FAILED');
+    expect(h.calls).toEqual([]);
+    const out = structured<{ range: unknown }>(
+      await c.callTool({ name: 'get_form_summary', arguments: { folder_id: 'folder-1', from: '2026-10-12' } }),
+    );
+    expect(out.range).toEqual({ from: '2026-10-12', to: null });
+  });
+
+  it('refuses a blank folder_id instead of reading the whole workspace', async () => {
+    const { c, h } = await client();
+    for (const name of ['get_form_summary', 'get_form_analytics']) {
+      expect(errorText(await c.callTool({ name, arguments: { folder_id: '   ' } }))).toMatch(/folder_id|VALIDATION|too_small|>=1/i);
+    }
+    expect(h.calls).toEqual([]);
   });
 
   it('refuses the filters that need one form’s questions', async () => {

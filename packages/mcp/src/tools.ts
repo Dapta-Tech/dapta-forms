@@ -561,7 +561,7 @@ const listFormsInput = z.object({
       "Add each form's responses (total, completed, partial, last_response_at), counted in one query for the whole workspace. Implied by sort: \"responses\" and by from or to.",
     ),
   from: dateBound.describe(
-    'Count, in responses.in_window, the responses STARTED on or after this day (YYYY-MM-DD in time_zone), date-time (ISO 8601 with offset) or epoch ms. The same window list_responses and the Responses table use.',
+    'Count, in responses.in_window, the responses STARTED on or after this day (YYYY-MM-DD in time_zone), date-time (ISO 8601 with offset) or epoch ms. The window of the Responses table and list_responses (by when a response started), so with the workspace zone the counts match them; get_form_analytics instead counts sessions by their first event, so its submissions for the same days can differ slightly.',
   ),
   to: dateBound.describe('Last day of that window, inclusive (YYYY-MM-DD in time_zone), date-time or epoch ms.'),
   time_zone: z
@@ -575,9 +575,20 @@ const listFormsInput = z.object({
     .describe(
       'updated: most recently updated first (the default). responses: most responses first, counted in the from/to window when one is given, so the first page is the top of the ranking.',
     ),
-  limit: z.number().int().min(1).max(200).default(50),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      'Forms per page. Default 50, or 200 (the most) with counts, a from/to window or sort: "responses", so one call carries a whole ranking.',
+    ),
   offset: z.number().int().min(0).default(0),
 });
+
+/** list_forms' page size when the call counts responses: the most a page holds, so one call ranks the workspace. */
+const COUNTED_PAGE = 200;
 
 const responseCounts = z
   .object({
@@ -656,7 +667,8 @@ const listForms: ToolDef = {
     const all = mine ? matching.filter((f) => f.createdBy?.memberId === caller.memberId) : matching;
     // Forms whose creator dForms does not know: "my forms" cannot include or exclude them.
     const unknown = mine ? matching.filter((f) => !f.createdBy).length : 0;
-    const page = all.slice(args.offset, args.offset + args.limit);
+    const limit = args.limit ?? (counted ? COUNTED_PAGE : 50);
+    const page = all.slice(args.offset, args.offset + limit);
     const next = args.offset + page.length < all.length ? args.offset + page.length : null;
     const empty = page.filter((f) => liveStepsOf(f) === 0).map((f) => `"${f.name}"`);
     const windowed = args.from !== undefined || args.to !== undefined;
@@ -678,7 +690,7 @@ const listForms: ToolDef = {
       },
       summary: `${all.length} form${all.length === 1 ? '' : 's'}${mine ? ' you created' : ''}${needle ? ` matching "${args.query}"` : ''}; showing ${page.length}${
         args.sort === 'responses' ? `, most responses${windowed ? ' in the window' : ''} first` : ''
-      }.${ranking}${
+      }.${ranking}${next != null ? ` ${all.length - next} more not shown: call again with offset ${next}.` : ''}${
         unknown
           ? ` ${unknown} more form${unknown === 1 ? ' has' : 's have'} no known creator, so dForms cannot tell whether ${unknown === 1 ? 'it is' : 'they are'} yours.`
           : ''
@@ -1129,7 +1141,7 @@ function isTimeZone(zone: string): boolean {
  * Check a date window (and a zone) before it reaches the API, and refuse it
  * whole, every problem at once, when anything is off.
  */
-function checkWindow(args: { from?: string; to?: string; time_zone?: string }): void {
+export function checkWindow(args: { from?: string; to?: string; time_zone?: string }): void {
   const issues: BackendIssue[] = [];
   const from = args.from === undefined ? null : readBound('from', args.from, issues);
   const to = args.to === undefined ? null : readBound('to', args.to, issues);
@@ -1340,8 +1352,8 @@ const analyticsInput = z.object({
     .int()
     .min(1)
     .max(100)
-    .default(50)
-    .describe('Several forms: rows per page, most submissions first. The totals always cover every form in the scope.'),
+    .default(100)
+    .describe('Several forms: rows per page (default and most: 100), most submissions first. The totals always cover every form in the scope.'),
   offset: z.number().int().min(0).default(0).describe('Several forms: rows to skip, for the next page.'),
 });
 
@@ -1380,7 +1392,7 @@ const getFormAnalytics: ToolDef = {
   name: 'get_form_analytics',
   title: 'Get form analytics',
   description:
-    'The funnel computed by dForms exactly as its Results screen shows it: views, starts, submissions, completion rate, median time to complete, partials and bookings, each with its definition. With form_id: one form, plus the drop-off per question. With form_ids (up to 100), a folder_id, or none of the three (the whole workspace): one row per form plus the totals of the group in ONE call, the way to compare forms, rank them or answer "how did my forms do this week" (never one call per form). A total rate is computed from the summed counts, never averaged. These are the figures to report: no other rate is derived here, and null means no data, not zero. A question is named as written, so a [placeholder] in it stays as is: it counts every respondent, whose own values differ.',
+    'The funnel computed by dForms exactly as its Results screen shows it: views, starts, submissions, completion rate, median time to complete, partials and bookings, each with its definition. With form_id: one form, plus the drop-off per question. With form_ids (up to 100), a folder_id, or none of the three (the whole workspace): one row per form plus the totals of the group in ONE call, the way to compare forms, rank them or answer "how did my forms do this week" (never one call per form). A total rate is computed from the summed counts, never averaged. Sessions are counted in the window of their first event, so submissions here can differ slightly from in_window of list_forms, which counts responses by when they started. These are the figures to report: no other rate is derived here, and null means no data, not zero. A question is named as written, so a [placeholder] in it stays as is: it counts every respondent, whose own values differ.',
   write: false,
   workspace: 'required',
   annotations: READ,
