@@ -20,10 +20,11 @@ const seed = vi.hoisted(() => ({ query: '', forceOpen: false }));
 const actions = vi.hoisted(() => ({
   refreshWorkspacesAction: vi.fn(async () => ({})),
   searchWorkspacesAction: vi.fn(async (_q: string) => ({ rows: [] as unknown[], staff: true })),
-  // A real switch ends in a redirect, so the promise never settles in the tab.
-  switchWorkspaceAction: vi.fn((_id: string) => new Promise<never>(() => {})),
-  enterEstateWorkspaceAction: vi.fn((_id: string) => new Promise<never>(() => {})),
+  // Pending by default: the overlay is up while the call runs.
+  switchWorkspaceAction: vi.fn((_id: string): Promise<{ error?: string; accountId?: string }> => new Promise(() => {})),
+  enterEstateWorkspaceAction: vi.fn((_id: string): Promise<{ error?: string; accountId?: string }> => new Promise(() => {})),
 }));
+const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn() }));
 
 vi.mock('react', async (importOriginal) => {
   const react = await importOriginal<typeof import('react')>();
@@ -34,7 +35,9 @@ vi.mock('react', async (importOriginal) => {
 });
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
+  usePathname: () => '/admin/forms',
 }));
+vi.mock('@/components/toast', () => ({ useToast: () => toasts }));
 vi.mock('@/components/ui/anchored-menu', () => ({
   AnchoredMenu: ({ children, open }: { children: ReactNode; open: boolean }) =>
     open || seed.forceOpen ? <div data-testid="workspace-switcher-menu">{children}</div> : null,
@@ -43,6 +46,7 @@ vi.mock('@/app/admin/workspace-actions', () => actions);
 vi.mock('@/components/create-workspace-dialog', () => ({ CreateWorkspaceDialog: () => null }));
 
 import { WorkspaceSwitcher } from './workspace-switcher';
+import { WorkspaceSwitchProvider, switchNavigator } from './workspace-switch';
 
 function render(locale: 'en' | 'es') {
   return renderToStaticMarkup(
@@ -131,14 +135,17 @@ function mount(props: {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
+  const m = getMessages(props.locale ?? 'en').admin.chrome.workspaces;
   act(() => {
     root!.render(
-      <WorkspaceSwitcher
-        workspaces={props.workspaces}
-        currentAccountId={props.currentAccountId}
-        staff={props.staff ?? false}
-        m={getMessages(props.locale ?? 'en').admin.chrome.workspaces}
-      />,
+      <WorkspaceSwitchProvider currentAccountId={props.currentAccountId} m={m}>
+        <WorkspaceSwitcher
+          workspaces={props.workspaces}
+          currentAccountId={props.currentAccountId}
+          staff={props.staff ?? false}
+          m={m}
+        />
+      </WorkspaceSwitchProvider>,
     );
   });
 }
@@ -185,7 +192,7 @@ afterEach(() => {
 describe('WorkspaceSwitcher picking a workspace', () => {
   const two = [ws({ accountId: 'acc-1', accountName: 'Acme' }), ws({ accountId: 'acc-2', accountName: 'Forms e2e' })];
 
-  it('closes the menu at once and switches, with the trigger busy while it runs', async () => {
+  it('closes the menu at once and switches behind the overlay, with the trigger busy while it runs', async () => {
     mount({ workspaces: two, currentAccountId: 'acc-1' });
     await openMenu();
     expect(menu()).not.toBeNull();
@@ -198,14 +205,64 @@ describe('WorkspaceSwitcher picking a workspace', () => {
     await flush();
     expect(trigger().disabled).toBe(true);
     expect(trigger().querySelector('.pi-spinner')).not.toBeNull();
+    expect($('workspace-switch-label')?.textContent).toBe('Switching to Forms e2e');
   });
 
-  it('closes the menu when the current workspace is picked, without switching', async () => {
+  it('closes the menu when the current workspace is picked, without switching or any overlay', async () => {
     mount({ workspaces: two, currentAccountId: 'acc-1' });
     await openMenu();
     act(() => option('data-account-id', 'acc-1')!.click());
     expect(menu()).toBeNull();
     expect(actions.switchWorkspaceAction).not.toHaveBeenCalled();
+    await flush();
+    expect($('workspace-switch-overlay')).toBeNull();
+  });
+
+  it('lands on the home of the workspace entered', async () => {
+    const go = vi.spyOn(switchNavigator, 'go').mockImplementation(() => {});
+    actions.switchWorkspaceAction.mockResolvedValueOnce({ accountId: 'acc-2' });
+    mount({ workspaces: two, currentAccountId: 'acc-1' });
+    await openMenu();
+    act(() => option('data-account-id', 'acc-2')!.click());
+    await flush();
+    expect(go).toHaveBeenCalledWith('/admin');
+    // The overlay stays until the new page takes it over.
+    expect($('workspace-switch-overlay')).not.toBeNull();
+    go.mockRestore();
+    sessionStorage.clear();
+  });
+
+  it('a refused switch takes the overlay away, says why, and leaves the trigger usable', async () => {
+    actions.switchWorkspaceAction.mockResolvedValueOnce({ error: 'forbidden' });
+    mount({ workspaces: two, currentAccountId: 'acc-1', locale: 'es' });
+    await openMenu();
+    act(() => option('data-account-id', 'acc-2')!.click());
+    await flush();
+    expect($('workspace-switch-overlay')).toBeNull();
+    expect(toasts.error).toHaveBeenCalledWith(getMessages('es').admin.chrome.workspaces.switchErrorForbidden);
+    expect(trigger().disabled).toBe(false);
+  });
+
+  it('a staff member refused an estate workspace is told their membership is not active', async () => {
+    const estate: WorkspaceSearchRow = {
+      workspaceId: 'ws-9',
+      accountId: null,
+      name: 'Estate one',
+      role: 'member',
+      status: 'active',
+      accessGrant: 'staff',
+      memberCount: 3,
+    };
+    actions.searchWorkspacesAction.mockResolvedValueOnce({ rows: [estate], staff: true });
+    actions.enterEstateWorkspaceAction.mockResolvedValueOnce({ error: 'membership_not_active' });
+    mount({ workspaces: two, currentAccountId: 'acc-1', staff: true });
+    await openMenu();
+    await typeQuery('estate');
+    act(() => option('data-workspace-id', 'ws-9')!.click());
+    await flush();
+    expect(actions.enterEstateWorkspaceAction).toHaveBeenCalledWith('ws-9');
+    expect($('workspace-switch-overlay')).toBeNull();
+    expect(toasts.error).toHaveBeenCalledWith(getMessages('en').admin.chrome.workspaces.switchErrorMembership);
   });
 
   it('closes the menu when a staff member picks an estate workspace', async () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { FormsMessages, Locale } from '@quill/shared';
@@ -14,7 +14,7 @@ import {
 import { Button, buttonVariants } from '@/components/ui/button';
 import { SearchClearButton } from '@/components/ui/search-clear-button';
 import { CreateWorkspaceDialog } from '@/components/create-workspace-dialog';
-import { useToast } from '@/components/toast';
+import { useWorkspaceSwitch } from '@/components/workspace-switch';
 import { callAction, isTransportError } from '@/lib/call-action';
 import { cn } from '@/lib/cn';
 
@@ -37,11 +37,6 @@ export interface WorkspaceCardsLabels {
   roleOwner: string;
   roleAdmin: string;
   roleMember: string;
-  /** Shown when entering a workspace fails (the API refused, or the call never landed). */
-  openErrorForbidden: string;
-  openErrorFailed: string;
-  /** Staff only: their own membership in that workspace is disabled or pending, so a grant cannot open it. */
-  openErrorMembershipNotActive: string;
   /** The "New workspace" dialog's own catalog slice. */
   createDialog: FormsMessages['admin']['chrome']['workspaces'];
 }
@@ -51,7 +46,8 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 /**
  * Every workspace the person belongs to, as cards. Open = enter it (the same
- * server action the rail switcher uses: rewrites the cookie and reloads);
+ * switch flow as the rail switcher, `useWorkspaceSwitch`: the overlay, then
+ * the new workspace's home, or a toast when it does not go through);
  * Manage = the per-workspace page (members + invitations) WITHOUT switching.
  * The search filters client-side by name and, for the deployment's staff,
  * also asks the server after a short debounce: estate workspaces the person
@@ -80,8 +76,8 @@ export function WorkspaceCards({
   const [creating, setCreating] = useState(false);
   // Which card is mid-switch, so only that Open button shows the spinner.
   const [openingId, setOpeningId] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  const toast = useToast();
+  const switcher = useWorkspaceSwitch();
+  const pending = switcher.switching;
   const router = useRouter();
 
   // Staff: the estate rows for the CURRENT query (stale replies are dropped by
@@ -141,35 +137,28 @@ export function WorkspaceCards({
   const nothingFound =
     !!needle && visible.length === 0 && (!staff || (!searching && estate.length === 0));
 
-  function open(accountId: string) {
-    if (accountId === currentAccountId || pending) return;
-    setOpeningId(accountId);
-    start(async () => {
-      const res = await callAction(() => switchWorkspaceAction(accountId));
-      // A successful switch REDIRECTS. Next rejects the action promise with its
-      // NEXT_REDIRECT error while the router navigates, and callAction hands
-      // that back as a transport error: not a failure, so keep the spinner and
-      // let the navigation land (this component unmounts with it).
-      if (isTransportError(res) && res.message === 'NEXT_REDIRECT') return;
-      setOpeningId(null);
-      if (isTransportError(res)) toast.error(labels.openErrorFailed);
-      else if (res.error) toast.error(res.error === 'forbidden' ? labels.openErrorForbidden : labels.openErrorFailed);
-    });
+  function open(w: Workspace) {
+    if (w.accountId === currentAccountId || pending) return;
+    setOpeningId(w.accountId);
+    const accountId = w.accountId;
+    void switcher
+      .switchTo({ name: w.accountName, accountId }, () => switchWorkspaceAction(accountId))
+      .then((ok) => {
+        if (!ok) setOpeningId(null);
+      });
   }
 
   // Staff only: enter an estate workspace (the API mints the grant, projects
-  // it, remembers the choice). Same redirect dance as `open`.
-  function openEstate(workspaceId: string) {
-    if (pending) return;
+  // it, remembers the choice), through the same switch flow.
+  function openEstate(r: WorkspaceSearchRow) {
+    const workspaceId = r.workspaceId;
+    if (pending || !workspaceId) return;
     setOpeningId(workspaceId);
-    start(async () => {
-      const res = await callAction(() => enterEstateWorkspaceAction(workspaceId));
-      if (isTransportError(res) && res.message === 'NEXT_REDIRECT') return;
-      setOpeningId(null);
-      if (isTransportError(res)) toast.error(labels.openErrorFailed);
-      else if (res.error === 'membership_not_active') toast.error(labels.openErrorMembershipNotActive);
-      else if (res.error) toast.error(res.error === 'forbidden' ? labels.openErrorForbidden : labels.openErrorFailed);
-    });
+    void switcher
+      .switchTo({ name: r.name, accountId: null }, () => enterEstateWorkspaceAction(workspaceId))
+      .then((ok) => {
+        if (!ok) setOpeningId(null);
+      });
   }
 
   const manageHref = (w: Workspace) => `/admin/account/workspaces/${w.workspaceId ?? w.accountId}`;
@@ -332,7 +321,7 @@ export function WorkspaceCards({
                       size="sm"
                       data-testid="workspace-open"
                       disabled={isCurrent || pending}
-                      onClick={() => open(w.accountId)}
+                      onClick={() => open(w)}
                       className="min-w-[88px]"
                     >
                       {isOpening ? (
@@ -436,7 +425,7 @@ export function WorkspaceCards({
                           size="sm"
                           data-testid="workspace-open"
                           disabled={pending}
-                          onClick={() => openEstate(workspaceId)}
+                          onClick={() => openEstate(r)}
                           className="min-w-[88px]"
                         >
                           {isOpening ? (

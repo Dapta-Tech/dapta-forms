@@ -1,6 +1,5 @@
 'use server';
 
-import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import { setWorkspace } from '@/lib/auth-session';
@@ -19,8 +18,12 @@ import { adminApi, ApiError, type WorkspaceSearchRow } from '@/lib/admin-api';
  * is far better than storing a choice that makes the next page 403 and bounce.
  * `enterWorkspace` is that check — and it also remembers the choice upstream
  * (when there is an upstream), so the Dapta app opens the same workspace next.
+ *
+ * It does not redirect: the browser owns the landing (`lib/workspace-switch.ts`),
+ * a full navigation that replaces the page with the new workspace's home, so
+ * nothing the page held for the old workspace survives. Success is `{ accountId }`.
  */
-export async function switchWorkspaceAction(accountId: string): Promise<{ error?: string }> {
+export async function switchWorkspaceAction(accountId: string): Promise<{ error?: string; accountId?: string }> {
   const id = accountId.trim();
   if (!id) return { error: 'unknown' };
 
@@ -34,7 +37,7 @@ export async function switchWorkspaceAction(accountId: string): Promise<{ error?
   await setWorkspace(id);
   // Every admin page is scoped to the account, so all of it is now stale.
   revalidatePath('/admin', 'layout');
-  redirect('/admin');
+  return { accountId: id };
 }
 
 /**
@@ -57,9 +60,10 @@ export async function searchWorkspacesAction(
 /**
  * Staff only: enter an estate workspace the caller holds no membership in. The
  * API re-reads the workspace upstream, projects it, mints the access grant and
- * remembers the choice; then this is a plain switch.
+ * remembers the choice; then this is a plain switch (no redirect either, see
+ * `switchWorkspaceAction`). Success is `{ accountId }`, the local account.
  */
-export async function enterEstateWorkspaceAction(workspaceId: string): Promise<{ error?: string }> {
+export async function enterEstateWorkspaceAction(workspaceId: string): Promise<{ error?: string; accountId?: string }> {
   const id = workspaceId.trim();
   if (!id) return { error: 'unknown' };
   let accountId: string;
@@ -74,18 +78,20 @@ export async function enterEstateWorkspaceAction(workspaceId: string): Promise<{
   }
   await setWorkspace(accountId);
   revalidatePath('/admin', 'layout');
-  redirect('/admin');
+  return { accountId };
 }
 
 export type CreateWorkspaceState =
   | null
-  | { ok: true }
+  /** Created and entered: the dialog lands on its home (`lib/workspace-switch.ts`). */
+  | { ok: true; accountId: string; name: string }
   | { ok: false; code: 'INVALID' | 'FORBIDDEN' | 'FAILED' }
   /** The identity service refused, with its own reason (a plan limit, a rule). */
   | { ok: false; code: 'REJECTED'; message: string };
 
 /**
- * Create a workspace and enter it. Owner is the caller; with the identity
+ * Create a workspace and enter it (the cookie names it; the dialog then lands
+ * on its home the way every switch does). Owner is the caller; with the identity
  * service configured the workspace is created THERE first (so the rest of the
  * Dapta estate sees it) and then projected here.
  */
@@ -121,7 +127,7 @@ export async function createWorkspaceAction(
 
   await setWorkspace(accountId);
   revalidatePath('/admin', 'layout');
-  redirect('/admin');
+  return { ok: true, accountId, name };
 }
 
 /**

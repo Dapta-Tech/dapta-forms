@@ -630,6 +630,17 @@ export interface FormsMessages {
         membersOne: string;
         /** {count} */
         membersOther: string;
+        /**
+         * The full-screen state while a switch runs and the new workspace's
+         * home loads, read aloud too. `{name}` is the workspace entered.
+         */
+        switchingTo: string;
+        /** The switch did not go through (the call failed): the person is still where they were. */
+        switchErrorFailed: string;
+        /** The API refused the workspace (no membership, or no longer there). */
+        switchErrorForbidden: string;
+        /** Staff: their own membership there is disabled or pending, so the staff grant cannot open it. */
+        switchErrorMembership: string;
       };
     };
     /** The dashboard home (/admin) — greeting, public link, stats, quick actions. */
@@ -4251,6 +4262,11 @@ export const en: FormsMessages = {
         linkCode: 'Link code: {code}',
         membersOne: '1 member',
         membersOther: '{count} members',
+        switchingTo: 'Switching to {name}',
+        switchErrorFailed: 'Could not switch workspaces. You are still in this one; try again.',
+        switchErrorForbidden: 'You cannot open that workspace. You are still in this one.',
+        switchErrorMembership:
+          'Your own membership in that workspace is not active (its owner disabled it, or it is still an invitation), so staff access cannot open it.',
       },
     },
     home: {
@@ -7682,6 +7698,11 @@ export const es: FormsMessages = {
         linkCode: 'Código del link: {code}',
         membersOne: '1 miembro',
         membersOther: '{count} miembros',
+        switchingTo: 'Cambiando a {name}',
+        switchErrorFailed: 'No se pudo cambiar de workspace. Sigues en el actual; intenta de nuevo.',
+        switchErrorForbidden: 'No puedes abrir ese workspace. Sigues en el actual.',
+        switchErrorMembership:
+          'Tu membresía en ese workspace no está activa (su owner la desactivó, o sigue siendo una invitación), así que el acceso de staff no puede abrirlo.',
       },
     },
     home: {

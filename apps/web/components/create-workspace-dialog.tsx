@@ -5,13 +5,15 @@ import type { FormsMessages } from '@quill/shared';
 import { Modal } from '@/components/modal';
 import { Button } from '@/components/ui/button';
 import { createWorkspaceAction, type CreateWorkspaceState } from '@/app/admin/workspace-actions';
+import { useWorkspaceSwitch } from '@/components/workspace-switch';
 
 type Messages = FormsMessages['admin']['chrome']['workspaces'];
 
 /**
- * "New workspace": one field, then you are in it. Success is a redirect from
- * the server action (the cookie now names the new workspace), so this dialog
- * only ever handles the failure branch itself.
+ * "New workspace": one field, then you are in it. On success the cookie
+ * already names the new workspace, and the dialog lands on its home the way
+ * every switch does (`useWorkspaceSwitch().land`: the "Switching to {name}"
+ * overlay, then the new home replaces the page); a failure stays here.
  *
  * `portal`: the workspace switcher that opens this lives in the rail, a
  * stacking context the dialog has to leave to paint over the page (see
@@ -32,10 +34,16 @@ export function CreateWorkspaceDialog({
     null,
   );
   const formRef = useRef<HTMLFormElement>(null);
+  const { land } = useWorkspaceSwitch();
 
   useEffect(() => {
     if (!open) formRef.current?.reset();
   }, [open]);
+
+  // Created and entered: land on its home, once per answer.
+  useEffect(() => {
+    if (state?.ok) land({ name: state.name, accountId: state.accountId });
+  }, [state, land]);
 
   const errorMessage =
     state && !state.ok
@@ -74,7 +82,7 @@ export function CreateWorkspaceDialog({
           <Button type="button" variant="ghost" onClick={onClose}>
             {m.createCancel}
           </Button>
-          <Button type="submit" disabled={pending} className="min-w-[120px]" data-testid="create-workspace-submit">
+          <Button type="submit" disabled={pending || state?.ok === true} className="min-w-[120px]" data-testid="create-workspace-submit">
             {pending ? m.creating : m.createSubmit}
           </Button>
         </div>

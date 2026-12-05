@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useTransition,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
@@ -21,6 +20,7 @@ import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { SearchClearButton } from '@/components/ui/search-clear-button';
 import { CreateWorkspaceDialog } from '@/components/create-workspace-dialog';
 import { callAction, isTransportError } from '@/lib/call-action';
+import { useWorkspaceSwitch } from '@/components/workspace-switch';
 import { disambiguate, type WorkspaceNameDetail } from '@/lib/workspace-names';
 
 type Messages = FormsMessages['admin']['chrome']['workspaces'];
@@ -70,9 +70,12 @@ interface Row {
  * "All workspaces" eyebrow. Replies are tagged with the query they answered, so
  * a slow reply for an older query is never painted over a newer one.
  *
- * Switching is a server action: it rewrites the signed session cookie and
- * reloads. It grants nothing on its own; the API re-checks membership (or the
- * staff grant) on every request, so the worst a tampered choice can do is 403.
+ * Switching is a server action: it rewrites the signed session cookie. It
+ * grants nothing on its own; the API re-checks membership (or the staff
+ * grant) on every request, so the worst a tampered choice can do is 403. The
+ * switch runs through the admin's one switch flow (`useWorkspaceSwitch`): a
+ * full-screen "Switching to {name}" state, then the new workspace's home
+ * replaces the page, or a toast when it does not go through.
  *
  * The panel renders through AnchoredMenu, a portal to document.body, because
  * the rail clips it (overflow-y-auto) and, more importantly, buries it: the
@@ -103,7 +106,8 @@ export function WorkspaceSwitcher({
 }) {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [pending, start] = useTransition();
+  const switcher = useWorkspaceSwitch();
+  const pending = switcher.switching;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -260,23 +264,20 @@ export function WorkspaceSwitcher({
   }
 
   // Picking any row closes the menu first, so it never sits over the page
-  // while the switch runs; the trigger carries the busy state (spinner,
-  // disabled) until the server action redirects.
+  // while the switch runs. The current workspace is no switch at all: no
+  // overlay, nothing reset. The overlay, the landing and a failure's toast
+  // belong to the switch flow (`components/workspace-switch.tsx`).
   function pick(row: Row) {
     setOpen(false);
     if (row.accountId) {
       const accountId = row.accountId;
       if (accountId === currentAccountId) return;
-      start(async () => {
-        await callAction(() => switchWorkspaceAction(accountId));
-      });
+      void switcher.switchTo({ name: row.name, accountId }, () => switchWorkspaceAction(accountId));
       return;
     }
     const workspaceId = row.workspaceId;
     if (!workspaceId) return;
-    start(async () => {
-      await callAction(() => enterEstateWorkspaceAction(workspaceId));
-    });
+    void switcher.switchTo({ name: row.name, accountId: null }, () => enterEstateWorkspaceAction(workspaceId));
   }
 
   // Roving focus over the real buttons: ArrowDown/ArrowUp walk every
