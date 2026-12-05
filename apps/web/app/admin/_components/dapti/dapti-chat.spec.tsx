@@ -1066,6 +1066,19 @@ describe('DaptiChat, a dropped connection', () => {
     expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/dapti/stream')).toHaveLength(0);
   });
 
+  it('says Dapti is not available in this workspace when the route says the workspace has no Dapta workspace', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'DAPTI_NOT_IN_WORKSPACE' }, 503));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    const box = q('[data-testid="dapti-unavailable"]')!;
+    expect(box.textContent).toContain(es.unavailableWorkspace);
+    expect(box.textContent).not.toContain(es.unavailable);
+    // Still the way out to the builder.
+    expect(box.querySelector('a[href="/admin/forms"]')?.textContent).toContain('Ir al builder');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('still says Dapti is not available when the route answered with an error', async () => {
     fetchMock.mockResolvedValueOnce(json({ error: 'DAPTI_UNAVAILABLE' }, 502));
     await mount();

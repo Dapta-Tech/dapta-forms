@@ -6,6 +6,7 @@ import { daptiContextFor, safeTimeZone, type DaptiPage } from '@/lib/dapti/conte
 import { guardDformsTurn } from '@/lib/dapti/surface-guard';
 import { buildDaptiStreamRequest, isTooLongQuestion, parseDaptiChatInput } from '@/lib/dapti/upstream';
 import { requestWorkspacePin, workspaceChanged } from '@/lib/dapti/usage-route';
+import { DAPTI_NOT_IN_WORKSPACE } from '@/lib/dapti/workspace-pin';
 import { whatIsDaptaRules } from '@/lib/dapti/usage';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +26,11 @@ export const dynamic = 'force-dynamic';
  * and the workspace dForms is on now (`lib/dapti/workspace-pin.ts`).
  *
  * A question past `MAX_QUESTION_CHARS` answers 413 `TOO_LONG`.
+ *
+ * A workspace with no Dapta workspace behind it (a local-only account, or one
+ * retired because the identity service no longer has it) answers 503
+ * `DAPTI_NOT_IN_WORKSPACE`: Dapti cannot run there at all, and the chat says
+ * so instead of "try again later".
  *
  * Off (404) unless the deployment turned the chat on (`lib/dapti/config.ts`).
  * Every failure to reach Dapti answers a JSON error, which the chat shows as
@@ -73,13 +79,15 @@ export async function POST(req: NextRequest): Promise<Response> {
   const meRes = await hostFetch('/v1/me');
   if (!meRes.ok) return fail(502, 'DAPTI_UNAVAILABLE');
   const me = (await meRes.json().catch(() => null)) as Me | null;
+  // An unreadable answer says nothing about the workspace: not "not here".
+  if (!me) return fail(502, 'DAPTI_UNAVAILABLE');
   // The tab's workspace, not only the shared cookie's: a turn sent from a tab
   // that another tab moved to another workspace is refused, naming that one,
   // before anything is read or written there.
   const moved = workspaceChanged(me, input.workspaceId ?? requestWorkspacePin(req));
   if (moved) return moved;
   const workspaceId = me?.daptaWorkspaceId;
-  if (!workspaceId) return fail(503, 'DAPTI_UNAVAILABLE');
+  if (!workspaceId) return fail(503, DAPTI_NOT_IN_WORKSPACE);
 
   // Times follow the workspace zone, as the admin pages do. The browser's zone
   // stands in only for a workspace that never set one.

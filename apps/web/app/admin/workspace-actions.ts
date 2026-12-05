@@ -70,7 +70,11 @@ export async function enterEstateWorkspaceAction(workspaceId: string): Promise<{
     // Their own membership there is disabled or pending: staff access never
     // replaces it, and the person should be told why, not just "forbidden".
     if (e instanceof ApiError && e.code === 'MEMBERSHIP_NOT_ACTIVE') return { error: 'membership_not_active' };
-    return { error: 'forbidden' };
+    // The workspace no longer exists upstream (a stale local copy the search
+    // offered before it was checked): say that, not "no permission".
+    if (e instanceof ApiError && e.code === 'WORKSPACE_NOT_FOUND') return { error: 'not_found' };
+    if (e instanceof ApiError && e.status === 403) return { error: 'forbidden' };
+    return { error: 'failed' };
   }
   await setWorkspace(accountId);
   revalidatePath('/admin', 'layout');

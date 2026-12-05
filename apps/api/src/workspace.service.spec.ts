@@ -10,7 +10,13 @@
  * `enter` refuses an account the caller is not in.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { createDb, migrate, seed, getAccountByCode, insertApiKey, sql, type Db } from '@quill/db';
 import { AuthService, WORKSPACE_HEADER } from './auth.service';
 import { LocalAuthProvider, type ReqLike } from './auth.provider';
@@ -421,6 +427,8 @@ describe('WorkspaceService (IAM-backed) — staff of the deployment', () => {
   let workspaces: IamWorkspace[];
   // Workspace ids whose single read answers 500 (a flaky upstream row).
   let broken: Set<string>;
+  // When true, the unscoped estate search (no accountId) answers 503.
+  let searchDown: boolean;
   // When set, POST /workspace answers this refusal instead of creating.
   let createRefusal: { status: number; body: string } | null;
   // When true, a created workspace is NOT added to the search list (the
@@ -448,6 +456,7 @@ describe('WorkspaceService (IAM-backed) — staff of the deployment', () => {
     await migrate(db);
     calls = [];
     broken = new Set();
+    searchDown = false;
     createRefusal = null;
     lagList = false;
     lagged = [];
@@ -471,6 +480,7 @@ describe('WorkspaceService (IAM-backed) — staff of the deployment', () => {
         // As the real one: a staff token sees the estate; `accountId` scopes it.
         const q = (url.searchParams.get('query') ?? '').toLowerCase();
         const acc = url.searchParams.get('accountId');
+        if (searchDown && !acc) return new Response('down', { status: 503 });
         let rows = q ? workspaces.filter((w) => w.name.toLowerCase().includes(q)) : workspaces;
         if (acc) rows = rows.filter((w) => w.account_id === acc);
         return json({ data: rows, total: rows.length, totalPages: 1 });
@@ -498,6 +508,8 @@ describe('WorkspaceService (IAM-backed) — staff of the deployment', () => {
       if (method === 'GET' && url.pathname.startsWith('/iam/workspace/')) {
         const id = url.pathname.split('/').pop() ?? '';
         if (broken.has(id)) return new Response('boom', { status: 500 });
+        // A 200 with no workspace in it (an empty body).
+        if (id === 'ws-blank') return new Response('', { status: 200 });
         const w = [...workspaces, ...lagged].find((x) => x.id === id);
         return w ? json(w) : new Response('nf', { status: 404 });
       }
@@ -808,6 +820,120 @@ describe('WorkspaceService (IAM-backed) — staff of the deployment', () => {
     await svc.refresh(staffReq());
     names = (await svc.list(staffReq())).map((w) => w.accountName);
     expect(names).toEqual(['Staff HQ']);
+  });
+
+  /** The customer's workspace, projected, with a form whose name staff search for. */
+  async function projectedWithForm(): Promise<string> {
+    const id = await customerAccount();
+    await db.run(
+      sql`INSERT INTO form (id, account_id, name, slug, config, created_at, updated_at)
+          VALUES ('f-katagi', ${id}, 'Katagi Leads demo', 'katagi-leads-demo', '{}', 1, 1)`,
+    );
+    return id;
+  }
+  const reads = (id: string) => calls.filter((c) => c.method === 'GET' && c.path === `/iam/workspace/${id}`).length;
+
+  it('staff search never offers a projected workspace the identity service no longer has (by name, email or form)', async () => {
+    await projectedWithForm();
+    // Gone upstream: deleted there, or projected from another identity service.
+    workspaces = workspaces.filter((w) => w.id !== WS_OWN);
+    expect((await svc.search(staffReq(), { query: 'katagi' })).rows).toEqual([]);
+    expect((await svc.search(staffReq(), { query: 'a@x.c' })).rows).toEqual([]);
+    expect((await svc.search(staffReq(), { query: 'mine' })).rows).toEqual([]);
+    // Checked once: the verdict is reused by the searches that follow.
+    expect(reads(WS_OWN)).toBe(1);
+  });
+
+  it('a local hit the estate page also names needs no read of its own', async () => {
+    await projectedWithForm();
+    calls.length = 0;
+    const res = await svc.search(staffReq(), { query: 'mine' });
+    expect(res.rows.map((r) => r.name)).toEqual(['Mine']);
+    // The check and the page run together, so the first search may read it;
+    // the next one reuses what either learned.
+    calls.length = 0;
+    await svc.search(staffReq(), { query: 'katagi' });
+    expect(reads(WS_OWN)).toBe(0);
+  });
+
+  it('when the checks cannot be answered, unverified hits show only if nothing else would', async () => {
+    await projectedWithForm();
+    broken.add(WS_OWN); // its read answers 500: unknown, not gone
+    // Nothing else matches: fail open, the row is still offered (entering re-checks).
+    expect((await svc.search(staffReq(), { query: 'katagi' })).rows.map((r) => r.name)).toEqual(['Mine']);
+    // Something verified answers too: the unverified hit is held back.
+    workspaces.push({ id: 'ws-k', name: 'Katagi Labs', account_id: 'acc-k', is_active: true, users: [] });
+    expect((await svc.search(staffReq(), { query: 'katagi' })).rows.map((r) => r.name)).toEqual(['Katagi Labs']);
+  });
+
+  it('the estate search being down does not take the own rows and the local hits with it', async () => {
+    await projectedWithForm();
+    searchDown = true;
+    const res = await svc.search(staffReq(), { query: 'katagi' });
+    expect(res.staff).toBe(true);
+    expect(res.rows.map((r) => r.name)).toEqual(['Mine']);
+    expect(res).toMatchObject({ total: 1, totalPages: 1, page: 1 });
+    // Own rows still answer on an empty query.
+    expect((await svc.search(staffReq(), { query: '' })).rows.map((r) => r.name)).toEqual(['Staff HQ']);
+  });
+
+  it('entering a workspace that is gone upstream says so (404 WORKSPACE_NOT_FOUND); an unreachable identity service is a 503, never a 500', async () => {
+    const gone = svc.enterEstateWorkspace(staffReq(), 'ws-nope');
+    await expect(gone).rejects.toBeInstanceOf(NotFoundException);
+    await expect(svc.enterEstateWorkspace(staffReq(), 'ws-nope')).rejects.toMatchObject({
+      response: { error: 'WORKSPACE_NOT_FOUND' },
+    });
+    workspaces[2]!.is_active = false;
+    await expect(svc.enterEstateWorkspace(staffReq(), 'ws-other')).rejects.toMatchObject({
+      response: { error: 'WORKSPACE_NOT_FOUND' },
+    });
+    workspaces[2]!.is_active = true;
+    broken.add('ws-other');
+    const down = svc.enterEstateWorkspace(staffReq(), 'ws-other');
+    await expect(down).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(svc.enterEstateWorkspace(staffReq(), 'ws-other')).rejects.toMatchObject({
+      response: { error: 'IDENTITY_UNAVAILABLE' },
+    });
+    // A 200 that carries no workspace proves nothing either way: unavailable, not gone.
+    await expect(svc.enterEstateWorkspace(staffReq(), 'ws-blank')).rejects.toMatchObject({
+      response: { error: 'IDENTITY_UNAVAILABLE' },
+    });
+    // Nothing was projected for any of them.
+    expect(
+      await db.get(sql`SELECT id FROM account WHERE external_id IN ('ws-nope', 'ws-other', 'ws-blank')`),
+    ).toBeUndefined();
+  });
+
+  it('a staff grant into a workspace gone upstream leaves their list on the next refresh; a grant into a live one stays', async () => {
+    const { accountId: ownGrant } = await svc.enterEstateWorkspace(staffReq(), WS_OWN);
+    const { accountId: otherGrant } = await svc.enterEstateWorkspace(staffReq(), 'ws-other');
+    workspaces = workspaces.filter((w) => w.id !== WS_OWN);
+    await svc.refresh(staffReq());
+    const names = (await svc.list(staffReq())).map((w) => w.accountName).sort();
+    expect(names).toEqual(['Other Corp', 'Staff HQ']);
+    const rows = await db.all<{ account_id: string; status: string; access_grant: string | null }>(
+      sql`SELECT account_id, status, access_grant FROM member WHERE external_id = ${STAFF_SUB} AND account_id IN (${ownGrant}, ${otherGrant})`,
+    );
+    expect(rows.find((r) => r.account_id === ownGrant)).toMatchObject({ status: 'disabled', access_grant: 'staff' });
+    expect(rows.find((r) => r.account_id === otherGrant)).toMatchObject({ status: 'active', access_grant: 'staff' });
+    // The customer's own membership there is theirs to lose, not this refresh's.
+    const customer = await db.get<{ status: string }>(
+      sql`SELECT status FROM member WHERE account_id = ${ownGrant} AND external_id = ${SUB}`,
+    );
+    expect(customer?.status ?? 'none').not.toBe('disabled');
+  });
+
+  it('a staff refresh never re-reads a local-only account (it has no upstream workspace) and keeps it listed', async () => {
+    await db.run(
+      sql`INSERT INTO account (id, code, name, external_id, created_at) VALUES ('acc-local', 'loc0001', 'Local forms', 'local:abc', 1)`,
+    );
+    await db.run(
+      sql`INSERT INTO member (id, account_id, external_id, email, role, status, created_at)
+          VALUES ('m-local', 'acc-local', ${STAFF_SUB}, 's@staff.test', 'owner', 'active', 1)`,
+    );
+    await svc.refresh(staffReq());
+    expect(calls.some((c) => c.path.includes('local'))).toBe(false);
+    expect((await svc.list(staffReq())).map((w) => w.accountName)).toContain('Local forms');
   });
 
   it('a staff refresh that cannot re-read a known workspace keeps it (no pruning on a 500)', async () => {

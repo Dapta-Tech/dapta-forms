@@ -52,6 +52,7 @@ function render(locale: 'en' | 'es') {
     openErrorForbidden: s.manageErrorForbidden,
     openErrorFailed: s.manageErrorFailed,
     openErrorMembershipNotActive: s.manageErrorMembershipNotActive,
+    openErrorNotFound: s.manageErrorWorkspaceGone,
     createDialog: m.chrome.workspaces,
   };
   return renderToStaticMarkup(

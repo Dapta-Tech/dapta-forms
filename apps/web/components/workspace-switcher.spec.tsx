@@ -41,6 +41,10 @@ vi.mock('@/components/ui/anchored-menu', () => ({
 }));
 vi.mock('@/app/admin/workspace-actions', () => actions);
 vi.mock('@/components/create-workspace-dialog', () => ({ CreateWorkspaceDialog: () => null }));
+const toasts = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock('@/components/toast', () => ({
+  useToast: () => ({ toast: () => undefined, success: () => undefined, error: toasts.error }),
+}));
 
 import { WorkspaceSwitcher } from './workspace-switcher';
 
@@ -232,6 +236,33 @@ describe('WorkspaceSwitcher picking a workspace', () => {
     expect(actions.enterEstateWorkspaceAction).toHaveBeenCalledWith('ws-9');
     await flush();
     expect(trigger().disabled).toBe(true);
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not_found', 'enterErrorNotFound'],
+    ['membership_not_active', 'enterErrorMembershipNotActive'],
+    ['forbidden', 'enterErrorForbidden'],
+    ['failed', 'enterErrorFailed'],
+  ] as const)('says why an estate workspace did not open (%s), instead of a menu that closed on nothing', async (error, key) => {
+    const estate: WorkspaceSearchRow = {
+      workspaceId: 'ws-gone',
+      accountId: null,
+      name: 'Carried over',
+      role: 'admin',
+      status: 'active',
+      accessGrant: 'staff',
+      memberCount: 1,
+    };
+    actions.searchWorkspacesAction.mockResolvedValueOnce({ rows: [estate], staff: true });
+    actions.enterEstateWorkspaceAction.mockResolvedValueOnce({ error } as never);
+    mount({ workspaces: [ws({ accountId: 'acc-1', accountName: 'Acme' })], currentAccountId: 'acc-1', staff: true });
+    await openMenu();
+    await typeQuery('carried');
+    act(() => option('data-workspace-id', 'ws-gone')!.click());
+    await flush();
+    await flush();
+    expect(toasts.error).toHaveBeenCalledWith(getMessages('en').admin.chrome.workspaces[key]);
   });
 });
 

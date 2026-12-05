@@ -713,4 +713,21 @@ describe('staff of the deployment, by the verified email their token carries', (
     }
     expect(await h.db.get(sql`SELECT id FROM member WHERE access_grant = 'staff'`)).toBeUndefined();
   });
+
+  it('never offers or enters a workspace parked as gone upstream (legacy:ghost:), though it was synced and its forms remain', async () => {
+    const h = await boot({ IAM_STAFF_DOMAINS: STAFF_DOMAIN });
+    const { workspaceId } = await syncedGlobex(h);
+    const p = newPerson({ domain: STAFF_DOMAIN });
+    await join(h, p, h.accountId, 'admin');
+    const c = await signInWith(h, p.subject, { email: p.email, email_verified: true });
+    const name = (await h.db.get<{ name: string }>(sql`SELECT name FROM account WHERE id = ${h.other.accountId}`))!.name;
+    // What the ghost cleanup does to an account the identity service answers 404 for.
+    await h.db.run(sql`UPDATE account SET external_id = ${`legacy:ghost:${workspaceId}`} WHERE id = ${h.other.accountId}`);
+    const found = structured<Found>(await c.callTool({ name: 'list_my_workspaces', arguments: { search: name.slice(0, 6) } }));
+    expect(found.workspaces.some((w) => w.id === workspaceId || w.id === h.other.accountId)).toBe(false);
+    for (const id of [workspaceId, h.other.accountId]) {
+      expect(errorText(await c.callTool({ name: 'list_forms', arguments: { workspace_id: id } }))).toMatch(/^NOT_FOUND: /);
+    }
+    expect(await h.db.get(sql`SELECT id FROM member WHERE access_grant = 'staff'`)).toBeUndefined();
+  });
 });
