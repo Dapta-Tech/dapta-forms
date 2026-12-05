@@ -1,7 +1,8 @@
 /**
  * Whether a projected workspace still exists upstream: one verdict per id,
  * cached when it is a fact (exists, gone), never when the identity service
- * could not say, bounded by a deadline and a cap.
+ * could not say, bounded by a deadline and a cap. One read per id at a time,
+ * and a short cooldown after the identity service was unavailable for an id.
  */
 import { describe, expect, it } from 'vitest';
 import { IamHttpError, IamUnavailableError, type IamWorkspace } from './iam-workspaces';
@@ -47,19 +48,57 @@ describe('WorkspaceExistenceChecker', () => {
     });
   });
 
-  it('reuses exists and gone until they expire, and asks again for unknown every time', async () => {
+  it('reuses exists and gone until they expire, and asks again for unknown (after the unavailable cooldown)', async () => {
     let now = 1_000;
-    const { iam, calls } = fakeIam({ live: ws('live'), down: new IamUnavailableError('down') });
-    const checker = new WorkspaceExistenceChecker(iam, { existsTtlMs: 100, goneTtlMs: 200, now: () => now });
-    await checker.check('t', ['live', 'missing', 'down']);
-    expect(calls.sort()).toEqual(['down', 'live', 'missing']);
+    const { iam, calls } = fakeIam({
+      live: ws('live'),
+      down: new IamUnavailableError('down'),
+      refused: new IamHttpError(403, 'GET', '/workspace/refused', ''),
+    });
+    const checker = new WorkspaceExistenceChecker(iam, {
+      existsTtlMs: 100,
+      goneTtlMs: 200,
+      unavailableCooldownMs: 50,
+      now: () => now,
+    });
+    await checker.check('t', ['live', 'missing', 'down', 'refused']);
+    expect(calls.sort()).toEqual(['down', 'live', 'missing', 'refused']);
     calls.length = 0;
-    await checker.check('t', ['live', 'missing', 'down']);
+    // A refusal of this caller is asked again; an unavailable service is not, yet.
+    const again = await checker.check('t', ['live', 'missing', 'down', 'refused']);
+    expect(calls).toEqual(['refused']);
+    expect(again.get('down')).toBe('unknown');
+    calls.length = 0;
+    now += 60; // past the cooldown
+    await checker.check('t', ['down']);
     expect(calls).toEqual(['down']);
     calls.length = 0;
-    now += 150; // past exists' TTL, inside gone's
+    now += 100; // past exists' TTL, inside gone's
     await checker.check('t', ['live', 'missing']);
     expect(calls).toEqual(['live']);
+  });
+
+  it('a check that gave up at the deadline leaves its read in flight: the next check waits on it, never a second read', async () => {
+    let release: (w: IamWorkspace) => void = () => {};
+    const calls: string[] = [];
+    const iam = {
+      getWorkspace(_bearer: string, id: string): Promise<IamWorkspace> {
+        calls.push(id);
+        return new Promise<IamWorkspace>((resolve) => {
+          release = resolve;
+        });
+      },
+    };
+    const checker = new WorkspaceExistenceChecker(iam, { deadlineMs: 10 });
+    expect((await checker.check('t', ['slow'])).get('slow')).toBe('unknown');
+    expect((await checker.check('t', ['slow'])).get('slow')).toBe('unknown');
+    expect(calls).toEqual(['slow']);
+    // The read lands after both deadlines: its verdict is still cached.
+    release(ws('slow'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(checker.cached('slow')).toBe('exists');
+    expect((await checker.check('t', ['slow'])).get('slow')).toBe('exists');
+    expect(calls).toEqual(['slow']);
   });
 
   it('a check that outlives the deadline is unknown, and does not hold the others up', async () => {

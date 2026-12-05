@@ -20,11 +20,17 @@
  *               caller, not a verdict on the workspace), or past the cap.
  *
  * `exists` and `gone` are cached per process (they are facts about the
- * workspace, the same for every staff caller); `unknown` never is. Concurrent
- * checks of one id share a single request. What a caller does with `unknown`
- * is its own policy (see `WorkspaceService.search`).
+ * workspace, the same for every staff caller); `unknown` never is. One
+ * upstream read per id at a time: a check that gives up at the deadline
+ * leaves its read running, and the next check of that id waits on the same
+ * read instead of sending another one (a slow identity service would
+ * otherwise collect a new batch of hanging reads on every keystroke). An id
+ * whose read found the identity service unavailable (down, 5xx, 429) is not
+ * read again for a short cooldown, so a struggling service is not asked the
+ * same thing on every keystroke either. What a caller does with `unknown` is
+ * its own policy (see `WorkspaceService.search`).
  */
-import { IamHttpError, type IamWorkspace, type IamWorkspacesClient } from './iam-workspaces';
+import { IamHttpError, IamUnavailableError, type IamWorkspace, type IamWorkspacesClient } from './iam-workspaces';
 
 export type WorkspaceExistence = 'exists' | 'gone' | 'unknown';
 
@@ -39,6 +45,8 @@ export interface WorkspaceExistenceOptions {
   maxChecks?: number;
   /** Cache entries kept at most (oldest dropped first). */
   maxEntries?: number;
+  /** How long an id whose read found the identity service unavailable is not read again (it stays `unknown`). */
+  unavailableCooldownMs?: number;
   /** Test seam; defaults to `Date.now`. */
   now?: () => number;
 }
@@ -48,6 +56,7 @@ const GONE_TTL_MS = 10 * 60_000;
 const DEADLINE_MS = 2_500;
 const MAX_CHECKS = 20;
 const MAX_ENTRIES = 5_000;
+const UNAVAILABLE_COOLDOWN_MS = 15_000;
 
 /** The verdict one upstream read of a workspace carries. */
 export function existenceOf(ws: Pick<IamWorkspace, 'id' | 'is_active'> | null | undefined): WorkspaceExistence {
@@ -62,12 +71,16 @@ export function existenceOfError(err: unknown): WorkspaceExistence {
 
 export class WorkspaceExistenceChecker {
   private readonly cache = new Map<string, { verdict: 'exists' | 'gone'; until: number }>();
+  /** The upstream read in flight per id, until it settles (not until a caller's deadline). */
   private readonly inflight = new Map<string, Promise<WorkspaceExistence>>();
+  /** Ids not to read again before this time: their last read found the identity service unavailable. */
+  private readonly cooldown = new Map<string, number>();
   private readonly existsTtlMs: number;
   private readonly goneTtlMs: number;
   private readonly deadlineMs: number;
   private readonly maxChecks: number;
   private readonly maxEntries: number;
+  private readonly unavailableCooldownMs: number;
   private readonly now: () => number;
 
   constructor(
@@ -79,6 +92,7 @@ export class WorkspaceExistenceChecker {
     this.deadlineMs = opts.deadlineMs ?? DEADLINE_MS;
     this.maxChecks = Math.max(0, opts.maxChecks ?? MAX_CHECKS);
     this.maxEntries = Math.max(1, opts.maxEntries ?? MAX_ENTRIES);
+    this.unavailableCooldownMs = Math.max(0, opts.unavailableCooldownMs ?? UNAVAILABLE_COOLDOWN_MS);
     this.now = opts.now ?? Date.now;
   }
 
@@ -89,6 +103,7 @@ export class WorkspaceExistenceChecker {
    */
   record(workspaceId: string, verdict: WorkspaceExistence): void {
     if (verdict === 'unknown' || !workspaceId) return;
+    this.cooldown.delete(workspaceId);
     this.cache.delete(workspaceId);
     this.cache.set(workspaceId, {
       verdict,
@@ -115,8 +130,9 @@ export class WorkspaceExistenceChecker {
   /**
    * The verdict for every id (duplicates collapsed). Cached verdicts first;
    * the rest are read upstream in parallel, at most `maxChecks` of them, each
-   * bounded by the deadline. Never throws: anything that goes wrong is
-   * `unknown` for the id it concerns.
+   * bounded by the deadline. An id in its unavailable cooldown is `unknown`
+   * without a read. Never throws: anything that goes wrong is `unknown` for
+   * the id it concerns.
    */
   async check(bearer: string, workspaceIds: readonly string[]): Promise<Map<string, WorkspaceExistence>> {
     const out = new Map<string, WorkspaceExistence>();
@@ -125,40 +141,63 @@ export class WorkspaceExistenceChecker {
       if (!id || out.has(id)) continue;
       const hit = this.cached(id);
       out.set(id, hit);
-      if (hit === 'unknown') toRead.push(id);
+      if (hit === 'unknown' && !this.coolingDown(id)) toRead.push(id);
     }
     const reads = toRead.slice(0, this.maxChecks);
-    const verdicts = await Promise.all(reads.map((id) => this.readOne(bearer, id)));
+    const verdicts = await Promise.all(reads.map((id) => this.withDeadline(this.readOnce(bearer, id))));
     reads.forEach((id, i) => out.set(id, verdicts[i]!));
     return out;
   }
 
-  private readOne(bearer: string, workspaceId: string): Promise<WorkspaceExistence> {
-    const pending = this.inflight.get(workspaceId);
-    if (pending) return pending;
+  private coolingDown(workspaceId: string): boolean {
+    const until = this.cooldown.get(workspaceId);
+    if (until === undefined) return false;
+    if (until > this.now()) return true;
+    this.cooldown.delete(workspaceId);
+    return false;
+  }
+
+  /** The verdict, or `unknown` once the deadline passes (the read itself keeps going and still records). */
+  private withDeadline(read: Promise<WorkspaceExistence>): Promise<WorkspaceExistence> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<WorkspaceExistence>((resolve) => {
       timer = setTimeout(() => resolve('unknown'), this.deadlineMs);
       // Never keep the process alive just to time a check out.
       (timer as { unref?: () => void }).unref?.();
     });
-    const read = this.iam.getWorkspace(bearer, workspaceId).then(
-      (ws) => {
-        const verdict = existenceOf(ws);
-        this.record(workspaceId, verdict);
-        return verdict;
-      },
-      (err: unknown) => {
-        const verdict = existenceOfError(err);
-        this.record(workspaceId, verdict);
-        return verdict;
-      },
-    );
-    const run = Promise.race([read, deadline]).finally(() => {
+    return Promise.race([read, deadline]).finally(() => {
       if (timer) clearTimeout(timer);
-      if (this.inflight.get(workspaceId) === run) this.inflight.delete(workspaceId);
     });
-    this.inflight.set(workspaceId, run);
-    return run;
+  }
+
+  /** One upstream read of this id, shared by every check that asks while it is in flight. */
+  private readOnce(bearer: string, workspaceId: string): Promise<WorkspaceExistence> {
+    const pending = this.inflight.get(workspaceId);
+    if (pending) return pending;
+    const read = this.iam
+      .getWorkspace(bearer, workspaceId)
+      .then(
+        (ws) => existenceOf(ws),
+        (err: unknown) => {
+          if (err instanceof IamUnavailableError && this.unavailableCooldownMs > 0) {
+            this.cooldown.set(workspaceId, this.now() + this.unavailableCooldownMs);
+            while (this.cooldown.size > this.maxEntries) {
+              const oldest = this.cooldown.keys().next().value;
+              if (oldest === undefined) break;
+              this.cooldown.delete(oldest);
+            }
+          }
+          return existenceOfError(err);
+        },
+      )
+      .then((verdict) => {
+        this.record(workspaceId, verdict);
+        return verdict;
+      })
+      .finally(() => {
+        if (this.inflight.get(workspaceId) === read) this.inflight.delete(workspaceId);
+      });
+    this.inflight.set(workspaceId, read);
+    return read;
   }
 }
