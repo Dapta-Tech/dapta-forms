@@ -43,11 +43,14 @@ pnpm --filter @quill/api ghosts:workspaces -- --apply --env dev
 ```
 
 `--apply` refuses to run unless `--env dev` is passed, `IAM_BASE_URL` is a
-development host (a `.dev` domain or a local one), `DATABASE_URL` does not name
+development host (a `.dev` domain or a local one), `DATABASE_URL` is a
+development database (a local one, or a URL that names `dev`) and does not name
 production (`prd`, `prod`, `production`), and at least one account answered 200
 (so a wrong URL, which would make every account look like a ghost, parks
 nothing). A 401 or 403 from the identity service stops the run; a 5xx or a
-timeout leaves that account alone and lists it on stderr.
+timeout leaves that account alone and lists it on stderr, and so does an
+account that cannot be parked. A name that a spreadsheet would read as a
+formula is written with a leading `'` in the CSV.
 
 To undo one park: set `external_id` back to the workspace id (drop the
 `legacy:ghost:` prefix). The members come back the next time each of them

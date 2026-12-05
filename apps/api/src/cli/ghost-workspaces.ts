@@ -39,7 +39,8 @@
  *
  * `--apply` refuses to run unless `--env dev` is passed, the identity service
  * is a development host (a `.dev` domain, or a local one), the database URL
- * does not name production, and at least one candidate answered 200 (proof
+ * is a development one (local, or naming `dev`) and does not name
+ * production, and at least one candidate answered 200 (proof
  * the URL and credential reach the right identity service: pointed at the
  * wrong one, every account would read as a ghost).
  */
@@ -127,6 +128,30 @@ export function looksLikeProductionDatabase(databaseUrl: string): boolean {
 }
 
 /**
+ * The database URL is positively a development one: a local SQLite file, a
+ * Postgres on a local host, or a URL that names `dev`/`development` (host or
+ * database). An allowlist, like the identity host's: a production URL that
+ * happens not to say `prd` is still refused.
+ */
+export function looksLikeDevDatabase(databaseUrl: string): boolean {
+  if (!/^postgres(ql)?:\/\//i.test(databaseUrl)) return databaseUrl.trim() !== '';
+  if (/(^|[^a-z0-9])(dev|development)([^a-z0-9]|$)/i.test(databaseUrl)) return true;
+  let host: string;
+  try {
+    host = new URL(databaseUrl).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '[::1]' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.test')
+  );
+}
+
+/**
  * The guard `--apply` must pass BEFORE anything is read. A dry run reads
  * only, so it is allowed anywhere.
  */
@@ -140,6 +165,11 @@ export function assertApplyAllowed(args: GhostArgs, env: { iamBaseUrl: string; d
   }
   if (looksLikeProductionDatabase(env.databaseUrl)) {
     throw new GhostScriptError('--apply refused: DATABASE_URL names a production database');
+  }
+  if (!looksLikeDevDatabase(env.databaseUrl)) {
+    throw new GhostScriptError(
+      '--apply refused: DATABASE_URL is not a development database (a local one, or one whose URL names dev)',
+    );
   }
 }
 
@@ -254,9 +284,14 @@ export function parkedExternalId(workspaceId: string): string {
   return `legacy:ghost:${workspaceId}`;
 }
 
-/** One CSV field, quoted when it needs to be. */
+/**
+ * One CSV field, quoted when it needs to be. A text field that a spreadsheet
+ * would read as a formula (an account name is whatever its owner typed) is
+ * prefixed with `'`, so opening the list never runs it.
+ */
 function csvField(v: string | number): string {
-  const s = String(v);
+  let s = String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -276,21 +311,33 @@ export function ghostsToCsv(ghosts: readonly GhostCandidate[]): string {
 /**
  * Park every ghost (see the file docblock). Each one in its own transaction,
  * and only while its `external_id` is still the workspace id that read as a
- * ghost: a row that changed since the scan is left alone. Returns the ids
- * parked.
+ * ghost: a row that changed since the scan is left alone. One that cannot be
+ * parked (its `legacy:ghost:` id already taken by an earlier park of the same
+ * workspace) is reported through `onFailure` and skipped, never the end of
+ * the run. Returns the ids parked.
  */
-export async function parkGhosts(db: Db, ghosts: readonly GhostCandidate[], now: number = Date.now()): Promise<string[]> {
+export async function parkGhosts(
+  db: Db,
+  ghosts: readonly GhostCandidate[],
+  now: number = Date.now(),
+  onFailure: (ghost: GhostCandidate, err: unknown) => void = () => {},
+): Promise<string[]> {
   const parked: string[] = [];
   for (const g of ghosts) {
     const target = parkedExternalId(g.workspaceId);
-    await runAtomically(db, [
-      sql`UPDATE account SET external_id = ${target}
-          WHERE id = ${g.accountId} AND external_id = ${g.workspaceId}`,
-      sql`UPDATE member SET status = 'disabled'
-          WHERE account_id = ${g.accountId} AND status IN ('active', 'invited')
-            AND EXISTS (SELECT 1 FROM account a WHERE a.id = ${g.accountId} AND a.external_id = ${target})`,
-      revokeKeysOfInactiveMembersSql(g.accountId, now),
-    ]);
+    try {
+      await runAtomically(db, [
+        sql`UPDATE account SET external_id = ${target}
+            WHERE id = ${g.accountId} AND external_id = ${g.workspaceId}`,
+        sql`UPDATE member SET status = 'disabled'
+            WHERE account_id = ${g.accountId} AND status IN ('active', 'invited')
+              AND EXISTS (SELECT 1 FROM account a WHERE a.id = ${g.accountId} AND a.external_id = ${target})`,
+        revokeKeysOfInactiveMembersSql(g.accountId, now),
+      ]);
+    } catch (err) {
+      onFailure(g, err);
+      continue;
+    }
     const row = await db.get<{ external_id: string | null }>(
       sql`SELECT external_id FROM account WHERE id = ${g.accountId} LIMIT 1`,
     );
@@ -330,7 +377,11 @@ export async function runGhostWorkspaces(
       '--apply refused: no projected account exists upstream, so IAM_BASE_URL is probably the wrong identity service',
     );
   }
-  const parked = await parkGhosts(db, scan.ghosts);
+  const parked = await parkGhosts(db, scan.ghosts, Date.now(), (g, err) =>
+    io.err(
+      `[ghosts] could not park (left alone): ${g.accountId} ${g.workspaceId}: ${err instanceof Error ? err.message : String(err)}\n`,
+    ),
+  );
   io.err(`[ghosts] parked ${parked.length} of ${scan.ghosts.length} ghost accounts (forms and responses untouched)\n`);
   return { scan, parked };
 }

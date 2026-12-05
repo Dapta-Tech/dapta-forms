@@ -13,6 +13,7 @@ import {
   identityProbe,
   isDevIdentityHost,
   listGhostCandidates,
+  looksLikeDevDatabase,
   looksLikeProductionDatabase,
   parkedExternalId,
   parseGhostArgs,
@@ -103,6 +104,10 @@ describe('the --apply guard', () => {
     expect(() => assertApplyAllowed({ ...APPLY, env: 'prd' }, DEV_ENV)).toThrow(/--env dev/);
     expect(() => assertApplyAllowed(APPLY, { ...DEV_ENV, iamBaseUrl: 'https://iam.example.com/iam' })).toThrow(/development identity service/);
     expect(() => assertApplyAllowed(APPLY, { ...DEV_ENV, databaseUrl: 'postgres://forms-prd.internal/forms' })).toThrow(/production/);
+    // Not saying `prd` is not enough: the database must positively be a development one.
+    expect(() => assertApplyAllowed(APPLY, { ...DEV_ENV, databaseUrl: 'postgres://forms-db.internal:5432/forms' })).toThrow(
+      /not a development database/,
+    );
     expect(() => assertApplyAllowed(APPLY, DEV_ENV)).not.toThrow();
   });
 
@@ -117,6 +122,11 @@ describe('the --apply guard', () => {
     expect(looksLikeProductionDatabase('postgres://prd-host/forms')).toBe(true);
     expect(looksLikeProductionDatabase('postgres://product-db/forms')).toBe(false);
     expect(looksLikeProductionDatabase('postgres://dev-host/forms')).toBe(false);
+    expect(looksLikeDevDatabase('postgres://u:p@localhost:5433/quill')).toBe(true);
+    expect(looksLikeDevDatabase('postgres://db.internal/forms_dev')).toBe(true);
+    expect(looksLikeDevDatabase('file:./.data/dev.db')).toBe(true);
+    expect(looksLikeDevDatabase('postgres://db.internal/forms')).toBe(false);
+    expect(looksLikeDevDatabase('postgres://devices-db.internal/forms')).toBe(false);
   });
 
   it('refuses --apply before reading anything', async () => {
@@ -260,6 +270,22 @@ describe('runGhostWorkspaces', () => {
     expect(row?.external_id).toBe('ws-ghost');
   });
 
+  it('a ghost that cannot be parked is reported and skipped; the rest of the run still parks', async () => {
+    await estate();
+    await account('ghost2', 'ws-ghost2');
+    // An earlier park of ws-ghost already holds its legacy id.
+    await account('old', parkedExternalId('ws-ghost'));
+    const { probe } = fakeIdentity(['ws-live']);
+    const { io, sink } = captureIo();
+    const res = await runGhostWorkspaces(db, APPLY, DEV_ENV, probe, sink);
+    expect(res.parked).toEqual(['ghost2']);
+    expect(io.stderr).toMatch(/could not park \(left alone\): ghost ws-ghost/);
+    const row = await db.get<{ external_id: string }>(sql`SELECT external_id FROM account WHERE id = 'ghost'`);
+    expect(row?.external_id).toBe('ws-ghost');
+    const owner = await db.get<{ status: string }>(sql`SELECT status FROM member WHERE id = 'owner'`);
+    expect(owner?.status).toBe('active');
+  });
+
   it('an account that could not be checked is listed apart and never parked', async () => {
     await estate();
     const { probe } = fakeIdentity(['ws-live'], { 'ws-ghost': 502 });
@@ -276,5 +302,15 @@ describe('ghostsToCsv', () => {
       { accountId: 'a', name: 'x,\ny', accountCode: 'c', workspaceId: 'w', memberCount: 0, formCount: 0, createdAt: 0 },
     ]);
     expect(csv.split('\n')[1]).toBe('a,"x,');
+  });
+
+  it('writes a name a spreadsheet would run as a formula with a leading quote', () => {
+    const csv = ghostsToCsv([
+      { accountId: 'a', name: '=HYPERLINK("x")', accountCode: 'c', workspaceId: 'w', memberCount: 0, formCount: 0, createdAt: 0 },
+      { accountId: 'b', name: '@cmd', accountCode: 'c', workspaceId: 'w', memberCount: 0, formCount: 0, createdAt: 0 },
+    ]);
+    const lines = csv.split('\n');
+    expect(lines[1]).toBe('a,"\'=HYPERLINK(""x"")",c,w,0,0,1970-01-01T00:00:00.000Z');
+    expect(lines[2]).toBe("b,'@cmd,c,w,0,0,1970-01-01T00:00:00.000Z");
   });
 });
