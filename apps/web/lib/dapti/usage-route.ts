@@ -3,7 +3,7 @@ import { hostFetch } from '@/lib/auth-session';
 import type { Me } from '@/lib/admin-api';
 import { daptiChatConfig, type DaptiChatConfig } from './config';
 import { daptiAccessToken } from './usage-server';
-import { DAPTI_WORKSPACE_HEADER, WORKSPACE_CHANGED, readWorkspacePin } from './workspace-pin';
+import { DAPTI_NOT_IN_WORKSPACE, DAPTI_WORKSPACE_HEADER, WORKSPACE_CHANGED, readWorkspacePin } from './workspace-pin';
 
 /**
  * What the chat's routes under `/api/dapti/*` share: the JSON-only rule for a
@@ -58,7 +58,8 @@ export function workspaceChanged(me: Me | null, pin: string | null): Response | 
  * The caller, or the response to give when there is none: 404 with the chat
  * off, 502 when the dForms API cannot be reached or fails, 409 when the tab
  * that called is on another workspace than dForms is now
- * (`workspaceChanged`), 503 for a workspace with no Dapta workspace.
+ * (`workspaceChanged`), 503 `DAPTI_NOT_IN_WORKSPACE` for a workspace with no
+ * Dapta workspace (the stream route's answer too).
  */
 export async function resolveDaptiCaller(req?: Request): Promise<DaptiCaller | Response> {
   const config = daptiChatConfig();
@@ -68,9 +69,10 @@ export async function resolveDaptiCaller(req?: Request): Promise<DaptiCaller | R
   const meRes = await hostFetch('/v1/me').catch(() => null);
   if (!meRes?.ok) return daptiFail(502, 'DAPTI_UNAVAILABLE');
   const me = (await meRes.json().catch(() => null)) as Me | null;
+  if (!me) return daptiFail(502, 'DAPTI_UNAVAILABLE');
   const moved = workspaceChanged(me, requestWorkspacePin(req));
   if (moved) return moved;
-  const workspaceId = me?.daptaWorkspaceId;
-  if (!workspaceId) return daptiFail(503, 'DAPTI_UNAVAILABLE');
+  const workspaceId = me.daptaWorkspaceId;
+  if (!workspaceId) return daptiFail(503, DAPTI_NOT_IN_WORKSPACE);
   return { config, accessToken: await daptiAccessToken(), workspaceId };
 }

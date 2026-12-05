@@ -293,6 +293,33 @@ describe('WorkspaceSwitcher picking a workspace', () => {
     // The call goes out once the page's editors are saved (a tick later).
     expect(actions.enterEstateWorkspaceAction).toHaveBeenCalledWith('ws-9');
     expect(trigger().disabled).toBe(true);
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not_found', 'switchErrorNotFound'],
+    ['membership_not_active', 'switchErrorMembership'],
+    ['forbidden', 'switchErrorForbidden'],
+    ['failed', 'switchErrorFailed'],
+  ] as const)('says why an estate workspace did not open (%s), instead of a menu that closed on nothing', async (error, key) => {
+    const estate: WorkspaceSearchRow = {
+      workspaceId: 'ws-gone',
+      accountId: null,
+      name: 'Carried over',
+      role: 'admin',
+      status: 'active',
+      accessGrant: 'staff',
+      memberCount: 1,
+    };
+    actions.searchWorkspacesAction.mockResolvedValueOnce({ rows: [estate], staff: true });
+    actions.enterEstateWorkspaceAction.mockResolvedValueOnce({ error } as never);
+    mount({ workspaces: [ws({ accountId: 'acc-1', accountName: 'Acme' })], currentAccountId: 'acc-1', staff: true });
+    await openMenu();
+    await typeQuery('carried');
+    act(() => option('data-workspace-id', 'ws-gone')!.click());
+    await flush();
+    await flush();
+    expect(toasts.error).toHaveBeenCalledWith(getMessages('en').admin.chrome.workspaces[key]);
   });
 });
 

@@ -536,6 +536,12 @@ function staffAccessFor(
 ): McpStaffAccess {
   return {
     async search(query, limit) {
+      // This door holds no bearer to ask the identity service whether a hit
+      // still exists there (docs/adr/0004): what it filters is what this
+      // database knows. A local-only or parked (`legacy:`) account is never a
+      // hit, so a workspace the cleanup script parked as gone upstream
+      // (`apps/api/src/cli/ghost-workspaces.ts`) is never offered, and
+      // `grantableAccount` refuses it on entry.
       const hits = await searchProjectedAccounts(db, query.trim().toLowerCase(), { limit });
       const out: StaffWorkspaceHit[] = [];
       for (const hit of hits) {

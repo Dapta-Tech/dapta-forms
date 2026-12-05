@@ -46,6 +46,16 @@ export interface ProjectedMembership {
    * stored verdict exactly as it was.
    */
   paid?: boolean | null;
+  /**
+   * Only with `active: false`: the workspace itself is GONE upstream (the
+   * identity service answered 404, or returned it marked inactive), not merely
+   * no longer naming this person. Then the person's staff access grant there
+   * is disabled too, not only a membership: a grant into a workspace that does
+   * not exist is a dead entry in their list. Applied only to accounts the
+   * projection confirmed at least once (`synced_at`), so a local-only or
+   * pre-0015 row is never touched.
+   */
+  gone?: boolean;
 }
 
 /** The identity being projected — always the authenticated principal, never the request. */
@@ -123,8 +133,13 @@ function likePattern(q: string): string {
  * FORMS' names. The identity service knows workspaces by name only, and a
  * workspace is rarely what the deployment's staff remember: they hold a
  * submission email, a form link, the customer's address. Local-only accounts
- * (no `external_id`) are not workspaces anyone can be granted into, so they
- * are left out.
+ * (no `external_id`, or a `local:`/`dev:`/`legacy:` one: never an upstream
+ * workspace, or one parked as no longer live) are not workspaces anyone can
+ * be granted into, so they are left out.
+ *
+ * A hit is only what THIS database knows: the workspace may since have gone
+ * from the identity service. Callers that can ask it check before offering a
+ * hit (`WorkspaceService.search`).
  */
 export async function searchProjectedAccounts(
   db: Db,
@@ -157,6 +172,9 @@ export async function searchProjectedAccounts(
                  ORDER BY f.created_at DESC LIMIT 1) AS form_hit
         FROM account a
         WHERE a.external_id IS NOT NULL
+          AND a.external_id NOT LIKE 'local:%'
+          AND a.external_id NOT LIKE 'dev:%'
+          AND a.external_id NOT LIKE 'legacy:%'
           AND (lower(a.name) LIKE ${pat} ESCAPE '\\'
             OR EXISTS (SELECT 1 FROM member m2
                         WHERE m2.account_id = a.id AND m2.access_grant IS NULL AND m2.email IS NOT NULL
@@ -323,7 +341,17 @@ export async function projectMemberships(
       // does not name them) — unlike mere absence from the list, this is
       // evidence, so it disables regardless of the prune grace window below.
       const gone = await getAccountByExternalId(db, m.workspaceId);
-      if (gone) {
+      if (gone && m.gone) {
+        // The workspace itself no longer exists upstream: the grant goes too.
+        // Only on an account the projection confirmed (`synced_at`): that is
+        // what proves `external_id` named a real upstream workspace.
+        await runAtomically(db, [
+          sql`UPDATE member SET status = 'disabled'
+              WHERE account_id = ${gone.id} AND external_id = ${identity.externalId} AND status = 'active'
+                AND EXISTS (SELECT 1 FROM account a WHERE a.id = ${gone.id} AND a.synced_at IS NOT NULL)`,
+          revokeKeysOfInactiveMembersSql(gone.id),
+        ]);
+      } else if (gone) {
         // The member's API keys are revoked with the row (a key follows its member).
         await runAtomically(db, [
           sql`UPDATE member SET status = 'disabled'

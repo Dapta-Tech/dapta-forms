@@ -149,10 +149,20 @@ describe('POST /api/dapti/stream', () => {
     expect((await POST(post({ question: ` ${'x'.repeat(8000)} ` }))).status).toBe(200);
   });
 
-  it('answers unavailable when the workspace has no identity-service id', async () => {
+  it('says Dapti cannot run here when the workspace has no identity-service id (a local-only or retired workspace)', async () => {
     hostFetch.mockResolvedValueOnce(json({ accountId: 'acc-1', daptaWorkspaceId: null }));
     const res = await POST(post({ question: 'hola' }));
     expect(res.status).toBe(503);
+    // Its own code, so the chat can say "not in this workspace" instead of
+    // "not right now"; still a 503 JSON error like every other refusal.
+    expect(await res.json()).toEqual({ error: 'DAPTI_NOT_IN_WORKSPACE' });
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('an unreadable /v1/me answer is "not available", never "not in this workspace"', async () => {
+    hostFetch.mockResolvedValueOnce(new Response('<html>', { status: 200 }));
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
     expect(upstream).not.toHaveBeenCalled();
   });

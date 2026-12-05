@@ -38,6 +38,7 @@ const m = {
   switchErrorFailed: en.switchErrorFailed,
   switchErrorForbidden: en.switchErrorForbidden,
   switchErrorMembership: en.switchErrorMembership,
+  switchErrorNotFound: en.switchErrorNotFound,
   switchErrorUnsaved: en.switchErrorUnsaved,
 };
 

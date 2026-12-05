@@ -126,7 +126,17 @@ describe('GET /api/dapti/conversations', () => {
 
   it('answers 503 for a workspace without an identity service id', async () => {
     hostFetch.mockResolvedValue(json({ accountId: 'acc-1', daptaWorkspaceId: null }));
-    expect((await list()).status).toBe(503);
+    const res = await list();
+    expect(res.status).toBe(503);
+    // The same answer as the stream route: Dapti cannot run in this workspace at all.
+    expect(await res.json()).toEqual({ error: 'DAPTI_NOT_IN_WORKSPACE' });
+  });
+
+  it('answers 502, not "not in this workspace", when /v1/me answers something unreadable', async () => {
+    hostFetch.mockResolvedValue(new Response('<html>', { status: 200 }));
+    const res = await list();
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
   });
 
   it('answers 502 when Dapti fails or cannot be reached', async () => {

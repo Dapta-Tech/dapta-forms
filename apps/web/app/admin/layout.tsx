@@ -130,6 +130,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           switchErrorFailed: chrome.workspaces.switchErrorFailed,
           switchErrorForbidden: chrome.workspaces.switchErrorForbidden,
           switchErrorMembership: chrome.workspaces.switchErrorMembership,
+          switchErrorNotFound: chrome.workspaces.switchErrorNotFound,
           switchErrorUnsaved: chrome.workspaces.switchErrorUnsaved,
         }}
       >

@@ -35,6 +35,7 @@ export interface WorkspaceSwitchMessages {
   switchErrorFailed: string;
   switchErrorForbidden: string;
   switchErrorMembership: string;
+  switchErrorNotFound: string;
   switchErrorUnsaved: string;
 }
 
@@ -127,6 +128,7 @@ export const LEAVE_PROMPT_GRACE_MS = 1_000;
 function errorText(m: WorkspaceSwitchMessages, error: string | undefined): string {
   if (error === 'forbidden') return m.switchErrorForbidden;
   if (error === 'membership_not_active') return m.switchErrorMembership;
+  if (error === 'not_found') return m.switchErrorNotFound;
   if (error === 'unsaved') return m.switchErrorUnsaved;
   return m.switchErrorFailed;
 }
