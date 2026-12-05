@@ -145,6 +145,19 @@ async function ask(text: string) {
 }
 
 const q = (sel: string) => host!.querySelector(sel);
+/**
+ * Opens the phone preview's More. Its panel hangs off the button
+ * (`AnchoredMenu`), which closes itself on a button of no size, as jsdom
+ * draws every box: give this one the bar's 32x44.
+ */
+async function openMore() {
+  const more = q('[data-testid="dapti-preview-more"]') as HTMLButtonElement;
+  more.getBoundingClientRect = () => new DOMRect(330, 8, 32, 44);
+  await act(async () => more.click());
+  return more;
+}
+/** A control of the More panel, which lives at the end of <body>. */
+const inMenu = (sel: string) => document.querySelector(`[data-testid="dapti-preview-menu"] ${sel}`);
 const qa = (sel: string) => [...host!.querySelectorAll(sel)];
 
 beforeEach(() => {
@@ -369,6 +382,151 @@ describe('DaptiHome', () => {
     // The form at its real size, and the short position.
     expect((q('[data-testid="preview-iframe"]') as HTMLElement).style.transform).toBe('scale(1)');
     expect(q('[data-testid="preview-position"]')!.textContent).toBe('1/1');
+  });
+
+  it('on a phone, puts the preview header in one row: status dot, name, actions, pager and More', async () => {
+    narrow = true;
+    FORMS.frm_1!.liveConfig = { version: 1, steps: stepsOf('a') };
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+    const bar = q('[data-testid="dapti-preview-bar"]')!;
+    expect(q('[data-testid="dapti-preview"]')!.hasAttribute('data-compact')).toBe(true);
+    // Every control of the row lives in the one bar, in this order.
+    const order = ['dapti-preview-status', 'dapti-preview-name', 'dapti-preview-copy-link', 'dapti-preview-open', 'dapti-open-builder', 'preview-prev', 'preview-position', 'preview-next', 'dapti-preview-more'];
+    const found = [...bar.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid')).filter((id) => order.includes(id!));
+    expect(found).toEqual(order);
+    // The toolbar row of the framed preview is gone; its Restart and note are in More.
+    expect(q('[data-testid="preview-restart"]')).toBeNull();
+    expect(q('[data-testid="preview-inert"]')).toBeNull();
+    // The status is a dot with its words for a screen reader and on hover.
+    const status = q('[data-testid="dapti-preview-status"]')!;
+    expect(status.getAttribute('data-status')).toBe('draft');
+    expect(status.getAttribute('title')).toBe(messages.home.daptiHome.draftPending);
+    expect(status.querySelector('.sr-only')!.textContent).toBe(messages.home.daptiHome.draftPending);
+    // Icon buttons carry their names.
+    const builder = q('[data-testid="dapti-open-builder"]')!;
+    expect(builder.textContent).toBe(messages.home.daptiHome.openInBuilder);
+    expect(builder.querySelector('.sr-only')).not.toBeNull();
+    expect(q('[data-testid="dapti-preview-open"]')!.getAttribute('aria-label')).toBe(messages.editor.preview.openForm);
+    const more = q('[data-testid="dapti-preview-more"]') as HTMLButtonElement;
+    more.getBoundingClientRect = () => new DOMRect(330, 8, 32, 44);
+    expect(more.getAttribute('aria-label')).toBe(messages.home.daptiHome.previewMore);
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+
+    // More: Restart, Close and the note that nothing is submitted, in a panel
+    // portalled to <body> (on iOS the form's iframe paints over anything
+    // positioned inside the card).
+    const menuEl = () => document.querySelector<HTMLElement>('[data-testid="dapti-preview-menu"]');
+    await act(async () => more.click());
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    const menu = menuEl()!;
+    expect(host!.contains(menu)).toBe(false);
+    expect(menu.parentElement).toBe(document.body);
+    expect(more.getAttribute('aria-controls')).toBe(menu.id);
+    expect(menu.getAttribute('aria-label')).toBe(messages.home.daptiHome.previewMore);
+    expect(menu.querySelector('[data-testid="preview-restart"]')!.textContent).toContain('Reiniciar la vista previa');
+    expect(menu.querySelector('[data-testid="dapti-preview-close"]')!.textContent).toContain(messages.home.daptiHome.closePreview);
+    expect(menu.querySelector('[data-testid="preview-inert"]')!.textContent).toBe(messages.editor.preview.inert);
+    // Copy link and Open are in the bar, so not in the menu.
+    expect(q('[data-testid="dapti-preview-copy-link"]')!.className).toContain('@max-[18rem]/bar:hidden');
+    expect(menu.querySelector('[data-testid="dapti-preview-menu-copy-link"]')).toBeNull();
+    // Restart closes the menu and keeps the preview.
+    await act(async () => (menu.querySelector('[data-testid="preview-restart"]') as HTMLButtonElement).click());
+    expect(menuEl()).toBeNull();
+    expect(q('[data-testid="dapti-preview"]')).not.toBeNull();
+    // Escape closes it and gives focus back to More.
+    await act(async () => more.click());
+    (menuEl()!.querySelector('[data-testid="preview-restart"]') as HTMLButtonElement).focus();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(menuEl()).toBeNull();
+    expect(document.activeElement).toBe(more);
+    // A tap elsewhere closes it too.
+    await act(async () => more.click());
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+    expect(menuEl()).toBeNull();
+    // On a 320 px phone the bar hides Copy link and Open (its container
+    // query); More then carries them.
+    (q('[data-testid="dapti-preview-copy-link"]') as HTMLElement).style.display = 'none';
+    await act(async () => more.click());
+    expect(menuEl()!.querySelector('[data-testid="dapti-preview-menu-copy-link"]')).not.toBeNull();
+    expect(menuEl()!.querySelector('[data-testid="dapti-preview-menu-open"]')!.getAttribute('href')).toMatch(/\/f\//);
+    await act(async () => more.click());
+    expect(menuEl()).toBeNull();
+  });
+
+  it('on a phone, tells published, draft and never published apart by the dot', async () => {
+    narrow = true;
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+    const status = q('[data-testid="dapti-preview-status"]')!;
+    const kind = status.getAttribute('data-status');
+    const dot = status.querySelector('span[aria-hidden]')!;
+    const expected: Record<string, [string, string]> = {
+      published: ['bg-signal', messages.home.daptiHome.published],
+      draft: ['bg-warning', messages.home.daptiHome.draftPending],
+      unpublished: ['border-muted-foreground', messages.home.daptiHome.notPublished],
+    };
+    expect(Object.keys(expected)).toContain(kind);
+    expect(dot.className).toContain(expected[kind!]![0]);
+    expect(status.textContent).toBe(expected[kind!]![1]);
+  });
+
+  it('on a phone with the top bar, moves the Chat and Preview tabs into it, and out again when the preview goes', async () => {
+    narrow = true;
+    const slot = document.createElement('div');
+    slot.id = 'admin-top-bar-tabs';
+    document.body.appendChild(slot);
+    try {
+      streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+      await mount();
+      // No preview yet: no tabs, the bar keeps its wordmark (the slot stays empty).
+      expect(slot.childElementCount).toBe(0);
+      await ask('Agrega una pregunta');
+      const tabs = slot.querySelector('[data-testid="dapti-tabs"]')!;
+      expect(tabs).not.toBeNull();
+      expect(tabs.getAttribute('role')).toBe('tablist');
+      expect(tabs.hasAttribute('data-top-bar-tabs')).toBe(true);
+      // Not drawn a second time in the page.
+      expect(q('[data-testid="dapti-tabs"]')).toBeNull();
+      // The dot on Preview, and the tabs still switch the panels.
+      expect(slot.querySelector('[data-testid="dapti-tab-preview"] [data-testid="dapti-preview-dot"]')).not.toBeNull();
+      await act(async () => (slot.querySelector('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+      expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('preview');
+      expect(slot.querySelector('[data-testid="dapti-preview-dot"]')).toBeNull();
+      // Closed: no tabs, and the slot is empty again.
+      await openMore();
+      await act(async () => (inMenu('[data-testid="dapti-preview-close"]') as HTMLButtonElement).click());
+      expect(slot.childElementCount).toBe(0);
+    } finally {
+      slot.remove();
+    }
+  });
+
+  it('on a desktop, leaves the top bar slot empty and keeps the preview header as it was', async () => {
+    const slot = document.createElement('div');
+    slot.id = 'admin-top-bar-tabs';
+    document.body.appendChild(slot);
+    try {
+      streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+      await mount();
+      await ask('Agrega una pregunta');
+      expect(slot.childElementCount).toBe(0);
+      expect(q('[data-testid="dapti-preview-bar"]')).toBeNull();
+      expect(q('[data-testid="dapti-preview-more"]')).toBeNull();
+      expect(q('[data-testid="dapti-open-builder"]')!.textContent).toBe(messages.home.daptiHome.openInBuilder);
+      expect(q('[data-testid="preview-restart"]')).not.toBeNull();
+      expect(q('[data-testid="preview-device-mobile"]')).not.toBeNull();
+    } finally {
+      slot.remove();
+    }
   });
 
   it('on a phone, offers no Copy link or Open for a form never published', async () => {
@@ -608,7 +766,9 @@ describe('DaptiHome', () => {
     await mount();
     await ask('Uno');
     await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
-    await act(async () => (q('[data-testid="dapti-preview-close"]') as HTMLButtonElement).click());
+    // On a phone Close sits in the preview bar's More menu.
+    await openMore();
+    await act(async () => (inMenu('[data-testid="dapti-preview-close"]') as HTMLButtonElement).click());
     await settle();
     // Focus lands on the button that brings it back.
     expect(document.activeElement).toBe(q('[data-testid="dapti-preview-show"]'));

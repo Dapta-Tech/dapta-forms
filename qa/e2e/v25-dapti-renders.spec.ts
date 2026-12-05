@@ -169,7 +169,14 @@ for (const theme of ['light', 'dark'] as const) {
     const thumbs = card.getByTestId('dapti-publish-thumb');
     await expect(thumbs).toHaveCount(2);
     await expect(thumbs.locator('figcaption')).toHaveText(['Publicado', 'Borrador']);
-    await expect(card.getByTestId('dapti-publish-changes')).toHaveText('4 cambios en el diseño');
+    // The four design changes: the color and the font as rows (swatches and
+    // names, each face in its own type), the background and the radius counted.
+    await expect(card.getByTestId('dapti-publish-color-names')).toHaveText('Rojo a morado');
+    await expect(card.getByTestId('dapti-publish-font-from')).toHaveText('Manrope');
+    await expect(card.getByTestId('dapti-publish-font-to')).toHaveText('Playfair Display');
+    await expect(card.getByTestId('dapti-publish-diff-more')).toHaveText('Y 2 cambios más en el diseño');
+    // The rows replace Dapti's hex prose.
+    await expect(card.getByText('#ef4444', { exact: false })).toHaveCount(0);
     // Each picture wears its own primary color on its button.
     const fills = await thumbs.evaluateAll((els) =>
       els.map((el) => getComputedStyle(el.querySelector('[role="img"] > div > span:last-child')!).backgroundColor),

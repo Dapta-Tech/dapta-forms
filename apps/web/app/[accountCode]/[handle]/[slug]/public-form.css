@@ -2963,6 +2963,22 @@
 .pf--fit .pf-s > .pf-s__footer {
   flex-shrink: 0;
 }
+/* A screen with nothing that may scroll on its own (text fields, a yes/no
+   list, a short row of cards) keeps its whole height: on a viewport too short
+   for it, `.pf__main` scrolls, the last resort named above. Letting its boxes
+   shrink anyway left the button overflowing a box that had stopped short, so
+   whatever came next was drawn over it: the "Made with dForms" pill sat on
+   the Next button in the chat's phone preview and on a short phone. */
+.pf--fit:not(
+    :has(
+      .pf__content:not(.pf-s) > .pf__fields > .pf-choices--list > :nth-child(3),
+      .pf__content:not(.pf-s) > .pf__fields > .pf-choices--icons > :nth-child(4),
+      .pf-s > .pf-s__members
+    )
+  )
+  :is(.pf__body, .pf__inner, .pf__content, .pf__fields) {
+  min-height: auto;
+}
 /* A soft fade at whichever edge still hides options, so a cut-off list reads
    as "more below" and not as the end. Scroll-driven, so it costs no script;
    browsers without scroll timelines show the list unfaded, as before. */

@@ -14,7 +14,10 @@
  * produce it; the screenshots at 1280x640, 1280x900 and 390x700 are the
  * visual check.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
@@ -32,6 +35,7 @@ vi.mock('@/app/admin/referral-actions', () => ({
 vi.mock('@/lib/product-analytics', () => ({ captureEvent: () => {} }));
 
 import { AdminShell, type ShellReferral } from './admin-shell';
+import { MOBILE_TOP_BAR_ACTIONS_ID, MOBILE_TOP_BAR_TABS_ID } from './mobile-top-bar';
 import type { Workspace } from '@/lib/admin-api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -194,5 +198,54 @@ describe('AdminShell sidebar: pinned header and footer, scrolling nav', () => {
     // Other pages are as tall as their content and scroll as a page.
     expect(classes(host.firstElementChild!)).toEqual(expect.arrayContaining(['min-h-dvh']));
     expect(classes(host.firstElementChild!)).not.toContain('overflow-hidden');
+  });
+});
+
+describe('AdminShell phone top bar: a slot for a page\'s tabs', () => {
+  const bar = () => host.querySelector<HTMLElement>('[data-testid="mobile-top-bar"]')!;
+
+  it('keeps the menu, then the tabs slot, then the wordmark and chip, then the actions slot', () => {
+    mount();
+    const order = [...bar().children].map((el) => el.id || el.getAttribute('data-testid') || el.tagName.toLowerCase());
+    expect(order).toEqual(['button', MOBILE_TOP_BAR_TABS_ID, 'mobile-top-bar-brand', MOBILE_TOP_BAR_ACTIONS_ID]);
+    // Empty, the slot takes no room: the bar is the one it always was.
+    const slot = document.getElementById(MOBILE_TOP_BAR_TABS_ID)!;
+    expect(slot.childElementCount).toBe(0);
+    expect(classes(slot)).toEqual(expect.arrayContaining(['empty:hidden', 'flex-1', 'min-w-0']));
+  });
+
+  it('lets the wordmark and the workspace chip step aside while a page puts its tabs there', () => {
+    mount();
+    expect(classes(bar())).toContain('group/topbar');
+    const brand = host.querySelector<HTMLElement>('[data-testid="mobile-top-bar-brand"]')!;
+    // A `contents` wrapper, hidden by the bar's `:has([data-top-bar-tabs])`, so
+    // the wordmark's own breakpoint classes cannot bring it back.
+    expect(classes(brand)).toEqual(expect.arrayContaining(['contents', 'group-has-[[data-top-bar-tabs]]/topbar:hidden']));
+    expect(brand.querySelectorAll('svg, [role="img"], img').length + brand.childElementCount).toBeGreaterThan(0);
+    // What the home portals in carries the marker the CSS reads.
+    const slot = document.getElementById(MOBILE_TOP_BAR_TABS_ID)!;
+    const extra = document.createElement('div');
+    document.body.appendChild(extra);
+    const portalRoot = createRoot(extra);
+    act(() => portalRoot.render(createPortal(<div role="tablist" data-top-bar-tabs="" />, slot)));
+    expect(bar().querySelector('[data-top-bar-tabs]')).not.toBeNull();
+    act(() => portalRoot.unmount());
+    extra.remove();
+    expect(slot.childElementCount).toBe(0);
+  });
+});
+
+describe('AdminShell referral banner on the phone home with Dapti', () => {
+  const css = readFileSync(join(__dirname, 'referral', 'referral-banner.css'), 'utf8');
+
+  it('is hidden by CSS only under 768 px on the home with the chat (data-dapti-home), never dismissed', () => {
+    const rule = /@media \(max-width: 767px\) \{\s*main:has\(\[data-dapti-home\]\) > \.rb \{\s*display: none;\s*\}\s*\}/;
+    expect(css).toMatch(rule);
+    // The banner is a direct child of <main>, so the rule reaches it, and it is
+    // still rendered: on a desktop and on every other page it shows as before.
+    mount({ banner: true });
+    const banner = host.querySelector<HTMLElement>('[data-testid="referral-banner"]')!;
+    expect(banner.parentElement!.tagName).toBe('MAIN');
+    expect(classes(banner)).toContain('rb');
   });
 });

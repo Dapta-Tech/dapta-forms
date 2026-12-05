@@ -1,4 +1,4 @@
-import type { FormConfig } from '@quill/engine';
+import type { FormConfig, FormFont } from '@quill/engine';
 import { resolveDesign } from '@quill/engine';
 import type { DaptiBlock } from './dcb';
 
@@ -66,6 +66,47 @@ export function designChangeCount(live: FormConfig, draft: FormConfig): number {
   const a = designFacts(live);
   const b = designFacts(draft);
   return Object.keys(a).filter((k) => a[k] !== b[k]).length;
+}
+
+/** A typeface as the publish card names and draws it: a curated face, or the author's own by its name. */
+export interface DiffFont {
+  font: FormFont;
+  /** The family name of a custom face; null for a curated one. */
+  customName: string | null;
+}
+
+/**
+ * What the draft changes in the design, as the publish card's rows say it:
+ * the buttons' color, the typeface and the logo, each from the live form to
+ * the draft (null when that version sets none), and how many other design
+ * settings change besides (radius, background, button style...). Read from
+ * the same settings `designChangeCount` counts, never from Dapti's words.
+ */
+export interface DesignDiff {
+  color: { from: string | null; to: string | null } | null;
+  font: { from: DiffFont; to: DiffFont } | null;
+  logo: { from: string | null; to: string | null } | null;
+  /** Design settings that change and have no row of their own. */
+  others: number;
+}
+
+function diffFont(config: FormConfig): DiffFont {
+  const d = resolveDesign(config.branding ?? {});
+  return { font: d.font, customName: d.font === 'custom' ? (d.customFont?.name?.trim() ?? null) : null };
+}
+
+/** The rows of what the draft changes against the live form, and the count of the rest. */
+export function designDiff(live: FormConfig, draft: FormConfig): DesignDiff {
+  const a = designFacts(live);
+  const b = designFacts(draft);
+  const changed = (key: string) => a[key] !== b[key];
+  const color = changed('primaryColor')
+    ? { from: live.branding?.primaryColor?.trim() || null, to: draft.branding?.primaryColor?.trim() || null }
+    : null;
+  const font = changed('font') ? { from: diffFont(live), to: diffFont(draft) } : null;
+  const logo = changed('logo') ? { from: firstScreen(live).logo, to: firstScreen(draft).logo } : null;
+  const rows = [color, font, logo].filter(Boolean).length;
+  return { color, font, logo, others: designChangeCount(live, draft) - rows };
 }
 
 /** Whether a live config was ever published: a form created unpublished has a live config with no steps. */
