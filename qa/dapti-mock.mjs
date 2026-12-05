@@ -21,7 +21,9 @@
  *                     "team": a person never billed, `billed: false` in usage;
  *                     "links": public form links of the app in a sentence, a
  *                     list, a table, alone on a line and in a confirm card;
- *                     `"origin"` names the app's origin, the links point there)
+ *                     `"origin"` names the app's origin, the links point there;
+ *                     "slow": the usual answer, its tokens far apart, so a
+ *                     turn is still streaming seconds after it starts)
  *   GET  /__requests  every stream request received (headers and body)
  *   GET  /__rest      every allowance request received (method, path, headers)
  *   POST /__reset     forget the requests and the allowance state, back to "ok"
@@ -176,8 +178,9 @@ async function stream(res, conversationId, text, withTool) {
   res.write(': keep-alive\n\n');
   res.write(frame({ type: 'brand_new_event_type', data: { ignored: true } }));
   for (const token of text.match(/[\s\S]{1,16}/g) ?? []) {
+    if (res.destroyed) return;
     res.write(frame({ type: 'llm_token', data: { token } }));
-    await sleep(15);
+    await sleep(mode === 'slow' ? 250 : 15);
   }
   res.write(frame({ type: 'final_response', conversation_id: conversationId, content: text }));
   res.write(frame({ type: 'done' }));

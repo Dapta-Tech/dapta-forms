@@ -9,7 +9,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SaveOutcome } from './autosave-controller';
-import { useAutosave, type Autosave } from './use-autosave';
+import { flushOpenEditors, useAutosave, type Autosave } from './use-autosave';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -98,5 +98,57 @@ describe('useAutosave getStatus', () => {
     await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(autosave().getStatus()).toBe('saved');
     expect(autosave().status).toBe('saved');
+  });
+});
+
+describe('flushOpenEditors (a workspace switch saves first)', () => {
+  it('no editor on the page: true at once', async () => {
+    await expect(flushOpenEditors()).resolves.toBe(true);
+  });
+
+  it('saves the pending edits now, without waiting for the debounce', async () => {
+    const save = vi.fn(async (): Promise<SaveOutcome> => ({ ok: true }));
+    const { autosave } = mount(save);
+    act(() => autosave().markDirty());
+    let result: boolean | undefined;
+    await act(async () => {
+      result = await flushOpenEditors();
+    });
+    expect(result).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(leave().prevented).toBe(false);
+  });
+
+  it('a save the server refuses: false', async () => {
+    const { autosave } = mount(async () => ({ ok: false, message: 'nope' }));
+    act(() => autosave().markDirty());
+    let result: boolean | undefined;
+    await act(async () => {
+      result = await flushOpenEditors();
+    });
+    expect(result).toBe(false);
+  });
+
+  it('a save that never answers: false once the time is up', async () => {
+    const { autosave } = mount(() => new Promise<never>(() => {}));
+    act(() => autosave().markDirty());
+    let result: boolean | undefined;
+    await act(async () => {
+      const p = flushOpenEditors(1_000).then((r) => (result = r));
+      await vi.advanceTimersByTimeAsync(1_000);
+      await p;
+    });
+    expect(result).toBe(false);
+  });
+
+  it('an editor that left the page is no longer flushed', async () => {
+    const save = vi.fn(async (): Promise<SaveOutcome> => ({ ok: true }));
+    const { autosave } = mount(save);
+    act(() => autosave().markDirty());
+    await act(async () => root?.unmount());
+    root = undefined;
+    save.mockClear();
+    await expect(flushOpenEditors()).resolves.toBe(true);
+    expect(save).not.toHaveBeenCalled();
   });
 });

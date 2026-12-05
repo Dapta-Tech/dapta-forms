@@ -43,10 +43,6 @@ export default async function WorkspacesPage() {
         roleOwner: s.roleOwner,
         roleAdmin: s.roleAdmin,
         roleMember: s.roleMember,
-        openErrorForbidden: s.manageErrorForbidden,
-        openErrorFailed: s.manageErrorFailed,
-        openErrorMembershipNotActive: s.manageErrorMembershipNotActive,
-        openErrorNotFound: s.manageErrorWorkspaceGone,
         createDialog: messages.chrome.workspaces,
       }}
     />

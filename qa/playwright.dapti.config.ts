@@ -20,7 +20,7 @@ const webPort = process.env.QA_DAPTI_WEB_PORT ?? '3410';
 const apiPort = process.env.QA_DAPTI_API_PORT ?? '4410';
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /v2[0-9]-dapti-(chat|usage)\.spec\.ts/,
+  testMatch: /v2[0-9]-dapti-(chat|usage|workspace-switch)\.spec\.ts/,
   timeout: 45_000,
   retries: 0,
   workers: 1,

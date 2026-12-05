@@ -49,10 +49,6 @@ function render(locale: 'en' | 'es') {
     roleOwner: s.roleOwner,
     roleAdmin: s.roleAdmin,
     roleMember: s.roleMember,
-    openErrorForbidden: s.manageErrorForbidden,
-    openErrorFailed: s.manageErrorFailed,
-    openErrorMembershipNotActive: s.manageErrorMembershipNotActive,
-    openErrorNotFound: s.manageErrorWorkspaceGone,
     createDialog: m.chrome.workspaces,
   };
   return renderToStaticMarkup(

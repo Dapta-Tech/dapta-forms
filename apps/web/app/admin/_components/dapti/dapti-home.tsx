@@ -48,6 +48,7 @@ import { DaptiChoiceProvider, createChoiceOverrideStore } from './dapti-choice';
 import { DaptiRecent } from './dapti-recent';
 import { DAPTI_COLUMN } from './dapti-layout';
 import { rearmRailAutoCollapse, setRailAutoCollapse } from '@/lib/rail-auto-collapse';
+import { useWorkspaceSwitch } from '@/components/workspace-switch';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
@@ -359,10 +360,14 @@ function resumedInFlight(flight: DaptiRecoveryTarget, stored: DaptiResumedConver
   };
 }
 
-/** What `switchWorkspaceAction` answers when it does not redirect. */
-type SwitchResult = { error?: string } | void | undefined;
+/**
+ * What `switchWorkspaceAction` answers: `accountId` once the cookie names it,
+ * `error` when refused. It no longer redirects; "Stay on" keeps this tab's
+ * page and conversation as they are, since the tab never left its workspace.
+ */
+type SwitchResult = { error?: string; accountId?: string } | void | undefined;
 
-/** A server action that went through and redirected (Next rejects the call with this). */
+/** A server action that redirected (an older build's answer; Next rejects the call with this). */
 function isRedirect(e: unknown): boolean {
   const digest = (e as { digest?: unknown } | null)?.digest;
   return typeof digest === 'string' && digest.startsWith('NEXT_REDIRECT');
@@ -491,6 +496,11 @@ export function DaptiHome({
       return isRedirect(e);
     }
   }, [switchWorkspace, accountId]);
+  // "Reload in <the workspace another tab switched to>": the cookie already
+  // names it, so this tab lands on its home the way every switch does (the
+  // overlay, an empty chat, the page replaced), not a bare reload.
+  const { land } = useWorkspaceSwitch();
+  const reloadInWorkspace = useCallback((current: { accountId: string; name: string }) => land(current), [land]);
   const narrow = useNarrow();
   /**
    * Coming back to the home in the same page life (a client navigation): what
@@ -1286,6 +1296,7 @@ export function DaptiHome({
             carry={carry}
             workspace={tabWorkspace}
             onStayInWorkspace={switchWorkspace ? stayInWorkspace : undefined}
+            onReloadWorkspace={reloadInWorkspace}
           />
         </div>
         {hasPreview ? (

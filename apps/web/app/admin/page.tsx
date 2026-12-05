@@ -20,6 +20,7 @@ import { switchWorkspaceAction } from './workspace-actions';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
+import { WorkspaceReady } from '@/components/workspace-switch';
 
 export const dynamic = 'force-dynamic';
 
@@ -137,6 +138,9 @@ export default async function AdminHome({
             not a padding class: a `max-md:` padding lost to `sm:py-10` between
             640 and 767 px, where the dock is still on. */}
         <div aria-hidden="true" data-testid="admin-home-dock-space" className="h-[var(--dapti-dock-h,0px)]" />
+        {/* After the home's content: a workspace switch landing here lets its
+            overlay go once this has rendered (components/workspace-switch.tsx). */}
+        <WorkspaceReady accountId={me.accountId} />
       </div>
       </div>
     );
@@ -289,6 +293,7 @@ export default async function AdminHome({
           not a padding class: a `max-md:` padding lost to `sm:py-10` between
           640 and 767 px, where the dock is still on. */}
       <div aria-hidden="true" data-testid="admin-home-dock-space" className="h-[var(--dapti-dock-h,0px)]" />
+      <WorkspaceReady accountId={me.accountId} />
     </div>
   );
 }

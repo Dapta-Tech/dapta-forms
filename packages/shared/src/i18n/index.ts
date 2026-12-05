@@ -630,14 +630,21 @@ export interface FormsMessages {
         membersOne: string;
         /** {count} */
         membersOther: string;
-        /** Staff entering an estate workspace from the menu: the identity service no longer has it (a stale local copy). */
-        enterErrorNotFound: string;
-        /** Staff entering a workspace where their own membership is disabled or pending: staff access never replaces it. */
-        enterErrorMembershipNotActive: string;
-        /** Staff entering a workspace they may not open. */
-        enterErrorForbidden: string;
-        /** Entering failed for any other reason (the identity service down, the call never landed). */
-        enterErrorFailed: string;
+        /**
+         * The full-screen state while a switch runs and the new workspace's
+         * home loads, read aloud too. `{name}` is the workspace entered.
+         */
+        switchingTo: string;
+        /** The switch did not go through (the call failed): the person is still where they were. */
+        switchErrorFailed: string;
+        /** The API refused the workspace (no membership, or no longer there). */
+        switchErrorForbidden: string;
+        /** Staff: their own membership there is disabled or pending, so the staff grant cannot open it. */
+        switchErrorMembership: string;
+        /** Staff entering an estate workspace the identity service no longer has (a stale local copy). */
+        switchErrorNotFound: string;
+        /** The page's editor could not save its pending edits first, so the switch did not start. */
+        switchErrorUnsaved: string;
       };
     };
     /** The dashboard home (/admin) — greeting, public link, stats, quick actions. */
@@ -4263,11 +4270,13 @@ export const en: FormsMessages = {
         linkCode: 'Link code: {code}',
         membersOne: '1 member',
         membersOther: '{count} members',
-        enterErrorNotFound: 'This workspace no longer exists in Dapta, so it cannot be opened.',
-        enterErrorMembershipNotActive:
-          'Your own membership in this workspace is not active (its owner disabled it, or it is still an invitation), so staff access cannot open it.',
-        enterErrorForbidden: 'You do not have permission to open this workspace.',
-        enterErrorFailed: 'The workspace could not be opened. Please try again.',
+        switchingTo: 'Switching to {name}',
+        switchErrorFailed: 'Could not switch workspaces. You are still in this one; try again.',
+        switchErrorForbidden: 'You cannot open that workspace. You are still in this one.',
+        switchErrorMembership:
+          'Your own membership in that workspace is not active (its owner disabled it, or it is still an invitation), so staff access cannot open it.',
+        switchErrorNotFound: 'This workspace no longer exists in Dapta, so it cannot be opened. You are still in this one.',
+        switchErrorUnsaved: 'Your changes on this page are not saved yet, so you are still in this workspace. Try again once they are saved.',
       },
     },
     home: {
@@ -7701,11 +7710,13 @@ export const es: FormsMessages = {
         linkCode: 'Código del link: {code}',
         membersOne: '1 miembro',
         membersOther: '{count} miembros',
-        enterErrorNotFound: 'Este workspace ya no existe en Dapta, así que no se puede abrir.',
-        enterErrorMembershipNotActive:
-          'Tu membresía en este workspace no está activa (su owner la desactivó, o sigue siendo una invitación), así que el acceso de staff no puede abrirlo.',
-        enterErrorForbidden: 'No tienes permiso para abrir este workspace.',
-        enterErrorFailed: 'No se pudo abrir el workspace. Intenta de nuevo.',
+        switchingTo: 'Cambiando a {name}',
+        switchErrorFailed: 'No se pudo cambiar de workspace. Sigues en el actual; intenta de nuevo.',
+        switchErrorForbidden: 'No puedes abrir ese workspace. Sigues en el actual.',
+        switchErrorMembership:
+          'Tu membresía en ese workspace no está activa (su owner la desactivó, o sigue siendo una invitación), así que el acceso de staff no puede abrirlo.',
+        switchErrorNotFound: 'Este workspace ya no existe en Dapta, así que no se puede abrir. Sigues en el actual.',
+        switchErrorUnsaved: 'Tus cambios en esta página aún no se guardan, así que sigues en este workspace. Intenta de nuevo cuando estén guardados.',
       },
     },
     home: {

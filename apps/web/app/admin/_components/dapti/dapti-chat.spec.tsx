@@ -1606,7 +1606,7 @@ describe('DaptiChat, the workspace the tab shows', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('"Reload in" reloads the page in the workspace dForms is on now', async () => {
+  it('"Reload in" lands in the workspace dForms is on now, naming it', async () => {
     fetchMock.mockResolvedValueOnce(changed());
     await mountPinned();
     await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
@@ -1615,6 +1615,7 @@ describe('DaptiChat, the workspace the tab shows', () => {
     expect(button.textContent).toBe(es.workspace.reload.replace('{current}', 'Acme'));
     await act(async () => button.click());
     expect(reload).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledWith({ accountId: 'acc-2', name: 'Acme' });
     expect(stay).not.toHaveBeenCalled();
   });
 

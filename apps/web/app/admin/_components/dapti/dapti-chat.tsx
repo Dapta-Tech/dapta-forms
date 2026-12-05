@@ -298,8 +298,8 @@ export function DaptiChat({
   workspace?: DaptiWorkspace | null;
   /** "Stay on <this tab's workspace>": moves dForms back to it; true once done. */
   onStayInWorkspace?: () => Promise<boolean>;
-  /** "Reload in <the other workspace>"; a page reload unless told otherwise. */
-  onReloadWorkspace?: () => void;
+  /** "Reload in <the other workspace>", given that workspace; a page reload unless told otherwise. */
+  onReloadWorkspace?: (current: DaptiWorkspace) => void;
 }) {
   const [messages, setMessages] = useState<DaptiChatMessage[]>(() => initialMessages ?? []);
   const [streaming, setStreaming] = useState(false);
@@ -838,7 +838,8 @@ export function DaptiChat({
   };
 
   const reloadInWorkspace = () => {
-    if (onReloadWorkspace) onReloadWorkspace();
+    const current = movedRef.current?.current;
+    if (onReloadWorkspace && current) onReloadWorkspace(current);
     else window.location.reload();
   };
 
