@@ -29,6 +29,24 @@ export function isNotInWorkspace(body: unknown): boolean {
   return !!body && typeof body === 'object' && (body as { error?: unknown }).error === DAPTI_NOT_IN_WORKSPACE;
 }
 
+/**
+ * The codes Dapti's own backend sends, as the first and only `error` event of
+ * a turn, when it cannot run in the workspace it was given: the workspace is
+ * not one Dapta knows (`workspace_not_found`, a workspace retired upstream or
+ * a ghost one) or the person is not a member of it (`workspace_access_denied`).
+ * Both mean what `DAPTI_NOT_IN_WORKSPACE` means: trying again will not help.
+ * A failure to check (`workspace_validation_failed`) is not one of them.
+ */
+const UPSTREAM_NOT_IN_WORKSPACE: ReadonlySet<string> = new Set(['workspace_not_found', 'workspace_access_denied']);
+
+/** Whether a stream event (or its payload) is Dapti saying it cannot run in this workspace. */
+export function isNotInWorkspaceEvent(event: unknown): boolean {
+  if (!event || typeof event !== 'object') return false;
+  const e = event as { type?: unknown; error?: unknown };
+  if (e.type !== undefined && e.type !== 'error') return false;
+  return (typeof e.error === 'string' && UPSTREAM_NOT_IN_WORKSPACE.has(e.error)) || e.error === DAPTI_NOT_IN_WORKSPACE;
+}
+
 /** A dForms workspace as the person reads it. */
 export interface DaptiWorkspace {
   accountId: string;

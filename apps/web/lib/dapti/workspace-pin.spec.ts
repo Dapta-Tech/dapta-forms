@@ -4,6 +4,7 @@ import {
   daptiFetch,
   daptiTabWorkspace,
   isNotInWorkspace,
+  isNotInWorkspaceEvent,
   pinDaptiWorkspace,
   readCurrentWorkspace,
   readWorkspaceChanged,
@@ -62,5 +63,17 @@ describe('isNotInWorkspace', () => {
     expect(isNotInWorkspace({ error: 'DAPTI_UNAVAILABLE' })).toBe(false);
     expect(isNotInWorkspace(null)).toBe(false);
     expect(isNotInWorkspace('DAPTI_NOT_IN_WORKSPACE')).toBe(false);
+  });
+});
+
+describe('isNotInWorkspaceEvent', () => {
+  it('reads the codes Dapti sends when it cannot run in the workspace, and nothing else', () => {
+    expect(isNotInWorkspaceEvent({ type: 'error', error: 'workspace_not_found' })).toBe(true);
+    expect(isNotInWorkspaceEvent({ type: 'error', error: 'workspace_access_denied' })).toBe(true);
+    expect(isNotInWorkspaceEvent({ type: 'error', error: DAPTI_NOT_IN_WORKSPACE })).toBe(true);
+    expect(isNotInWorkspaceEvent({ type: 'error', error: 'workspace_validation_failed' })).toBe(false);
+    expect(isNotInWorkspaceEvent({ type: 'error', message: 'boom' })).toBe(false);
+    expect(isNotInWorkspaceEvent({ type: 'tool_error', error: 'workspace_not_found' })).toBe(false);
+    expect(isNotInWorkspaceEvent(null)).toBe(false);
   });
 });

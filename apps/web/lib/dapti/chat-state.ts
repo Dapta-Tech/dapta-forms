@@ -1,6 +1,7 @@
 import { splitDaptiSegments, type DaptiBlock } from './dcb';
 import type { DaptiStreamEvent } from './sse';
 import { usageFromJson } from './usage';
+import { isNotInWorkspaceEvent } from './workspace-pin';
 import { isDformsWriteTool } from './write-tools';
 
 /**
@@ -292,6 +293,16 @@ export function applyDaptiEvent(message: DaptiChatMessage, event: DaptiStreamEve
       };
     }
     case 'error':
+      // Dapti cannot run in this workspace at all (the route answers these
+      // before the stream; this keeps any that reach the chat honest): say
+      // so, never "a problem with this answer, try again".
+      if (isNotInWorkspaceEvent(event)) {
+        return {
+          ...base,
+          message: { ...message, status: 'unavailable', unavailableReason: 'workspace', tools: closeOpenTools(message.tools) },
+          finished: true,
+        };
+      }
       return { ...base, message: { ...message, status: 'error', tools: closeOpenTools(message.tools) }, finished: true };
     case 'credits_optin_required':
       return { ...base, message: { ...message, status: 'limit', tools: closeOpenTools(message.tools) }, finished: true };
@@ -398,9 +409,12 @@ export function answeredBlock(blocks: readonly DaptiBlock[], reply: string | nul
 /**
  * What the buttons of a `dcb-confirm` send. Dapti's skills key on these exact
  * words in every language (they are part of its block protocol, not copy), so
- * they are never translated. `Cancelo` is the Cancel of a confirm card, sent
- * only by dForms; `Quiero editar` stays for a card that asks for an edit
- * option, and is what Cancel sent before `Cancelo` existed.
+ * they are never translated on the wire: `Cancelo` right after a publish card
+ * is what makes Dapti discard the draft. `Cancelo` is the Cancel of a confirm
+ * card, sent only by dForms; `Quiero editar` stays for a card that asks for an
+ * edit option, and is what Cancel sent before `Cancelo` existed. The person
+ * never reads them as sent: the bubble says what the click did, in the card's
+ * language (`daptiConfirmReplies`).
  */
 export const CONFIRM_PREFIX = 'Confirmo: ';
 export const CANCEL_MESSAGE = 'Cancelo';
@@ -415,9 +429,53 @@ export const EDIT_MESSAGE = 'Quiero editar';
  * says: `running` while it works (no reply yet, streaming, or being checked
  * after a lost connection), `confirmed` once it finished or its change ran,
  * `uncertain` when it stopped while its change may have run (a write the
- * chat lost track of), `failed` when it stopped and ran no change.
+ * chat lost track of), `failed` when it stopped and ran no change. A "no" on
+ * a publish card is not a plain cancel: `discarded` when its other button
+ * threw the draft away (`Descartar cambios` / `Discard changes`), `kept` when
+ * it left a form never published as a draft (`Dejar en borrador` / `Keep as
+ * draft`).
  */
-export type DaptiConfirmState = 'open' | 'confirmed' | 'cancelled' | 'stale' | 'running' | 'uncertain' | 'failed';
+export type DaptiConfirmState =
+  | 'open'
+  | 'confirmed'
+  | 'cancelled'
+  | 'discarded'
+  | 'kept'
+  | 'stale'
+  | 'running'
+  | 'uncertain'
+  | 'failed';
+
+/** What the second button of a confirm card does, read from its label: cancel, discard the draft, or keep it a draft. */
+export type DaptiConfirmNo = 'cancel' | 'discard' | 'keep';
+
+const DISCARD_LABEL = /\b(descartar|descarta|discard)\b/i;
+const KEEP_DRAFT_LABEL = /\b(borrador|draft)\b/i;
+
+/** What a confirm card's Cancel does, from the label Dapti gave it. */
+export function confirmNoKind(block: DaptiBlock): DaptiConfirmNo {
+  if (block.type !== 'dcb-confirm') return 'cancel';
+  const label = block.cancel.trim();
+  if (DISCARD_LABEL.test(label)) return 'discard';
+  if (KEEP_DRAFT_LABEL.test(label)) return 'keep';
+  return 'cancel';
+}
+
+const NO_STATE: Record<DaptiConfirmNo, DaptiConfirmState> = { cancel: 'cancelled', discard: 'discarded', keep: 'kept' };
+
+/**
+ * A person's message that is the click of a confirm card, as the bubble says
+ * it: `confirm` with the label after `Confirmo: `, or the card's "no"
+ * (`cancel`, `discard`, `keep`). `card` is the index of the assistant message
+ * the card is in, and `block` the card itself, so the bubble can speak the
+ * card's language.
+ */
+export interface DaptiConfirmReply {
+  kind: 'confirm' | DaptiConfirmNo;
+  label: string;
+  card: number;
+  block: DaptiBlock;
+}
 
 /** How a turn ends when it did not finish what it was asked: a confirmed card is not "done" after one. */
 const UNFINISHED: ReadonlySet<DaptiMessageStatus> = new Set([
@@ -466,6 +524,37 @@ function afterYes(reply: DaptiChatMessage | undefined): DaptiConfirmState {
   return 'failed';
 }
 
+/** Every confirm card of a conversation and the person's message that answered it, if one did. */
+function confirmAnswers(messages: DaptiChatMessage[]) {
+  const cards: { message: number; card: number; block: DaptiBlock }[] = [];
+  const counts = messages.map((msg, i) => {
+    if (msg.role !== 'assistant') return 0;
+    let count = 0;
+    for (const seg of splitDaptiSegments(msg.text)) {
+      if (seg.kind === 'block' && seg.block.type === 'dcb-confirm') cards.push({ message: i, card: count++, block: seg.block });
+    }
+    return count;
+  });
+  const answers = cards.map(({ message }, k) => {
+    const next = cards[k + 1];
+    const end = next ? next.message : messages.length;
+    let first = true;
+    let wrote = false;
+    for (let j = message + 1; j < end; j++) {
+      const msg = messages[j]!;
+      if (msg.role === 'user') {
+        const answer = confirmAnswer(msg.text, first);
+        first = false;
+        if (answer) return { answer, at: j, wrote, last: !next };
+      } else if (ranWrite(msg)) {
+        wrote = true;
+      }
+    }
+    return { answer: null, at: -1, wrote, last: !next };
+  });
+  return { cards, counts, answers };
+}
+
 /**
  * The state of every confirm card in a conversation, one array per message
  * (in the order its cards appear; empty for a message without any). Typing
@@ -476,32 +565,39 @@ function afterYes(reply: DaptiChatMessage | undefined): DaptiConfirmState {
  * resumed one.
  */
 export function daptiConfirmStates(messages: DaptiChatMessage[]): DaptiConfirmState[][] {
-  const cards: { message: number; card: number }[] = [];
-  const states: DaptiConfirmState[][] = messages.map((msg, i) => {
-    if (msg.role !== 'assistant') return [];
-    let count = 0;
-    for (const seg of splitDaptiSegments(msg.text)) {
-      if (seg.kind === 'block' && seg.block.type === 'dcb-confirm') cards.push({ message: i, card: count++ });
-    }
-    return new Array<DaptiConfirmState>(count).fill('stale');
-  });
-  cards.forEach(({ message, card }, k) => {
-    const next = cards[k + 1];
-    const end = next ? next.message : messages.length;
-    let first = true;
-    let answer: DaptiConfirmState | null = null;
-    let wrote = false;
-    for (let j = message + 1; j < end && !answer; j++) {
-      const msg = messages[j]!;
-      if (msg.role === 'user') {
-        answer = confirmAnswer(msg.text, first);
-        first = false;
-        if (answer === 'confirmed') answer = afterYes(messages[j + 1]);
-      } else if (ranWrite(msg)) {
-        wrote = true;
-      }
-    }
-    states[message]![card] = answer ?? (!next && !wrote ? 'open' : 'stale');
+  const { cards, counts, answers } = confirmAnswers(messages);
+  const states: DaptiConfirmState[][] = counts.map((count) => new Array<DaptiConfirmState>(count).fill('stale'));
+  cards.forEach(({ message, card, block }, k) => {
+    const { answer, at, wrote, last } = answers[k]!;
+    states[message]![card] =
+      answer === 'confirmed'
+        ? afterYes(messages[at + 1])
+        : answer === 'cancelled'
+          ? NO_STATE[confirmNoKind(block)]
+          : last && !wrote
+            ? 'open'
+            : 'stale';
   });
   return states;
+}
+
+/**
+ * The person's messages that are clicks of a confirm card, one entry per
+ * message (null for every other message): what the bubble says in place of
+ * the protocol words. Works the same on a stored conversation, whose
+ * messages hold the words as they were sent.
+ */
+export function daptiConfirmReplies(messages: DaptiChatMessage[]): (DaptiConfirmReply | null)[] {
+  const { cards, answers } = confirmAnswers(messages);
+  const replies: (DaptiConfirmReply | null)[] = messages.map(() => null);
+  cards.forEach(({ message, block }, k) => {
+    const { answer, at } = answers[k]!;
+    if (!answer) return;
+    const text = messages[at]!.text.trim();
+    replies[at] =
+      answer === 'confirmed'
+        ? { kind: 'confirm', label: text.slice(CONFIRM_PREFIX.trim().length).trim(), card: message, block }
+        : { kind: confirmNoKind(block), label: '', card: message, block };
+  });
+  return replies;
 }

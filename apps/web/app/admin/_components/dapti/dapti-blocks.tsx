@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { getMessages, t, type FormsMessages, type Locale } from '@quill/shared';
-import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmState } from '@/lib/dapti/chat-state';
+import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmReply, type DaptiConfirmState } from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
 import { resolveChoice } from '@/lib/dapti/choice-preview';
 import { blockLocale } from '@/lib/dapti/block-locale';
@@ -21,7 +21,11 @@ import { DaptiInlineLink, LINK_LEAD, LINK_TRAIL, useDaptiLinks } from './dapti-p
 
 export type DaptiMessages = FormsMessages['admin']['home']['dapti'];
 
-/** What a `dcb-confirm` sends: the block protocol's words, never translated (`lib/dapti/chat-state.ts`). */
+/**
+ * What a `dcb-confirm` sends: the block protocol's words, never translated on
+ * the wire (`lib/dapti/chat-state.ts`); the bubble says them in the card's
+ * language (`daptiConfirmReplyText`).
+ */
 export { CANCEL_MESSAGE, CONFIRM_PREFIX, EDIT_MESSAGE } from '@/lib/dapti/chat-state';
 
 /** Dial codes of the countries the phone block may be limited to. */
@@ -79,6 +83,11 @@ export interface BlockProps {
   answerLocale?: Locale | null;
   /** The language the card speaks, worked out from the two above (set by `DaptiBlockView`). */
   cardLocale?: Locale | null;
+  /**
+   * The language of the conversation at this answer, for a card whose answer
+   * and own words do not say (`daptiConversationLocales`). Null: the platform's.
+   */
+  conversationLocale?: Locale | null;
 }
 
 function Frame({
@@ -392,6 +401,10 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', conve
       <StatusRow claimFocus icon="pi-check">{say(c.done, c.doneWith)}</StatusRow>
     ) : confirmState === 'cancelled' ? (
       <StatusRow claimFocus icon="pi-times">{c.cancelled}</StatusRow>
+    ) : confirmState === 'discarded' ? (
+      <StatusRow claimFocus icon="pi-trash">{c.discarded}</StatusRow>
+    ) : confirmState === 'kept' ? (
+      <StatusRow claimFocus icon="pi-file-edit">{c.kept}</StatusRow>
     ) : confirmState === 'uncertain' ? (
       <StatusRow claimFocus icon="pi-exclamation-circle">{say(c.uncertain, c.uncertainWith)}</StatusRow>
     ) : confirmState === 'failed' ? (
@@ -753,11 +766,31 @@ export function daptiMessagesIn(locale: Locale | null | undefined, m: DaptiMessa
   return m.confirmCard.cancel === wanted.confirmCard.cancel && m.choice.current === wanted.choice.current ? m : wanted;
 }
 
+/** The language a card speaks: the answer's around it, else its own words', else the conversation's. */
+export function daptiCardLocale(block: DaptiBlock, answerLocale?: Locale | null, conversationLocale?: Locale | null): Locale | null {
+  return answerLocale ?? blockLocale(block) ?? conversationLocale ?? null;
+}
+
+/** What the person's bubble says for the click of a confirm card, in the card's words. */
+export function daptiConfirmReplyText(reply: DaptiConfirmReply, m: DaptiMessages): string {
+  const c = m.confirmCard;
+  switch (reply.kind) {
+    case 'confirm':
+      return reply.label ? t(c.replyConfirm, { label: reply.label }) : c.done;
+    case 'discard':
+      return c.replyDiscard;
+    case 'keep':
+      return c.replyKeep;
+    default:
+      return c.replyCancel;
+  }
+}
+
 /** One Dapti block in dForms' look: white card, ink text, the signal green for what is chosen. */
 export function DaptiBlockView(given: BlockProps) {
   // The language Dapti answered in first (a card often names a form written
   // in another language); a card with no text around it says its own.
-  const locale = given.answerLocale ?? blockLocale(given.block);
+  const locale = daptiCardLocale(given.block, given.answerLocale, given.conversationLocale);
   const props = { ...given, cardLocale: locale, m: daptiMessagesIn(locale, given.m) };
   const { block } = props;
   switch (block.type) {
