@@ -64,6 +64,34 @@ export interface Autosave {
   getStatus: () => AutosaveStatus;
 }
 
+/**
+ * The editors mounted on this page, so a workspace switch can save their
+ * pending edits BEFORE the workspace cookie moves (components/workspace-switch.tsx).
+ * Saved after the move, a draft would go out under the other workspace and be
+ * refused, and the page's leave prompt would stand between the switch and its
+ * landing.
+ */
+const openEditors = new Set<{ flush: () => Promise<FlushResult> }>();
+
+/**
+ * Save the pending edits of every editor on the page. True when the server
+ * holds all of them (or there were none); false on the first failure or when
+ * `timeoutMs` passes first.
+ */
+export async function flushOpenEditors(timeoutMs = 10_000): Promise<boolean> {
+  if (openEditors.size === 0) return true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const results = Promise.all([...openEditors].map((e) => e.flush())).then((all) => all.every((r) => r.ok));
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  try {
+    return await Promise.race([results, late]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function useAutosave<T>(options: UseAutosaveOptions<T>): Autosave {
   const [status, setStatus] = useState<AutosaveStatus>('saved');
   const [detail, setDetail] = useState<string | null>(null);
@@ -127,7 +155,9 @@ export function useAutosave<T>(options: UseAutosaveOptions<T>): Autosave {
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('beforeunload', onBeforeUnload);
+    openEditors.add(controller);
     return () => {
+      openEditors.delete(controller);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('beforeunload', onBeforeUnload);
       // SPA nav / unmount: back up the LATEST snapshot (an in-flight save may

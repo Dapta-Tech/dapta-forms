@@ -641,6 +641,8 @@ export interface FormsMessages {
         switchErrorForbidden: string;
         /** Staff: their own membership there is disabled or pending, so the staff grant cannot open it. */
         switchErrorMembership: string;
+        /** The page's editor could not save its pending edits first, so the switch did not start. */
+        switchErrorUnsaved: string;
       };
     };
     /** The dashboard home (/admin) — greeting, public link, stats, quick actions. */
@@ -4267,6 +4269,7 @@ export const en: FormsMessages = {
         switchErrorForbidden: 'You cannot open that workspace. You are still in this one.',
         switchErrorMembership:
           'Your own membership in that workspace is not active (its owner disabled it, or it is still an invitation), so staff access cannot open it.',
+        switchErrorUnsaved: 'Your changes on this page are not saved yet, so you are still in this workspace. Try again once they are saved.',
       },
     },
     home: {
@@ -7703,6 +7706,7 @@ export const es: FormsMessages = {
         switchErrorForbidden: 'No puedes abrir ese workspace. Sigues en el actual.',
         switchErrorMembership:
           'Tu membresía en ese workspace no está activa (su owner la desactivó, o sigue siendo una invitación), así que el acceso de staff no puede abrirlo.',
+        switchErrorUnsaved: 'Tus cambios en esta página aún no se guardan, así que sigues en este workspace. Intenta de nuevo cuando estén guardados.',
       },
     },
     home: {
