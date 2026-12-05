@@ -1,17 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { getMessages, t } from '@quill/shared';
+import { getMessages, t, type Locale } from '@quill/shared';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   answerAfter,
   answeredBlock,
   applyDaptiEvent,
   closeOpenTools,
+  daptiConfirmChoices,
+  daptiConfirmReplies,
   daptiConfirmStates,
   daptiEventMeta,
   settleMessage,
   type DaptiChatMessage,
+  type DaptiConfirmReply,
   type DaptiConfirmState,
   type DaptiUsage,
 } from '@/lib/dapti/chat-state';
@@ -34,8 +37,16 @@ import {
 import { daptiFetch, isNotInWorkspace, readCurrentWorkspace, readWorkspaceChanged, type DaptiWorkspace } from '@/lib/dapti/workspace-pin';
 import { cn } from '@/lib/cn';
 import { PLATFORM_URL } from '@/lib/suite';
-import { DaptiBlockView, DaptiPendingBlock, DaptiRawBlock, daptiMessagesIn, type DaptiMessages } from './dapti-blocks';
-import { textLocale } from '@/lib/dapti/block-locale';
+import {
+  DaptiBlockView,
+  DaptiPendingBlock,
+  DaptiRawBlock,
+  daptiCardLocale,
+  daptiConfirmReplyText,
+  daptiMessagesIn,
+  type DaptiMessages,
+} from './dapti-blocks';
+import { answerWordsLocale, daptiConversationLocales } from '@/lib/dapti/block-locale';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 import { DaptiAttachments } from './dapti-files';
 import { DAPTI_COLUMN } from './dapti-layout';
@@ -1011,6 +1022,23 @@ export function DaptiChat({
   // A confirm card is answered by its own buttons only: typing something else
   // leaves it open until a newer card or a change made by Dapti replaces it.
   const confirmStates = useMemo(() => daptiConfirmStates(messages), [messages]);
+  const confirmChoices = useMemo(() => daptiConfirmChoices(messages), [messages]);
+  // A card's click is sent in fixed protocol words (`Cancelo`); its bubble
+  // says what it did, in the card's language. Those clicks say nothing about
+  // the conversation's language, which the words around each answer follow.
+  const confirmReplies = useMemo(() => daptiConfirmReplies(messages), [messages]);
+  const conversationLocales = useMemo(
+    () => daptiConversationLocales(messages, (i) => confirmReplies[i] != null),
+    [messages, confirmReplies],
+  );
+  const bubbleText = (i: number): string => {
+    const msg = messages[i]!;
+    const reply = confirmReplies[i];
+    if (!reply) return msg.text;
+    const card = messages[reply.card];
+    const locale = daptiCardLocale(reply.block, card ? answerWordsLocale(card.text) : null, conversationLocales[reply.card]);
+    return daptiConfirmReplyText(reply, daptiMessagesIn(locale, m));
+  };
 
   // The composer and the counter: in the chat's card, or in the bar docked
   // to the bottom of a phone's screen. One of them only, never both.
@@ -1254,7 +1282,7 @@ export function DaptiChat({
                 <div key={msg.id} data-testid="dapti-user-message">
                   <p className="sr-only">{m.you}</p>
                   <div className="flex justify-end">
-                    <UserBubble text={msg.text} m={m} />
+                    <UserBubble text={bubbleText(i)} m={m} />
                   </div>
                 </div>
               ) : (
@@ -1264,6 +1292,8 @@ export function DaptiChat({
                   m={m}
                   answer={answerAfter(messages, i)}
                   confirmStates={confirmStates[i] ?? []}
+                  confirmChoices={confirmChoices[i] ?? []}
+                  conversationLocale={conversationLocales[i] ?? null}
                   busy={streaming || recovering}
                   onSend={(text, opts) => void send(text, opts)}
                   onRetry={() => retry(i)}
@@ -1365,6 +1395,8 @@ function AssistantMessage({
   m: platformMessages,
   answer,
   confirmStates,
+  confirmChoices = [],
+  conversationLocale = null,
   busy,
   onSend,
   onRetry,
@@ -1389,6 +1421,10 @@ function AssistantMessage({
   answer: string | null;
   /** The state of each confirm card of the message, in order (`daptiConfirmStates`). */
   confirmStates: DaptiConfirmState[];
+  /** Which button answered each confirm card of the message (`daptiConfirmChoices`). */
+  confirmChoices?: (DaptiConfirmReply['kind'] | null)[];
+  /** The conversation's language at this answer, for what it does not say itself (`daptiConversationLocales`). */
+  conversationLocale?: Locale | null;
   busy: boolean;
   onSend: (text: string, opts?: SendOptions) => void;
   onRetry: () => void;
@@ -1422,10 +1458,13 @@ function AssistantMessage({
   const segments = splitDaptiSegments(message.text);
   // The language Dapti answered in, read from its text: the cards and files
   // that carry no words of their own (figures, rows, a CSV) speak it too.
-  const answerLocale = textLocale(segments.flatMap((seg) => (seg.kind === 'markdown' ? [seg.text] : [])).join('\n'));
+  const answerLocale = answerWordsLocale(message.text);
   // Everything this app writes around the answer (a card still loading, the
   // files, a lost or unavailable answer) speaks that language too.
-  const m = daptiMessagesIn(answerLocale, platformMessages);
+  // Before its first word (the steps, "Writing the answer"), or when its words
+  // do not say, the language of the conversation: Dapti answers in the
+  // language the person wrote, which may not be the platform's.
+  const m = daptiMessagesIn(answerLocale ?? conversationLocale, platformMessages);
   // The text may still get more words: its last paragraph is not final yet.
   // (A turn being recovered is replaced whole when it comes back, never grown.)
   const growing = message.status === 'streaming';
@@ -1464,6 +1503,7 @@ function AssistantMessage({
                 case 'block': {
                   // A confirm card has its own state; every other block is
                   // answered only when the next message is its answer.
+                  const confirmChoice = seg.block.type === 'dcb-confirm' ? (confirmChoices[confirmIndex] ?? null) : null;
                   const confirmState = seg.block.type === 'dcb-confirm' ? (confirmStates[confirmIndex++] ?? 'stale') : undefined;
                   const own = blockIndex++ === owner ? answer : null;
                   const view = (
@@ -1474,12 +1514,14 @@ function AssistantMessage({
                       onSend={onSend}
                       answer={own}
                       confirmState={confirmState}
+                      confirmChoice={confirmChoice}
                       disabled={busy || (confirmState ? confirmState !== 'open' : answer !== null)}
                       daptaUrl={daptaUrl}
                       daptaHandoff={daptaHandoff}
                       origin={origin}
                       conversationFormId={conversationFormId}
                       answerLocale={answerLocale}
+                      conversationLocale={conversationLocale}
                     />
                   );
                   // On a phone the docked composer covers the bottom of the
@@ -1519,14 +1561,17 @@ function AssistantMessage({
               {m.builderLink}
               <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
             </Link>
-            <button
-              type="button"
-              onClick={onRetry}
-              disabled={busy}
-              className={daptiButton('secondary')}
-            >
-              {m.retry}
-            </button>
+            {/* Dapti cannot run in this workspace: trying again would only say the same. */}
+            {message.unavailableReason === 'workspace' && !message.lostBy ? null : (
+              <button
+                type="button"
+                onClick={onRetry}
+                disabled={busy}
+                className={daptiButton('secondary')}
+              >
+                {m.retry}
+              </button>
+            )}
           </div>
         </div>
       ) : null}

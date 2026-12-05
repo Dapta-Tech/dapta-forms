@@ -31,14 +31,15 @@ describe('guardDformsTurn', () => {
     const { stream, state } = body([text.slice(0, 7), text.slice(7, 60), text.slice(60)]);
     const guarded = await guardDformsTurn(stream);
     expect(guarded).not.toBeNull();
-    expect(await readAll(guarded!)).toBe(text);
+    expect(await readAll(guarded!.stream)).toBe(text);
+    expect(guarded!.first.type).toBe('usage');
     expect(state.cancelled).toBe(false);
   });
 
   it('passes keep-alives before the first event', async () => {
     const text = `: keep-alive\n\n${sseText([USAGE_FREE, { data: { type: 'done' } }])}`;
     const guarded = await guardDformsTurn(body([text]).stream);
-    expect(await readAll(guarded!)).toBe(text);
+    expect(await readAll(guarded!.stream)).toBe(text);
   });
 
   it.each([
@@ -48,7 +49,13 @@ describe('guardDformsTurn', () => {
   ])('passes a turn that starts with %s', async (_name, frames) => {
     const text = sseText(frames);
     const guarded = await guardDformsTurn(body([text]).stream);
-    expect(await readAll(guarded!)).toBe(text);
+    expect(await readAll(guarded!.stream)).toBe(text);
+  });
+
+  it('hands back the first event with its payload, for the route to read', async () => {
+    const text = 'event: error\ndata: {"error": "workspace_not_found"}\n\n';
+    const guarded = await guardDformsTurn(body([text]).stream);
+    expect(guarded!.first).toEqual({ type: 'error', error: 'workspace_not_found' });
   });
 
   it('refuses and cancels a turn that starts with anything else', async () => {
@@ -95,7 +102,7 @@ describe('guardDformsTurn', () => {
       },
     });
     const guarded = await guardDformsTurn(stream);
-    const out = await readAll(guarded!);
+    const out = await readAll(guarded!.stream);
     expect(out.startsWith(text)).toBe(true);
     const events = parseSseChunk(out).events.map((e) => e.type);
     expect(events).toEqual(['usage', 'conversation_id', DFORMS_TURN_CUT]);

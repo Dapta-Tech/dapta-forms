@@ -814,6 +814,155 @@ describe('DaptiChat confirm cards', () => {
     expect(outcome.querySelector('.pi-times')).not.toBeNull();
   });
 
+  it('says Cancel in an English conversation, on a Spanish platform, while still sending the protocol word Cancelo', async () => {
+    const DELETE_EN =
+      "This permanently deletes the form and its responses.\n\n```dcb-confirm\ntitle: Delete form\ndescription: \"Delete 'QA-REL contacto' for good. This cannot be undone.\"\nconfirm: Delete form\ncancel: Cancel\ntone: danger\n```";
+    fetchMock.mockResolvedValueOnce(answerTurn(DELETE_EN)).mockResolvedValueOnce(answerTurn('OK, nothing was deleted.'));
+    await mountWith({ m: es });
+    await type('Delete the form QA-REL contacto');
+    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Cancel')!.click());
+    await settle();
+
+    // Dapti's skill keys on the exact word; the person reads their own language.
+    expect(sent(1)).toBe('Cancelo');
+    const bubble = qa('[data-testid="dapti-user-text"]').at(-1)!;
+    expect(bubble.textContent).toBe('Cancel');
+    expect(cards()[0]!.getAttribute('data-confirm-state')).toBe('cancelled');
+    expect(cards()[0]!.querySelector('[data-testid="dapti-confirm-outcome"]')?.textContent).toBe('Cancelled');
+  });
+
+  it('says Confirm: <label> for the main button of an English card', async () => {
+    const CREATE_EN = 'Here is the form I will create for you:\n\n```dcb-confirm\ntitle: Create Leads Q1\ndescription: A 4 question leads form\nconfirm: Create form\ncancel: Cancel\n```';
+    fetchMock.mockResolvedValueOnce(answerTurn(CREATE_EN)).mockResolvedValueOnce(answerTurn('Done, the form is created.', [{ name: 'dforms_create_form', status: 'done' }]));
+    await mountWith({ m: es });
+    await type('Create a leads form');
+    await act(async () => buttonsOf(cards()[0]!)[0]!.click());
+    await settle();
+    expect(sent(1)).toBe('Confirmo: Create form');
+    expect(qa('[data-testid="dapti-user-text"]').at(-1)!.textContent).toBe('Confirm: Create form');
+  });
+
+  it('records Descartar cambios as a discard: its bubble, its state and its icon, while it still sends Cancelo', async () => {
+    const PUBLISH =
+      'Guardé el cambio como borrador.\n\n```dcb-confirm\ntitle: Publicar QA-REL contacto\ndescription: "Descartar cambios borra el borrador; no se puede deshacer."\nconfirm: Publicar\ncancel: Descartar cambios\n```';
+    fetchMock
+      .mockResolvedValueOnce(answerTurn(PUBLISH))
+      .mockResolvedValueOnce(answerTurn('Listo, descarté el borrador. El form publicado no cambió.', [{ name: 'dforms_discard_draft', status: 'done' }]));
+    await mountWith({ m: getMessages('en').admin.home.dapti });
+    await type('Cambia el título de QA-REL contacto');
+    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Descartar cambios')!.click());
+    await settle();
+
+    expect(sent(1)).toBe('Cancelo');
+    expect(qa('[data-testid="dapti-user-text"]').at(-1)!.textContent).toBe('Descarto los cambios');
+    const card = cards()[0]!;
+    expect(card.getAttribute('data-confirm-state')).toBe('discarded');
+    const outcome = card.querySelector('[data-testid="dapti-confirm-outcome"]')!;
+    expect(outcome.textContent).toBe(es.confirmCard.discarded);
+    expect(outcome.querySelector('.pi-trash')).not.toBeNull();
+  });
+
+  it('names the Discard button, not Publish, while the discard runs, and never says discarded for a turn that failed', async () => {
+    const PUBLISH =
+      'Guardé el cambio como borrador.\n\n```dcb-confirm\ntitle: Publicar QA-REL contacto\nconfirm: Publicar\ncancel: Descartar cambios\n```';
+    fetchMock.mockResolvedValueOnce(answerTurn(PUBLISH)).mockResolvedValueOnce(sseResponse('event: error\ndata: {"message": "boom"}\n\n'));
+    await mountWith();
+    await type('Cambia el título de QA-REL contacto');
+    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Descartar cambios')!.click());
+    await settle();
+    const card = cards()[0]!;
+    expect(card.getAttribute('data-confirm-state')).toBe('failed');
+    const outcome = card.querySelector('[data-testid="dapti-confirm-outcome"]')!.textContent!;
+    expect(outcome).toContain('Descartar cambios');
+    expect(outcome).not.toContain('Publicar');
+    expect(outcome).not.toBe(es.confirmCard.discarded);
+  });
+
+  it('records Keep as draft as kept, in English', async () => {
+    const PUBLISH_NEW =
+      'The form is saved as a draft.\n\n```dcb-confirm\ntitle: Publish Leads Q1\ndescription: "It goes live at your public link."\nconfirm: Publish\ncancel: Keep as draft\n```';
+    fetchMock.mockResolvedValueOnce(answerTurn(PUBLISH_NEW)).mockResolvedValueOnce(answerTurn('OK, the form stays an unpublished draft.'));
+    await mountWith({ m: es });
+    await type('Create a leads form');
+    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Keep as draft')!.click());
+    await settle();
+    expect(sent(1)).toBe('Cancelo');
+    expect(qa('[data-testid="dapti-user-text"]').at(-1)!.textContent).toBe('Keep it as a draft');
+    expect(cards()[0]!.getAttribute('data-confirm-state')).toBe('kept');
+    expect(cards()[0]!.querySelector('[data-testid="dapti-confirm-outcome"]')?.textContent).toBe('Kept as a draft');
+  });
+
+  it('replays a stored conversation with the protocol words in the card language, and a stored discard as discarded', async () => {
+    const msg = (id: string, role: 'user' | 'assistant', text: string) => ({ id, role, text, tools: [], status: 'done' as const });
+    const DELETE_EN = 'This deletes the form for good.\n\n```dcb-confirm\ntitle: Delete form\nconfirm: Delete form\ncancel: Cancel\ntone: danger\n```';
+    const PUBLISH = 'Guardé el cambio como borrador.\n\n```dcb-confirm\ntitle: Publicar QA-REL contacto\nconfirm: Publicar\ncancel: Descartar cambios\n```';
+    await mountWith({
+      m: getMessages('en').admin.home.dapti,
+      initialConversationId: 'conv-10',
+      initialMessages: [
+        msg('1', 'user', 'Delete the form QA-REL contacto'),
+        msg('2', 'assistant', DELETE_EN),
+        msg('3', 'user', 'Cancelo'),
+        msg('4', 'assistant', 'OK, nothing was deleted.'),
+        msg('5', 'user', 'Cambia el título de QA-REL contacto'),
+        msg('6', 'assistant', PUBLISH),
+        msg('7', 'user', 'Cancelo'),
+        msg('8', 'assistant', 'Listo, descarté el borrador.'),
+      ],
+    });
+    expect(qa('[data-testid="dapti-user-text"]').map((b) => b.textContent)).toEqual([
+      'Delete the form QA-REL contacto',
+      'Cancel',
+      'Cambia el título de QA-REL contacto',
+      'Descarto los cambios',
+    ]);
+    expect(cards().map((c) => c.getAttribute('data-confirm-state'))).toEqual(['cancelled', 'discarded']);
+  });
+
+  it('draws the steps and "Writing the answer" in the language of the question, not the platform, before any word arrives', async () => {
+    const en = getMessages('en').admin.home.dapti;
+    const encoder = new TextEncoder();
+    let push!: (frames: Parameters<typeof sseText>[0]) => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        push = (frames) => controller.enqueue(encoder.encode(sseText(frames)));
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    await mountWith({ m: en });
+    await type('Muéstrame las últimas respuestas de QA-SEED Leads');
+    await act(async () =>
+      push([
+        { data: { type: 'tool_started', data: { tool: 'dforms_list_responses' } } },
+        { data: { type: 'tool_result', data: { tool: 'dforms_list_responses', success: true } } },
+      ]),
+    );
+    await settle();
+    expect(q('[data-testid="dapti-tool"]')!.textContent).toContain(es.steps.groups.readResponses.done);
+    expect(q('[data-testid="dapti-tool"]')!.textContent).not.toContain(en.steps.groups.readResponses.done);
+    expect(q('[data-testid="dapti-thinking"]')!.textContent).toContain(es.steps.writing);
+  });
+
+  it('keeps the steps in the conversation language when the answer is mostly names and figures', async () => {
+    const en = getMessages('en').admin.home.dapti;
+    const msg = (id: string, role: 'user' | 'assistant', text: string, tools: { name: string; label: string; status: 'done' }[] = []) => ({
+      id,
+      role,
+      text,
+      tools,
+      status: 'done' as const,
+    });
+    await mountWith({
+      m: en,
+      initialConversationId: 'conv-11',
+      initialMessages: [
+        msg('1', 'user', '¿Qué integraciones tengo conectadas?'),
+        msg('2', 'assistant', 'HubSpot, Salesforce, HighLevel, Calendly.', [{ name: 'dforms_list_integrations', label: 'x', status: 'done' }]),
+      ],
+    });
+    expect(q('[data-testid="dapti-tool"]')!.textContent).toContain(es.steps.groups.readIntegrations.done);
+  });
+
   it('draws a danger card with Cancel first and the confirm in the destructive color', async () => {
     fetchMock.mockResolvedValueOnce(answerTurn(DELETE));
     await mountWith();
@@ -1076,7 +1225,36 @@ describe('DaptiChat, a dropped connection', () => {
     expect(box.textContent).not.toContain(es.unavailable);
     // Still the way out to the builder.
     expect(box.querySelector('a[href="/admin/forms"]')?.textContent).toContain('Ir al builder');
+    // No Try again: it would only say the same.
+    expect(box.textContent).not.toContain(es.retry);
+    expect(box.querySelectorAll('button')).toHaveLength(0);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['workspace_not_found', 'workspace_access_denied'])(
+    'says Dapti is not available in this workspace, with no Try again, when the stream itself says %s',
+    async (code) => {
+      fetchMock.mockResolvedValueOnce(sseResponse(`event: error\ndata: {"error": "${code}"}\n\n`));
+      await mount();
+      await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+      await settle();
+      expect(q('[data-testid="dapti-error"]')).toBeNull();
+      const box = q('[data-testid="dapti-unavailable"]')!;
+      expect(box.textContent).toContain(es.unavailableWorkspace);
+      expect(box.textContent).not.toContain(es.error);
+      expect(box.textContent).not.toContain(code);
+      expect(box.textContent).not.toContain(es.retry);
+    },
+  );
+
+  it('keeps the generic error and its Try again for any other stream error', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse('event: error\ndata: {"error": "workspace_validation_failed"}\n\n'));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    const line = q('[data-testid="dapti-error"]')!;
+    expect(line.textContent).toContain(es.error);
+    expect(line.textContent).toContain(es.retry);
   });
 
   it('still says Dapti is not available when the route answered with an error', async () => {

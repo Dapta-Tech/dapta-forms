@@ -158,6 +158,43 @@ const TURNS = {
   toolerror: { steps: [{ tool: 'dforms_list_forms', fail: true }], text: 'No pude leer tus forms ahora.', final: {} },
 };
 
+/**
+ * Turns that answer the click of a confirm card (issue #261): a card on the
+ * first message, and on the protocol word `Cancelo` what Dapti answers to it.
+ * `ghost` (issue #260) is a workspace Dapta does not know: one `error` event
+ * with `workspace_not_found`, as Dapti's backend sends it.
+ */
+const DELETE_EN = [
+  'This permanently deletes the form and its responses.',
+  '',
+  '```dcb-confirm',
+  'title: Delete form',
+  'description: "Delete \'QA-REL contacto\' for good. This cannot be undone."',
+  'confirm: Delete form',
+  'cancel: Cancel',
+  'tone: danger',
+  '```',
+].join('\n');
+const PUBLISH_ES = [
+  'Guardé el cambio como borrador.',
+  '',
+  '```dcb-confirm',
+  'title: Publicar QA-REL contacto',
+  'description: "Descartar cambios borra el borrador; no se puede deshacer."',
+  'confirm: Publicar',
+  'cancel: Descartar cambios',
+  '```',
+].join('\n');
+const CLICK_TURNS = {
+  'delete-en': (q) => (q === 'Cancelo' ? { steps: [], text: 'OK, nothing was deleted.', final: {} } : { steps: [{ tool: 'dforms_list_forms' }], text: DELETE_EN, final: {} }),
+  'publish-es': (q) =>
+    q === 'Cancelo'
+      ? { steps: [{ tool: 'dforms_discard_draft' }], text: 'Listo, descarté el borrador. El form publicado no cambió.', final: {} }
+      : { steps: [{ tool: 'dforms_update_form' }], text: PUBLISH_ES, final: {} },
+  // A Spanish question answered mostly with names: the steps follow the question.
+  names: () => ({ steps: [{ tool: 'dforms_list_integrations' }], text: 'HubSpot, Salesforce, HighLevel, Calendly.', final: {} }),
+};
+
 const frame = (data, event) => `${event ? `event: ${event}\n` : ''}data: ${JSON.stringify(data)}\n\n`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -280,7 +317,13 @@ createServer(async (req, res) => {
       res.end(frame({ type: 'done' }));
       return;
     }
-    if (mode === 'hologram') await stream(res, conversationId, HOLOGRAM, false);
+    if (mode === 'ghost') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+      res.end(frame({ error: 'workspace_not_found' }, 'error'));
+      return;
+    }
+    if (CLICK_TURNS[mode]) await streamTurn(res, conversationId, CLICK_TURNS[mode](body?.question ?? ''));
+    else if (mode === 'hologram') await stream(res, conversationId, HOLOGRAM, false);
     else if (mode === 'links') await streamTurn(res, conversationId, { steps: [], text: linksAnswer(origin), final: {} });
     else if (TURNS[mode]) await streamTurn(res, conversationId, TURNS[mode]);
     else await stream(res, conversationId, ANSWER, true);
