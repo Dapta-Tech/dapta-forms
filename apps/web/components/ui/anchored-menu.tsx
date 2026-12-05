@@ -112,7 +112,10 @@ export function AnchoredMenu({
   width?: number | 'anchor';
   /** Floor for `width: 'anchor'` only — the collapsed rail's trigger is 48px. */
   minWidth?: number;
-  /** Move focus to the first `[role="menuitem"]` once the panel is placed. */
+  /**
+   * Move focus to the first `[role="menuitem"]` once the panel is placed; a
+   * `dialog` panel with no menu items gets it on its first button or link.
+   */
   autoFocus?: boolean;
   /** Padding/layout for the panel; the frame and z-index are fixed here. */
   className?: string;
@@ -266,7 +269,8 @@ export function AnchoredMenu({
   const placed = box !== null;
   useEffect(() => {
     if (!open || !placed || !autoFocus) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const panel = menuRef.current;
+    (panel?.querySelector<HTMLElement>('[role="menuitem"]') ?? panel?.querySelector<HTMLElement>('button, a[href]'))?.focus();
   }, [open, placed, autoFocus]);
 
   // Hand focus back on the way out. The panel is a portal at the end of

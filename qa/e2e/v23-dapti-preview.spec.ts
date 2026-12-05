@@ -392,17 +392,46 @@ test('on a phone the preview draws the form at its real size, with 44 px control
   await expect(position).toHaveText('2/2');
   await expect(frame.getByText('¿Cuál es tu correo?')).toBeVisible();
 
-  // Every control a thumb taps is at least 44x44.
-  for (const id of ['preview-prev', 'preview-next', 'preview-restart', 'preview-inert', 'dapti-preview-copy-link', 'dapti-preview-open']) {
+  // The header is one row: every icon of it is the bar's 44 px tall and 32 px
+  // wide (three icons, the pager and More beside the name on a 375 px phone).
+  const row = (await page.getByTestId('dapti-preview-bar').boundingBox())!;
+  for (const id of ['preview-prev', 'preview-next', 'dapti-preview-copy-link', 'dapti-preview-open', 'dapti-open-builder', 'dapti-preview-more']) {
     const control = (await page.getByTestId(id).boundingBox())!;
-    expect(control.width, `${id} width`).toBeGreaterThanOrEqual(44);
+    expect(control.width, `${id} width`).toBeGreaterThanOrEqual(32);
     expect(control.height, `${id} height`).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(control.y + control.height / 2 - (row.y + row.height / 2)), `${id} on the row`).toBeLessThanOrEqual(1);
   }
-  expect((await page.getByTestId('dapti-open-builder').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // Restart and the note that nothing is submitted sit in More, as full rows.
+  await page.getByTestId('dapti-preview-more').click();
+  for (const id of ['preview-restart', 'dapti-preview-close']) {
+    const item = (await page.getByTestId(id).boundingBox())!;
+    expect(item.height, `${id} height`).toBeGreaterThanOrEqual(44);
+    expect(item.width, `${id} width`).toBeGreaterThanOrEqual(150);
+  }
+  await expect(page.getByTestId('preview-inert')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('dapti-preview-menu')).toHaveCount(0);
   await expect(page.getByTestId('dapti-preview-open')).toHaveAttribute('href', /\/f\//);
+  // Opened from the keyboard, More puts focus on its first row.
+  await page.getByTestId('dapti-preview-more').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('preview-restart')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('dapti-preview-more')).toBeFocused();
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+
+  // On a 360 px phone Copy link and Open fold into More, so the name keeps room.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: size.height });
+  await expect(page.getByTestId('dapti-preview-copy-link')).toBeHidden();
+  await page.getByTestId('dapti-preview-more').click();
+  await expect(page.getByTestId('dapti-preview-menu-copy-link')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const name = (await page.getByTestId('dapti-preview-name').boundingBox())!;
+  expect(name.width, 'room for the name at 360 px').toBeGreaterThanOrEqual(80);
+  await page.setViewportSize(size);
 });
 
 test('a write that adds a step opens the preview on it', async ({ page }) => {
@@ -958,6 +987,8 @@ test('a turn about one form opens it, a list-type question opens nothing, and a 
   await expect(page.frameLocator('[data-testid="preview-iframe"]').getByText('Pregunta del tema')).toBeVisible();
 
   // Closed by the person: a write to the same form does not bring it back.
+  // (On a phone Close sits in the preview bar's More menu.)
+  if (isPhone(page)) await page.getByTestId('dapti-preview-more').click();
   await page.getByTestId('dapti-preview-close').click();
   await expect(page.getByTestId('dapti-preview')).toHaveCount(0);
   await send(page, 'Agrega otra pregunta');
@@ -1176,4 +1207,167 @@ for (const theme of ['light', 'dark'] as const) test(`the composer draws one foc
   expect(state.outline).toBe('solid 2px -2px');
   expect(state.color).toBe(state.focus);
   expect(state.cut, 'boxes that clip the focus indicator').toEqual([]);
+});
+
+/** A form with its own colors and face, so a publish card has a design to compare. */
+function brandedConfig(branding: Record<string, unknown>, questions = ['¿Cuál es tu nombre?', '¿Tu correo?']) {
+  return { version: 1, branding, steps: questions.map((q, i) => ({ key: `q${i + 1}`, type: 'text', question: q })) };
+}
+
+/** A published form whose draft changes `draft` (branding) and, when given, the questions. */
+async function publishedWithDraft(name: string, live: Record<string, unknown>, draft: Record<string, unknown>, questions?: string[]) {
+  const res = await fetch(`${API}/v1/forms`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name, config: brandedConfig(live) }),
+  });
+  expect(res.ok, `create form: ${res.status}`).toBe(true);
+  const id = ((await res.json()) as { id: string }).id;
+  expect((await fetch(`${API}/v1/forms/${id}/publish`, { method: 'POST' })).ok, 'publish').toBe(true);
+  const put = await fetch(`${API}/v1/forms/${id}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ config: brandedConfig(draft, questions) }),
+  });
+  expect(put.ok, `save draft: ${put.status}`).toBe(true);
+  return id;
+}
+
+const publishCard = (title: string, description: string) =>
+  `Dejé los cambios en el borrador.\n\n\`\`\`dcb-confirm\ntitle: "${title}"\ndescription: "${description}"\nconfirm: Publicar\ncancel: Descartar cambios\n\`\`\``;
+
+test('on a phone the Chat and Preview tabs sit in the top bar and the referral strip steps aside only on the home', async ({ page }) => {
+  test.skip(!isPhone(page), 'phone layout');
+  const formId = await createForm('Barra superior e2e', 'Pregunta de la barra');
+  await setTurns([{ tool: 'dforms_update_form', input: { form_id: formId }, answer: 'Listo.' }]);
+  await openHome(page);
+  const bar = page.getByTestId('mobile-top-bar');
+  // The home with the chat: no referral strip on a phone, the wordmark in the bar.
+  await expect(page.getByTestId('referral-banner')).toBeHidden();
+  await expect(bar.getByTestId('dapti-tabs')).toHaveCount(0);
+  const brand = bar.getByTestId('mobile-top-bar-brand').locator(':scope > *').filter({ visible: true });
+  await expect(brand.first()).toBeVisible();
+
+  await send(page, 'Arma el form');
+  // A preview to look at: the tabs go up into the bar, between the menu and
+  // the chat's buttons, on the same row, and the wordmark gives them its place.
+  const tabs = bar.getByTestId('dapti-tabs');
+  await expect(tabs).toBeVisible();
+  await expect(page.getByTestId('dapti-tabs')).toHaveCount(1);
+  await expect(brand).toHaveCount(0);
+  await expect(page.getByTestId('dapti-preview-dot')).toBeVisible();
+  // "Vista previa" and its dot fit beside Chat at every common phone width
+  // (two equal halves cut it from 360 to 393 px).
+  const size = page.viewportSize()!;
+  for (const width of [320, 360, 375, 390, 393]) {
+    await page.setViewportSize({ width, height: size.height });
+    const cut = await page.getByTestId('dapti-tab-preview').locator('.truncate').evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(cut, `"${await page.getByTestId('dapti-tab-preview').innerText()}" whole at ${width} px`).toBe(false);
+  }
+  await page.setViewportSize(size);
+  const barBox = (await bar.boundingBox())!;
+  const menu = (await bar.getByRole('button', { name: /navegación|navigation/i }).first().boundingBox())!;
+  const tabsBox = (await tabs.boundingBox())!;
+  const history = (await page.getByTestId('dapti-new-chat').boundingBox())!;
+  expect(barBox.height, 'one row').toBeLessThanOrEqual(62);
+  expect(tabsBox.x, 'after the menu').toBeGreaterThanOrEqual(menu.x + menu.width - 1);
+  expect(tabsBox.x + tabsBox.width, 'before the chat buttons').toBeLessThanOrEqual(history.x + 1);
+  for (const id of ['dapti-tab-chat', 'dapti-tab-preview']) {
+    const tab = (await page.getByTestId(id).boundingBox())!;
+    expect(Math.abs(tab.y + tab.height / 2 - (barBox.y + barBox.height / 2)), `${id} on the bar row`).toBeLessThanOrEqual(2);
+  }
+  await page.getByTestId('dapti-tab-preview').click();
+  await expect(page.getByTestId('dapti-preview')).toBeVisible();
+  await expect(page.getByTestId('dapti-tab-preview')).toHaveAttribute('aria-selected', 'true');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  // The drawer still opens from the menu.
+  await bar.getByRole('button', { name: /navegación|navigation/i }).first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Hidden, never dismissed: on another page the strip is back, and so is the wordmark.
+  await page.goto('/admin/forms');
+  await expect(page.getByTestId('referral-banner')).toBeVisible();
+  await expect(page.getByTestId('mobile-top-bar').getByTestId('dapti-tabs')).toHaveCount(0);
+  await expect(page.getByTestId('mobile-top-bar').getByTestId('mobile-top-bar-brand').locator(':scope > *').filter({ visible: true }).first()).toBeVisible();
+});
+
+test('on a desktop the home keeps its referral strip and its tabs stay out of the phone bar', async ({ page }) => {
+  test.skip(isPhone(page), 'desktop layout');
+  await openHome(page);
+  await expect(page.getByTestId('referral-banner')).toBeVisible();
+  await expect(page.getByTestId('mobile-top-bar')).toBeHidden();
+});
+
+test('the publish card shows the color as swatches and names and the font in its own face, and Discard in one word', async ({ page }) => {
+  const formId = await publishedWithDraft(
+    'Registro con diseño e2e',
+    { primaryColor: '#ef4444', fontFamily: 'manrope' },
+    { primaryColor: '#7c3aed', fontFamily: 'playfair' },
+  );
+  await setTurns([
+    {
+      tool: 'dforms_update_form',
+      input: { form_id: formId },
+      answer: publishCard("Publicar los cambios en 'Registro'", 'Color de #ef4444 a #7c3aed y fuente de Manrope a Playfair.'),
+    },
+  ]);
+  await openHome(page);
+  await send(page, 'Cambia el color y la fuente');
+  if (isPhone(page)) await page.getByTestId('dapti-tab-chat').click().catch(() => {});
+  const diff = page.getByTestId('dapti-publish-diff');
+  await expect(diff).toBeVisible();
+  await expect(page.getByTestId('dapti-publish-swatch')).toHaveCount(2);
+  await expect(page.getByTestId('dapti-publish-color-names')).toHaveText('De rojo a morado');
+  await expect(page.getByTestId('dapti-publish-font-from')).toHaveText('Manrope');
+  await expect(page.getByTestId('dapti-publish-font-to')).toHaveText('Playfair Display');
+  const face = await page.getByTestId('dapti-publish-font-to').evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(face.toLowerCase()).toContain('playfair');
+  // The rows say it; Dapti's hex prose is not repeated.
+  await expect(page.getByText('Color de #ef4444 a #7c3aed', { exact: false })).toHaveCount(0);
+  await expect(page.getByTestId('dapti-publish-preview')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Descartar', exact: true })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('a publish card that changes the color and a question keeps Dapti\'s description under the rows', async ({ page }) => {
+  const formId = await publishedWithDraft(
+    'Color y pregunta e2e',
+    { primaryColor: '#ef4444' },
+    { primaryColor: '#7c3aed' },
+    ['¿Cuál es tu nombre?', '¿Tu correo?', '¿Tu empresa?'],
+  );
+  await setTurns([
+    {
+      tool: 'dforms_update_form',
+      input: { form_id: formId },
+      answer: publishCard("Publicar los cambios en 'Color y pregunta'", 'Cambié el color y agregué la pregunta de empresa.'),
+    },
+  ]);
+  await openHome(page);
+  await send(page, 'Cambia el color y agrega la empresa');
+  if (isPhone(page)) await page.getByTestId('dapti-tab-chat').click().catch(() => {});
+  await expect(page.getByTestId('dapti-publish-diff-color')).toBeVisible();
+  await expect(page.getByText('Cambié el color y agregué la pregunta de empresa.')).toBeVisible();
+});
+
+test('a publish card with no design change keeps Dapti\'s description', async ({ page }) => {
+  const same = { primaryColor: '#2563eb', fontFamily: 'inter' };
+  const formId = await publishedWithDraft('Solo preguntas e2e', same, same, ['¿Cuál es tu nombre?', '¿Tu correo?', '¿Tu empresa?']);
+  await setTurns([
+    {
+      tool: 'dforms_update_form',
+      input: { form_id: formId },
+      answer: publishCard("Publicar los cambios en 'Solo preguntas'", 'Agregué la pregunta de empresa.'),
+    },
+  ]);
+  await openHome(page);
+  await send(page, 'Agrega la empresa');
+  if (isPhone(page)) await page.getByTestId('dapti-tab-chat').click().catch(() => {});
+  await expect(page.getByTestId('dapti-publish-preview')).toBeVisible();
+  await expect(page.getByText('Agregué la pregunta de empresa.')).toBeVisible();
+  await expect(page.getByTestId('dapti-publish-diff')).toHaveCount(0);
 });

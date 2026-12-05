@@ -2907,8 +2907,10 @@
    The title, the error, spam protection's check and the button keep their
    size. Only the lists scroll, never `.pf__fields` itself: the dropdown and the
    phone country picker open absolute popovers that an overflow box would clip.
-   A list keeps at least ~3 rows; on a viewport too short even for that,
-   `.pf__main` scrolls as the last resort rather than clipping anything.
+   A list keeps at least ~3 rows, down to ~2 on a short viewport (so the
+   button and the "Made with dForms" pill under it still fit); on a viewport
+   too short even for that, `.pf__main` scrolls as the last resort rather
+   than clipping anything.
 
    Short screens are unchanged: nothing here stretches, it only lets things
    shrink. `?embed=1` renders are excluded at the end: there the iframe is
@@ -2943,7 +2945,12 @@
 .pf--fit .pf__content:not(.pf-s) > .pf__fields > .pf-choices--icons,
 .pf--fit .pf-s > .pf-s__members {
   flex: 0 1 auto;
-  min-height: 184px;
+  /* ~3 rows; on a short viewport (a phone's preview in the chat, a short
+     phone) down to ~2: a list held at 184px there left the boxes around it
+     shorter than their content, and the pill under the screen sat on the
+     button. 390px is the room the rest of a screen takes with a three-line
+     question. */
+  min-height: clamp(112px, 100dvh - 390px, 184px);
   overflow-y: auto;
   overscroll-behavior: contain;
   /* Room for the 2px focus ring + offset and a selected card's border, which
@@ -2962,6 +2969,30 @@
 }
 .pf--fit .pf-s > .pf-s__footer {
   flex-shrink: 0;
+}
+/* Where a list does reach its floor on a very short viewport, the button is
+   drawn above the pill, so it stays whole and takes the tap. Under the
+   popovers (z-index 50) of a dropdown or a phone field above it. */
+.pf--fit .pf__content:not(.pf-s) > .pf__fields > .pf__btn,
+.pf--fit .pf-s > .pf-s__footer {
+  position: relative;
+  z-index: 1;
+}
+/* A screen with nothing that may scroll on its own (text fields, a yes/no
+   list, a short row of cards) keeps its whole height: on a viewport too short
+   for it, `.pf__main` scrolls, the last resort named above. Letting its boxes
+   shrink anyway left the button overflowing a box that had stopped short, so
+   whatever came next was drawn over it: the "Made with dForms" pill sat on
+   the Next button in the chat's phone preview and on a short phone. */
+.pf--fit:not(
+    :has(
+      .pf__content:not(.pf-s) > .pf__fields > .pf-choices--list > :nth-child(3),
+      .pf__content:not(.pf-s) > .pf__fields > .pf-choices--icons > :nth-child(4),
+      .pf-s > .pf-s__members
+    )
+  )
+  :is(.pf__body, .pf__inner, .pf__content, .pf__fields) {
+  min-height: auto;
 }
 /* A soft fade at whichever edge still hides options, so a cut-off list reads
    as "more below" and not as the end. Scroll-driven, so it costs no script;

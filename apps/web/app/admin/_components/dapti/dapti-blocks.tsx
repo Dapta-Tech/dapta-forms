@@ -12,7 +12,7 @@ import { copyHandoffPrompt, requestDaptaHandoff } from '@/lib/dapti/handoff-clie
 import { cn } from '@/lib/cn';
 import { DaptaMark } from '@/components/brand/dapta-logo';
 import { useToast } from '@/components/toast';
-import { publishCardFormId } from '@/lib/dapti/publish-preview';
+import { isPublishCard, publishCardFormId } from '@/lib/dapti/publish-preview';
 import { MetricsBody, ResponsesBody } from './dapti-data-blocks';
 import { PublishPreview } from './dapti-publish-preview';
 import { ChoiceGrid, LogoChoice } from './dapti-choice';
@@ -382,15 +382,34 @@ function Fields({ fields }: { fields: { label: string; value: string }[] }) {
   );
 }
 
+/**
+ * Dapti's long Cancel on a publish card, in either language ("Descartar
+ * cambios", "Descartar los cambios", "Discard changes", "Discard draft"...):
+ * the card says it in one word (`confirmCard.discard`).
+ */
+const DISCARD_CHANGES = /^(descartar|discard)\b/i;
+
 function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', confirmChoice = null, conversationFormId }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
   const confirm = block.confirm || m.confirmDefault;
-  const cancel = block.cancel || m.confirmCard.cancel;
+  // "Descartar cambios" fits beside Publicar on a phone only as "Descartar";
+  // the message it sends is the same Cancel whatever the button reads.
+  const cancel =
+    isPublishCard(block) && DISCARD_CHANGES.test(block.cancel.trim())
+      ? m.confirmCard.discard
+      : block.cancel || m.confirmCard.cancel;
   const danger = block.tone === 'danger';
   // The button the person chose, named only when Dapti gave it a name.
   // A discard still working (or stopped) names the Discard button, not Publish.
   const chosen = (confirmChoice === 'discard' ? block.cancel : block.confirm).trim();
   const say = (plain: string, named: string) => (chosen ? t(named, { label: chosen }) : plain);
   const c = m.confirmCard;
+  const description = block.description ? (
+    <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+      <Linkified text={block.description} />
+    </p>
+  ) : (
+    <Fields fields={block.fields} />
+  );
   // A publish card still open shows what it publishes; once answered, the
   // draft it pictured is gone (published or thrown away), so the pictures go too.
   // Only the last card of a conversation is open, so the conversation's form
@@ -448,14 +467,14 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', confi
   return (
     <Frame type={block.type} confirmState={confirmState} tone={danger ? 'danger' : undefined}>
       <p className="font-semibold text-foreground [overflow-wrap:anywhere]">{block.title}</p>
-      {block.description ? (
-        <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-          <Linkified text={block.description} />
-        </p>
+      {/* Dapti's words. An open publish card hands them to its pictures, which
+          show the design rows in their place when the draft changes the
+          color, the font or the logo, and keep them otherwise. */}
+      {publishFormId ? (
+        <PublishPreview formId={publishFormId} m={m} description={description} />
       ) : (
-        <Fields fields={block.fields} />
+        description
       )}
-      {publishFormId ? <PublishPreview formId={publishFormId} m={m} /> : null}
       {outcome ?? (
         // Open, or stale (both buttons, disabled, neither chosen). A
         // destructive card puts Cancel first.

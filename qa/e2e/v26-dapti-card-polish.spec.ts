@@ -284,7 +284,8 @@ test('the publish card, the responses, a report, the handoff and a lost answer u
   await expect(page.getByTestId('dapti-responses-all')).toBeVisible();
   await expect(page.getByTestId('dapti-artifact')).toHaveCount(1);
   await expect(page.locator('[data-dcb-type="dcb-dapta-handoff"]')).toBeVisible();
-  expect(seen).toEqual(expect.arrayContaining(['Publicar', 'Descartar cambios']));
+  // Dapti's "Descartar cambios" reads as one word on the publish card.
+  expect(seen).toEqual(expect.arrayContaining(['Publicar', 'Descartar']));
 
   // A conversation whose answer never came back: the lost card, its main action first.
   await fetch(`${MOCK}/__conversations`, {

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import type { FormsMessages } from '@quill/shared';
-import { MOBILE_TOP_BAR_ACTIONS_ID } from '@/components/mobile-top-bar';
+import { MOBILE_TOP_BAR_ACTIONS_ID, MOBILE_TOP_BAR_TABS_ID } from '@/components/mobile-top-bar';
 import { cn } from '@/lib/cn';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
 import { waitingBlock } from '@/lib/dapti/dcb';
@@ -77,8 +77,9 @@ export const DAPTI_TABS_QUERY = '(max-width: 767px)';
  * What sits above the chat panel on a phone, in px, so the panel fills the
  * rest of the screen down to the docked composer: the dashboard's mobile top
  * bar (a 44 px button, 8 px of padding above and below, a 1 px border), which
- * also carries the chat's icon buttons, and the Chat and Preview tabs (44 px,
- * 4 px of padding, 1 px borders, the 12 px gap).
+ * also carries the chat's icon buttons and the Chat and Preview tabs, and,
+ * only on a phone page without that bar, the tabs in a row of their own
+ * (44 px, 4 px of padding, 1 px borders, the 12 px gap).
  */
 export const PHONE_TOP_BAR_PX = 61;
 const PHONE_TABS_ROW_PX = 66;
@@ -393,6 +394,11 @@ function narrowNow(rendered: boolean): boolean {
  */
 function topBarSlot(narrow: boolean): HTMLElement | null {
   return narrow ? document.getElementById(MOBILE_TOP_BAR_ACTIONS_ID) : null;
+}
+
+/** The phone top bar's slot for the Chat and Preview tabs, between the menu and the chat's buttons (same reading as `topBarSlot`). */
+function topBarTabsSlot(narrow: boolean): HTMLElement | null {
+  return narrow ? document.getElementById(MOBILE_TOP_BAR_TABS_ID) : null;
 }
 
 function useNarrow(): boolean {
@@ -1063,14 +1069,19 @@ export function DaptiHome({
   // top bar keeps the row.
   const actionsSlot = topBarSlot(narrow);
   const placeActions = (row: ReactNode) => (actionsSlot ? createPortal(row, actionsSlot) : row);
-  const phoneH = usePhoneFit(narrow, panelsRef, dockH, `${showTabs}:${tall}:${Boolean(actionsSlot)}:${resumeError}`);
+  // The tabs go up into the same bar, between the menu and those buttons, in
+  // place of the wordmark; a phone page with no top bar keeps their own row.
+  const tabsSlot = topBarTabsSlot(narrow);
+  const tabsInBar = showTabs && tabsSlot !== null;
+  const placeTabs = (tabs: ReactNode) => (tabsSlot ? createPortal(tabs, tabsSlot) : tabs);
+  const phoneH = usePhoneFit(narrow, panelsRef, dockH, `${showTabs}:${tabsInBar}:${tall}:${Boolean(actionsSlot)}:${resumeError}`);
 
   const phonePanel: CSSProperties | undefined =
     narrow && tall
       ? phoneH !== null
         ? { height: phoneH }
         : {
-            height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (actionsSlot ? 0 : PHONE_ACTIONS_ROW_PX) + (showTabs ? PHONE_TABS_ROW_PX : 0)}px - var(--dapti-dock-h, 0px))`,
+            height: `calc(100dvh - ${PHONE_TOP_BAR_PX + (actionsSlot ? 0 : PHONE_ACTIONS_ROW_PX) + (showTabs && !tabsInBar ? PHONE_TABS_ROW_PX : 0)}px - var(--dapti-dock-h, 0px))`,
             minHeight: 200,
           }
       : undefined;
@@ -1201,47 +1212,67 @@ export function DaptiHome({
         </p>
       ) : null}
 
-      {showTabs ? (
-        <div role="tablist" aria-label={home.tabsLabel} className="grid grid-cols-2 gap-1 rounded-full border border-border bg-card p-1" data-testid="dapti-tabs">
-          {(['chat', 'preview'] as const).map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`dapti-tab-${id}`}
-              aria-selected={tab === id}
-              aria-controls={`dapti-panel-${id}`}
-              onClick={() => {
-                setTab(id);
-                if (id === 'preview') setPreviewFresh(false);
-              }}
-              data-testid={`dapti-tab-${id}`}
+      {showTabs
+        ? placeTabs(
+            <div
+              role="tablist"
+              aria-label={home.tabsLabel}
+              // In the top bar: a segmented control that fills the room between
+              // the menu and the chat's buttons (the wordmark steps aside,
+              // admin-shell.tsx). Each tab takes the width its words need and
+              // the rest is shared, so "Vista previa" and its dot fit beside
+              // Chat at every phone width (two equal halves cut it from 360 to
+              // 393 px).
+              data-top-bar-tabs={tabsInBar || undefined}
               className={cn(
-                'inline-flex h-11 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors md:h-9',
-                tab === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
+                'rounded-full',
+                tabsInBar ? 'flex h-11 w-full min-w-0 bg-muted' : 'grid grid-cols-2 gap-1 border border-border bg-card p-1',
               )}
+              data-testid="dapti-tabs"
+              data-in-bar={tabsInBar || undefined}
             >
-              {id === 'chat' ? home.tabChat : home.tabPreview}
-              {id === 'preview' && previewFresh && tab === 'chat' ? (
-                <span
-                  role="img"
-                  aria-label={home.previewUpdated}
-                  data-testid="dapti-preview-dot"
-                  className="h-2 w-2 shrink-0 rounded-full bg-signal"
-                />
-              ) : null}
-              {id === 'chat' && waitingAside ? (
-                <span
-                  role="img"
-                  aria-label={home.waiting.dot}
-                  data-testid="dapti-waiting-dot"
-                  className="h-2 w-2 shrink-0 rounded-full bg-signal"
-                />
-              ) : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
+              {(['chat', 'preview'] as const).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`dapti-tab-${id}`}
+                  aria-selected={tab === id}
+                  aria-controls={`dapti-panel-${id}`}
+                  onClick={() => {
+                    setTab(id);
+                    if (id === 'preview') setPreviewFresh(false);
+                  }}
+                  data-testid={`dapti-tab-${id}`}
+                  className={cn(
+                    'inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors',
+                    // 44 px tall in the bar too: a thumb's target, the track's full height.
+                    tabsInBar ? 'h-11 flex-auto px-3 max-[359px]:px-2' : 'h-11 md:h-9',
+                    tab === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <span className="truncate">{id === 'chat' ? home.tabChat : home.tabPreview}</span>
+                  {id === 'preview' && previewFresh && tab === 'chat' ? (
+                    <span
+                      role="img"
+                      aria-label={home.previewUpdated}
+                      data-testid="dapti-preview-dot"
+                      className="h-2 w-2 shrink-0 rounded-full bg-signal"
+                    />
+                  ) : null}
+                  {id === 'chat' && waitingAside ? (
+                    <span
+                      role="img"
+                      aria-label={home.waiting.dot}
+                      data-testid="dapti-waiting-dot"
+                      className="h-2 w-2 shrink-0 rounded-full bg-signal"
+                    />
+                  ) : null}
+                </button>
+              ))}
+            </div>,
+          )
+        : null}
 
       <DaptiChoiceProvider form={choiceForm} preview={choicePreview}>
       <div

@@ -12,6 +12,7 @@ import {
   type ReactNode,
   type TransitionEvent as ReactTransitionEvent,
 } from 'react';
+import { cn } from '@/lib/cn';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -37,7 +38,7 @@ import { ProfileMenu } from '@/components/profile-menu';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
 import { McpLogos } from '@/components/mcp-logos';
-import { MOBILE_TOP_BAR_ACTIONS_ID } from '@/components/mobile-top-bar';
+import { MOBILE_TOP_BAR_ACTIONS_ID, MOBILE_TOP_BAR_TABS_ID } from '@/components/mobile-top-bar';
 import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { IntegrationLogos } from '@/components/integration-logos';
 import {
@@ -1481,7 +1482,8 @@ export function AdminShell({
           escape the modal (WCAG 2.4.3 / APG modal-dialog). */}
       <header
         inert={drawerOpen || undefined}
-        className="sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 md:hidden"
+        data-testid="mobile-top-bar"
+        className="group/topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 has-[[data-top-bar-tabs]]:gap-1 max-[359px]:has-[[data-top-bar-tabs]]:px-2 md:hidden"
       >
         <button
           type="button"
@@ -1492,6 +1494,12 @@ export function AdminShell({
         >
           <i aria-hidden className="pi pi-bars" style={{ fontSize: 20 }} />
         </button>
+        {/* A page's segmented control (the home's Chat and Preview tabs), right
+            after the menu. Empty on every other page, and then it takes no room. */}
+        <div id={MOBILE_TOP_BAR_TABS_ID} className="flex min-w-0 flex-1 empty:hidden" />
+        {/* The wordmark gives its place to the tabs while a page shows them
+            (`data-top-bar-tabs`), in CSS so nothing flashes. */}
+        <span className="contents group-has-[[data-top-bar-tabs]]/topbar:hidden" data-testid="mobile-top-bar-brand">
         {/* Under 360px the hamburger plus the wordmark crowds the bar, so the
             mark takes over. Done in CSS rather than JS so there is no flash on
             first paint and no resize listener. Only the visible one is
@@ -1505,6 +1513,7 @@ export function AdminShell({
         <span className="flex items-center min-[360px]:hidden">
           <BrandMark className="h-6 w-auto text-foreground" labelled />
         </span>
+        </span>
         {/* Which workspace this is, on a phone too (the switcher lives in the
             drawer): with several workspaces, and always for staff, with the
             Staff mark when it is entered by the staff grant. Opens the drawer. */}
@@ -1517,7 +1526,14 @@ export function AdminShell({
             })}
             aria-expanded={drawerOpen}
             data-testid="mobile-workspace-chip"
-            className="flex min-h-11 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-muted"
+            // Beside the tabs the chip steps aside too (its workspace is still
+            // named in the drawer), except the Staff mark: a staff member keeps
+            // the sign that this is a customer's workspace, as the mark alone.
+            className={cn(
+              'flex min-h-11 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-muted',
+              !mobileWorkspaceStaff && 'group-has-[[data-top-bar-tabs]]/topbar:hidden',
+              mobileWorkspaceStaff && 'group-has-[[data-top-bar-tabs]]/topbar:shrink-0 group-has-[[data-top-bar-tabs]]/topbar:px-1',
+            )}
           >
             {/* The Staff mark first, so a long name truncates and the mark never does. */}
             {mobileWorkspaceStaff ? (
@@ -1525,7 +1541,7 @@ export function AdminShell({
                 {messages.workspaces.staff}
               </span>
             ) : null}
-            <span aria-hidden className="truncate">
+            <span aria-hidden className="truncate group-has-[[data-top-bar-tabs]]/topbar:hidden">
               {mobileWorkspace.accountName}
             </span>
           </button>

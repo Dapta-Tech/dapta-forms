@@ -726,6 +726,11 @@ export interface FormsMessages {
         closePreview: string;
         /** The dot on a phone's Preview tab when a turn changed or opened the form. */
         previewUpdated: string;
+        /**
+         * The phone preview's overflow button (restart, the note that nothing
+         * is submitted, close, and on a very narrow phone Copy link and Open).
+         */
+        previewMore: string;
         /** Label of the list of forms the conversation touched, when there are several. */
         formsTouched: string;
         history: string;
@@ -1036,6 +1041,8 @@ export interface FormsMessages {
           preparingOptions: string;
           /** Any other block still streaming in. */
           preparing: string;
+          /** The publish card's Discard, short for Dapti's "Discard changes". */
+          discard: string;
         };
         /**
          * A turn the chat lost sight of (the connection dropped, or the page
@@ -1114,6 +1121,49 @@ export interface FormsMessages {
           designChangesOther: string;
           /** The draft changes no design setting (only questions or text). */
           designChangesNone: string;
+          /** The rows of what the draft changes, for a screen reader. */
+          diffLabel: string;
+          /** Row label: the buttons' color. */
+          diffColor: string;
+          /** Row label: the typeface. */
+          diffFont: string;
+          /** Row label: the logo. */
+          diffLogo: string;
+          /** Between two names read aloud ("Manrope to Playfair"). */
+          diffTo: string;
+          /** Two color names, lower case, the first one capitalized by the card. // {from} {to} */
+          colorPair: string;
+          /** A color the form does not set: it keeps the one it always drew. */
+          colorDefault: string;
+          /** A logo the draft adds. */
+          logoAdded: string;
+          /** A logo the draft removes. */
+          logoRemoved: string;
+          /** The live form's logo, as its picture is read aloud (and shown when it cannot load). */
+          logoFrom: string;
+          /** The draft's logo, as its picture is read aloud (and shown when it cannot load). */
+          logoTo: string;
+          /** A custom font that keeps its name but loads another file. */
+          fontFileChanged: string;
+          /** Under the rows: one more design setting changes. */
+          diffMoreOne: string;
+          /** Under the rows: several more. // {count} */
+          diffMoreOther: string;
+          /** Color names, lower case, for the color row. */
+          colorNames: {
+            red: string;
+            orange: string;
+            yellow: string;
+            green: string;
+            teal: string;
+            blue: string;
+            purple: string;
+            pink: string;
+            brown: string;
+            black: string;
+            white: string;
+            gray: string;
+          };
           /** The metrics card's name when Dapti gave it no title. */
           metricsLabel: string;
           /** The ranking's accessible name. */
@@ -4353,6 +4403,7 @@ export const en: FormsMessages = {
         notPublished: 'Not published',
         closePreview: 'Close preview',
         previewUpdated: 'Preview updated',
+        previewMore: 'More preview actions',
         formsTouched: 'Forms in this chat',
         history: 'Conversations',
         historyTitle: 'Your conversations in dForms',
@@ -4553,6 +4604,7 @@ export const en: FormsMessages = {
           preparingConfirm: 'Preparing confirmation',
           preparingOptions: 'Preparing options',
           preparing: 'Preparing',
+          discard: 'Discard',
         },
         recovery: {
           checking: 'Connection lost. Checking what happened…',
@@ -4587,6 +4639,34 @@ export const en: FormsMessages = {
           designChangesOne: '1 design change',
           designChangesOther: '{count} design changes',
           designChangesNone: 'The design stays the same',
+          diffLabel: 'What changes in the design',
+          diffColor: 'Color',
+          diffFont: 'Font',
+          diffLogo: 'Logo',
+          diffTo: 'to',
+          colorPair: '{from} to {to}',
+          colorDefault: 'default',
+          logoAdded: 'Added',
+          logoRemoved: 'Removed',
+          logoFrom: 'Previous logo',
+          logoTo: 'New logo',
+          fontFileChanged: 'New font file',
+          diffMoreOne: 'And 1 more design change',
+          diffMoreOther: 'And {count} more design changes',
+          colorNames: {
+            red: 'red',
+            orange: 'orange',
+            yellow: 'yellow',
+            green: 'green',
+            teal: 'teal',
+            blue: 'blue',
+            purple: 'purple',
+            pink: 'pink',
+            brown: 'brown',
+            black: 'black',
+            white: 'white',
+            gray: 'gray',
+          },
           metricsLabel: 'Your forms in numbers',
           rankingLabel: 'Forms by responses',
           responsesLabel: 'Responses',
@@ -7799,6 +7879,7 @@ export const es: FormsMessages = {
         notPublished: 'Sin publicar',
         closePreview: 'Cerrar vista previa',
         previewUpdated: 'Vista previa actualizada',
+        previewMore: 'Más acciones de la vista previa',
         formsTouched: 'Forms de este chat',
         history: 'Conversaciones',
         historyTitle: 'Tus conversaciones en dForms',
@@ -7999,6 +8080,7 @@ export const es: FormsMessages = {
           preparingConfirm: 'Preparando la confirmación',
           preparingOptions: 'Preparando las opciones',
           preparing: 'Preparando',
+          discard: 'Descartar',
         },
         recovery: {
           checking: 'Se perdió la conexión. Revisando qué pasó…',
@@ -8033,6 +8115,34 @@ export const es: FormsMessages = {
           designChangesOne: '1 cambio en el diseño',
           designChangesOther: '{count} cambios en el diseño',
           designChangesNone: 'El diseño no cambia',
+          diffLabel: 'Qué cambia en el diseño',
+          diffColor: 'Color',
+          diffFont: 'Fuente',
+          diffLogo: 'Logo',
+          diffTo: 'a',
+          colorPair: 'De {from} a {to}',
+          colorDefault: 'predeterminado',
+          logoAdded: 'Agregado',
+          logoRemoved: 'Quitado',
+          logoFrom: 'Logo anterior',
+          logoTo: 'Logo nuevo',
+          fontFileChanged: 'Archivo de fuente nuevo',
+          diffMoreOne: 'Y 1 cambio más en el diseño',
+          diffMoreOther: 'Y {count} cambios más en el diseño',
+          colorNames: {
+            red: 'rojo',
+            orange: 'naranja',
+            yellow: 'amarillo',
+            green: 'verde',
+            teal: 'turquesa',
+            blue: 'azul',
+            purple: 'morado',
+            pink: 'rosado',
+            brown: 'café',
+            black: 'negro',
+            white: 'blanco',
+            gray: 'gris',
+          },
           metricsLabel: 'Tus forms en cifras',
           rankingLabel: 'Forms por respuestas',
           responsesLabel: 'Respuestas',

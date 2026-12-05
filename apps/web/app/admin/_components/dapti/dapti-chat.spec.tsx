@@ -850,7 +850,7 @@ describe('DaptiChat confirm cards', () => {
       .mockResolvedValueOnce(answerTurn('Listo, descarté el borrador. El form publicado no cambió.', [{ name: 'dforms_discard_draft', status: 'done' }]));
     await mountWith({ m: getMessages('en').admin.home.dapti });
     await type('Cambia el título de QA-REL contacto');
-    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Descartar cambios')!.click());
+    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Descartar')!.click());
     await settle();
 
     expect(sent(1)).toBe('Cancelo');
@@ -868,7 +868,7 @@ describe('DaptiChat confirm cards', () => {
     fetchMock.mockResolvedValueOnce(answerTurn(PUBLISH)).mockResolvedValueOnce(sseResponse('event: error\ndata: {"message": "boom"}\n\n'));
     await mountWith();
     await type('Cambia el título de QA-REL contacto');
-    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Descartar cambios')!.click());
+    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Descartar')!.click());
     await settle();
     const card = cards()[0]!;
     expect(card.getAttribute('data-confirm-state')).toBe('failed');
