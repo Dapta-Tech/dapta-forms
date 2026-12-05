@@ -154,6 +154,19 @@ describe('font cards', () => {
     expect(tiles[0]!.textContent).toContain('What is your name?');
   });
 
+  it('lets the sample wrap to two lines on a narrow card instead of cutting it, and keeps the name on one line', async () => {
+    const form = { version: 1, steps: [{ key: 'q1', type: 'text', question: '¿Cuál es tu nombre?' }] } as unknown as FormConfig;
+    const { host } = await render(SCREENSHOT, { form });
+    const sample = host.querySelector<HTMLElement>('[data-testid="dapti-choice-sample-text"]')!;
+    const classes = sample.className.split(' ');
+    // Two lines at most (the box keeps its 56 px, so the tiles still line up),
+    // a long word breaks inside it, and never the one line cut of before.
+    expect(classes).toEqual(expect.arrayContaining(['line-clamp-2', '[overflow-wrap:anywhere]', 'text-sm', 'leading-5']));
+    expect(classes).not.toContain('truncate');
+    expect(sample.closest('[data-testid="dapti-choice-sample"]')!.className.split(' ')).toContain('h-14');
+    expect(host.querySelector('[data-testid="dapti-choice-label"]')!.className.split(' ')).toContain('truncate');
+  });
+
   it('shows the answer once answered and drops the guessed mark', async () => {
     const form = { version: 1, branding: { fontFamily: 'inter' }, steps: [] } as unknown as FormConfig;
     const { host } = await render(SCREENSHOT, { form, answer: 'Poppins', disabled: true });

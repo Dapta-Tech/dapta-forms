@@ -232,9 +232,15 @@ function OptionBody({ option, kind, current, chosen, sample, m }: { option: Choi
   }
   return (
     <>
-      {/* The form's own first question, set in the face. */}
+      {/* The form's own first question, set in the face. Up to two lines, so
+          a phone's narrow tile shows the whole question instead of "¿Cuál es
+          tu no..."; the box keeps its height, so the tiles still line up. */}
       <span aria-hidden data-testid="dapti-choice-sample" className={cn(PREVIEW, 'bg-muted px-3 text-foreground')}>
-        <span className="block min-w-0 truncate text-[15px] leading-6" style={font ? { fontFamily: font } : undefined}>
+        <span
+          data-testid="dapti-choice-sample-text"
+          className="line-clamp-2 min-w-0 text-sm leading-5 [overflow-wrap:anywhere] @lg:text-[15px] @lg:leading-6"
+          style={font ? { fontFamily: font } : undefined}
+        >
           {sample}
         </span>
       </span>

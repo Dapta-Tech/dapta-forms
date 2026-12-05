@@ -1006,6 +1006,18 @@ export interface FormsMessages {
           doneWith: string;
           /** A cancelled card. */
           cancelled: string;
+          /** A publish card whose other button threw the draft away. */
+          discarded: string;
+          /** A publish card of a form never published whose other button left it a draft. */
+          kept: string;
+          /** The person's bubble for a confirm card's main button: `{label}` is the button. */
+          replyConfirm: string;
+          /** The person's bubble for a confirm card's Cancel. */
+          replyCancel: string;
+          /** The person's bubble for a publish card's Discard changes. */
+          replyDiscard: string;
+          /** The person's bubble for a publish card's Keep as draft. */
+          replyKeep: string;
           /** Confirmed, but the turn that answered it did not finish (its message, with what to do, is right under). */
           failed: string;
           /** The same, with `{label}`: the button the person chose. */
@@ -4526,6 +4538,12 @@ export const en: FormsMessages = {
           done: 'Done',
           doneWith: 'Done: {label}',
           cancelled: 'Cancelled',
+          discarded: 'Changes discarded',
+          kept: 'Kept as a draft',
+          replyConfirm: 'Confirm: {label}',
+          replyCancel: 'Cancel',
+          replyDiscard: 'Discard the changes',
+          replyKeep: 'Keep it as a draft',
           failed: 'Not finished. The message below says what to do.',
           failedWith: 'Not finished: {label}. The message below says what to do.',
           running: 'Working on it',
@@ -7966,6 +7984,12 @@ export const es: FormsMessages = {
           done: 'Hecho',
           doneWith: 'Hecho: {label}',
           cancelled: 'Cancelado',
+          discarded: 'Cambios descartados',
+          kept: 'Quedó en borrador',
+          replyConfirm: 'Confirmo: {label}',
+          replyCancel: 'Cancelo',
+          replyDiscard: 'Descarto los cambios',
+          replyKeep: 'Lo dejo en borrador',
           failed: 'No se terminó. El mensaje de abajo dice qué hacer.',
           failedWith: 'No se terminó: {label}. El mensaje de abajo dice qué hacer.',
           running: 'En curso',

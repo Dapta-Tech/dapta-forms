@@ -1,4 +1,4 @@
-import { parseSseChunk } from './sse';
+import { parseSseChunk, type DaptiStreamEvent } from './sse';
 
 /**
  * The first data event of every dForms turn (contract C5). Dapti sends `usage`
@@ -29,15 +29,19 @@ const MAX_PREFIX_BYTES = 64 * 1024;
  * read included, in order. Otherwise (another event, no event at all, a read
  * that fails, too much before the first event) cancel the upstream body and
  * answer null. A read that fails after that ends the stream with
- * `DFORMS_TURN_CUT` instead of an error.
+ * `DFORMS_TURN_CUT` instead of an error. The first event comes back beside
+ * the stream, so the route can answer a turn that never ran (an `error`) in
+ * its own words.
  */
-export async function guardDformsTurn(body: ReadableStream<Uint8Array>): Promise<ReadableStream<Uint8Array> | null> {
+export async function guardDformsTurn(
+  body: ReadableStream<Uint8Array>,
+): Promise<{ stream: ReadableStream<Uint8Array>; first: DaptiStreamEvent } | null> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const held: Uint8Array[] = [];
   let size = 0;
   let text = '';
-  let first: string | undefined;
+  let first: DaptiStreamEvent | undefined;
 
   const refuse = async () => {
     await reader.cancel().catch(() => undefined);
@@ -48,23 +52,23 @@ export async function guardDformsTurn(body: ReadableStream<Uint8Array>): Promise
     while (first === undefined) {
       const { done, value } = await reader.read();
       if (done) {
-        first = parseSseChunk(`${text}${decoder.decode()}\n\n`).events[0]?.type;
+        first = parseSseChunk(`${text}${decoder.decode()}\n\n`).events[0];
         if (first === undefined) return refuse();
         break;
       }
       held.push(value);
       size += value.byteLength;
       text += decoder.decode(value, { stream: true });
-      first = parseSseChunk(text).events[0]?.type;
+      first = parseSseChunk(text).events[0];
       if (first === undefined && size > MAX_PREFIX_BYTES) return refuse();
     }
   } catch {
     return refuse();
   }
 
-  if (!DFORMS_FIRST_EVENTS.has(first)) return refuse();
+  if (!DFORMS_FIRST_EVENTS.has(first.type)) return refuse();
 
-  return new ReadableStream<Uint8Array>({
+  const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       for (const chunk of held) controller.enqueue(chunk);
     },
@@ -82,4 +86,5 @@ export async function guardDformsTurn(body: ReadableStream<Uint8Array>): Promise
       return reader.cancel(reason);
     },
   });
+  return { stream, first };
 }

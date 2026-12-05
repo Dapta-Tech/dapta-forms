@@ -345,3 +345,77 @@ test('a public form link in a sentence stays on the line, alone on its line it i
   expect(overflow.log).toBeLessThanOrEqual(0);
   expect(overflow.page).toBeLessThanOrEqual(0);
 });
+
+/** Where the QA screenshots of a run go, when asked for (`QA_SHOTS_DIR`). */
+async function shot(page: Page, name: string, project: string) {
+  const dir = process.env.QA_SHOTS_DIR;
+  if (dir) await page.screenshot({ path: `${dir}/${name}-${project}-despues.png` });
+}
+
+async function ask(page: Page, text: string) {
+  await page.getByTestId('dapti-input').fill(text);
+  await page.getByTestId('dapti-send').click();
+  await expect(page.getByTestId('dapti-assistant-message').last()).not.toHaveAttribute('data-status', 'streaming', { timeout: 15_000 });
+}
+
+test('a workspace Dapta does not know says Dapti is not available here, with no Try again (issue #260)', async ({ page }, info) => {
+  await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode: 'ghost' }) });
+  await openHome(page);
+  const responses: string[] = [];
+  page.on('response', async (res) => {
+    if (res.url().includes('/api/dapti/stream')) responses.push(`${res.status()} ${await res.text().catch(() => '')}`);
+  });
+  await ask(page, '¿qué forms tengo?');
+  const box = page.getByTestId('dapti-unavailable');
+  await expect(box).toBeVisible();
+  // In the language the person wrote in, on an English platform.
+  await expect(box).toContainText('Dapti no está disponible en este workspace');
+  await expect(page.getByTestId('dapti-error')).toHaveCount(0);
+  await expect(box.getByRole('button')).toHaveCount(0);
+  await expect(box.getByRole('link')).toHaveAttribute('href', /\/admin\/forms/);
+  // The raw code never reaches the browser.
+  expect(responses.join('\n')).not.toContain('workspace_not_found');
+  expect(responses.join('\n')).toContain('DAPTI_NOT_IN_WORKSPACE');
+  await shot(page, '260-workspace-ghost', info.project.name);
+});
+
+test('Cancel on an English card says Cancel and Cancelled, and sends the protocol word (issue #261)', async ({ page }, info) => {
+  await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode: 'delete-en' }) });
+  await openHome(page);
+  await ask(page, 'Delete the form QA-REL contacto');
+  const card = page.locator('[data-dcb-type="dcb-confirm"]');
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByTestId('dapti-assistant-message')).toHaveCount(2);
+  await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+  await expect(page.getByTestId('dapti-user-text').last()).toHaveText('Cancel');
+  await expect(card).toHaveAttribute('data-confirm-state', 'cancelled');
+  await expect(card.getByTestId('dapti-confirm-outcome')).toHaveText('Cancelled');
+  const received = (await (await fetch(`${MOCK}/__requests`)).json()) as { body: { question: string } }[];
+  expect(received.at(-1)!.body.question).toBe('Cancelo');
+  await shot(page, '261-cancel-en', info.project.name);
+});
+
+test('Descartar cambios on a publish card says Descarto los cambios and Cambios descartados (issue #261)', async ({ page }, info) => {
+  await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode: 'publish-es' }) });
+  await openHome(page);
+  await ask(page, 'Cambia el título de QA-REL contacto');
+  const card = page.locator('[data-dcb-type="dcb-confirm"]');
+  await card.getByRole('button', { name: 'Descartar cambios' }).click();
+  await expect(page.getByTestId('dapti-assistant-message')).toHaveCount(2);
+  await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+  await expect(page.getByTestId('dapti-user-text').last()).toHaveText('Descarto los cambios');
+  await expect(card).toHaveAttribute('data-confirm-state', 'discarded');
+  await expect(card.getByTestId('dapti-confirm-outcome')).toHaveText('Cambios descartados');
+  await expect(page.getByTestId('dapti-assistant-message').last().getByTestId('dapti-tool')).toHaveText('Deshice los cambios');
+  const received = (await (await fetch(`${MOCK}/__requests`)).json()) as { body: { question: string } }[];
+  expect(received.at(-1)!.body.question).toBe('Cancelo');
+  await shot(page, '261-discard-es', info.project.name);
+});
+
+test('the steps follow a Spanish question on an English platform when the answer is mostly names (issue #261)', async ({ page }, info) => {
+  await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode: 'names' }) });
+  await openHome(page);
+  await ask(page, '¿Qué integraciones tengo conectadas?');
+  await expect(page.getByTestId('dapti-assistant-message').last().getByTestId('dapti-tool')).toHaveText('Revisé tus integraciones');
+  await shot(page, '261-steps-es', info.project.name);
+});

@@ -6,7 +6,10 @@ import {
   answerAfter,
   answeredBlock,
   applyDaptiEvent,
+  daptiConfirmChoices,
+  daptiConfirmReplies,
   daptiConfirmStates,
+  confirmNoKind,
   closeOpenTools,
   daptiEventMeta,
   settleMessage,
@@ -481,5 +484,78 @@ describe('daptiConfirmStates', () => {
   it('counts only closed cards: one still streaming has no state yet', () => {
     const list = [dapti(card('Crear Leads')), user('otra cosa'), dapti('```dcb-confirm\ntitle: Borr')];
     expect(daptiConfirmStates(list)).toEqual([['open'], [], []]);
+  });
+
+  const publish = (cancel: string) => '```dcb-confirm\ntitle: Publicar QA-REL contacto\nconfirm: Publicar\ncancel: ' + cancel + '\n```';
+
+  it('records the no of a publish card as what it did: discarded, or kept as a draft', () => {
+    expect(daptiConfirmStates([dapti(publish('Descartar cambios')), user(CANCEL_MESSAGE), dapti('Descarté el borrador.')])[0]).toEqual(['discarded']);
+    expect(daptiConfirmStates([dapti(publish('Discard changes')), user(CANCEL_MESSAGE), dapti('Draft discarded.')])[0]).toEqual(['discarded']);
+    expect(daptiConfirmStates([dapti(publish('Dejar en borrador')), user(CANCEL_MESSAGE), dapti('Queda en borrador.')])[0]).toEqual(['kept']);
+    expect(daptiConfirmStates([dapti(publish('Keep as draft')), user(CANCEL_MESSAGE), dapti('It stays a draft.')])[0]).toEqual(['kept']);
+    // A legacy click (what Cancel sent before Cancelo) on a publish card is a discard too.
+    expect(daptiConfirmStates([dapti(publish('Descartar cambios')), user(EDIT_MESSAGE), dapti('Descarté el borrador.')])[0]).toEqual(['discarded']);
+  });
+
+  it('says a discard only once the turn that answers it finished, as a yes does', () => {
+    const discard = (reply?: DaptiChatMessage) => daptiConfirmStates([dapti(publish('Descartar cambios')), user(CANCEL_MESSAGE), ...(reply ? [reply] : [])])[0];
+    const discardTool = (status: DaptiChatMessage['tools'][number]['status']) => [{ name: 'dforms_discard_draft', label: 'discard', status }];
+    expect(discard()).toEqual(['running']);
+    expect(discard({ ...dapti(''), status: 'streaming' })).toEqual(['running']);
+    expect(discard(dapti('Descarté el borrador.', discardTool('done')))).toEqual(['discarded']);
+    // Stopped before any change ran: not discarded.
+    expect(discard({ ...dapti(''), status: 'error' })).toEqual(['failed']);
+    // Stopped while the discard may have run: say so.
+    expect(discard({ ...dapti(''), status: 'interrupted', tools: discardTool('unknown') })).toEqual(['uncertain']);
+    // Keep as draft runs nothing: settled at the click.
+    expect(daptiConfirmStates([dapti(publish('Keep as draft')), user(CANCEL_MESSAGE)])[0]).toEqual(['kept']);
+  });
+
+  it('names which button answered each card', () => {
+    const list = [dapti(publish('Descartar cambios')), user(CANCEL_MESSAGE), dapti(card('Crear Leads')), user('Confirmo: Crear form'), dapti(card('Otra'))];
+    expect(daptiConfirmChoices(list)).toEqual([['discard'], [], ['confirm'], [], [null]]);
+  });
+
+  it('reads the kind of no from the label alone', () => {
+    const confirm = (cancel: string) => ({ type: 'dcb-confirm', title: 't', description: '', fields: [], confirm: 'OK', cancel }) as unknown as DaptiBlock;
+    expect(['Cancelar', 'Cancel', '', 'Descartar cambios', 'Discard changes', 'Dejar en borrador', 'Keep as draft'].map((l) => confirmNoKind(confirm(l)))).toEqual([
+      'cancel',
+      'cancel',
+      'cancel',
+      'discard',
+      'discard',
+      'keep',
+      'keep',
+    ]);
+    // A label that only mentions the word is not that action.
+    expect(['No descartar', "Don't discard", 'Editar el borrador', 'Review the draft'].map((l) => confirmNoKind(confirm(l)))).toEqual(['cancel', 'cancel', 'cancel', 'cancel']);
+  });
+
+  it('names every click of a confirm card for its bubble, and nothing else the person wrote', () => {
+    const list = [
+      user('Crea un form'),
+      dapti(card('Crear Leads')),
+      user('Confirmo: Crear form'),
+      dapti('Listo.'),
+      dapti(publish('Descartar cambios')),
+      user('Cancelo'),
+      dapti('Descarté el borrador.'),
+      user('Cancelo'),
+    ];
+    const replies = daptiConfirmReplies(list);
+    expect(replies.map((r) => r?.kind ?? null)).toEqual([null, null, 'confirm', null, null, 'discard', null, null]);
+    expect(replies[2]).toMatchObject({ label: 'Crear form', card: 1 });
+    expect(replies[5]).toMatchObject({ card: 4 });
+  });
+
+  it('turns a stream error saying the workspace is not Dapta\'s into "not available in this workspace", any other into an error', () => {
+    const base = { ...dapti(''), status: 'streaming' as const };
+    for (const error of ['workspace_not_found', 'workspace_access_denied']) {
+      const r = applyDaptiEvent(base, { type: 'error', error });
+      expect(r.finished).toBe(true);
+      expect(r.message).toMatchObject({ status: 'unavailable', unavailableReason: 'workspace' });
+    }
+    expect(applyDaptiEvent(base, { type: 'error', error: 'workspace_validation_failed' }).message.status).toBe('error');
+    expect(applyDaptiEvent(base, { type: 'error', message: 'boom' }).message.status).toBe('error');
   });
 });

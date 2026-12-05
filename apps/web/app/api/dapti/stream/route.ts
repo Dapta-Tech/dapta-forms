@@ -6,7 +6,7 @@ import { daptiContextFor, safeTimeZone, type DaptiPage } from '@/lib/dapti/conte
 import { guardDformsTurn } from '@/lib/dapti/surface-guard';
 import { buildDaptiStreamRequest, isTooLongQuestion, parseDaptiChatInput } from '@/lib/dapti/upstream';
 import { requestWorkspacePin, workspaceChanged } from '@/lib/dapti/usage-route';
-import { DAPTI_NOT_IN_WORKSPACE } from '@/lib/dapti/workspace-pin';
+import { DAPTI_NOT_IN_WORKSPACE, isNotInWorkspaceEvent } from '@/lib/dapti/workspace-pin';
 import { whatIsDaptaRules } from '@/lib/dapti/usage';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +30,11 @@ export const dynamic = 'force-dynamic';
  * A workspace with no Dapta workspace behind it (a local-only account, or one
  * retired because the identity service no longer has it) answers 503
  * `DAPTI_NOT_IN_WORKSPACE`: Dapti cannot run there at all, and the chat says
- * so instead of "try again later".
+ * so instead of "try again later". The same answer when Dapti itself refuses
+ * the workspace: a 403 before the stream (the person is not a member), or a
+ * turn whose only event is `error` with `workspace_not_found` or
+ * `workspace_access_denied` (a workspace Dapta no longer knows, a ghost one).
+ * Those codes never reach the browser.
  *
  * Off (404) unless the deployment turned the chat on (`lib/dapti/config.ts`).
  * Every failure to reach Dapti answers a JSON error, which the chat shows as
@@ -42,6 +46,23 @@ const CONNECT_TIMEOUT_MS = 30_000;
 
 function fail(status: number, error: string): Response {
   return Response.json({ error }, { status, headers: { 'cache-control': 'no-store' } });
+}
+
+/** What Dapti's own auth answers a person who is not a member of the workspace (`require_auth`). */
+const NOT_A_MEMBER = 'User does not have access to this workspace';
+
+/** Whether a 403 body from Dapti says the workspace is why: its code (`detail.error` or `error`) or its auth's member line. */
+function isWorkspaceRefusal(text: string): boolean {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  const b = body as { error?: unknown; detail?: unknown } | null;
+  const detail = b?.detail;
+  if (detail === NOT_A_MEMBER) return true;
+  return isNotInWorkspaceEvent({ error: b?.error }) || (!!detail && typeof detail === 'object' && isNotInWorkspaceEvent({ error: (detail as { error?: unknown }).error }));
 }
 
 /** The status a person reads for the form: anything waiting to be published, or never live, is a draft. */
@@ -118,7 +139,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
   if (!upstream.ok || !upstream.body) {
     clearTimeout(timer);
+    // A 403 counts only when it says the workspace is the reason: any other
+    // (a key, a firewall) stays "not available right now", with Try again.
+    const refused = upstream.status === 403 && isWorkspaceRefusal(await upstream.text().catch(() => ''));
     await upstream.body?.cancel().catch(() => undefined);
+    if (refused) return fail(503, DAPTI_NOT_IN_WORKSPACE);
     return fail(upstream.status === 401 ? 401 : 502, 'DAPTI_UNAVAILABLE');
   }
 
@@ -126,14 +151,21 @@ export async function POST(req: NextRequest): Promise<Response> {
   // Anything else first means Dapti did not see this as a dForms turn (a wrong
   // or missing surface key) and would bill it as a normal one with no counter,
   // so the turn is cancelled upstream and the chat shows Dapti as unavailable.
-  const body = await guardDformsTurn(upstream.body).finally(() => clearTimeout(timer));
-  if (!body) {
+  const guarded = await guardDformsTurn(upstream.body).finally(() => clearTimeout(timer));
+  if (!guarded) {
     upstreamAbort.abort();
     return fail(502, 'DAPTI_UNAVAILABLE');
   }
+  // Dapti refused the workspace before running anything: the same answer as
+  // a workspace with no Dapta workspace at all, never a raw code in the chat.
+  if (isNotInWorkspaceEvent(guarded.first)) {
+    await guarded.stream.cancel().catch(() => undefined);
+    upstreamAbort.abort();
+    return fail(503, DAPTI_NOT_IN_WORKSPACE);
+  }
 
   // Dapti's events, byte for byte, and none of its headers.
-  return new Response(body, {
+  return new Response(guarded.stream, {
     status: 200,
     headers: {
       'content-type': 'text/event-stream; charset=utf-8',
