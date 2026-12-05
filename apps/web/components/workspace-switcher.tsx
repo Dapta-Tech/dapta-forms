@@ -269,6 +269,10 @@ export function WorkspaceSwitcher({
   // belong to the switch flow (`components/workspace-switch.tsx`).
   function pick(row: Row) {
     setOpen(false);
+    // Focus on the trigger before the switch starts: the switch gives focus
+    // back to what held it when it began, and the row picked goes with the
+    // menu, so a refusal would leave focus nowhere.
+    triggerRef.current?.focus({ preventScroll: true });
     if (row.accountId) {
       const accountId = row.accountId;
       if (accountId === currentAccountId) return;

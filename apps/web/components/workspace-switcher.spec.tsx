@@ -201,8 +201,9 @@ describe('WorkspaceSwitcher picking a workspace', () => {
 
     expect(menu()).toBeNull();
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
-    expect(actions.switchWorkspaceAction).toHaveBeenCalledWith('acc-2');
     await flush();
+    // The call goes out once the page's editors are saved (a tick later).
+    expect(actions.switchWorkspaceAction).toHaveBeenCalledWith('acc-2');
     expect(trigger().disabled).toBe(true);
     expect(trigger().querySelector('.pi-spinner')).not.toBeNull();
     expect($('workspace-switch-label')?.textContent).toBe('Switching to Forms e2e');
@@ -241,6 +242,8 @@ describe('WorkspaceSwitcher picking a workspace', () => {
     expect($('workspace-switch-overlay')).toBeNull();
     expect(toasts.error).toHaveBeenCalledWith(getMessages('es').admin.chrome.workspaces.switchErrorForbidden);
     expect(trigger().disabled).toBe(false);
+    // The row picked went with the menu: focus comes back to the trigger.
+    expect(document.activeElement).toBe(trigger());
   });
 
   it('a staff member refused an estate workspace is told their membership is not active', async () => {
@@ -286,8 +289,9 @@ describe('WorkspaceSwitcher picking a workspace', () => {
     act(() => row!.click());
 
     expect(menu()).toBeNull();
-    expect(actions.enterEstateWorkspaceAction).toHaveBeenCalledWith('ws-9');
     await flush();
+    // The call goes out once the page's editors are saved (a tick later).
+    expect(actions.enterEstateWorkspaceAction).toHaveBeenCalledWith('ws-9');
     expect(trigger().disabled).toBe(true);
   });
 });

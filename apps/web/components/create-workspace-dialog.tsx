@@ -40,9 +40,20 @@ export function CreateWorkspaceDialog({
     if (!open) formRef.current?.reset();
   }, [open]);
 
-  // Created and entered: land on its home, once per answer.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const landedFor = useRef<CreateWorkspaceState>(null);
+
+  // Created and entered: land on its home, once per answer. The dialog closes
+  // first: left open under the switch overlay, its Tab trap would pull focus
+  // off the overlay, Escape would still close it, and the `aria-hidden` it
+  // puts on the rest of the page would hide "Switching to {name}" from a
+  // screen reader.
   useEffect(() => {
-    if (state?.ok) land({ name: state.name, accountId: state.accountId });
+    if (!state?.ok || landedFor.current === state) return;
+    landedFor.current = state;
+    closeRef.current();
+    land({ name: state.name, accountId: state.accountId });
   }, [state, land]);
 
   const errorMessage =

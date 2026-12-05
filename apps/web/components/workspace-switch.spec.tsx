@@ -19,6 +19,8 @@ vi.mock('next/navigation', () => ({
   usePathname: () => nav.pathname,
 }));
 vi.mock('@/components/toast', () => ({ useToast: () => toasts }));
+const editors = vi.hoisted(() => ({ flush: vi.fn(async () => true) }));
+vi.mock('@/lib/use-autosave', () => ({ flushOpenEditors: () => editors.flush() }));
 
 import {
   LEAVE_PROMPT_GRACE_MS,
@@ -36,6 +38,7 @@ const m = {
   switchErrorFailed: en.switchErrorFailed,
   switchErrorForbidden: en.switchErrorForbidden,
   switchErrorMembership: en.switchErrorMembership,
+  switchErrorUnsaved: en.switchErrorUnsaved,
 };
 
 let root: Root | null = null;
@@ -48,7 +51,11 @@ function Probe() {
   return <button type="button" data-testid="behind">behind</button>;
 }
 
-function mount(opts: { current?: string; readyFor?: string | null } = {}) {
+function Settled() {
+  return <WorkspaceReady />;
+}
+
+function mount(opts: { current?: string; readyFor?: string | null; settled?: boolean } = {}) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -57,6 +64,7 @@ function mount(opts: { current?: string; readyFor?: string | null } = {}) {
       <WorkspaceSwitchProvider currentAccountId={opts.current ?? 'acc-a'} m={m}>
         <Probe />
         {opts.readyFor ? <WorkspaceReady accountId={opts.readyFor} /> : null}
+        {opts.settled ? <Settled /> : null}
       </WorkspaceSwitchProvider>,
     );
   });
@@ -78,6 +86,7 @@ beforeEach(() => {
   sessionStorage.clear();
   nav.pathname = '/admin';
   go = vi.spyOn(switchNavigator, 'go').mockImplementation(() => {});
+  editors.flush.mockImplementation(async () => true);
 });
 
 afterEach(() => {
@@ -176,6 +185,54 @@ describe('switching', () => {
     expect(nav.refresh).not.toHaveBeenCalled();
   });
 
+  it('ignores a second pick in the same tick, before the overlay rendered', async () => {
+    mount();
+    const first = vi.fn(() => new Promise<never>(() => {}));
+    const second = vi.fn(async () => ({ accountId: 'acc-c' }));
+    await act(async () => {
+      void api!.switchTo({ name: 'Beta', accountId: 'acc-b' }, first);
+      await api!.switchTo({ name: 'Gamma', accountId: 'acc-c' }, second);
+    });
+    expect(second).not.toHaveBeenCalled();
+    expect($('workspace-switch-label')!.textContent).toBe('Switching to Beta');
+  });
+
+  it('saves the editors on the page before the cookie moves', async () => {
+    mount();
+    const order: string[] = [];
+    editors.flush.mockImplementation(async () => {
+      order.push('flush');
+      return true;
+    });
+    await act(async () => {
+      await api!.switchTo({ name: 'Beta', accountId: 'acc-b' }, async () => {
+        order.push('call');
+        return { accountId: 'acc-b' };
+      });
+    });
+    expect(order).toEqual(['flush', 'call']);
+    expect(go).toHaveBeenCalledWith('/admin');
+  });
+
+  it('edits that cannot be saved keep the person here: no call, no landing, a toast, focus back', async () => {
+    mount();
+    const behind = $('behind')!;
+    behind.focus();
+    editors.flush.mockImplementation(async () => false);
+    const call = vi.fn(async () => ({ accountId: 'acc-b' }));
+    let result: boolean | undefined;
+    await act(async () => {
+      result = await api!.switchTo({ name: 'Beta', accountId: 'acc-b' }, call);
+    });
+    await flush();
+    expect(result).toBe(false);
+    expect(call).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+    expect($('workspace-switch-overlay')).toBeNull();
+    expect(toasts.error).toHaveBeenCalledWith(m.switchErrorUnsaved);
+    expect(document.activeElement).toBe(behind);
+  });
+
   it('a call that never reached the server says it failed and redraws the shell from the cookie', async () => {
     mount();
     await act(async () => {
@@ -252,6 +309,26 @@ describe('landing', () => {
       vi.advanceTimersByTime(SWITCH_MIN_MS * 4);
     });
     expect($('workspace-switch-overlay')).not.toBeNull();
+  });
+
+  it('a home drawn for the workspace the page fell back to lets it go (the cookie did not take)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    pending();
+    mount({ current: 'acc-c', readyFor: 'acc-c' });
+    await act(async () => {
+      vi.advanceTimersByTime(SWITCH_MIN_MS + 10);
+    });
+    expect($('workspace-switch-overlay')).toBeNull();
+  });
+
+  it('a page that settled on the error boundary lets it go after the minimum', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    pending();
+    mount({ current: 'acc-b', settled: true });
+    await act(async () => {
+      vi.advanceTimersByTime(SWITCH_MIN_MS + 10);
+    });
+    expect($('workspace-switch-overlay')).toBeNull();
   });
 
   it('never stays past the safety cap, whatever happened', async () => {

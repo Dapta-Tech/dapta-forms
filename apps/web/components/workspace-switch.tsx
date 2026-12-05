@@ -17,6 +17,7 @@ import { t } from '@quill/shared';
 import { useToast } from '@/components/toast';
 import { callAction, isTransportError } from '@/lib/call-action';
 import { forgetConversation } from '@/lib/dapti/conversation-store';
+import { flushOpenEditors } from '@/lib/use-autosave';
 import {
   SWITCHING_CLASS,
   SWITCHING_LABEL_VAR,
@@ -34,6 +35,7 @@ export interface WorkspaceSwitchMessages {
   switchErrorFailed: string;
   switchErrorForbidden: string;
   switchErrorMembership: string;
+  switchErrorUnsaved: string;
 }
 
 /** Where a switch goes: the name is what the overlay says; the id, when known before the call. */
@@ -59,8 +61,12 @@ export interface WorkspaceSwitchApi {
   switchTo: (target: SwitchTarget, call: () => Promise<SwitchCallResult>) => Promise<boolean>;
   /** The cookie already names this workspace (created, or switched in another tab): land on its home. */
   land: (target: { name: string; accountId: string }) => void;
-  /** The home rendered for this account (`WorkspaceReady`): the landing's overlay may go. */
-  ready: (accountId: string) => void;
+  /**
+   * The home rendered for this account (`WorkspaceReady`): the landing's
+   * overlay may go. With no account, the page settled without a home (the
+   * error boundary): nothing will say more, so the overlay goes too.
+   */
+  ready: (accountId?: string) => void;
 }
 
 const WorkspaceSwitchContext = createContext<WorkspaceSwitchApi | null>(null);
@@ -121,6 +127,7 @@ export const LEAVE_PROMPT_GRACE_MS = 1_000;
 function errorText(m: WorkspaceSwitchMessages, error: string | undefined): string {
   if (error === 'forbidden') return m.switchErrorForbidden;
   if (error === 'membership_not_active') return m.switchErrorMembership;
+  if (error === 'unsaved') return m.switchErrorUnsaved;
   return m.switchErrorFailed;
 }
 
@@ -153,8 +160,12 @@ export function WorkspaceSwitchProvider({
   const pathname = usePathname();
   /** Where focus was when the switch started, to give it back on a failure. */
   const returnFocus = useRef<HTMLElement | null>(null);
+  /** A failure's focus to give back once the overlay is gone and the page is no longer inert. */
+  const focusBack = useRef<HTMLElement | null>(null);
   /** The accounts whose home said it rendered. Kept in a ref: `ready` may come before the landing state does. */
   const readyFor = useRef<Set<string>>(new Set());
+  /** The page settled without a home (`ready()` with no account). */
+  const settled = useRef(false);
   const [readyTick, setReadyTick] = useState(0);
   const mounted = useRef(true);
   useEffect(
@@ -179,6 +190,16 @@ export function WorkspaceSwitchProvider({
     if (overlay) clearProbe();
   }, [overlay]);
 
+  // A failure gives focus back here, after the commit that took the overlay
+  // away and the `inert` off the page: focusing inside an inert subtree is a
+  // silent no-op.
+  useEffect(() => {
+    if (overlay) return;
+    const back = focusBack.current;
+    focusBack.current = null;
+    if (back?.isConnected) back.focus({ preventScroll: true });
+  }, [overlay]);
+
   // Landing: the overlay goes when the new home has rendered (or the page is
   // not the home: nothing there will say so), never before the minimum and
   // never after the safety cap.
@@ -188,8 +209,14 @@ export function WorkspaceSwitchProvider({
       clearPendingSwitch();
       setOverlay(null);
     };
+    // The home of the account entered, or of the one this page was drawn for:
+    // when the cookie did not take (the layout fell back to another
+    // workspace), that home is what the person gets and nothing else will
+    // render, so waiting for the other would only hold the blur to the cap.
     const landed =
       pathname !== SWITCH_LANDING_PATH ||
+      settled.current ||
+      readyFor.current.has(currentAccountId) ||
       (overlay.accountId === null ? readyFor.current.size > 0 : readyFor.current.has(overlay.accountId));
     const cap = window.setTimeout(done, Math.max(0, (overlay.navAt ?? overlay.startedAt) + SWITCH_SAFETY_MS - Date.now()));
     const min = landed ? window.setTimeout(done, minRemaining(overlay.startedAt)) : 0;
@@ -197,7 +224,7 @@ export function WorkspaceSwitchProvider({
       window.clearTimeout(cap);
       if (min) window.clearTimeout(min);
     };
-  }, [overlay, pathname, readyTick]);
+  }, [overlay, pathname, readyTick, currentAccountId]);
 
   // Switching: the call is capped by `callAction` (15 s), the navigation is
   // not. A page still here past both gives the screen back and says so.
@@ -244,7 +271,10 @@ export function WorkspaceSwitchProvider({
     const startedAt = Date.now();
     const active = typeof document !== 'undefined' ? document.activeElement : null;
     returnFocus.current = active instanceof HTMLElement && active !== document.body ? active : null;
-    setOverlay({ name, startedAt, phase: 'switching', accountId });
+    const next: Overlay = { name, startedAt, phase: 'switching', accountId };
+    // At once, not on the next render: a second pick in the same tick is a no-op.
+    overlayRef.current = next;
+    setOverlay(next);
     return startedAt;
   }, []);
 
@@ -256,9 +286,8 @@ export function WorkspaceSwitchProvider({
       // A call that never answered may still have landed: draw the shell from
       // the cookie again, so the rail names the workspace the person is in.
       if (transport) router.refresh();
-      const back = returnFocus.current;
+      focusBack.current = returnFocus.current;
       returnFocus.current = null;
-      if (back?.isConnected) requestAnimationFrame(() => back.focus({ preventScroll: true }));
     },
     [m, toast, router],
   );
@@ -268,6 +297,15 @@ export function WorkspaceSwitchProvider({
       if (target.accountId !== null && target.accountId === currentAccountId) return true;
       if (overlayRef.current) return false;
       const startedAt = begin(target.name, target.accountId);
+      // The editors on this page save their pending edits while the cookie
+      // still names this workspace. Edits that cannot be saved keep the
+      // person here: moved, they would be refused by the other workspace and
+      // the page's "leave page?" prompt would hold the switch.
+      if (!(await flushOpenEditors())) {
+        if (mounted.current) fail('unsaved', false);
+        return false;
+      }
+      if (!mounted.current) return false;
       const res = await callAction(call);
       if (!mounted.current) return false;
       if (isTransportError(res)) {
@@ -295,7 +333,8 @@ export function WorkspaceSwitchProvider({
   );
 
   const ready = useCallback<WorkspaceSwitchApi['ready']>((accountId) => {
-    readyFor.current.add(accountId);
+    if (accountId) readyFor.current.add(accountId);
+    else settled.current = true;
     setReadyTick((n) => n + 1);
   }, []);
 
@@ -369,9 +408,11 @@ function SwitchOverlay({ overlay, m }: { overlay: Overlay; m: WorkspaceSwitchMes
 /**
  * Says the home rendered for this account: rendered by the admin home after
  * its content, so its effect runs once the home has committed. A switch
- * landing there lets its overlay go then.
+ * landing there lets its overlay go then. Without an account: the page
+ * settled on something that is not the home (the admin error boundary), and
+ * the overlay goes as well.
  */
-export function WorkspaceReady({ accountId }: { accountId: string }) {
+export function WorkspaceReady({ accountId }: { accountId?: string }) {
   const { ready } = useWorkspaceSwitch();
   useEffect(() => {
     ready(accountId);
