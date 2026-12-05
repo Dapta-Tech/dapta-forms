@@ -10,5 +10,5 @@ the note that nothing is submitted, Close). `home.dapti.confirmCard.discard` is 
 publish card's short "Discard" / "Descartar". Under `home.dapti.renders`, the
 publish card's design rows: `diffLabel`, `diffColor`, `diffFont`, `diffLogo`,
 `diffTo`, `colorPair`, `colorDefault`, `logoAdded`, `logoRemoved`,
-`diffMoreOne`, `diffMoreOther`, and `colorNames` (twelve plain color names,
-English and Spanish).
+`logoFrom`, `logoTo`, `fontFileChanged`, `diffMoreOne`, `diffMoreOther`, and
+`colorNames` (twelve plain color names, English and Spanish).

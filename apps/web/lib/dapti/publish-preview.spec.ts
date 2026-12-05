@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FormConfig } from '@quill/engine';
-import { designChangeCount, designDiff } from './publish-preview';
+import { contentChanged, designChangeCount, designDiff } from './publish-preview';
 
 function config(branding: FormConfig['branding'] = {}, extra: Partial<FormConfig> = {}): FormConfig {
   return { version: 1, branding, steps: [{ key: 'q1', type: 'text', question: 'Hola' }], ...extra } as FormConfig;
@@ -41,5 +41,26 @@ describe('designDiff', () => {
   it('says a color the live form never set is absent, and nothing changes when nothing does', () => {
     expect(designDiff(config(), config({ primaryColor: '#3DDC84' })).color).toEqual({ from: null, to: '#3DDC84' });
     expect(designDiff(config({ primaryColor: '#3DDC84' }), config({ primaryColor: '#3ddc84' }))).toEqual({ color: null, font: null, logo: null, others: 0 });
+  });
+});
+
+describe('designDiff, spellings of one color', () => {
+  it('counts a short hex and its long spelling as the same color', () => {
+    expect(designDiff(config({ primaryColor: '#F00' }), config({ primaryColor: '#ff0000' })).color).toBeNull();
+    expect(designChangeCount(config({ background: '#fff' }), config({ background: '#FFFFFF' }))).toBe(0);
+  });
+});
+
+describe('contentChanged', () => {
+  it('ignores the design and the cover logo, and sees a question or a cover text', () => {
+    const live = config({ primaryColor: '#ef4444' }, { cover: { enabled: true, logo: 'https://cdn.example.com/a.png' } } as Partial<FormConfig>);
+    const design = config({ primaryColor: '#7c3aed' }, { cover: { enabled: true, logo: 'https://cdn.example.com/b.png' } } as Partial<FormConfig>);
+    expect(contentChanged(live, design)).toBe(false);
+    const question = { ...design, steps: [{ key: 'q1', type: 'text', question: 'Adiós' }] } as FormConfig;
+    expect(contentChanged(live, question)).toBe(true);
+    const coverText = config({}, { cover: { enabled: true, logo: 'https://cdn.example.com/a.png', title: 'Nuevo' } } as Partial<FormConfig>);
+    expect(contentChanged(live, coverText)).toBe(true);
+    // A cover that held only its logo, and no cover at all, say the same.
+    expect(contentChanged(config({}, { cover: { logo: 'https://cdn.example.com/a.png' } } as Partial<FormConfig>), config())).toBe(false);
   });
 });

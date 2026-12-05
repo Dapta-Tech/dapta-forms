@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { resolveFormLayout } from '@quill/engine';
 import { getMessages, publicFormPath, type FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
@@ -36,10 +36,11 @@ const MENU_ITEM =
   'flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /**
- * Under this bar width (a 320 px phone) Copy link and Open leave the bar for
- * the overflow menu, so the form's name keeps room to be read.
+ * Under this bar width (a 320 or 360 px phone; the query reads the bar's
+ * content box, 50 px narrower than the screen) Copy link and Open leave the
+ * bar for the overflow menu, so the form's name keeps room to be read.
  */
-const BAR_FOLDED = '@max-[18rem]/bar:hidden';
+const BAR_FOLDED = '@max-[20rem]/bar:hidden';
 
 /** The status of the form in the preview, as its dot draws it. */
 type PreviewStatus = 'published' | 'draft' | 'unpublished';
@@ -392,12 +393,13 @@ export function DaptiPreview({
 }
 
 /**
- * The phone preview's one row: a dot for the status (green published, amber
- * draft, an empty ring for never published; its words for a screen reader and
- * on hover), the form's name cut to fit, the icon actions, the pager, and More.
+ * The phone preview's one row: a dot for the status (a full green dot when
+ * published, a half-filled amber ring for a draft, an empty ring for never
+ * published; its words for a screen reader and on hover), the form's name cut
+ * to fit, the icon actions, the pager, and More.
  * Every control of the old three rows is still here: Restart, the note that
- * nothing is submitted and Close sit in More; on a 320 px phone Copy link and
- * Open join them (`BAR_FOLDED`).
+ * nothing is submitted and Close sit in More; on a 320 or 360 px phone Copy
+ * link and Open join them (`BAR_FOLDED`).
  */
 function PhoneBar({
   name,
@@ -429,7 +431,7 @@ function PhoneBar({
   previewM: EditorMessages['preview'];
 }) {
   const [open, setOpen] = useState(false);
-  // Copy link and Open folded into More: the bar hides them under 18rem (a
+  // Copy link and Open folded into More: the bar hides them under 20rem (a
   // container query), and the menu, portalled out of the bar, cannot read
   // that query, so it asks the bar's own Copy button when it opens.
   const [folded, setFolded] = useState(false);
@@ -449,6 +451,33 @@ function PhoneBar({
   const copyLabel = copied ? previewM.copied : previewM.copyLink;
   const hasMenu = Boolean(parts || onClose || publicPath);
 
+  // A tap on the form lands in its iframe, where the menu's outside-click
+  // listener cannot hear it; the page only sees its own window lose focus.
+  useEffect(() => {
+    if (!open) return;
+    const onBlur = () => {
+      if (document.activeElement instanceof HTMLIFrameElement) setOpen(false);
+    };
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, [open]);
+
+  // The panel sits at the end of <body>, so focus opens on its first button
+  // (`autoFocus`), the arrows move between its buttons, and Tab past either
+  // end closes it, back on More, instead of wandering off the page.
+  const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button, a[href]')];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      items[(at + step + items.length) % items.length]?.focus();
+    } else if (e.key === 'Tab' && ((!e.shiftKey && at === items.length - 1) || (e.shiftKey && at === 0))) {
+      e.preventDefault();
+      setOpen(false);
+    }
+  };
+
   // At the end of <body> (`AnchoredMenu`), not under the bar: on iOS Safari
   // the form's iframe paints over anything positioned inside the card, so a
   // panel hung off the bar opened unseen and its taps went to the form.
@@ -460,6 +489,8 @@ function PhoneBar({
       onClose={close}
       label={m.previewMore}
       role="dialog"
+      autoFocus
+      onKeyDown={onMenuKey}
       width={240}
       testId="dapti-preview-menu"
       className="flex flex-col gap-0.5 rounded-xl p-1"
@@ -512,7 +543,9 @@ function PhoneBar({
             className={cn(
               'h-2 w-2 rounded-full',
               status === 'published' && 'bg-signal',
-              status === 'draft' && 'bg-warning',
+              // A half-filled ring, so a draft is told from published by its
+              // shape too, not only by its color (WCAG 1.4.1).
+              status === 'draft' && 'border-[1.5px] border-warning bg-[linear-gradient(90deg,var(--color-warning)_50%,transparent_50%)]',
               status === 'unpublished' && 'border-[1.5px] border-muted-foreground',
             )}
           />

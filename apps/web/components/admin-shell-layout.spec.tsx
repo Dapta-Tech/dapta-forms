@@ -75,7 +75,7 @@ afterEach(() => {
   nav.pathname = '/admin';
 });
 
-function mount(opts: { collapsed?: boolean; banner?: boolean; pathname?: string } = {}) {
+function mount(opts: { collapsed?: boolean; banner?: boolean; pathname?: string; workspaces?: Workspace[] } = {}) {
   nav.pathname = opts.pathname ?? '/admin';
   act(() =>
     root.render(
@@ -84,7 +84,7 @@ function mount(opts: { collapsed?: boolean; banner?: boolean; pathname?: string 
         messages={m.chrome}
         accountNav={m.account.nav}
         initialCollapsed={opts.collapsed ?? false}
-        workspaces={WORKSPACES}
+        workspaces={opts.workspaces ?? WORKSPACES}
         currentAccountId="acc-1"
         referral={opts.banner ? { ...REFERRAL, banner: { badgeLabel: 'Made with dForms' } } : REFERRAL}
         productHunt
@@ -212,6 +212,22 @@ describe('AdminShell phone top bar: a slot for a page\'s tabs', () => {
     const slot = document.getElementById(MOBILE_TOP_BAR_TABS_ID)!;
     expect(slot.childElementCount).toBe(0);
     expect(classes(slot)).toEqual(expect.arrayContaining(['empty:hidden', 'flex-1', 'min-w-0']));
+  });
+
+  it('keeps the Staff mark beside the tabs, alone, and lets any other workspace chip step aside', () => {
+    const TABS_HIDDEN = 'group-has-[[data-top-bar-tabs]]/topbar:hidden';
+    const other = { ...WORKSPACES[0]!, accountId: 'acc-2', workspaceId: 'ws-2', accountCode: 'beta', accountName: 'Beta' };
+    mount({ workspaces: [...WORKSPACES, other] });
+    let chip = host.querySelector<HTMLElement>('[data-testid="mobile-workspace-chip"]')!;
+    expect(classes(chip)).toContain(TABS_HIDDEN);
+    mount({ workspaces: [{ ...WORKSPACES[0]!, accessGrant: 'staff' }] });
+    chip = host.querySelector<HTMLElement>('[data-testid="mobile-workspace-chip"]')!;
+    expect(classes(chip)).not.toContain(TABS_HIDDEN);
+    expect(chip.textContent).toContain(m.chrome.workspaces.staff);
+    // The name gives way to the tabs; the mark stays, and the chip still names the workspace aloud.
+    const name = [...chip.querySelectorAll('span')].find((el) => el.textContent === 'Acme Inc.')!;
+    expect(classes(name)).toContain(TABS_HIDDEN);
+    expect(chip.getAttribute('aria-label')).toContain('Acme Inc.');
   });
 
   it('lets the wordmark and the workspace chip step aside while a page puts its tabs there', () => {

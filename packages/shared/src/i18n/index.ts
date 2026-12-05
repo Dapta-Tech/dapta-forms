@@ -1127,6 +1127,12 @@ export interface FormsMessages {
           logoAdded: string;
           /** A logo the draft removes. */
           logoRemoved: string;
+          /** The live form's logo, as its picture is read aloud (and shown when it cannot load). */
+          logoFrom: string;
+          /** The draft's logo, as its picture is read aloud (and shown when it cannot load). */
+          logoTo: string;
+          /** A custom font that keeps its name but loads another file. */
+          fontFileChanged: string;
           /** Under the rows: one more design setting changes. */
           diffMoreOne: string;
           /** Under the rows: several more. // {count} */
@@ -4624,6 +4630,9 @@ export const en: FormsMessages = {
           colorDefault: 'default',
           logoAdded: 'Added',
           logoRemoved: 'Removed',
+          logoFrom: 'Previous logo',
+          logoTo: 'New logo',
+          fontFileChanged: 'New font file',
           diffMoreOne: 'And 1 more design change',
           diffMoreOther: 'And {count} more design changes',
           colorNames: {
@@ -8087,10 +8096,13 @@ export const es: FormsMessages = {
           diffFont: 'Fuente',
           diffLogo: 'Logo',
           diffTo: 'a',
-          colorPair: '{from} a {to}',
+          colorPair: 'De {from} a {to}',
           colorDefault: 'predeterminado',
           logoAdded: 'Agregado',
           logoRemoved: 'Quitado',
+          logoFrom: 'Logo anterior',
+          logoTo: 'Logo nuevo',
+          fontFileChanged: 'Archivo de fuente nuevo',
           diffMoreOne: 'Y 1 cambio más en el diseño',
           diffMoreOther: 'Y {count} cambios más en el diseño',
           colorNames: {

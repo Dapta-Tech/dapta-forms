@@ -8,7 +8,7 @@ import { formDesignProps } from '@/lib/form-design';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { FONT_DISPLAY_NAMES } from '@/lib/dapti/choice-preview';
 import { colorNameKey } from '@/lib/dapti/color-name';
-import { designDiff, firstScreen, wasPublished, type DesignDiff, type DiffFont } from '@/lib/dapti/publish-preview';
+import { contentChanged, designDiff, firstScreen, wasPublished, type DesignDiff, type DiffFont } from '@/lib/dapti/publish-preview';
 import { formFontStack } from '@/lib/font-stacks';
 import type { DaptiMessages } from './dapti-blocks';
 
@@ -22,9 +22,11 @@ import type { DaptiMessages } from './dapti-blocks';
  * Above the pictures, what the draft changes in the design as rows (the
  * buttons' color as two swatches and their names, the typeface as two names
  * each drawn in its face, the logo), read from the two configs. Dapti's own
- * words (`description`) stand in for them while the form loads, when it
- * cannot be read, and whenever the draft changes nothing those rows draw
- * (questions, texts, a radius): an older card reads exactly as it did.
+ * words (`description`) stand in for them when the form cannot be read and
+ * whenever the draft changes nothing those rows draw (a radius): an older card
+ * reads exactly as it did. They stay under the rows too when the draft also
+ * changes something that is not design (a question, a text), which the rows
+ * do not say. While the form loads, a skeleton holds the place of both.
  */
 export function PublishPreview({ formId, m, description = null }: { formId: string; m: DaptiMessages; description?: ReactNode }) {
   const [form, setForm] = useState<DaptiPreviewForm | 'loading' | null>('loading');
@@ -39,12 +41,14 @@ export function PublishPreview({ formId, m, description = null }: { formId: stri
 
   const r = m.renders;
   if (form === 'loading') {
-    // The same boxes as the pictures (the count line, two captions, two 5:4
-    // screens, side by side or stacked by the same rule), so the card has its
-    // final height before the form arrives and does not jump when it does.
+    // The same boxes as the pictures (a line for the rows or Dapti's words,
+    // the count line, two captions, two 5:4 screens, side by side or stacked by
+    // the same rule), so the card is close to its final height before the form
+    // arrives. Dapti's words wait for it: shown now and dropped for the rows a
+    // moment later, they made the card jump.
     return (
       <>
-      {description}
+      {description ? <span aria-hidden className="mt-1.5 block h-4 w-4/5 animate-pulse rounded-full bg-muted" /> : null}
       <div aria-hidden className="mt-3" data-testid="dapti-publish-preview-loading">
         <span className="mb-2 block h-5 w-36 animate-pulse rounded-full bg-muted" />
         <div className="@container">
@@ -68,10 +72,12 @@ export function PublishPreview({ formId, m, description = null }: { formId: stri
   const diff = live ? designDiff(live, form.config) : null;
   const rows = diff !== null && (diff.color !== null || diff.font !== null || diff.logo !== null);
   const changes = diff ? diff.others + [diff.color, diff.font, diff.logo].filter(Boolean).length : null;
+  // Rows for the design only: any other change is said in Dapti's words.
+  const showDescription = !rows || (live !== null && contentChanged(live, form.config));
   const locale = clientLocale();
   return (
     <>
-    {rows ? null : description}
+    {showDescription ? description : null}
     <div className="mt-3" data-testid="dapti-publish-preview">
       {rows && live ? (
         <DiffRows diff={diff!} live={live} draft={form.config} m={m} />
@@ -116,13 +122,13 @@ function Swatch({ color }: { color: string }) {
   return <span aria-hidden title={color} className="h-5 w-5 shrink-0 rounded-md border border-border" style={{ background: color }} data-testid="dapti-publish-swatch" />;
 }
 
-/** A logo as a small picture, the size of a line of text. */
-function LogoChip({ src }: { src: string }) {
+/** A logo as a small picture, the size of a line of text; its name in words when it cannot load. */
+function LogoChip({ src, alt }: { src: string; alt: string }) {
   const [failed, setFailed] = useState(false);
-  if (failed) return null;
+  if (failed) return <span className="text-sm text-muted-foreground">{alt}</span>;
   return (
     <span className="inline-flex h-7 max-w-[5rem] shrink-0 items-center rounded-md border border-border bg-background px-1">
-      <img src={src} alt="" className="max-h-5 max-w-full object-contain" onError={() => setFailed(true)} />
+      <img src={src} alt={alt} className="max-h-5 max-w-full object-contain" onError={() => setFailed(true)} />
     </span>
   );
 }
@@ -170,14 +176,28 @@ function DiffRows({ diff, live, draft, m }: { diff: DesignDiff; live: FormConfig
           <>
             <span className={ROW_LABEL}>{r.diffFont}</span>
             <span className={ROW_VALUE} data-testid="dapti-publish-diff-font">
-              <span className="min-w-0 truncate text-[15px] text-muted-foreground" style={{ fontFamily: fonts.from.stack }} data-testid="dapti-publish-font-from">
-                {fonts.from.name}
-              </span>
-              {ARROW}
-              <span className="sr-only"> {r.diffTo} </span>
-              <span className="min-w-0 truncate text-[17px] text-foreground" style={{ fontFamily: fonts.to.stack }} data-testid="dapti-publish-font-to">
-                {fonts.to.name}
-              </span>
+              {fonts.from.name === fonts.to.name ? (
+                // The same custom face loaded from another file: one name, and what changed.
+                <>
+                  <span className="min-w-0 truncate text-[17px] text-foreground" style={{ fontFamily: fonts.to.stack }} data-testid="dapti-publish-font-to">
+                    {fonts.to.name}
+                  </span>
+                  <span className="text-sm text-muted-foreground" data-testid="dapti-publish-font-file">
+                    {r.fontFileChanged}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 truncate text-[15px] text-muted-foreground" style={{ fontFamily: fonts.from.stack }} data-testid="dapti-publish-font-from">
+                    {fonts.from.name}
+                  </span>
+                  {ARROW}
+                  <span className="sr-only"> {r.diffTo} </span>
+                  <span className="min-w-0 truncate text-[17px] text-foreground" style={{ fontFamily: fonts.to.stack }} data-testid="dapti-publish-font-to">
+                    {fonts.to.name}
+                  </span>
+                </>
+              )}
             </span>
           </>
         ) : null}
@@ -185,14 +205,14 @@ function DiffRows({ diff, live, draft, m }: { diff: DesignDiff; live: FormConfig
           <>
             <span className={ROW_LABEL}>{r.diffLogo}</span>
             <span className={ROW_VALUE} data-testid="dapti-publish-diff-logo">
-              {diff.logo.from ? <LogoChip src={diff.logo.from} /> : null}
+              {diff.logo.from ? <LogoChip src={diff.logo.from} alt={r.logoFrom} /> : null}
               {diff.logo.from && diff.logo.to ? (
                 <>
                   {ARROW}
                   <span className="sr-only"> {r.diffTo} </span>
                 </>
               ) : null}
-              {diff.logo.to ? <LogoChip src={diff.logo.to} /> : null}
+              {diff.logo.to ? <LogoChip src={diff.logo.to} alt={r.logoTo} /> : null}
               {!diff.logo.from || !diff.logo.to ? (
                 <span className="text-sm text-muted-foreground">{diff.logo.to ? r.logoAdded : r.logoRemoved}</span>
               ) : null}

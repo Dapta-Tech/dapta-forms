@@ -430,7 +430,7 @@ describe('DaptiHome', () => {
     expect(menu.querySelector('[data-testid="dapti-preview-close"]')!.textContent).toContain(messages.home.daptiHome.closePreview);
     expect(menu.querySelector('[data-testid="preview-inert"]')!.textContent).toBe(messages.editor.preview.inert);
     // Copy link and Open are in the bar, so not in the menu.
-    expect(q('[data-testid="dapti-preview-copy-link"]')!.className).toContain('@max-[18rem]/bar:hidden');
+    expect(q('[data-testid="dapti-preview-copy-link"]')!.className).toContain('@max-[20rem]/bar:hidden');
     expect(menu.querySelector('[data-testid="dapti-preview-menu-copy-link"]')).toBeNull();
     // Restart closes the menu and keeps the preview.
     await act(async () => (menu.querySelector('[data-testid="preview-restart"]') as HTMLButtonElement).click());
@@ -450,6 +450,30 @@ describe('DaptiHome', () => {
       document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     });
     expect(menuEl()).toBeNull();
+    // A keyboard or VoiceOver reaches it: focus opens on its first button, the
+    // arrows move through it, and Tab past the end closes it, back on More.
+    await act(async () => more.click());
+    for (let i = 0; i < 3; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(document.activeElement).toBe(menuEl()!.querySelector('[data-testid="preview-restart"]'));
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(menuEl()!.querySelector('[data-testid="dapti-preview-close"]'));
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    });
+    expect(menuEl()).toBeNull();
+    expect(document.activeElement).toBe(more);
+    // A tap on the form lands in its iframe: the page only sees its window lose focus.
+    await act(async () => more.click());
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    frame.focus();
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(menuEl()).toBeNull();
+    frame.remove();
     // On a 320 px phone the bar hides Copy link and Open (its container
     // query); More then carries them.
     (q('[data-testid="dapti-preview-copy-link"]') as HTMLElement).style.display = 'none';
@@ -471,12 +495,15 @@ describe('DaptiHome', () => {
     const dot = status.querySelector('span[aria-hidden]')!;
     const expected: Record<string, [string, string]> = {
       published: ['bg-signal', messages.home.daptiHome.published],
-      draft: ['bg-warning', messages.home.daptiHome.draftPending],
+      draft: ['border-warning', messages.home.daptiHome.draftPending],
       unpublished: ['border-muted-foreground', messages.home.daptiHome.notPublished],
     };
     expect(Object.keys(expected)).toContain(kind);
     expect(dot.className).toContain(expected[kind!]![0]);
     expect(status.textContent).toBe(expected[kind!]![1]);
+    // Told apart by shape too, not color alone: full dot, half-filled ring, empty ring.
+    if (kind === 'draft') expect(dot.className).toContain('linear-gradient');
+    if (kind === 'published') expect(dot.className).not.toContain('border');
   });
 
   it('on a phone with the top bar, moves the Chat and Preview tabs into it, and out again when the preview goes', async () => {

@@ -371,15 +371,19 @@ function Fields({ fields }: { fields: { label: string; value: string }[] }) {
   );
 }
 
-/** Dapti's long Cancel on a publish card, in either language: the card says it in one word (`confirmCard.discard`). */
-const DISCARD_CHANGES = new Set(['descartar cambios', 'discard changes']);
+/**
+ * Dapti's long Cancel on a publish card, in either language ("Descartar
+ * cambios", "Descartar los cambios", "Discard changes", "Discard draft"...):
+ * the card says it in one word (`confirmCard.discard`).
+ */
+const DISCARD_CHANGES = /^(descartar|discard)\b/i;
 
 function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', conversationFormId }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
   const confirm = block.confirm || m.confirmDefault;
   // "Descartar cambios" fits beside Publicar on a phone only as "Descartar";
   // the message it sends is the same Cancel whatever the button reads.
   const cancel =
-    isPublishCard(block) && DISCARD_CHANGES.has(block.cancel.trim().toLowerCase())
+    isPublishCard(block) && DISCARD_CHANGES.test(block.cancel.trim())
       ? m.confirmCard.discard
       : block.cancel || m.confirmCard.cancel;
   const danger = block.tone === 'danger';

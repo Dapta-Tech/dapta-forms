@@ -108,7 +108,7 @@ describe('publish card pictures', () => {
     const diff = q('[data-testid="dapti-publish-diff"]')!;
     expect(diff.getAttribute('role')).toBe('group');
     expect(diff.getAttribute('aria-label')).toBe(es.renders.diffLabel);
-    expect(q('[data-testid="dapti-publish-color-names"]')!.textContent).toBe('Rojo a morado');
+    expect(q('[data-testid="dapti-publish-color-names"]')!.textContent).toBe('De rojo a morado');
     const swatches = qa('[data-testid="dapti-publish-swatch"]') as HTMLElement[];
     expect(swatches.map((sw) => sw.getAttribute('title'))).toEqual(['#ef4444', '#7c3aed']);
     expect(q('[data-testid="dapti-publish-font-from"]')!.textContent).toBe('Manrope');
@@ -122,6 +122,57 @@ describe('publish card pictures', () => {
     // A picture, never a form: nothing in it takes focus.
     expect(q('[data-testid="dapti-publish-preview"] input, [data-testid="dapti-publish-preview"] button')).toBeNull();
     // The card's own buttons are still there, after the pictures; Discard in one word.
+    expect(qa('[data-dcb-type="dcb-confirm"] button').map((b) => b.textContent)).toEqual(['Publicar', 'Descartar']);
+  });
+
+  it('keeps Dapti\'s words under the rows when the draft also changes a question', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({
+        hasDraft: true,
+        config: config('¿Cuál es tu correo?', { primaryColor: '#7c3aed' }),
+        liveConfig: config('¿Cuál es tu nombre?', { primaryColor: '#ef4444' }),
+      }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-diff-color"]')).not.toBeNull();
+    expect(host!.textContent).toContain('Color principal de #ef4444 a #7c3aed.');
+  });
+
+  it('names both logos for a screen reader, and in words when they cannot load', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({
+        hasDraft: true,
+        config: config('Hola', { logo: 'https://cdn.example.com/b.png' }),
+        liveConfig: config('Hola', { logo: 'https://cdn.example.com/a.png' }),
+      }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    const imgs = qa('[data-testid="dapti-publish-diff-logo"] img') as HTMLImageElement[];
+    expect(imgs.map((i) => i.alt)).toEqual([es.renders.logoFrom, es.renders.logoTo]);
+    await act(async () => imgs.forEach((i) => i.dispatchEvent(new Event('error'))));
+    expect(q('[data-testid="dapti-publish-diff-logo"]')!.textContent).toContain(es.renders.logoFrom);
+    expect(q('[data-testid="dapti-publish-diff-logo"]')!.textContent).toContain(es.renders.logoTo);
+  });
+
+  it('says a custom face that keeps its name loads a new file', async () => {
+    const face = (url: string) => ({ fontFamily: 'custom', customFont: { name: 'Brand Sans', url } }) as FormConfig['branding'];
+    fetchMock.mockResolvedValue(
+      formResponse({
+        hasDraft: true,
+        config: config('Hola', face('https://cdn.example.com/b.woff2')),
+        liveConfig: config('Hola', face('https://cdn.example.com/a.woff2')),
+      }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-font-from"]')).toBeNull();
+    expect(q('[data-testid="dapti-publish-font-to"]')!.textContent).toBe('Brand Sans');
+    expect(q('[data-testid="dapti-publish-font-file"]')!.textContent).toBe(es.renders.fontFileChanged);
+  });
+
+  it('reads any Discard Dapti writes on a publish card as one word', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: false, config: config('Hola'), liveConfig: config('Hola') }));
+    const card = PUBLISH.replace('cancel: Descartar cambios', 'cancel: Descartar los cambios');
+    await render(block(card), { conversationFormId: 'frm_1' });
     expect(qa('[data-dcb-type="dcb-confirm"] button').map((b) => b.textContent)).toEqual(['Publicar', 'Descartar']);
   });
 
@@ -195,16 +246,16 @@ describe('publish card pictures', () => {
     );
     await render(block(PUBLISH), { conversationFormId: 'frm_1' });
     expect(q('[data-testid="dapti-publish-color-names"]')).toBeNull();
-    expect(q('[data-testid="dapti-publish-color-values"]')!.textContent).toBe('#2563eb a #1d4ed8');
+    expect(q('[data-testid="dapti-publish-color-values"]')!.textContent).toBe('De #2563eb a #1d4ed8');
   });
 
-  it('keeps Dapti\'s words when the draft changes nothing the rows draw, and while the form loads', async () => {
+  it('keeps Dapti\'s words when the draft changes nothing the rows draw, holding their place while the form loads', async () => {
     let answer!: (r: Response) => void;
     fetchMock.mockReturnValue(new Promise<Response>((r) => (answer = r)));
     await render(block(PUBLISH), { conversationFormId: 'frm_1' });
-    // Loading: the description stays, above the boxes the pictures will take.
+    // Loading: a skeleton line holds the words' place, above the boxes the pictures will take.
     expect(q('[data-testid="dapti-publish-preview-loading"]')).not.toBeNull();
-    expect(host!.textContent).toContain('Color principal de #ef4444 a #7c3aed.');
+    expect(host!.textContent).not.toContain('Color principal de #ef4444 a #7c3aed.');
     await act(async () => answer(formResponse({ hasDraft: true, config: config('Hola', { radius: 'sharp' }), liveConfig: config('Hola') })));
     for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
     // Only a radius: no row draws it, so Dapti's words and the count stay.

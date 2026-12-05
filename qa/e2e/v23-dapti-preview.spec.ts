@@ -412,9 +412,26 @@ test('on a phone the preview draws the form at its real size, with 44 px control
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('dapti-preview-menu')).toHaveCount(0);
   await expect(page.getByTestId('dapti-preview-open')).toHaveAttribute('href', /\/f\//);
+  // Opened from the keyboard, More puts focus on its first row.
+  await page.getByTestId('dapti-preview-more').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('preview-restart')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('dapti-preview-more')).toBeFocused();
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+
+  // On a 360 px phone Copy link and Open fold into More, so the name keeps room.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: size.height });
+  await expect(page.getByTestId('dapti-preview-copy-link')).toBeHidden();
+  await page.getByTestId('dapti-preview-more').click();
+  await expect(page.getByTestId('dapti-preview-menu-copy-link')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const name = (await page.getByTestId('dapti-preview-name').boundingBox())!;
+  expect(name.width, 'room for the name at 360 px').toBeGreaterThanOrEqual(80);
+  await page.setViewportSize(size);
 });
 
 test('a write that adds a step opens the preview on it', async ({ page }) => {
@@ -1239,6 +1256,15 @@ test('on a phone the Chat and Preview tabs sit in the top bar and the referral s
   await expect(page.getByTestId('dapti-tabs')).toHaveCount(1);
   await expect(brand).toHaveCount(0);
   await expect(page.getByTestId('dapti-preview-dot')).toBeVisible();
+  // "Vista previa" and its dot fit beside Chat at every common phone width
+  // (two equal halves cut it from 360 to 393 px).
+  const size = page.viewportSize()!;
+  for (const width of [320, 360, 375, 390, 393]) {
+    await page.setViewportSize({ width, height: size.height });
+    const cut = await page.getByTestId('dapti-tab-preview').locator('.truncate').evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(cut, `"${await page.getByTestId('dapti-tab-preview').innerText()}" whole at ${width} px`).toBe(false);
+  }
+  await page.setViewportSize(size);
   const barBox = (await bar.boundingBox())!;
   const menu = (await bar.getByRole('button', { name: /navegación|navigation/i }).first().boundingBox())!;
   const tabsBox = (await tabs.boundingBox())!;
@@ -1294,7 +1320,7 @@ test('the publish card shows the color as swatches and names and the font in its
   const diff = page.getByTestId('dapti-publish-diff');
   await expect(diff).toBeVisible();
   await expect(page.getByTestId('dapti-publish-swatch')).toHaveCount(2);
-  await expect(page.getByTestId('dapti-publish-color-names')).toHaveText('Rojo a morado');
+  await expect(page.getByTestId('dapti-publish-color-names')).toHaveText('De rojo a morado');
   await expect(page.getByTestId('dapti-publish-font-from')).toHaveText('Manrope');
   await expect(page.getByTestId('dapti-publish-font-to')).toHaveText('Playfair Display');
   const face = await page.getByTestId('dapti-publish-font-to').evaluate((el) => getComputedStyle(el).fontFamily);
@@ -1305,6 +1331,27 @@ test('the publish card shows the color as swatches and names and the font in its
   await expect(page.getByRole('button', { name: 'Descartar', exact: true })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('a publish card that changes the color and a question keeps Dapti\'s description under the rows', async ({ page }) => {
+  const formId = await publishedWithDraft(
+    'Color y pregunta e2e',
+    { primaryColor: '#ef4444' },
+    { primaryColor: '#7c3aed' },
+    ['¿Cuál es tu nombre?', '¿Tu correo?', '¿Tu empresa?'],
+  );
+  await setTurns([
+    {
+      tool: 'dforms_update_form',
+      input: { form_id: formId },
+      answer: publishCard("Publicar los cambios en 'Color y pregunta'", 'Cambié el color y agregué la pregunta de empresa.'),
+    },
+  ]);
+  await openHome(page);
+  await send(page, 'Cambia el color y agrega la empresa');
+  if (isPhone(page)) await page.getByTestId('dapti-tab-chat').click().catch(() => {});
+  await expect(page.getByTestId('dapti-publish-diff-color')).toBeVisible();
+  await expect(page.getByText('Cambié el color y agregué la pregunta de empresa.')).toBeVisible();
 });
 
 test('a publish card with no design change keeps Dapti\'s description', async ({ page }) => {

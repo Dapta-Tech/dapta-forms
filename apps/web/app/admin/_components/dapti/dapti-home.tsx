@@ -1219,12 +1219,14 @@ export function DaptiHome({
               aria-label={home.tabsLabel}
               // In the top bar: a segmented control that fills the room between
               // the menu and the chat's buttons (the wordmark steps aside,
-              // admin-shell.tsx). Under 360 px each tab takes the width its
-              // words need, so "Vista previa" and its dot still fit beside Chat.
+              // admin-shell.tsx). Each tab takes the width its words need and
+              // the rest is shared, so "Vista previa" and its dot fit beside
+              // Chat at every phone width (two equal halves cut it from 360 to
+              // 393 px).
               data-top-bar-tabs={tabsInBar || undefined}
               className={cn(
-                'grid grid-cols-2 gap-1 rounded-full p-1',
-                tabsInBar ? 'h-11 w-full min-w-0 gap-0 bg-muted p-0 max-[359px]:flex' : 'border border-border bg-card',
+                'rounded-full',
+                tabsInBar ? 'flex h-11 w-full min-w-0 bg-muted' : 'grid grid-cols-2 gap-1 border border-border bg-card p-1',
               )}
               data-testid="dapti-tabs"
               data-in-bar={tabsInBar || undefined}
@@ -1245,7 +1247,7 @@ export function DaptiHome({
                   className={cn(
                     'inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors',
                     // 44 px tall in the bar too: a thumb's target, the track's full height.
-                    tabsInBar ? 'h-11 px-3 max-[359px]:flex-auto max-[359px]:px-2' : 'h-11 md:h-9',
+                    tabsInBar ? 'h-11 flex-auto px-3 max-[359px]:px-2' : 'h-11 md:h-9',
                     tab === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
