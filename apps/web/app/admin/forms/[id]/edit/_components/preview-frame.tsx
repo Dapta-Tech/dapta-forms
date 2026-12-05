@@ -113,6 +113,22 @@ export function stepIndexForKey(screens: readonly (readonly { key: string }[])[]
 export type PreviewFit = 'device' | 'panel';
 
 /**
+ * What the frame hands a host that draws its own one-row bar (`bar`): the
+ * pager, ready to place, and the two other controls of the toolbar it
+ * replaces, for the host to put where it fits (an overflow menu).
+ */
+export interface PreviewBarParts {
+  /** Previous, the position and Next; null where there are no screens to step through (one page, an empty form). */
+  pager: ReactNode | null;
+  /** Back to the start of the form (its cover, else its first screen), as "Restart preview" does. */
+  restart: () => void;
+  /** The note that nothing is submitted from the preview (`preview.inert`). */
+  inert: string;
+  /** "Restart preview", in the frame's language. */
+  restartLabel: string;
+}
+
+/**
  * A 44x44 hit area around a control that is drawn smaller, for the phone fit:
  * the button is the hit area and the inner mark keeps the drawing.
  */
@@ -167,6 +183,7 @@ export function PreviewFrame({
   compactToolbar = false,
   focus,
   live = true,
+  bar,
   m,
 }: {
   device: PreviewDevice;
@@ -224,6 +241,12 @@ export function PreviewFrame({
    * its link, which until then shows only a not published notice.
    */
   live?: boolean;
+  /**
+   * The host's own bar in place of the toolbar: the phone's Preview tab draws
+   * one row (status, name, actions, pager) and is handed the pager and the
+   * other controls here. Absent, the frame draws its toolbar.
+   */
+  bar?: (parts: PreviewBarParts) => ReactNode;
   m: EditorMessages['preview'];
 }) {
   const panel = fit === 'panel';
@@ -373,8 +396,54 @@ export function PreviewFrame({
     setRevision((n) => n + 1);
   }
 
+  const steppable = !(layout === 'vertical' || (total === 0 && !hasCover));
+  const barNode = bar
+    ? bar({
+        pager: steppable ? (
+          <span className="inline-flex shrink-0 items-center" data-testid="preview-pager">
+            <button
+              type="button"
+              onClick={() => go(-1)}
+              disabled={!canPrev}
+              title={m.previous}
+              aria-label={m.previous}
+              data-testid="preview-prev"
+              className={COMPACT_BUTTON}
+            >
+              <i aria-hidden className="pi pi-chevron-left" style={{ fontSize: 12 }} />
+            </button>
+            <span
+              className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+              aria-label={effectiveScreen !== 'cover' ? positionLabel : undefined}
+              title={effectiveScreen !== 'cover' ? positionLabel : undefined}
+              data-testid="preview-position"
+            >
+              {effectiveScreen === 'cover' ? m.coverTitle : `${position + 1}/${total}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => go(1)}
+              disabled={!canNext}
+              title={m.next}
+              aria-label={m.next}
+              data-testid="preview-next"
+              className={COMPACT_BUTTON}
+            >
+              <i aria-hidden className="pi pi-chevron-right" style={{ fontSize: 12 }} />
+            </button>
+          </span>
+        ) : null,
+        restart,
+        inert: m.inert,
+        restartLabel: x.restart,
+      })
+    : null;
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
+    <div className={cn('flex h-full min-h-0 flex-col', bar ? 'gap-0' : 'gap-2')}>
+      {barNode}
+      {bar ? null : (
+      <>
       {/* One row, three zones. The outer 1fr columns keep the device switch
           truly centred whatever the side clusters weigh; every control shares
           the same 32px height so nothing sits visually off the line. */}
@@ -525,8 +594,13 @@ export function PreviewFrame({
           {endSlot}
         </div>
       </div>
+      </>
+      )}
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-input bg-card">
+      {/* Under the host's own bar the form fills the card edge to edge: the
+          card is the frame, so a second border inside it would be chrome
+          about chrome. */}
+      <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden bg-card', bar ? null : 'rounded-xl border border-input')}>
         {/* Address bar: the form's real public URL. The panel fit has none
             (its host carries Copy link and Open beside the preview). */}
         {panel ? null : (
@@ -630,6 +704,13 @@ export function PreviewFrame({
     </div>
   );
 }
+
+/**
+ * Previous and Next in a host's one-row bar: 32 px wide and the bar's 44 px
+ * tall, so three icons and the pager fit beside a form's name on a phone.
+ */
+const COMPACT_BUTTON =
+  'inline-flex h-11 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /** Previous and Next as drawn in the framed preview: a 32px circle that is the button. */
 const CIRCLE_BUTTON =

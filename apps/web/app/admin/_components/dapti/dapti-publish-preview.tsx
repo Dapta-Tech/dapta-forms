@@ -1,12 +1,15 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type { FormConfig } from '@quill/engine';
 import { resolveFormLabels, t, type Locale } from '@quill/shared';
 import { clientLocale } from '@/lib/client-locale';
 import { formDesignProps } from '@/lib/form-design';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
-import { designChangeCount, firstScreen, wasPublished } from '@/lib/dapti/publish-preview';
+import { FONT_DISPLAY_NAMES } from '@/lib/dapti/choice-preview';
+import { colorNameKey } from '@/lib/dapti/color-name';
+import { designDiff, firstScreen, wasPublished, type DesignDiff, type DiffFont } from '@/lib/dapti/publish-preview';
+import { formFontStack } from '@/lib/font-stacks';
 import type { DaptiMessages } from './dapti-blocks';
 
 /**
@@ -15,8 +18,15 @@ import type { DaptiMessages } from './dapti-blocks';
  * through the same route the live preview uses (`GET /api/dapti/forms/<id>`),
  * with the person's own session; nothing comes from Dapti but the form id.
  * A picture, not a form: nothing in it can be focused or typed in.
+ *
+ * Above the pictures, what the draft changes in the design as rows (the
+ * buttons' color as two swatches and their names, the typeface as two names
+ * each drawn in its face, the logo), read from the two configs. Dapti's own
+ * words (`description`) stand in for them while the form loads, when it
+ * cannot be read, and whenever the draft changes nothing those rows draw
+ * (questions, texts, a radius): an older card reads exactly as it did.
  */
-export function PublishPreview({ formId, m }: { formId: string; m: DaptiMessages }) {
+export function PublishPreview({ formId, m, description = null }: { formId: string; m: DaptiMessages; description?: ReactNode }) {
   const [form, setForm] = useState<DaptiPreviewForm | 'loading' | null>('loading');
   useEffect(() => {
     const controller = new AbortController();
@@ -33,6 +43,8 @@ export function PublishPreview({ formId, m }: { formId: string; m: DaptiMessages
     // screens, side by side or stacked by the same rule), so the card has its
     // final height before the form arrives and does not jump when it does.
     return (
+      <>
+      {description}
       <div aria-hidden className="mt-3" data-testid="dapti-publish-preview-loading">
         <span className="mb-2 block h-5 w-36 animate-pulse rounded-full bg-muted" />
         <div className="@container">
@@ -46,17 +58,24 @@ export function PublishPreview({ formId, m }: { formId: string; m: DaptiMessages
           </div>
         </div>
       </div>
+      </>
     );
   }
   // Nothing to publish any more (the draft went live or was thrown away
   // elsewhere), or the form could not be read: the card stays as Dapti wrote it.
-  if (!form || !form.hasDraft) return null;
+  if (!form || !form.hasDraft) return <>{description}</>;
   const live = wasPublished(form.liveConfig) ? form.liveConfig! : null;
-  const changes = live ? designChangeCount(live, form.config) : null;
+  const diff = live ? designDiff(live, form.config) : null;
+  const rows = diff !== null && (diff.color !== null || diff.font !== null || diff.logo !== null);
+  const changes = diff ? diff.others + [diff.color, diff.font, diff.logo].filter(Boolean).length : null;
   const locale = clientLocale();
   return (
+    <>
+    {rows ? null : description}
     <div className="mt-3" data-testid="dapti-publish-preview">
-      {changes !== null ? (
+      {rows && live ? (
+        <DiffRows diff={diff!} live={live} draft={form.config} m={m} />
+      ) : changes !== null ? (
         <p className="mb-2 text-sm text-muted-foreground" data-testid="dapti-publish-changes">
           {changes === 0 ? r.designChangesNone : changes === 1 ? r.designChangesOne : t(r.designChangesOther, { count: changes })}
         </p>
@@ -68,6 +87,124 @@ export function PublishPreview({ formId, m }: { formId: string; m: DaptiMessages
           <FormThumbnail config={form.config} label={r.draft} m={m} locale={locale} draft />
         </div>
       </div>
+    </div>
+    </>
+  );
+}
+
+/** The color a version's buttons are drawn in: its own, else the legacy lime a form with no colours keeps. */
+function primaryOf(config: FormConfig): string {
+  const vars = formDesignProps(config.branding).style as Record<string, string>;
+  return vars['--pf-primary'] ?? LEGACY.primary;
+}
+
+/** "Red to purple": the catalog's words, the first one capitalized. */
+const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
+
+/** A typeface's name as a person reads it, and the stack that draws it. */
+function fontFace(f: DiffFont): { name: string; stack: string } {
+  const name = f.font === 'custom' ? (f.customName ?? '') : FONT_DISPLAY_NAMES[f.font];
+  return { name, stack: formFontStack(f.font, f.customName) };
+}
+
+const ROW_LABEL = 'text-sm text-muted-foreground';
+const ROW_VALUE = 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1';
+const ARROW = <i aria-hidden className="pi pi-arrow-right shrink-0 text-muted-foreground" style={{ fontSize: 11 }} />;
+
+/** A color as a small square, its value on hover. */
+function Swatch({ color }: { color: string }) {
+  return <span aria-hidden title={color} className="h-5 w-5 shrink-0 rounded-md border border-border" style={{ background: color }} data-testid="dapti-publish-swatch" />;
+}
+
+/** A logo as a small picture, the size of a line of text. */
+function LogoChip({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <span className="inline-flex h-7 max-w-[5rem] shrink-0 items-center rounded-md border border-border bg-background px-1">
+      <img src={src} alt="" className="max-h-5 max-w-full object-contain" onError={() => setFailed(true)} />
+    </span>
+  );
+}
+
+/**
+ * The rows of what the draft changes in the design: Color, Font, Logo, each
+ * only when it changes, and a line for the other settings that change too.
+ */
+function DiffRows({ diff, live, draft, m }: { diff: DesignDiff; live: FormConfig; draft: FormConfig; m: DaptiMessages }) {
+  const r = m.renders;
+  let colorWords: ReactNode = null;
+  if (diff.color) {
+    const fromKey = diff.color.from ? colorNameKey(diff.color.from) : null;
+    const toKey = diff.color.to ? colorNameKey(diff.color.to) : null;
+    const fromName = diff.color.from ? (fromKey ? r.colorNames[fromKey] : null) : r.colorDefault;
+    const toName = diff.color.to ? (toKey ? r.colorNames[toKey] : null) : r.colorDefault;
+    // Two names that tell the colors apart; else the values themselves, small.
+    colorWords =
+      fromName && toName && fromName !== toName ? (
+        <span className="text-sm text-muted-foreground" data-testid="dapti-publish-color-names">
+          {capitalize(t(r.colorPair, { from: fromName, to: toName }))}
+        </span>
+      ) : (
+        <span className="text-xs tabular-nums text-muted-foreground" data-testid="dapti-publish-color-values">
+          {t(r.colorPair, { from: diff.color.from ?? r.colorDefault, to: diff.color.to ?? r.colorDefault })}
+        </span>
+      );
+  }
+  const fonts = diff.font ? { from: fontFace(diff.font.from), to: fontFace(diff.font.to) } : null;
+  return (
+    <div role="group" aria-label={r.diffLabel} className="mb-3" data-testid="dapti-publish-diff">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2">
+        {diff.color ? (
+          <>
+            <span className={ROW_LABEL}>{r.diffColor}</span>
+            <span className={ROW_VALUE} data-testid="dapti-publish-diff-color">
+              <Swatch color={primaryOf(live)} />
+              {ARROW}
+              <Swatch color={primaryOf(draft)} />
+              {colorWords}
+            </span>
+          </>
+        ) : null}
+        {fonts ? (
+          <>
+            <span className={ROW_LABEL}>{r.diffFont}</span>
+            <span className={ROW_VALUE} data-testid="dapti-publish-diff-font">
+              <span className="min-w-0 truncate text-[15px] text-muted-foreground" style={{ fontFamily: fonts.from.stack }} data-testid="dapti-publish-font-from">
+                {fonts.from.name}
+              </span>
+              {ARROW}
+              <span className="sr-only"> {r.diffTo} </span>
+              <span className="min-w-0 truncate text-[17px] text-foreground" style={{ fontFamily: fonts.to.stack }} data-testid="dapti-publish-font-to">
+                {fonts.to.name}
+              </span>
+            </span>
+          </>
+        ) : null}
+        {diff.logo ? (
+          <>
+            <span className={ROW_LABEL}>{r.diffLogo}</span>
+            <span className={ROW_VALUE} data-testid="dapti-publish-diff-logo">
+              {diff.logo.from ? <LogoChip src={diff.logo.from} /> : null}
+              {diff.logo.from && diff.logo.to ? (
+                <>
+                  {ARROW}
+                  <span className="sr-only"> {r.diffTo} </span>
+                </>
+              ) : null}
+              {diff.logo.to ? <LogoChip src={diff.logo.to} /> : null}
+              {!diff.logo.from || !diff.logo.to ? (
+                <span className="text-sm text-muted-foreground">{diff.logo.to ? r.logoAdded : r.logoRemoved}</span>
+              ) : null}
+            </span>
+          </>
+        ) : null}
+      </div>
+      {diff.others > 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground" data-testid="dapti-publish-diff-more">
+          {diff.others === 1 ? r.diffMoreOne : t(r.diffMoreOther, { count: diff.others })}
+        </p>
+      ) : null}
     </div>
   );
 }

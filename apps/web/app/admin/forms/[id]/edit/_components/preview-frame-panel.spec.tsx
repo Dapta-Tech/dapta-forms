@@ -154,3 +154,43 @@ describe('PreviewFrame focus', () => {
     expect(q('[data-testid="preview-position"]')!.textContent).toBe(`${m.step} 3 ${m.of} 4`);
   });
 });
+
+describe('PreviewFrame with a host bar', () => {
+  it('hands the pager and Restart to the bar, draws no toolbar, and drops the inner border', async () => {
+    let parts: Parameters<NonNullable<Props['bar']>>[0] | null = null;
+    await render({
+      fit: 'panel',
+      hideAddressBar: true,
+      deviceSwitch: false,
+      bar: (p) => {
+        parts = p;
+        return <div data-testid="host-bar">{p.pager}</div>;
+      },
+    });
+    expect(q('[data-testid="host-bar"]')).not.toBeNull();
+    // The toolbar's own controls are gone; the pager is in the bar.
+    expect(q('[data-testid="preview-restart"]')).toBeNull();
+    expect(q('[data-testid="preview-inert"]')).toBeNull();
+    expect(q('[data-testid="host-bar"] [data-testid="preview-position"]')!.textContent).toBe('1/3');
+    expect(q('[data-testid="preview-position"]')!.getAttribute('aria-label')).toBe(`${m.step} 1 ${m.of} 3`);
+    expect(parts!.inert).toBe(m.inert);
+    expect(parts!.restartLabel).toBe('Reiniciar la vista previa');
+    // Next, then Restart: back on the first screen.
+    await act(async () => q('[data-testid="preview-next"]')!.click());
+    expect(q('[data-testid="preview-position"]')!.textContent).toBe('2/3');
+    await act(async () => parts!.restart());
+    expect(q('[data-testid="preview-position"]')!.textContent).toBe('1/3');
+    // The card is the frame: no second border around the form.
+    const box = q('[data-testid="preview-iframe"]')!.closest('.overflow-hidden.bg-card')!;
+    expect(box.className).not.toContain('border-input');
+  });
+
+  it('hands no pager for a one page form, and a disabled one for a single screen', async () => {
+    let pager: unknown = 'unset';
+    await render({ fit: 'panel', layout: 'vertical', bar: (p) => ((pager = p.pager), null) });
+    expect(pager).toBeNull();
+    await render({ fit: 'panel', layout: 'slides', config: configOf(['a']), bar: (p) => <div>{p.pager}</div> });
+    expect((q('[data-testid="preview-prev"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((q('[data-testid="preview-next"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+});

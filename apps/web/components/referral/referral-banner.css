@@ -56,6 +56,17 @@
   --rb-shimmer: color-mix(in srgb, var(--rb-beam) 60%, transparent);
 }
 
+/* A phone on the home's chat with Dapti (`data-dapti-home`, admin/page.tsx):
+   the strip steps aside so the chat, its tabs and the preview get the screen.
+   Hidden only, never dismissed: it is back on every other page, on a wider
+   screen, and on this one once the window grows. In CSS so the first paint
+   already has it right. */
+@media (max-width: 767px) {
+  main:has([data-dapti-home]) > .rb {
+    display: none;
+  }
+}
+
 .rb {
   /* The strip's ground (after the shared block, so it wins there): a soft
      dForms green bar in either theme. Ink letters stay 16:1 on paper (12%)

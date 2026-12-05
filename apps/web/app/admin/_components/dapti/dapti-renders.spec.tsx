@@ -102,12 +102,132 @@ describe('publish card pictures', () => {
     const fonts = thumbs.map((t) => (t.querySelector('[role="img"] > div') as HTMLElement).style.fontFamily);
     expect(fonts[0]).toContain('manrope');
     expect(fonts[1]).toContain('playfair');
-    expect(q('[data-testid="dapti-publish-changes"]')!.textContent).toBe('2 cambios en el diseño');
+    // The rows say what changes, read from the two configs: the description and the count give way.
+    expect(q('[data-testid="dapti-publish-changes"]')).toBeNull();
+    expect(host!.textContent).not.toContain('#ef4444 a #7c3aed');
+    const diff = q('[data-testid="dapti-publish-diff"]')!;
+    expect(diff.getAttribute('role')).toBe('group');
+    expect(diff.getAttribute('aria-label')).toBe(es.renders.diffLabel);
+    expect(q('[data-testid="dapti-publish-color-names"]')!.textContent).toBe('Rojo a morado');
+    const swatches = qa('[data-testid="dapti-publish-swatch"]') as HTMLElement[];
+    expect(swatches.map((sw) => sw.getAttribute('title'))).toEqual(['#ef4444', '#7c3aed']);
+    expect(q('[data-testid="dapti-publish-font-from"]')!.textContent).toBe('Manrope');
+    expect(q('[data-testid="dapti-publish-font-to"]')!.textContent).toBe('Playfair Display');
+    // Each face drawn in itself, through the stacks the font cards use.
+    expect((q('[data-testid="dapti-publish-font-from"]') as HTMLElement).style.fontFamily).toContain('manrope');
+    expect((q('[data-testid="dapti-publish-font-to"]') as HTMLElement).style.fontFamily).toContain('playfair');
+    expect(q('[data-testid="dapti-publish-diff-logo"]')).toBeNull();
+    expect(q('[data-testid="dapti-publish-diff-more"]')).toBeNull();
     expect(thumbs[1]!.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Borrador: primera pantalla del form, "¿Cuál es tu nombre?"');
     // A picture, never a form: nothing in it takes focus.
     expect(q('[data-testid="dapti-publish-preview"] input, [data-testid="dapti-publish-preview"] button')).toBeNull();
-    // The card's own buttons are still there, after the pictures.
-    expect(qa('[data-dcb-type="dcb-confirm"] button').map((b) => b.textContent)).toEqual(['Publicar', 'Descartar cambios']);
+    // The card's own buttons are still there, after the pictures; Discard in one word.
+    expect(qa('[data-dcb-type="dcb-confirm"] button').map((b) => b.textContent)).toEqual(['Publicar', 'Descartar']);
+  });
+
+  it('draws only the color row when only the color changes, and says it in English on an English card', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({
+        hasDraft: true,
+        config: config('Name?', { primaryColor: '#2563eb', fontFamily: 'inter' }),
+        liveConfig: config('Name?', { primaryColor: '#3DDC84', fontFamily: 'inter' }),
+      }),
+    );
+    const card = '```dcb-confirm\ntitle: "Publish the changes to Signup"\ndescription: "Primary color from #3DDC84 to #2563eb."\nconfirm: Publish\ncancel: Discard changes\n```';
+    await render(block(card), { conversationFormId: 'frm_1', m: en });
+    expect(q('[data-testid="dapti-publish-color-names"]')!.textContent).toBe('Green to blue');
+    expect(q('[data-testid="dapti-publish-diff-font"]')).toBeNull();
+    expect(host!.textContent).toContain(en.renders.diffColor);
+    expect(qa('[data-dcb-type="dcb-confirm"] button').map((b) => b.textContent)).toEqual(['Publish', 'Discard']);
+  });
+
+  it('draws only the font row when only the font changes, a custom face by its own name', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({
+        hasDraft: true,
+        config: config('Hola', {
+          primaryColor: '#ef4444',
+          fontFamily: 'custom',
+          customFont: { name: 'Brand Sans', url: 'https://cdn.example.com/brand.woff2' },
+        }),
+        liveConfig: config('Hola', { primaryColor: '#ef4444', fontFamily: 'figtree' }),
+      }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-diff-color"]')).toBeNull();
+    expect(q('[data-testid="dapti-publish-font-from"]')!.textContent).toBe('Figtree');
+    expect(q('[data-testid="dapti-publish-font-to"]')!.textContent).toBe('Brand Sans');
+    expect((q('[data-testid="dapti-publish-font-to"]') as HTMLElement).style.fontFamily).toContain('Brand Sans');
+    // Read aloud as "Figtree a Brand Sans": the arrow is a picture, the word is there for a screen reader.
+    expect(q('[data-testid="dapti-publish-diff-font"] .sr-only')!.textContent!.trim()).toBe(es.renders.diffTo);
+  });
+
+  it('draws color, font and logo rows, and counts the other design changes under them', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({
+        hasDraft: true,
+        config: config('Hola', {
+          primaryColor: '#7c3aed',
+          fontFamily: 'playfair',
+          logo: 'https://cdn.example.com/new.png',
+          radius: 'sharp',
+          buttonStyle: 'outline',
+        }),
+        liveConfig: config('Hola', { primaryColor: '#ef4444', fontFamily: 'manrope' }),
+      }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-diff-color"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-publish-diff-font"]')).not.toBeNull();
+    const logo = q('[data-testid="dapti-publish-diff-logo"]')!;
+    expect(logo.querySelector('img')!.getAttribute('src')).toBe('https://cdn.example.com/new.png');
+    expect(logo.textContent).toContain(es.renders.logoAdded);
+    expect(q('[data-testid="dapti-publish-diff-more"]')!.textContent).toBe('Y 2 cambios más en el diseño');
+  });
+
+  it('writes the two values when both colors have the same name', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({
+        hasDraft: true,
+        config: config('Hola', { primaryColor: '#1d4ed8' }),
+        liveConfig: config('Hola', { primaryColor: '#2563eb' }),
+      }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-color-names"]')).toBeNull();
+    expect(q('[data-testid="dapti-publish-color-values"]')!.textContent).toBe('#2563eb a #1d4ed8');
+  });
+
+  it('keeps Dapti\'s words when the draft changes nothing the rows draw, and while the form loads', async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValue(new Promise<Response>((r) => (answer = r)));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    // Loading: the description stays, above the boxes the pictures will take.
+    expect(q('[data-testid="dapti-publish-preview-loading"]')).not.toBeNull();
+    expect(host!.textContent).toContain('Color principal de #ef4444 a #7c3aed.');
+    await act(async () => answer(formResponse({ hasDraft: true, config: config('Hola', { radius: 'sharp' }), liveConfig: config('Hola') })));
+    for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+    // Only a radius: no row draws it, so Dapti's words and the count stay.
+    expect(q('[data-testid="dapti-publish-diff"]')).toBeNull();
+    expect(host!.textContent).toContain('Color principal de #ef4444 a #7c3aed.');
+    expect(q('[data-testid="dapti-publish-changes"]')!.textContent).toBe('1 cambio en el diseño');
+  });
+
+  it('leaves an answered card of an older conversation as it was written', async () => {
+    await render(block(PUBLISH), { conversationFormId: 'frm_1', confirmState: 'cancelled', disabled: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(host!.textContent).toContain('Color principal de #ef4444 a #7c3aed.');
+    expect(q('[data-testid="dapti-publish-diff"]')).toBeNull();
+    expect(q('[data-testid="dapti-confirm-outcome"]')).not.toBeNull();
+  });
+
+  it('keeps a Cancel that is not "Discard changes", and never shortens one on a card that does not publish', async () => {
+    await render(block(PUBLISH.replace('cancel: Descartar cambios', 'cancel: Ahora no')), { conversationFormId: 'frm_1' });
+    expect(qa('[data-dcb-type="dcb-confirm"] button').map((b) => b.textContent)).toEqual(['Publicar', 'Ahora no']);
+    await act(async () => root?.unmount());
+    host?.remove();
+    await render(block('```dcb-confirm\ntitle: Borrar el form\nconfirm: Borrar\ncancel: Descartar cambios\n```'));
+    expect(qa('[data-dcb-type="dcb-confirm"] button').map((b) => b.textContent)).toEqual(['Borrar', 'Descartar cambios']);
   });
 
   it('pictures only the draft when the form was never published', async () => {

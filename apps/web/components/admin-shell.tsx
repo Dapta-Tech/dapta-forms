@@ -37,7 +37,7 @@ import { ProfileMenu } from '@/components/profile-menu';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
 import { McpLogos } from '@/components/mcp-logos';
-import { MOBILE_TOP_BAR_ACTIONS_ID } from '@/components/mobile-top-bar';
+import { MOBILE_TOP_BAR_ACTIONS_ID, MOBILE_TOP_BAR_TABS_ID } from '@/components/mobile-top-bar';
 import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { IntegrationLogos } from '@/components/integration-logos';
 import {
@@ -1481,7 +1481,8 @@ export function AdminShell({
           escape the modal (WCAG 2.4.3 / APG modal-dialog). */}
       <header
         inert={drawerOpen || undefined}
-        className="sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 md:hidden"
+        data-testid="mobile-top-bar"
+        className="group/topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 has-[[data-top-bar-tabs]]:gap-1 max-[359px]:has-[[data-top-bar-tabs]]:px-2 md:hidden"
       >
         <button
           type="button"
@@ -1492,6 +1493,13 @@ export function AdminShell({
         >
           <i aria-hidden className="pi pi-bars" style={{ fontSize: 20 }} />
         </button>
+        {/* A page's segmented control (the home's Chat and Preview tabs), right
+            after the menu. Empty on every other page, and then it takes no room. */}
+        <div id={MOBILE_TOP_BAR_TABS_ID} className="flex min-w-0 flex-1 empty:hidden" />
+        {/* The wordmark and the workspace chip give their place to the tabs
+            while a page shows them (`data-top-bar-tabs`), in CSS so nothing
+            flashes; the chip's workspace is still named in the drawer. */}
+        <span className="contents group-has-[[data-top-bar-tabs]]/topbar:hidden" data-testid="mobile-top-bar-brand">
         {/* Under 360px the hamburger plus the wordmark crowds the bar, so the
             mark takes over. Done in CSS rather than JS so there is no flash on
             first paint and no resize listener. Only the visible one is
@@ -1530,6 +1538,7 @@ export function AdminShell({
             </span>
           </button>
         ) : null}
+        </span>
         {/* A page's own actions on a phone, beside the title instead of on a
             row of their own (the home's chat portals Conversations and New
             conversation here). Empty on every other page. */}
