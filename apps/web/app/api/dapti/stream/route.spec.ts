@@ -174,6 +174,51 @@ describe('POST /api/dapti/stream', () => {
     expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
   });
 
+  it.each(['workspace_not_found', 'workspace_access_denied'])(
+    'says Dapti cannot run here when Dapti answers its turn with the single error %s (a ghost workspace), never the raw code',
+    async (code) => {
+      upstream.mockResolvedValueOnce(
+        new Response(`event: error\ndata: {"error": "${code}"}\n\n`, { headers: { 'content-type': 'text/event-stream' } }),
+      );
+      const res = await POST(post({ question: '¿qué forms tengo?' }));
+      expect(res.status).toBe(503);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: 'DAPTI_NOT_IN_WORKSPACE' });
+      expect(text).not.toContain(code);
+      expect((upstream.mock.calls[0]![1].signal as AbortSignal).aborted).toBe(true);
+    },
+  );
+
+  it('says Dapti cannot run here when Dapti refuses the workspace with a 403 before the stream', async () => {
+    upstream.mockResolvedValueOnce(new Response('{"detail":"User does not have access to this workspace"}', { status: 403 }));
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'DAPTI_NOT_IN_WORKSPACE' });
+  });
+
+  it('says Dapti cannot run here for a 403 whose body names the workspace code', async () => {
+    upstream.mockResolvedValueOnce(new Response('{"detail":{"error":"workspace_access_denied","message":"no"}}', { status: 403 }));
+    const res = await POST(post({ question: 'hola' }));
+    expect(await res.json()).toEqual({ error: 'DAPTI_NOT_IN_WORKSPACE' });
+  });
+
+  it('keeps any other 403 as "not available right now" (a key, a firewall), never "not in this workspace"', async () => {
+    for (const body of ['{"detail":"Agent not available for your account"}', '<html>Forbidden</html>', '']) {
+      upstream.mockResolvedValueOnce(new Response(body, { status: 403 }));
+      const res = await POST(post({ question: 'hola' }));
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+    }
+  });
+
+  it('passes any other first error through, for the chat to offer Try again', async () => {
+    const text = 'event: error\ndata: {"error": "workspace_validation_failed"}\n\n';
+    upstream.mockResolvedValueOnce(new Response(text, { headers: { 'content-type': 'text/event-stream' } }));
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(text);
+  });
+
   it('answers unavailable when Dapti cannot be reached', async () => {
     upstream.mockRejectedValueOnce(new TypeError('fetch failed'));
     const res = await POST(post({ question: 'hola' }));

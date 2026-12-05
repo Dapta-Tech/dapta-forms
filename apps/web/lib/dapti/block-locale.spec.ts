@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockLocale, textLocale } from './block-locale';
+import { answerTextLocale, blockLocale, daptiConversationLocales, textLocale } from './block-locale';
 import { parseDcbYaml, toDaptiBlock } from './dcb';
 
 const block = (type: string, yaml: string) => {
@@ -46,5 +46,32 @@ describe('blockLocale', () => {
     const rows = 'form_id: "f1"\nrows:\n  - response_id: "r1"\n    name: "Laura de la Cruz"\n    q1: "Empresa"\n    a1: "Quiero una cotización para la tienda"';
     expect(blockLocale(block('dcb-responses', rows))).toBeNull();
     expect(blockLocale(block('dcb-confirm', 'title: Publish\nfields:\n  - label: Name\n    value: "Registro de clientes para la tienda"\nconfirm: Publish'))).toBeNull();
+  });
+});
+
+describe('daptiConversationLocales', () => {
+  const u = (text: string) => ({ role: 'user' as const, text });
+  const a = (text: string) => ({ role: 'assistant' as const, text });
+
+  it('gives an answer that does not say the language of the question before it, and keeps it through short messages', () => {
+    const list = [u('Muéstrame las últimas respuestas de Leads'), a(''), u('ok'), a('HubSpot, Calendly.'), u('Show me the forms you have for the team'), a('')];
+    expect(daptiConversationLocales(list)).toEqual(['es', 'es', 'es', 'es', 'en', 'en']);
+  });
+
+  it('reads the short requests of the QA run', () => {
+    expect(textLocale('show me my forms')).toBe('en');
+    expect(textLocale('Delete the form QA-REL contacto')).toBe('en');
+    expect(textLocale('muéstrame mis formularios')).toBe('es');
+  });
+
+  it('is null until a message says, and skips the clicks of a card', () => {
+    const list = [u('ok'), a('Leads Q1'), u('Cambia el color de mi form'), a('Listo.'), u('Cancelo')];
+    expect(daptiConversationLocales(list, (i) => i === 4)).toEqual([null, null, 'es', 'es', 'es']);
+  });
+
+  it('reads an answer from its words, else from its first card that says', () => {
+    expect(answerTextLocale('```dcb-confirm\ntitle: Delete the form for good\nconfirm: Delete\n```')).toBe('en');
+    expect(answerTextLocale('Listo, ya está el form para tu equipo.')).toBe('es');
+    expect(answerTextLocale('Leads Q1')).toBeNull();
   });
 });
