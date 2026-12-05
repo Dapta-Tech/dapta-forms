@@ -517,8 +517,12 @@ export class WorkspaceService {
       if (err instanceof IamUnavailableError) throw new ServiceUnavailableException(IDENTITY_UNAVAILABLE);
       throw err;
     }
-    this.projection.existence.record(workspaceId, existenceOf(ws));
-    if (!ws || typeof ws.id !== 'string' || ws.is_active === false) throw new NotFoundException(WORKSPACE_GONE);
+    const verdict = existenceOf(ws);
+    this.projection.existence.record(workspaceId, verdict);
+    // A 200 that carries no workspace says nothing about it (the existence
+    // check reads it as `unknown` too): not "no longer exists".
+    if (verdict === 'unknown') throw new ServiceUnavailableException(IDENTITY_UNAVAILABLE);
+    if (verdict === 'gone') throw new NotFoundException(WORKSPACE_GONE);
     const identity = { externalId: up.sub, email: up.email, displayName: up.displayName };
     const me = (ws.users ?? []).find((u) => u.user_id === up.sub);
     let accountId: string;

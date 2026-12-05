@@ -508,6 +508,8 @@ describe('WorkspaceService (IAM-backed) — staff of the deployment', () => {
       if (method === 'GET' && url.pathname.startsWith('/iam/workspace/')) {
         const id = url.pathname.split('/').pop() ?? '';
         if (broken.has(id)) return new Response('boom', { status: 500 });
+        // A 200 with no workspace in it (an empty body).
+        if (id === 'ws-blank') return new Response('', { status: 200 });
         const w = [...workspaces, ...lagged].find((x) => x.id === id);
         return w ? json(w) : new Response('nf', { status: 404 });
       }
@@ -892,8 +894,14 @@ describe('WorkspaceService (IAM-backed) — staff of the deployment', () => {
     await expect(svc.enterEstateWorkspace(staffReq(), 'ws-other')).rejects.toMatchObject({
       response: { error: 'IDENTITY_UNAVAILABLE' },
     });
-    // Nothing was projected for either.
-    expect(await db.get(sql`SELECT id FROM account WHERE external_id IN ('ws-nope', 'ws-other')`)).toBeUndefined();
+    // A 200 that carries no workspace proves nothing either way: unavailable, not gone.
+    await expect(svc.enterEstateWorkspace(staffReq(), 'ws-blank')).rejects.toMatchObject({
+      response: { error: 'IDENTITY_UNAVAILABLE' },
+    });
+    // Nothing was projected for any of them.
+    expect(
+      await db.get(sql`SELECT id FROM account WHERE external_id IN ('ws-nope', 'ws-other', 'ws-blank')`),
+    ).toBeUndefined();
   });
 
   it('a staff grant into a workspace gone upstream leaves their list on the next refresh; a grant into a live one stays', async () => {
