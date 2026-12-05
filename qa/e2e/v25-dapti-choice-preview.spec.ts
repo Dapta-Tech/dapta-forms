@@ -9,7 +9,7 @@ import { test, expect, type Page } from '@playwright/test';
  *  - a font card draws every option in its own face, in a grid (2 columns on
  *    a phone, more on a desktop), marks the font in use, and a tap sends the
  *    option's label;
- *  - a color card draws a swatch and a sample button whose text reads on it;
+ *  - a color card draws a swatch, its name and its hex, and no sample button;
  *  - on a desktop, pointing at an option draws it on the live preview
  *    ("Preview only, not saved") and leaving puts the form back;
  *  - a logo card draws each logo in an img, a pick and "Use this logo" send
@@ -136,25 +136,14 @@ test('a font card draws each font in its face, in a grid, marks the one in use, 
   await expect(page.getByTestId('dapti-user-message').last()).toContainText('Fraunces');
 });
 
-test('a color card draws a swatch and a sample button that reads on it', async ({ page }) => {
+test('a color card draws each color as a swatch with its hex, and no sample button', async ({ page }) => {
   await askWithCard(page, COLOR_CARD);
   const tiles = page.getByTestId('dapti-choice-option');
   await expect(tiles).toHaveCount(3);
-  const ratio = await page.getByTestId('dapti-choice-button').evaluateAll((els) =>
-    els.map((e) => {
-      const rgb = (c: string) => (c.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map(Number);
-      const lum = ([r, g, b]: number[]) =>
-        [r!, g!, b!].map((v) => {
-          const s = v / 255;
-          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-        }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i]!, 0);
-      const s = getComputedStyle(e);
-      const [a, b] = [lum(rgb(s.backgroundColor)), lum(rgb(s.color))];
-      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    }),
-  );
-  for (const r of ratio) expect(r).toBeGreaterThanOrEqual(4.5);
+  await expect(page.getByTestId('dapti-choice-label')).toHaveText(['Green', 'Night', 'Mint']);
+  await expect(page.getByTestId('dapti-choice-secondary')).toHaveText(['#3DDC84', '#111827', '#B8F5D0']);
   await expect(page.getByTestId('dapti-choice-swatch').first()).toHaveCSS('background-color', 'rgb(61, 220, 132)');
+  await expect(page.getByTestId('dapti-choice-grid').locator('button button, [data-testid="dapti-choice-button"]')).toHaveCount(0);
   expect(await columns(page)).toBe(isPhone(page) ? 2 : 3);
   await tilesAtLeast44(page);
   await noSideScroll(page);

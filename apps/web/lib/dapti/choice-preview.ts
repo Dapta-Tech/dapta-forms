@@ -19,6 +19,14 @@ export type ChoiceKind = 'font' | 'color' | 'logo';
 export type ChoiceImage = { src: string } | { host: string };
 
 export interface ChoiceOption extends DcbOption {
+  /**
+   * What the tile writes as the option's name, on one line: the label, less
+   * what the tile shows apart (a color's hex; for a font, what follows its
+   * family's name, "Figtree (moderna)" is "Figtree").
+   */
+  name: string;
+  /** What followed a font's name in its label ("moderna"), for the tile's second line; empty otherwise. */
+  detail: string;
   /** The curated face the option sets, drawn in it. */
   previewFont: FormFont | null;
   /** The color the option sets, as `#RRGGBB`. */
@@ -65,6 +73,61 @@ export function fontForName(name: string | undefined): CuratedFont | null {
   return key ? (FONT_BY_NAME.get(key) ?? null) : null;
 }
 
+/** Every way a curated face is written in a label, longest first, so "DM Sans" wins over a shorter name inside it. */
+const FONT_NAMES: { text: string; font: CuratedFont }[] = (() => {
+  const names = new Map<string, CuratedFont>();
+  for (const font of FORM_FONTS) {
+    if (font === 'custom') continue;
+    names.set(FONT_DISPLAY_NAMES[font].toLowerCase(), font);
+    names.set(font, font);
+    names.set(font.replace(/-/g, ' '), font);
+  }
+  names.set('playfair', 'playfair');
+  return [...names].map(([text, font]) => ({ text, font })).sort((a, b) => b.text.length - a.text.length);
+})();
+
+/** Another curated face named as a word of its own somewhere in `text`. */
+function namesAnotherFace(text: string, font: CuratedFont): boolean {
+  const lower = ` ${text.toLowerCase()} `;
+  return FONT_NAMES.some(({ text: name, font: other }) => {
+    if (other === font) return false;
+    const at = lower.indexOf(name);
+    return at > 0 && !/\p{L}/u.test(lower[at - 1]!) && !/\p{L}/u.test(lower[at + name.length] ?? ' ');
+  });
+}
+
+/** Numbering or a bullet Dapti may put before a label: "1. ", "2) ", "a. ", "- ", "• ". */
+const LEADER = /^\s*(?:(?:\d{1,2}|[a-z])[.)]\s+|[-*•·]\s+)?/i;
+
+/**
+ * A curated face named at the start of a label ("Figtree (moderna y
+ * limpia)", "1. DM Sans: cercana", "Playfair, con serifas"), with what
+ * follows it; null when the label starts with no face, or a face's name runs
+ * into more letters ("Interior", "Inter-company"). The name keeps the
+ * label's own spelling.
+ */
+export function fontAtStart(label: string): { font: CuratedFont; name: string; rest: string } | null {
+  const lead = LEADER.exec(label)?.[0].length ?? 0;
+  const body = label.slice(lead);
+  const lower = body.toLowerCase();
+  for (const { text, font } of FONT_NAMES) {
+    if (!lower.startsWith(text)) continue;
+    const after = body.slice(text.length);
+    // The name ends there: nothing more, a space, or punctuation (a hyphen only with a space before it).
+    if (after && !/^[\s:,.;()[\]/|·]/.test(after)) continue;
+    // Two faces in one label ("Inter/Poppins", "Poppins y Figtree"): not one face with a note.
+    if (namesAnotherFace(after, font)) continue;
+    const rest = after
+      .trim()
+      .replace(/^[:,.;/|·-]+\s*/, '')
+      .replace(/^\((.*)\)$/s, '$1')
+      .replace(/^\[(.*)\]$/s, '$1')
+      .trim();
+    return { font, name: body.slice(0, text.length), rest };
+  }
+  return null;
+}
+
 /** `#abc` or `#AABBCC`, with or without the `#`, as `#AABBCC`; null for anything else (a CSS name, rgb(), 8 digits). */
 export function normalizeHex(value: string | undefined): string | null {
   const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((value ?? '').trim());
@@ -84,6 +147,45 @@ export function hexIn(text: string | undefined, short = false): string | null {
     : /(?:^|[^0-9A-Za-z&#])#([0-9a-f]{6})(?![0-9A-Za-z])/i;
   const m = re.exec(text ?? '');
   return m ? normalizeHex(m[1]) : null;
+}
+
+/**
+ * A color option's name without its hex ("Oliva suave #6F7251" is "Oliva
+ * suave"): the tile writes the hex on a line of its own. Any way the same
+ * color is written in the label goes ("#6f7251", "#abc" for "#AABBCC"), with
+ * the punctuation left hanging around it ("Verde (#3DDC84)", "Verde: #3DDC84",
+ * "#3DDC84 · Verde"). A label that is only the hex has no name: empty.
+ */
+export function colorOptionName(label: string, hex: string | null): string {
+  if (!hex) return label.trim();
+  const parts: string[] = [];
+  let last = 0;
+  for (const match of label.matchAll(/#(?:[0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-z])/gi)) {
+    if (normalizeHex(match[0]) !== hex) continue;
+    parts.push(label.slice(last, match.index));
+    last = (match.index ?? 0) + match[0].length;
+  }
+  if (!parts.length) return label.trim();
+  parts.push(label.slice(last));
+  // A bracket around the hex goes with it ("Verde (#3DDC84)"); one of the name's own stays ("Verde (oscuro) #...").
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (/[([]\s*$/.test(parts[i]!) && /^\s*[)\]]/.test(parts[i + 1]!)) {
+      parts[i] = parts[i]!.replace(/[([]\s*$/, '');
+      parts[i + 1] = parts[i + 1]!.replace(/^\s*[)\]]/, '');
+    }
+  }
+  const name = parts
+    .map((part) => part.replace(/^[\s:,;·|/-]+|[\s:,;·|/-]+$/g, '').trim())
+    .filter(Boolean)
+    .join(' ');
+  // A bracket the hex opened, with more words in it ("Verde (#3DDC84, primario)"): the words keep it, "Verde (primario)".
+  return name
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/\s*\(\)\s*/g, ' ')
+    .replace(/\s*\($/, '')
+    .replace(/^\)\s*/, '')
+    .trim();
 }
 
 /** Image types a browser draws in an `<img>` and nothing else: no script runs from any of them there. */
@@ -133,11 +235,18 @@ function uniqueByLabel(options: DcbOption[]): DcbOption[] {
 function withPreviews(options: DcbOption[], kind: ChoiceKind, explicit: boolean): ChoiceOption[] {
   let current = false;
   return uniqueByLabel(options).map((o) => {
+    const named = kind === 'font' ? fontAtStart(o.label) : null;
+    const previewFont = kind === 'font' ? (fontForName(o.font) ?? fontForName(o.label) ?? named?.font ?? null) : null;
+    // A short hex in a label counts only on a card Dapti named a color card.
+    const previewColor = kind === 'color' ? (normalizeHex(o.color) ?? hexIn(o.label, explicit) ?? hexIn(o.description, explicit)) : null;
+    // The label split only when its face is the one the option sets: "Inter" over a `font: Poppins` stays whole.
+    const split = named && named.font === previewFont ? named : null;
     const option: ChoiceOption = {
       ...o,
-      previewFont: kind === 'font' ? (fontForName(o.font) ?? fontForName(o.label)) : null,
-      // A short hex in a label counts only on a card Dapti named a color card.
-      previewColor: kind === 'color' ? (normalizeHex(o.color) ?? hexIn(o.label, explicit) ?? hexIn(o.description, explicit)) : null,
+      name: split ? split.name : previewColor ? colorOptionName(o.label, previewColor) || previewColor : o.label.trim(),
+      detail: split ? split.rest : '',
+      previewFont,
+      previewColor,
       previewImage: kind === 'logo' ? choiceImage(o.image) : null,
     };
     // One option is the value in use: the first one marked.
@@ -174,7 +283,8 @@ export function resolveChoice(block: Extract<DaptiBlock, { type: 'dcb-select' }>
     const options = drawable('logo');
     if (options) return { kind: 'logo', explicit: false, options };
   }
-  if (opts.some((o) => fontForName(o.font)) || opts.filter((o) => fontForName(o.label)).length >= 2) {
+  // A face named at the start of two labels ("Figtree (moderna)", "1. Inter"): a font card.
+  if (opts.some((o) => fontForName(o.font)) || opts.filter((o) => fontForName(o.label) || fontAtStart(o.label)).length >= 2) {
     const options = drawable('font');
     if (options) return { kind: 'font', explicit: false, options };
   }

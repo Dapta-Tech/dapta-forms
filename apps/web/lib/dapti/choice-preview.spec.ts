@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choiceImage, fontForName, hexIn, imageHost, normalizeHex, resolveChoice } from './choice-preview';
+import { choiceImage, colorOptionName, fontAtStart, fontForName, hexIn, imageHost, normalizeHex, resolveChoice } from './choice-preview';
 import { parseDcbYaml, toDaptiBlock, type DaptiBlock } from './dcb';
 
 type Select = Extract<DaptiBlock, { type: 'dcb-select' }>;
@@ -182,5 +182,105 @@ describe('resolveChoice', () => {
     expect(resolveChoice(select(['kind: color', 'question: Q', 'options:', '  - label: Sí', '  - label: No'].join('\n')))).toBeNull();
     expect(resolveChoice(select(['kind: banana', 'question: Q', 'options:', '  - label: Inter', '  - label: Poppins'].join('\n')))?.kind).toBe('font');
     expect(resolveChoice(select(['question: ¿Publicamos?', 'options:', '  - label: Publicar ahora', '  - label: Dejar en borrador'].join('\n')))).toBeNull();
+  });
+});
+
+describe('labels of two faces and brackets around a hex', () => {
+  it('reads two faces in one label as no face with a note', () => {
+    expect(fontAtStart('Inter/Poppins')).toBeNull();
+    expect(fontAtStart('Poppins y Figtree juntas')).toBeNull();
+    expect(fontAtStart('Playfair Display, con Inter en el texto')).toBeNull();
+  });
+
+  it('keeps the words a bracket held with the hex, and drops a bracket left empty', () => {
+    expect(colorOptionName('Verde (#3DDC84, primario)', '#3DDC84')).toBe('Verde (primario)');
+    expect(colorOptionName('Verde (#3DDC84)', '#3DDC84')).toBe('Verde');
+    expect(colorOptionName('Verde (oscuro) #3DDC84', '#3DDC84')).toBe('Verde (oscuro)');
+  });
+});
+
+describe('fontAtStart', () => {
+  it('finds the face at the start of a label in every shape Dapti writes it', () => {
+    expect(fontAtStart('Figtree')).toEqual({ font: 'figtree', name: 'Figtree', rest: '' });
+    expect(fontAtStart('Figtree (moderna y limpia)')).toEqual({ font: 'figtree', name: 'Figtree', rest: 'moderna y limpia' });
+    expect(fontAtStart('Figtree: moderna')).toEqual({ font: 'figtree', name: 'Figtree', rest: 'moderna' });
+    expect(fontAtStart('1. Figtree')).toEqual({ font: 'figtree', name: 'Figtree', rest: '' });
+    expect(fontAtStart('2) Poppins, redonda')).toEqual({ font: 'poppins', name: 'Poppins', rest: 'redonda' });
+    expect(fontAtStart('- Inter')).toEqual({ font: 'inter', name: 'Inter', rest: '' });
+    expect(fontAtStart('Figtree, sans serif')).toEqual({ font: 'figtree', name: 'Figtree', rest: 'sans serif' });
+    expect(fontAtStart('Figtree - moderna')).toEqual({ font: 'figtree', name: 'Figtree', rest: 'moderna' });
+    expect(fontAtStart('Fraunces con serifas')).toEqual({ font: 'fraunces', name: 'Fraunces', rest: 'con serifas' });
+    expect(fontAtStart('inter [neutral]')).toEqual({ font: 'inter', name: 'inter', rest: 'neutral' });
+  });
+
+  it('takes the longest name: "DM Sans", "Playfair Display", "Space Grotesk", "Work Sans"', () => {
+    expect(fontAtStart('DM Sans (cercana)')).toEqual({ font: 'dm-sans', name: 'DM Sans', rest: 'cercana' });
+    expect(fontAtStart('Playfair Display: editorial')).toEqual({ font: 'playfair', name: 'Playfair Display', rest: 'editorial' });
+    expect(fontAtStart('Playfair (editorial)')).toEqual({ font: 'playfair', name: 'Playfair', rest: 'editorial' });
+    expect(fontAtStart('Space Grotesk, técnica')?.font).toBe('space-grotesk');
+    expect(fontAtStart('Work Sans')?.font).toBe('work-sans');
+  });
+
+  it('is null when the label starts with no face, or a face runs into more letters', () => {
+    expect(fontAtStart('Interior design')).toBeNull();
+    expect(fontAtStart('Inter-company transfers')).toBeNull();
+    expect(fontAtStart('Comic Sans')).toBeNull();
+    expect(fontAtStart('Usar Inter')).toBeNull();
+    expect(fontAtStart('Workshop')).toBeNull();
+    expect(fontAtStart('')).toBeNull();
+  });
+});
+
+describe('font cards Dapti writes with descriptions in the labels', () => {
+  it('becomes a font card, the name and the rest apart, the label sent as written', () => {
+    const choice = resolveChoice(
+      select('question: "¿Qué fuente prefieres?"\noptions:\n  - label: "Figtree (moderna y limpia)"\n  - label: "Fraunces: con serifas"\n  - label: "1. DM Sans, cercana"'),
+    );
+    expect(choice?.kind).toBe('font');
+    expect(choice?.explicit).toBe(false);
+    expect(choice?.options.map((o) => [o.label, o.previewFont, o.name, o.detail])).toEqual([
+      ['Figtree (moderna y limpia)', 'figtree', 'Figtree', 'moderna y limpia'],
+      ['Fraunces: con serifas', 'fraunces', 'Fraunces', 'con serifas'],
+      ['1. DM Sans, cercana', 'dm-sans', 'DM Sans', 'cercana'],
+    ]);
+  });
+
+  it('needs two such labels before guessing, and a select whose labels only contain a common word stays a list', () => {
+    expect(resolveChoice(select('question: Q\noptions:\n  - label: "Figtree (moderna)"\n  - label: Otra cosa'))).toBeNull();
+    expect(resolveChoice(select('question: Q\noptions:\n  - label: Interior\n  - label: Inter-company\n  - label: Workshop'))).toBeNull();
+    expect(resolveChoice(select('question: Q\noptions:\n  - label: Usar Inter\n  - label: Usar Poppins'))).toBeNull();
+  });
+
+  it('keeps a label whole when its face is not the one the option sets', () => {
+    const choice = resolveChoice(select('kind: font\nquestion: Q\noptions:\n  - label: "Inter, como antes"\n    font: Poppins\n  - label: Manrope'));
+    expect(choice?.options[0]).toMatchObject({ previewFont: 'poppins', name: 'Inter, como antes', detail: '' });
+  });
+});
+
+describe('colorOptionName', () => {
+  it('takes the hex out of the name, with the punctuation around it', () => {
+    expect(colorOptionName('Oliva suave #6F7251', '#6F7251')).toBe('Oliva suave');
+    expect(colorOptionName('Verde oliva #6F7251', '#6F7251')).toBe('Verde oliva');
+    expect(colorOptionName('Verde (#3DDC84)', '#3DDC84')).toBe('Verde');
+    expect(colorOptionName('Verde: #3ddc84', '#3DDC84')).toBe('Verde');
+    expect(colorOptionName('#3DDC84 · Verde', '#3DDC84')).toBe('Verde');
+    expect(colorOptionName('Gris #abc', '#AABBCC')).toBe('Gris');
+    expect(colorOptionName('Verde (oscuro) #1B5E20', '#1B5E20')).toBe('Verde (oscuro)');
+    expect(colorOptionName('Verde [#1B5E20] (oscuro)', '#1B5E20')).toBe('Verde (oscuro)');
+  });
+
+  it('leaves a label without that hex as it is, and a label that is only the hex empty', () => {
+    expect(colorOptionName('Mint', '#B8F5D0')).toBe('Mint');
+    expect(colorOptionName('Rojo #FF0000', '#00FF00')).toBe('Rojo #FF0000');
+    expect(colorOptionName('#FFFFFF', '#FFFFFF')).toBe('');
+  });
+
+  it('works on a color card as Dapti wrote it', () => {
+    const choice = resolveChoice(select('question: Q\noptions:\n  - label: "Verde oliva #6F7251"\n  - label: "Terracota #A65E43"'));
+    expect(choice?.kind).toBe('color');
+    expect(choice?.options.map((o) => [o.name, o.previewColor])).toEqual([
+      ['Verde oliva', '#6F7251'],
+      ['Terracota', '#A65E43'],
+    ]);
   });
 });

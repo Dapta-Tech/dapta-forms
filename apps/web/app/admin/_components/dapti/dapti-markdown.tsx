@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { parseInline, parseMarkdown, type Block, type Inline } from '@/lib/markdown';
 import { publicLinkOf, type DaptiPublicLink } from '@/lib/dapti/public-link';
+import { fontForName } from '@/lib/dapti/choice-preview';
+import { formFontStack } from '@/lib/font-stacks';
 import {
   DaptiInlineLink,
   DaptiLinkCard,
@@ -69,6 +71,20 @@ function chipLayout(nodes: Inline[], chips: DaptiLinkChipSetup | null) {
   return { chipAt, text, lead, trail };
 }
 
+/**
+ * A bold span that is a dForms face and nothing else ("**Figtree**",
+ * "**Playfair**"), as Dapti names the faces in prose: drawn in that face, the
+ * same faces the font card loads, so the list reads as a sample. Only the
+ * family changes; anything more in the span ("**Inter y Poppins**") stays as
+ * it is.
+ */
+function boldFont(children: Inline[]): string | undefined {
+  const only = children.length === 1 ? children[0] : null;
+  if (only?.kind !== 'text') return undefined;
+  const font = fontForName(only.text.trim());
+  return font ? formFontStack(font) : undefined;
+}
+
 function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
   const chips = useDaptiLinks();
   const { chipAt, text, lead, trail } = chipLayout(nodes, chips);
@@ -78,7 +94,7 @@ function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
         return text[i];
       case 'strong':
         return (
-          <strong key={i} className="font-semibold text-foreground">
+          <strong key={i} className="font-semibold text-foreground" style={{ fontFamily: boldFont(n.children) }}>
             <InlineRun nodes={n.children} />
           </strong>
         );

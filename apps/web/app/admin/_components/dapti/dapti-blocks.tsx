@@ -1,10 +1,11 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { t, type FormsMessages } from '@quill/shared';
+import { getMessages, t, type FormsMessages, type Locale } from '@quill/shared';
 import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmState } from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
 import { resolveChoice } from '@/lib/dapti/choice-preview';
+import { blockLocale } from '@/lib/dapti/block-locale';
 import { publicLinkOf } from '@/lib/dapti/public-link';
 import type { DcbType } from '@/lib/dapti/dcb-types';
 import { copyHandoffPrompt, requestDaptaHandoff } from '@/lib/dapti/handoff-client';
@@ -15,6 +16,7 @@ import { publishCardFormId } from '@/lib/dapti/publish-preview';
 import { MetricsBody, ResponsesBody } from './dapti-data-blocks';
 import { PublishPreview } from './dapti-publish-preview';
 import { ChoiceGrid, LogoChoice } from './dapti-choice';
+import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 import { DaptiInlineLink, LINK_LEAD, LINK_TRAIL, useDaptiLinks } from './dapti-public-link';
 
 export type DaptiMessages = FormsMessages['admin']['home']['dapti'];
@@ -73,6 +75,10 @@ export interface BlockProps {
    * publish card that names none: its pictures are of that form's draft.
    */
   conversationFormId?: string | null;
+  /** The language the text of the answer around the card is written in, when it says (`textLocale`). */
+  answerLocale?: Locale | null;
+  /** The language the card speaks, worked out from the two above (set by `DaptiBlockView`). */
+  cardLocale?: Locale | null;
 }
 
 function Frame({
@@ -110,7 +116,7 @@ function optionClass(selected: boolean) {
   );
 }
 
-function SelectBlock({ block, m, onSend, answer, disabled }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-select' }> }) {
+function SelectBlock({ block, m, onSend, answer, disabled, cardLocale }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-select' }> }) {
   const [other, setOther] = useState('');
   const answered = answer !== null;
   // Fonts, colors or logos: each option drawn as what it sets (`lib/dapti/choice-preview.ts`).
@@ -127,7 +133,15 @@ function SelectBlock({ block, m, onSend, answer, disabled }: BlockProps & { bloc
     <Frame type={block.type}>
       {block.question ? <p className="mb-3 font-semibold text-foreground">{block.question}</p> : null}
       {choice ? (
-        <ChoiceGrid choice={{ ...choice, kind: choice.kind }} question={block.question} m={m} onSend={onSend} answer={answer} disabled={disabled} />
+        <ChoiceGrid
+          choice={{ ...choice, kind: choice.kind }}
+          question={block.question}
+          m={m}
+          locale={cardLocale ?? null}
+          onSend={onSend}
+          answer={answer}
+          disabled={disabled}
+        />
       ) : (
       <div className="flex flex-col gap-2" role="group" aria-label={block.question || undefined}>
         {block.options.map((o) => (
@@ -136,6 +150,7 @@ function SelectBlock({ block, m, onSend, answer, disabled }: BlockProps & { bloc
             type="button"
             disabled={disabled}
             aria-pressed={answer === o.label}
+            data-testid="dapti-select-option"
             onClick={() => onSend(o.label)}
             className={optionClass(answer === o.label)}
           >
@@ -191,6 +206,7 @@ function TemplateSelectBlock({ block, onSend, answer, disabled }: BlockProps & {
               type="button"
               disabled={disabled}
               aria-pressed={selected}
+              data-testid="dapti-select-option"
               onClick={() => onSend(o.label)}
               className={cn(optionClass(selected), answer !== null && !selected && 'opacity-50')}
             >
@@ -393,12 +409,7 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', conve
         markAnswered();
         onSend(`${CONFIRM_PREFIX}${confirm}`);
       }}
-      className={cn(
-        'inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold sm:h-10',
-        danger
-          ? 'border border-destructive text-destructive enabled:hover:bg-destructive/10 disabled:border-border disabled:text-muted-foreground'
-          : 'bg-primary text-primary-foreground disabled:bg-muted disabled:text-muted-foreground',
-      )}
+      className={daptiButton(danger ? 'danger' : 'primary')}
     >
       {confirm}
     </button>
@@ -413,7 +424,7 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', conve
         markAnswered();
         onSend(CANCEL_MESSAGE);
       }}
-      className="inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground enabled:hover:bg-accent disabled:opacity-60 sm:h-10"
+      className={daptiButton('secondary')}
     >
       {cancel}
     </button>
@@ -431,8 +442,8 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', conve
       {publishFormId ? <PublishPreview formId={publishFormId} m={m} /> : null}
       {outcome ?? (
         // Open, or stale (both buttons, disabled, neither chosen). A
-        // destructive card puts Cancel first, and keeps the two apart for a thumb.
-        <div className={cn('mt-4 flex flex-wrap', danger ? 'gap-3' : 'gap-2')}>
+        // destructive card puts Cancel first.
+        <div className={DAPTI_ACTIONS}>
           {danger ? [cancelButton, confirmButton] : [confirmButton, cancelButton]}
         </div>
       )}
@@ -445,7 +456,7 @@ function LinkButton({ href, children, external }: { href: string; children: Reac
     <a
       href={href}
       {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-      className="mt-3 inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent sm:h-10"
+      className={daptiButton('secondary', 'mt-4')}
     >
       {children}
       <i aria-hidden className={`pi ${external ? 'pi-arrow-up-right' : 'pi-arrow-right'}`} style={{ fontSize: 12 }} />
@@ -562,13 +573,13 @@ function UpgradeBlock({ block, m, onSend, answer, disabled, daptaUrl }: BlockPro
         {m.upgradeTitle}
       </p>
       <p className="mt-1 text-sm text-muted-foreground">{m.upgradeBody}</p>
-      <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+      <div className={cn(DAPTI_ACTIONS, 'empty:hidden')}>
         {daptaUrl && answer === null ? (
           <a
             href={daptaUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-11 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground sm:h-10"
+            className={daptiButton('primary')}
           >
             {m.upgradeMax}
           </a>
@@ -578,7 +589,7 @@ function UpgradeBlock({ block, m, onSend, answer, disabled, daptaUrl }: BlockPro
             type="button"
             disabled={disabled}
             onClick={() => onSend(block.continueMessage || m.upgradeLiteMessage, { liteUpgradeAck: true })}
-            className="inline-flex h-11 items-center rounded-full border border-border px-4 text-sm font-semibold text-foreground enabled:hover:bg-accent disabled:opacity-60 sm:h-10"
+            className={daptiButton('secondary')}
           >
             {m.upgradeLite}
           </button>
@@ -634,14 +645,14 @@ function HandoffButton({ prompt, m, label }: { prompt: string; m: DaptiMessages;
   };
   return (
     <>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className={DAPTI_ACTIONS}>
         <button
           type="button"
           onClick={() => void open()}
           disabled={busy}
           aria-busy={busy || undefined}
           data-testid="dapti-handoff-open"
-          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-signal px-4 text-sm font-semibold text-signal-foreground disabled:opacity-70"
+          className={daptiButton('primary')}
         >
           {busy ? <i aria-hidden className="pi pi-spinner pi-spin" style={{ fontSize: 12 }} /> : null}
           {busy ? m.cards.handoffOpening : label}
@@ -652,7 +663,7 @@ function HandoffButton({ prompt, m, label }: { prompt: string; m: DaptiMessages;
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent"
+            className={daptiButton('secondary')}
           >
             {m.handoffOpen}
             <i aria-hidden className="pi pi-arrow-up-right" style={{ fontSize: 12 }} />
@@ -671,7 +682,7 @@ function HandoffButton({ prompt, m, label }: { prompt: string; m: DaptiMessages;
             type="button"
             onClick={() => void copy()}
             data-testid="dapti-handoff-copy"
-            className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent"
+            className={daptiButton('secondary', 'mt-3')}
           >
             <i aria-hidden className="pi pi-copy" style={{ fontSize: 12 }} />
             {m.cards.handoffCopy}
@@ -728,8 +739,26 @@ function DaptaHandoffBlock({ block, m, daptaHandoff }: BlockProps & { block: Ext
   );
 }
 
+/**
+ * The words this app adds to a card (its default buttons, "Current", the line
+ * an answered card leaves), in the language the card or the answer around it
+ * is written in when it says so clearly (`blockLocale`, `textLocale`): Dapti
+ * answers in the person's language, which may not be the platform's.
+ * Otherwise the platform's, as handed in.
+ */
+export function daptiMessagesIn(locale: Locale | null | undefined, m: DaptiMessages): DaptiMessages {
+  if (!locale) return m;
+  const wanted = getMessages(locale).admin.home.dapti;
+  // Already in that language: the messages handed in, as they are.
+  return m.confirmCard.cancel === wanted.confirmCard.cancel && m.choice.current === wanted.choice.current ? m : wanted;
+}
+
 /** One Dapti block in dForms' look: white card, ink text, the signal green for what is chosen. */
-export function DaptiBlockView(props: BlockProps) {
+export function DaptiBlockView(given: BlockProps) {
+  // The language Dapti answered in first (a card often names a form written
+  // in another language); a card with no text around it says its own.
+  const locale = given.answerLocale ?? blockLocale(given.block);
+  const props = { ...given, cardLocale: locale, m: daptiMessagesIn(locale, given.m) };
   const { block } = props;
   switch (block.type) {
     case 'dcb-select':
@@ -797,8 +826,8 @@ export function DaptiPendingBlock({ type, m }: { type: string; m: DaptiMessages 
         )}
         {confirm ? (
           <span className="mt-2 flex gap-2">
-            <span className="h-11 w-28 animate-pulse rounded-full bg-muted sm:h-10" />
-            <span className="h-11 w-24 animate-pulse rounded-full bg-muted sm:h-10" />
+            <span className="h-11 w-28 animate-pulse rounded-full bg-muted" />
+            <span className="h-11 w-24 animate-pulse rounded-full bg-muted" />
           </span>
         ) : null}
       </div>
