@@ -31,7 +31,7 @@ import {
   type DaptiGate,
   type DaptiUsageSetup,
 } from '@/lib/dapti/usage';
-import { daptiFetch, readCurrentWorkspace, readWorkspaceChanged, type DaptiWorkspace } from '@/lib/dapti/workspace-pin';
+import { daptiFetch, isNotInWorkspace, readCurrentWorkspace, readWorkspaceChanged, type DaptiWorkspace } from '@/lib/dapti/workspace-pin';
 import { cn } from '@/lib/cn';
 import { PLATFORM_URL } from '@/lib/suite';
 import { DaptiBlockView, DaptiPendingBlock, DaptiRawBlock, daptiMessagesIn, type DaptiMessages } from './dapti-blocks';
@@ -743,7 +743,10 @@ export function DaptiChat({
         }
         if (!res.ok || !res.body || !(res.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
           outcome = 'refused';
-          patch(assistantId, (msg) => ({ ...msg, status: 'unavailable' }));
+          // This workspace has no Dapta workspace behind it: say that, not
+          // "right now", since trying again will not change it.
+          const here = !res.ok && isNotInWorkspace(await res.json().catch(() => null));
+          patch(assistantId, (msg) => ({ ...msg, status: 'unavailable', ...(here ? { unavailableReason: 'workspace' as const } : {}) }));
           return;
         }
         for await (const event of readSseStream(res.body)) {
@@ -1503,7 +1506,9 @@ function AssistantMessage({
                 ? m.recovery.endedMayHaveRun
                 : message.lostBy === 'stall'
                   ? m.recovery.stalledMayHaveRun
-                  : m.unavailable}
+                  : message.unavailableReason === 'workspace'
+                    ? m.unavailableWorkspace
+                    : m.unavailable}
           </p>
           <div className={DAPTI_ACTIONS}>
             <Link

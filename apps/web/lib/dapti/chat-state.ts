@@ -107,6 +107,13 @@ export interface DaptiChatMessage {
    * `unavailable` and `interrupted` views.
    */
   lostBy?: 'drop' | 'server' | 'stall' | 'reload' | 'history';
+  /**
+   * Why an `unavailable` turn could not reach Dapti, when the route said:
+   * `workspace`, this workspace has no Dapta workspace behind it
+   * (`DAPTI_NOT_IN_WORKSPACE`), so retrying will not help. Absent: any other
+   * failure ("not available right now").
+   */
+  unavailableReason?: 'workspace';
 }
 
 /** Why a person is never charged on dForms (contract C5): staff, a plan Dapti does not bill, or the Dapta team. */

@@ -630,6 +630,14 @@ export interface FormsMessages {
         membersOne: string;
         /** {count} */
         membersOther: string;
+        /** Staff entering an estate workspace from the menu: the identity service no longer has it (a stale local copy). */
+        enterErrorNotFound: string;
+        /** Staff entering a workspace where their own membership is disabled or pending: staff access never replaces it. */
+        enterErrorMembershipNotActive: string;
+        /** Staff entering a workspace they may not open. */
+        enterErrorForbidden: string;
+        /** Entering failed for any other reason (the identity service down, the call never landed). */
+        enterErrorFailed: string;
       };
     };
     /** The dashboard home (/admin) — greeting, public link, stats, quick actions. */
@@ -854,6 +862,8 @@ export interface FormsMessages {
         /** Screen reader text while a conversation kept in the tab is read again. */
         restoring: string;
         unavailable: string;
+        /** This workspace has no Dapta workspace behind it (a local-only or retired workspace): Dapti cannot run here at all. */
+        unavailableWorkspace: string;
         builderLink: string;
         error: string;
         interrupted: string;
@@ -1428,6 +1438,8 @@ export interface FormsMessages {
       manageErrorFailed: string;
       /** Staff opening a workspace where their own membership is disabled or pending: never replaced by staff access. */
       manageErrorMembershipNotActive: string;
+      /** Staff opening an estate workspace the identity service no longer has (deleted there, or never known to it). */
+      manageErrorWorkspaceGone: string;
       /** The identity service could not apply the change (role missing, member unmanaged, refused). */
       manageErrorUpstream: string;
       /** Ownership is a membership type upstream; only the Dapta app transfers it. */
@@ -4251,6 +4263,11 @@ export const en: FormsMessages = {
         linkCode: 'Link code: {code}',
         membersOne: '1 member',
         membersOther: '{count} members',
+        enterErrorNotFound: 'This workspace no longer exists in Dapta, so it cannot be opened.',
+        enterErrorMembershipNotActive:
+          'Your own membership in this workspace is not active (its owner disabled it, or it is still an invitation), so staff access cannot open it.',
+        enterErrorForbidden: 'You do not have permission to open this workspace.',
+        enterErrorFailed: 'The workspace could not be opened. Please try again.',
       },
     },
     home: {
@@ -4413,6 +4430,7 @@ export const en: FormsMessages = {
         },
         restoring: 'Opening your conversation',
         unavailable: 'Dapti is not available right now. Keep going in the builder.',
+        unavailableWorkspace: 'Dapti is not available in this workspace. Keep going in the builder.',
         builderLink: 'Open the builder',
         error: 'Dapti ran into a problem with this answer.',
         interrupted: 'The answer was cut off.',
@@ -4785,6 +4803,7 @@ export const en: FormsMessages = {
       manageErrorFailed: 'Something went wrong. Please try again.',
       manageErrorMembershipNotActive:
         'Your own membership in this workspace is not active (its owner disabled it, or it is still an invitation), so staff access cannot open it.',
+      manageErrorWorkspaceGone: 'This workspace no longer exists in Dapta, so it cannot be opened.',
       manageErrorUpstream: 'The identity service could not apply this change.',
       manageErrorOwnership: 'Ownership is transferred from the Dapta app.',
     },
@@ -7682,6 +7701,11 @@ export const es: FormsMessages = {
         linkCode: 'Código del link: {code}',
         membersOne: '1 miembro',
         membersOther: '{count} miembros',
+        enterErrorNotFound: 'Este workspace ya no existe en Dapta, así que no se puede abrir.',
+        enterErrorMembershipNotActive:
+          'Tu membresía en este workspace no está activa (su owner la desactivó, o sigue siendo una invitación), así que el acceso de staff no puede abrirlo.',
+        enterErrorForbidden: 'No tienes permiso para abrir este workspace.',
+        enterErrorFailed: 'No se pudo abrir el workspace. Intenta de nuevo.',
       },
     },
     home: {
@@ -7844,6 +7868,7 @@ export const es: FormsMessages = {
         },
         restoring: 'Abriendo tu conversación',
         unavailable: 'Dapti no está disponible, sigue en el builder.',
+        unavailableWorkspace: 'Dapti no está disponible en este workspace, sigue en el builder.',
         builderLink: 'Ir al builder',
         error: 'Dapti tuvo un problema con esta respuesta.',
         interrupted: 'La respuesta se cortó.',
@@ -8217,6 +8242,7 @@ export const es: FormsMessages = {
       manageErrorFailed: 'Algo salió mal. Inténtalo de nuevo.',
       manageErrorMembershipNotActive:
         'Tu membresía en este espacio de trabajo no está activa (su propietario la desactivó, o sigue siendo una invitación), así que el acceso de staff no puede abrirlo.',
+      manageErrorWorkspaceGone: 'Este espacio de trabajo ya no existe en Dapta, así que no se puede abrir.',
       manageErrorUpstream: 'El servicio de identidad no pudo aplicar este cambio.',
       manageErrorOwnership: 'La propiedad se transfiere desde la app de Dapta.',
     },

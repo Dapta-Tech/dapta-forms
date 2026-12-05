@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DAPTI_NOT_IN_WORKSPACE,
   daptiFetch,
   daptiTabWorkspace,
+  isNotInWorkspace,
   pinDaptiWorkspace,
   readCurrentWorkspace,
   readWorkspaceChanged,
@@ -51,5 +53,14 @@ describe('the workspace a tab pins', () => {
     expect(readWorkspaceChanged(null)).toBeNull();
     expect(readCurrentWorkspace({ accountId: 'acc-2', name: 'Acme' })).toEqual({ accountId: 'acc-2', name: 'Acme' });
     expect(readCurrentWorkspace({ name: 'Acme' })).toBeNull();
+  });
+});
+
+describe('isNotInWorkspace', () => {
+  it('reads only the stream route’s own code for a workspace with no Dapta workspace behind it', () => {
+    expect(isNotInWorkspace({ error: DAPTI_NOT_IN_WORKSPACE })).toBe(true);
+    expect(isNotInWorkspace({ error: 'DAPTI_UNAVAILABLE' })).toBe(false);
+    expect(isNotInWorkspace(null)).toBe(false);
+    expect(isNotInWorkspace('DAPTI_NOT_IN_WORKSPACE')).toBe(false);
   });
 });

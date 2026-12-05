@@ -46,6 +46,7 @@ export default async function WorkspacesPage() {
         openErrorForbidden: s.manageErrorForbidden,
         openErrorFailed: s.manageErrorFailed,
         openErrorMembershipNotActive: s.manageErrorMembershipNotActive,
+        openErrorNotFound: s.manageErrorWorkspaceGone,
         createDialog: messages.chrome.workspaces,
       }}
     />

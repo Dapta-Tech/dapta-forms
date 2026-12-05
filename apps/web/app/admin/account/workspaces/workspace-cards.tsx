@@ -42,6 +42,8 @@ export interface WorkspaceCardsLabels {
   openErrorFailed: string;
   /** Staff only: their own membership in that workspace is disabled or pending, so a grant cannot open it. */
   openErrorMembershipNotActive: string;
+  /** Staff opening an estate workspace the identity service no longer has. */
+  openErrorNotFound: string;
   /** The "New workspace" dialog's own catalog slice. */
   createDialog: FormsMessages['admin']['chrome']['workspaces'];
 }
@@ -168,6 +170,7 @@ export function WorkspaceCards({
       setOpeningId(null);
       if (isTransportError(res)) toast.error(labels.openErrorFailed);
       else if (res.error === 'membership_not_active') toast.error(labels.openErrorMembershipNotActive);
+      else if (res.error === 'not_found') toast.error(labels.openErrorNotFound);
       else if (res.error) toast.error(res.error === 'forbidden' ? labels.openErrorForbidden : labels.openErrorFailed);
     });
   }

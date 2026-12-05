@@ -22,6 +22,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Db } from '@quill/db';
 import {
@@ -69,6 +70,7 @@ import {
   userNameOf,
 } from './iam-workspaces';
 import type { WorkspaceProjection } from './workspace-projection';
+import { existenceOf, existenceOfError, type WorkspaceExistence } from './workspace-existence';
 
 /** One row of `WorkspaceService.search`: a local workspace, or an estate one not yet projected. */
 export interface WorkspaceSearchRow {
@@ -89,6 +91,41 @@ export interface WorkspaceSearchRow {
    * workspace answered their query.
    */
   hint?: { kind: 'email' | 'form'; value: string } | null;
+}
+
+/** A workspace the identity service no longer has (deleted there, or never known to it). */
+export const WORKSPACE_GONE = {
+  error: 'WORKSPACE_NOT_FOUND',
+  message: 'This workspace no longer exists.',
+} as const;
+
+/** The identity service could not be asked (down, slow, rate limited): try again, nothing is wrong with the request. */
+const IDENTITY_UNAVAILABLE = {
+  error: 'IDENTITY_UNAVAILABLE',
+  message: 'The identity service is unavailable. Try again in a moment.',
+} as const;
+
+/**
+ * Which of the staff search's local hits to show, from what the identity
+ * service said about each (`WorkspaceExistenceChecker`):
+ *
+ *   - `exists`: shown;
+ *   - `gone`: never shown (it would fail on entry, and Dapti with it);
+ *   - `unknown` (the identity service could not answer in time): shown ONLY
+ *     when hiding them would leave the whole result empty. Failing closed
+ *     keeps an outage from offering ghosts next to real rows; failing open
+ *     when nothing else is left keeps the search useful through an outage,
+ *     and entering re-reads the workspace upstream anyway (a ghost then says
+ *     WORKSPACE_NOT_FOUND, never a 500).
+ */
+export function pickVerifiedHits<T extends { workspaceId: string }>(
+  hits: readonly T[],
+  verdicts: ReadonlyMap<string, WorkspaceExistence>,
+  othersShown: number,
+): T[] {
+  const verified = hits.filter((h) => verdicts.get(h.workspaceId) === 'exists');
+  if (verified.length > 0 || othersShown > 0) return verified;
+  return hits.filter((h) => (verdicts.get(h.workspaceId) ?? 'unknown') === 'unknown');
 }
 
 /** The human-readable `message` of an identity-service error body, when it has one. */
@@ -359,13 +396,55 @@ export class WorkspaceService {
     // already shows, never a workspace twice. Own rows first: they are the
     // ones the person actually works in; then the local hits (Forms users,
     // the ones staff come here for); then the rest of the estate.
+    //
+    // A local hit is only what this database remembers: the workspace may be
+    // gone upstream (deleted there, or projected from another identity
+    // service this deployment pointed at before). Each one is checked against
+    // the identity service (batched, cached, capped, bounded by a deadline)
+    // while the estate page loads, and only the ones it still has are shown
+    // (`pickVerifiedHits` decides what an unanswered check means). The own
+    // list is not re-checked here: the projection already confirms it on
+    // every refresh, and legacy forms-only accounts are never in this source.
+    const projection = this.projection;
     const firstPage = !input.page || input.page <= 1;
-    const [localHits, page] = await Promise.all([
-      firstPage && q ? searchProjectedAccounts(this.db, q, { limit: input.limit }) : Promise.resolve([]),
-      this.projection.iam.searchWorkspaces(up.bearer, { query: q, page: input.page, limit: input.limit }),
+    const ownIds = new Set<string>();
+    for (const w of mineFiltered) if (w.workspaceId) ownIds.add(w.workspaceId);
+    const [verifiedLocal, page] = await Promise.all([
+      (async () => {
+        if (!firstPage || !q) return { hits: [], verdicts: new Map<string, WorkspaceExistence>() };
+        const hits = (await searchProjectedAccounts(this.db, q, { limit: input.limit })).filter(
+          (h) => !ownIds.has(h.workspaceId),
+        );
+        const verdicts = await projection.existence.check(
+          up.bearer,
+          hits.map((h) => h.workspaceId),
+        );
+        return { hits, verdicts };
+      })(),
+      projection.iam.searchWorkspaces(up.bearer, { query: q, page: input.page, limit: input.limit }).catch((err) => {
+        // The estate page is one source of two: an identity service that is
+        // down or slow must not take the own rows and the local hits with it.
+        if (!(err instanceof IamUnavailableError)) throw err;
+        this.log.warn(`staff estate search degraded (identity service unavailable): ${err.message}`);
+        return null;
+      }),
     ]);
-    const seen = new Set<string>();
-    for (const w of mineFiltered) if (w.workspaceId) seen.add(w.workspaceId);
+    const pageRows = page?.rows ?? [];
+    // What the estate page returned exists upstream: a local hit it also
+    // names needs no check of its own (and the next search reuses it).
+    const verdicts = new Map(verifiedLocal.verdicts);
+    for (const ws of pageRows) {
+      const verdict = existenceOf(ws);
+      projection.existence.record(ws.id, verdict);
+      if (verdicts.has(ws.id)) verdicts.set(ws.id, verdict);
+    }
+    const seen = new Set<string>(ownIds);
+    const pageNew = pageRows.filter((ws) => !seen.has(ws.id));
+    const localHits = pickVerifiedHits(
+      verifiedLocal.hits,
+      verdicts,
+      (firstPage ? own.length : 0) + pageNew.length,
+    );
     const estate: WorkspaceSearchRow[] = [];
     for (const hit of localHits) {
       if (seen.has(hit.workspaceId)) continue;
@@ -382,7 +461,7 @@ export class WorkspaceService {
         hint: hit.hint,
       });
     }
-    for (const ws of page.rows) {
+    for (const ws of pageRows) {
       if (seen.has(ws.id)) continue;
       seen.add(ws.id);
       const local = await getAccountByExternalId(this.db, ws.id);
@@ -397,12 +476,13 @@ export class WorkspaceService {
         localExists: !!local,
       });
     }
+    const rows = [...(firstPage ? own : []), ...estate];
     return {
-      rows: [...(firstPage ? own : []), ...estate],
+      rows,
       staff: true,
-      total: page.total,
-      totalPages: page.totalPages,
-      page: page.page,
+      total: page ? page.total : rows.length,
+      totalPages: page ? page.totalPages : 1,
+      page: page ? page.page : 1,
     };
   }
 
@@ -426,14 +506,19 @@ export class WorkspaceService {
     try {
       ws = await this.projection.iam.getWorkspace(up.bearer, workspaceId);
     } catch (err) {
-      if (err instanceof IamHttpError && (err.status === 403 || err.status === 404)) {
+      this.projection.existence.record(workspaceId, existenceOfError(err));
+      // Gone upstream (deleted there, or never known to the identity service
+      // this deployment points to): say so, the row the person picked was a
+      // stale local copy. Not "you are not a member", which reads as access.
+      if (err instanceof IamHttpError && err.status === 404) throw new NotFoundException(WORKSPACE_GONE);
+      if (err instanceof IamHttpError && err.status === 403) {
         throw new ForbiddenException({ error: 'WORKSPACE_FORBIDDEN', message: 'You are not a member of that workspace.' });
       }
+      if (err instanceof IamUnavailableError) throw new ServiceUnavailableException(IDENTITY_UNAVAILABLE);
       throw err;
     }
-    if (!ws || ws.is_active === false) {
-      throw new ForbiddenException({ error: 'WORKSPACE_FORBIDDEN', message: 'You are not a member of that workspace.' });
-    }
+    this.projection.existence.record(workspaceId, existenceOf(ws));
+    if (!ws || typeof ws.id !== 'string' || ws.is_active === false) throw new NotFoundException(WORKSPACE_GONE);
     const identity = { externalId: up.sub, email: up.email, displayName: up.displayName };
     const me = (ws.users ?? []).find((u) => u.user_id === up.sub);
     let accountId: string;

@@ -16,6 +16,19 @@ export const DAPTI_WORKSPACE_HEADER = 'x-dapti-workspace';
 /** The error of a call made from a tab whose workspace is no longer the one dForms is on. */
 export const WORKSPACE_CHANGED = 'WORKSPACE_CHANGED';
 
+/**
+ * The error of a turn in a workspace with no Dapta workspace behind it (a
+ * local-only account, or one retired because the identity service no longer
+ * has it): Dapti cannot run there at all, so the chat says so instead of
+ * "not available right now".
+ */
+export const DAPTI_NOT_IN_WORKSPACE = 'DAPTI_NOT_IN_WORKSPACE';
+
+/** Whether an error body says Dapti cannot run in this workspace. */
+export function isNotInWorkspace(body: unknown): boolean {
+  return !!body && typeof body === 'object' && (body as { error?: unknown }).error === DAPTI_NOT_IN_WORKSPACE;
+}
+
 /** A dForms workspace as the person reads it. */
 export interface DaptiWorkspace {
   accountId: string;

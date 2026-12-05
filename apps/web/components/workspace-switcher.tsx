@@ -20,6 +20,7 @@ import {
 import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { SearchClearButton } from '@/components/ui/search-clear-button';
 import { CreateWorkspaceDialog } from '@/components/create-workspace-dialog';
+import { useToast } from '@/components/toast';
 import { callAction, isTransportError } from '@/lib/call-action';
 import { disambiguate, type WorkspaceNameDetail } from '@/lib/workspace-names';
 
@@ -104,6 +105,7 @@ export function WorkspaceSwitcher({
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [pending, start] = useTransition();
+  const toast = useToast();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -275,7 +277,17 @@ export function WorkspaceSwitcher({
     const workspaceId = row.workspaceId;
     if (!workspaceId) return;
     start(async () => {
-      await callAction(() => enterEstateWorkspaceAction(workspaceId));
+      const res = await callAction(() => enterEstateWorkspaceAction(workspaceId));
+      // A successful entry REDIRECTS (Next rejects the action with
+      // NEXT_REDIRECT while the router navigates): not a failure.
+      if (isTransportError(res) && res.message === 'NEXT_REDIRECT') return;
+      // Anything else that came back is a refusal: say which, instead of a
+      // menu that closed and a page that never changed.
+      if (isTransportError(res)) toast.error(m.enterErrorFailed);
+      else if (res.error === 'not_found') toast.error(m.enterErrorNotFound);
+      else if (res.error === 'membership_not_active') toast.error(m.enterErrorMembershipNotActive);
+      else if (res.error === 'forbidden') toast.error(m.enterErrorForbidden);
+      else if (res.error) toast.error(m.enterErrorFailed);
     });
   }
 

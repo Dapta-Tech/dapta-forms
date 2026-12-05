@@ -43,7 +43,8 @@ import {
   type SeedDemoEnv,
   type SignupObserver,
 } from './auth.provider';
-import { isStaffEmail } from './staff';
+import { isStaffEmail, upstreamWorkspaceIdOf } from './staff';
+import { existenceOf, existenceOfError, WorkspaceExistenceChecker } from './workspace-existence';
 
 /** What the auth provider proved about the caller — never read from the request body. */
 export interface UpstreamIdentity {
@@ -90,6 +91,12 @@ export class WorkspaceProjection {
   /** One upstream read per person at a time: a cold session fires several API calls at once. */
   private readonly inflight = new Map<string, Promise<ProjectionState>>();
   private readonly ttlMs: number;
+  /**
+   * Whether a projected workspace still exists upstream, for the staff search
+   * (see `WorkspaceService.search`). Shared by every caller of this process;
+   * fed by every workspace read below too.
+   */
+  readonly existence: WorkspaceExistenceChecker;
 
   constructor(
     private readonly db: Db,
@@ -115,6 +122,7 @@ export class WorkspaceProjection {
     } = {},
   ) {
     this.ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
+    this.existence = new WorkspaceExistenceChecker(iam, { now: opts.now });
   }
 
   /** Whether this email belongs to the deployment's staff (by domain): the one rule, `isStaffEmail`. */
@@ -157,6 +165,8 @@ export class WorkspaceProjection {
     let workspaces: IamWorkspace[];
     // Workspace ids that answered and affirmatively no longer name the person.
     let revoked: string[] = [];
+    // Workspace ids that are gone upstream altogether (404, or inactive).
+    let gone: string[] = [];
     // Whether a membership the upstream stopped naming may be disabled below.
     // False only when the staff path could not re-read one of the person's
     // known workspaces: then "not in the list" proves nothing.
@@ -175,10 +185,11 @@ export class WorkspaceProjection {
           ? this.staffMemberships(id)
           : this.iam
               .listMyWorkspaces(id.bearer, id.sub)
-              .then((wss) => ({ workspaces: wss, revoked: [] as string[], complete: true })),
+              .then((wss) => ({ workspaces: wss, revoked: [] as string[], gone: [] as string[], complete: true })),
       ]);
       workspaces = mine.workspaces;
       revoked = mine.revoked;
+      gone = mine.gone;
       pruneMissing = mine.complete;
       featureFlags =
         account?.feature_flags && typeof account.feature_flags === 'object' ? account.feature_flags : null;
@@ -240,6 +251,17 @@ export class WorkspaceProjection {
         workspaceUserId: null,
         role: 'member',
         active: false,
+      });
+    }
+    for (const wsId of gone) {
+      memberships.push({
+        workspaceId: wsId,
+        workspaceName: '',
+        iamAccountId: null,
+        workspaceUserId: null,
+        role: 'member',
+        active: false,
+        gone: true,
       });
     }
 
@@ -323,8 +345,9 @@ export class WorkspaceProjection {
     const row = await this.db.get<{ external_id: string | null }>(
       sql`SELECT external_id FROM account WHERE id = ${accountId} LIMIT 1`,
     );
-    const workspaceId = row?.external_id ?? null;
-    if (!workspaceId || workspaceId.startsWith('local:') || workspaceId.startsWith('dev:')) return;
+    // Only an upstream workspace: never a local-only or parked (`legacy:`) id.
+    const workspaceId = upstreamWorkspaceIdOf(row?.external_id);
+    if (!workspaceId) return;
     const cached = this.cache.get(id.sub);
     if (cached?.lastWorkspace === workspaceId) return;
     try {
@@ -391,14 +414,22 @@ export class WorkspaceProjection {
    * "gone" (404): the caller then skips pruning, because a workspace absent
    * from this list might simply not have answered. Only the own-account list
    * failing makes the refresh fail (and degrade to the local copy).
+   *
+   * `gone` lists the workspaces that no longer exist upstream at all (404, or
+   * returned inactive): the person's rows there are disabled, staff access
+   * grants included, so a workspace deleted upstream (or never known to this
+   * identity service) drops out of their list. Only ids the identity service
+   * could own are re-read: a local-only (`local:`/`dev:`/`legacy:`) account
+   * has no upstream workspace, and its 404 would mean nothing.
    */
   private async staffMemberships(
     id: UpstreamIdentity,
-  ): Promise<{ workspaces: IamWorkspace[]; revoked: string[]; complete: boolean }> {
+  ): Promise<{ workspaces: IamWorkspace[]; revoked: string[]; gone: string[]; complete: boolean }> {
     const own = await this.iam.listAccountWorkspaces(id.bearer, id.sub, id.iamAccountId);
+    for (const ws of own) this.existence.record(ws.id, existenceOf(ws));
     const seen = new Set(own.map((w) => w.id));
     const known = (await listWorkspacesForIdentity(this.db, { externalId: id.sub, email: id.email }))
-      .filter((r) => !!r.workspaceId && !seen.has(r.workspaceId as string))
+      .filter((r) => !!upstreamWorkspaceIdOf(r.workspaceId) && !seen.has(r.workspaceId as string))
       // A pre-0015 row carries the upstream ACCOUNT id, not a workspace; the
       // legacy rebind below handles it, a workspace read would only 404.
       .filter((r) => r.workspaceId !== id.iamAccountId)
@@ -409,17 +440,22 @@ export class WorkspaceProjection {
     const reads = await Promise.all(
       known.slice(0, STAFF_KNOWN_LIMIT).map((wsId) =>
         this.iam.getWorkspace(id.bearer, wsId).then(
-          (ws): { ws: IamWorkspace | null; failed: boolean } => ({ ws, failed: false }),
+          (ws): { wsId: string; ws: IamWorkspace | null; failed: boolean; gone: boolean } => {
+            this.existence.record(wsId, existenceOf(ws));
+            return { wsId, ws, failed: false, gone: false };
+          },
           (err: unknown) => {
-            // Gone upstream: a real "not yours any more", prune applies.
-            if (err instanceof IamHttpError && err.status === 404) return { ws: null, failed: false };
+            this.existence.record(wsId, existenceOfError(err));
+            // Gone upstream: a real "not yours any more", and the workspace
+            // itself no longer exists (its grant goes too).
+            if (err instanceof IamHttpError && err.status === 404) return { wsId, ws: null, failed: false, gone: true };
             // Anything else, a 5xx included, is THIS row not answering, not
             // the identity service being down: the own-account list above
             // already answered. One broken workspace must not degrade the
             // whole refresh (which would freeze the list at its local copy
             // and hide every workspace created or joined since).
             this.log.warn(`staff workspace re-read failed for ${wsId}: ${String(err)}`);
-            return { ws: null, failed: true };
+            return { wsId, ws: null, failed: true, gone: false };
           },
         ),
       ),
@@ -431,16 +467,28 @@ export class WorkspaceProjection {
     // absence is not enough once refreshes stop reading the whole estate,
     // and the prune pass deliberately spares young rows.
     const revoked: string[] = [];
+    const gone: string[] = [];
     for (const r of reads) {
       if (r.failed) complete = false;
+      if (r.gone) {
+        if (!seen.has(r.wsId)) gone.push(r.wsId);
+        seen.add(r.wsId);
+        continue;
+      }
       const ws = r.ws;
       if (!ws || typeof ws.id !== 'string' || seen.has(ws.id)) continue;
       seen.add(ws.id);
-      const me = ws.is_active === false ? null : membershipOf(ws, id.sub);
-      if (ws.is_active !== false && (me || ws.isOwner === true)) own.push(ws);
+      if (ws.is_active === false) {
+        // Closed upstream: not theirs any more (as before), and its grant goes too.
+        revoked.push(ws.id);
+        gone.push(ws.id);
+        continue;
+      }
+      const me = membershipOf(ws, id.sub);
+      if (me || ws.isOwner === true) own.push(ws);
       else revoked.push(ws.id);
     }
-    return { workspaces: own, revoked, complete };
+    return { workspaces: own, revoked, gone, complete };
   }
 
   /**

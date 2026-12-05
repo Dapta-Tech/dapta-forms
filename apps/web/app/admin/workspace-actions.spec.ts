@@ -38,10 +38,20 @@ describe('enterEstateWorkspaceAction', () => {
     await expect(enterEstateWorkspaceAction('ws-1')).resolves.toEqual({ error: 'membership_not_active' });
   });
 
-  it('keeps every other refusal a plain forbidden', async () => {
+  it('keeps every other 403 a plain forbidden', async () => {
     enterEstateWorkspace.mockRejectedValueOnce(new ApiError(403, 'no', 'WORKSPACE_FORBIDDEN'));
     await expect(enterEstateWorkspaceAction('ws-1')).resolves.toEqual({ error: 'forbidden' });
+  });
+
+  it('says when the workspace no longer exists upstream (a stale local copy)', async () => {
+    enterEstateWorkspace.mockRejectedValueOnce(new ApiError(404, 'gone', 'WORKSPACE_NOT_FOUND'));
+    await expect(enterEstateWorkspaceAction('ws-1')).resolves.toEqual({ error: 'not_found' });
+  });
+
+  it('a failure that is not a refusal (identity service down, network) is not called a permission problem', async () => {
+    enterEstateWorkspace.mockRejectedValueOnce(new ApiError(503, 'down', 'IDENTITY_UNAVAILABLE'));
+    await expect(enterEstateWorkspaceAction('ws-1')).resolves.toEqual({ error: 'failed' });
     enterEstateWorkspace.mockRejectedValueOnce(new Error('network'));
-    await expect(enterEstateWorkspaceAction('ws-1')).resolves.toEqual({ error: 'forbidden' });
+    await expect(enterEstateWorkspaceAction('ws-1')).resolves.toEqual({ error: 'failed' });
   });
 });
