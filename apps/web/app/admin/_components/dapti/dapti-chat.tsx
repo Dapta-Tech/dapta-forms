@@ -8,11 +8,13 @@ import {
   answeredBlock,
   applyDaptiEvent,
   closeOpenTools,
+  daptiConfirmChoices,
   daptiConfirmReplies,
   daptiConfirmStates,
   daptiEventMeta,
   settleMessage,
   type DaptiChatMessage,
+  type DaptiConfirmReply,
   type DaptiConfirmState,
   type DaptiUsage,
 } from '@/lib/dapti/chat-state';
@@ -1020,6 +1022,7 @@ export function DaptiChat({
   // A confirm card is answered by its own buttons only: typing something else
   // leaves it open until a newer card or a change made by Dapti replaces it.
   const confirmStates = useMemo(() => daptiConfirmStates(messages), [messages]);
+  const confirmChoices = useMemo(() => daptiConfirmChoices(messages), [messages]);
   // A card's click is sent in fixed protocol words (`Cancelo`); its bubble
   // says what it did, in the card's language. Those clicks say nothing about
   // the conversation's language, which the words around each answer follow.
@@ -1289,6 +1292,7 @@ export function DaptiChat({
                   m={m}
                   answer={answerAfter(messages, i)}
                   confirmStates={confirmStates[i] ?? []}
+                  confirmChoices={confirmChoices[i] ?? []}
                   conversationLocale={conversationLocales[i] ?? null}
                   busy={streaming || recovering}
                   onSend={(text, opts) => void send(text, opts)}
@@ -1391,6 +1395,7 @@ function AssistantMessage({
   m: platformMessages,
   answer,
   confirmStates,
+  confirmChoices = [],
   conversationLocale = null,
   busy,
   onSend,
@@ -1416,6 +1421,8 @@ function AssistantMessage({
   answer: string | null;
   /** The state of each confirm card of the message, in order (`daptiConfirmStates`). */
   confirmStates: DaptiConfirmState[];
+  /** Which button answered each confirm card of the message (`daptiConfirmChoices`). */
+  confirmChoices?: (DaptiConfirmReply['kind'] | null)[];
   /** The conversation's language at this answer, for what it does not say itself (`daptiConversationLocales`). */
   conversationLocale?: Locale | null;
   busy: boolean;
@@ -1496,6 +1503,7 @@ function AssistantMessage({
                 case 'block': {
                   // A confirm card has its own state; every other block is
                   // answered only when the next message is its answer.
+                  const confirmChoice = seg.block.type === 'dcb-confirm' ? (confirmChoices[confirmIndex] ?? null) : null;
                   const confirmState = seg.block.type === 'dcb-confirm' ? (confirmStates[confirmIndex++] ?? 'stale') : undefined;
                   const own = blockIndex++ === owner ? answer : null;
                   const view = (
@@ -1506,6 +1514,7 @@ function AssistantMessage({
                       onSend={onSend}
                       answer={own}
                       confirmState={confirmState}
+                      confirmChoice={confirmChoice}
                       disabled={busy || (confirmState ? confirmState !== 'open' : answer !== null)}
                       daptaUrl={daptaUrl}
                       daptaHandoff={daptaHandoff}

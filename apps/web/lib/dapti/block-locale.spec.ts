@@ -58,6 +58,12 @@ describe('daptiConversationLocales', () => {
     expect(daptiConversationLocales(list)).toEqual(['es', 'es', 'es', 'es', 'en', 'en']);
   });
 
+  it('reads the short requests of the QA run', () => {
+    expect(textLocale('show me my forms')).toBe('en');
+    expect(textLocale('Delete the form QA-REL contacto')).toBe('en');
+    expect(textLocale('muéstrame mis formularios')).toBe('es');
+  });
+
   it('is null until a message says, and skips the clicks of a card', () => {
     const list = [u('ok'), a('Leads Q1'), u('Cambia el color de mi form'), a('Listo.'), u('Cancelo')];
     expect(daptiConversationLocales(list, (i) => i === 4)).toEqual([null, null, 'es', 'es', 'es']);

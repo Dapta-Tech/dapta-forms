@@ -48,6 +48,23 @@ function fail(status: number, error: string): Response {
   return Response.json({ error }, { status, headers: { 'cache-control': 'no-store' } });
 }
 
+/** What Dapti's own auth answers a person who is not a member of the workspace (`require_auth`). */
+const NOT_A_MEMBER = 'User does not have access to this workspace';
+
+/** Whether a 403 body from Dapti says the workspace is why: its code (`detail.error` or `error`) or its auth's member line. */
+function isWorkspaceRefusal(text: string): boolean {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  const b = body as { error?: unknown; detail?: unknown } | null;
+  const detail = b?.detail;
+  if (detail === NOT_A_MEMBER) return true;
+  return isNotInWorkspaceEvent({ error: b?.error }) || (!!detail && typeof detail === 'object' && isNotInWorkspaceEvent({ error: (detail as { error?: unknown }).error }));
+}
+
 /** The status a person reads for the form: anything waiting to be published, or never live, is a draft. */
 function formStatus(form: FormDetail): 'draft' | 'published' {
   const liveSteps = Array.isArray(form.config?.steps) ? form.config.steps.length : 0;
@@ -122,8 +139,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
   if (!upstream.ok || !upstream.body) {
     clearTimeout(timer);
+    // A 403 counts only when it says the workspace is the reason: any other
+    // (a key, a firewall) stays "not available right now", with Try again.
+    const refused = upstream.status === 403 && isWorkspaceRefusal(await upstream.text().catch(() => ''));
     await upstream.body?.cancel().catch(() => undefined);
-    if (upstream.status === 403) return fail(503, DAPTI_NOT_IN_WORKSPACE);
+    if (refused) return fail(503, DAPTI_NOT_IN_WORKSPACE);
     return fail(upstream.status === 401 ? 401 : 502, 'DAPTI_UNAVAILABLE');
   }
 

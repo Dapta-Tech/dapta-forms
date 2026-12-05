@@ -449,8 +449,9 @@ export type DaptiConfirmState =
 /** What the second button of a confirm card does, read from its label: cancel, discard the draft, or keep it a draft. */
 export type DaptiConfirmNo = 'cancel' | 'discard' | 'keep';
 
-const DISCARD_LABEL = /\b(descartar|descarta|discard)\b/i;
-const KEEP_DRAFT_LABEL = /\b(borrador|draft)\b/i;
+// Anchored: "No descartar" or "Don't discard" is not a discard.
+const DISCARD_LABEL = /^(descartar|descarta|discard)\b/i;
+const KEEP_DRAFT_LABEL = /^(dejar en borrador|dejarlo en borrador|keep as (a )?draft|keep (it )?as (a )?draft|keep draft)\b/i;
 
 /** What a confirm card's Cancel does, from the label Dapti gave it. */
 export function confirmNoKind(block: DaptiBlock): DaptiConfirmNo {
@@ -461,7 +462,18 @@ export function confirmNoKind(block: DaptiBlock): DaptiConfirmNo {
   return 'cancel';
 }
 
-const NO_STATE: Record<DaptiConfirmNo, DaptiConfirmState> = { cancel: 'cancelled', discard: 'discarded', keep: 'kept' };
+/**
+ * What a card says after its "no". Cancel and Keep as draft run nothing, so
+ * they are settled at the click. Discard runs `dforms_discard_draft`: like a
+ * yes, the turn that answers it decides (`running`, `uncertain`, `failed`),
+ * and only a finished one says the changes were discarded.
+ */
+function afterNo(kind: DaptiConfirmNo, reply: DaptiChatMessage | undefined): DaptiConfirmState {
+  if (kind === 'cancel') return 'cancelled';
+  if (kind === 'keep') return 'kept';
+  const state = afterYes(reply);
+  return state === 'confirmed' ? 'discarded' : state;
+}
 
 /**
  * A person's message that is the click of a confirm card, as the bubble says
@@ -573,12 +585,27 @@ export function daptiConfirmStates(messages: DaptiChatMessage[]): DaptiConfirmSt
       answer === 'confirmed'
         ? afterYes(messages[at + 1])
         : answer === 'cancelled'
-          ? NO_STATE[confirmNoKind(block)]
+          ? afterNo(confirmNoKind(block), messages[at + 1])
           : last && !wrote
             ? 'open'
             : 'stale';
   });
   return states;
+}
+
+/**
+ * Which button answered each confirm card, in the shape of
+ * `daptiConfirmStates` (null: none yet), so a card still working on a
+ * discard names its Discard button, not its Publish one.
+ */
+export function daptiConfirmChoices(messages: DaptiChatMessage[]): (DaptiConfirmReply['kind'] | null)[][] {
+  const { cards, counts, answers } = confirmAnswers(messages);
+  const choices: (DaptiConfirmReply['kind'] | null)[][] = counts.map((count) => new Array(count).fill(null));
+  cards.forEach(({ message, card, block }, k) => {
+    const { answer } = answers[k]!;
+    if (answer) choices[message]![card] = answer === 'confirmed' ? 'confirm' : confirmNoKind(block);
+  });
+  return choices;
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   answerAfter,
   answeredBlock,
   applyDaptiEvent,
+  daptiConfirmChoices,
   daptiConfirmReplies,
   daptiConfirmStates,
   confirmNoKind,
@@ -496,6 +497,25 @@ describe('daptiConfirmStates', () => {
     expect(daptiConfirmStates([dapti(publish('Descartar cambios')), user(EDIT_MESSAGE), dapti('Descarté el borrador.')])[0]).toEqual(['discarded']);
   });
 
+  it('says a discard only once the turn that answers it finished, as a yes does', () => {
+    const discard = (reply?: DaptiChatMessage) => daptiConfirmStates([dapti(publish('Descartar cambios')), user(CANCEL_MESSAGE), ...(reply ? [reply] : [])])[0];
+    const discardTool = (status: DaptiChatMessage['tools'][number]['status']) => [{ name: 'dforms_discard_draft', label: 'discard', status }];
+    expect(discard()).toEqual(['running']);
+    expect(discard({ ...dapti(''), status: 'streaming' })).toEqual(['running']);
+    expect(discard(dapti('Descarté el borrador.', discardTool('done')))).toEqual(['discarded']);
+    // Stopped before any change ran: not discarded.
+    expect(discard({ ...dapti(''), status: 'error' })).toEqual(['failed']);
+    // Stopped while the discard may have run: say so.
+    expect(discard({ ...dapti(''), status: 'interrupted', tools: discardTool('unknown') })).toEqual(['uncertain']);
+    // Keep as draft runs nothing: settled at the click.
+    expect(daptiConfirmStates([dapti(publish('Keep as draft')), user(CANCEL_MESSAGE)])[0]).toEqual(['kept']);
+  });
+
+  it('names which button answered each card', () => {
+    const list = [dapti(publish('Descartar cambios')), user(CANCEL_MESSAGE), dapti(card('Crear Leads')), user('Confirmo: Crear form'), dapti(card('Otra'))];
+    expect(daptiConfirmChoices(list)).toEqual([['discard'], [], ['confirm'], [], [null]]);
+  });
+
   it('reads the kind of no from the label alone', () => {
     const confirm = (cancel: string) => ({ type: 'dcb-confirm', title: 't', description: '', fields: [], confirm: 'OK', cancel }) as unknown as DaptiBlock;
     expect(['Cancelar', 'Cancel', '', 'Descartar cambios', 'Discard changes', 'Dejar en borrador', 'Keep as draft'].map((l) => confirmNoKind(confirm(l)))).toEqual([
@@ -507,6 +527,8 @@ describe('daptiConfirmStates', () => {
       'keep',
       'keep',
     ]);
+    // A label that only mentions the word is not that action.
+    expect(['No descartar', "Don't discard", 'Editar el borrador', 'Review the draft'].map((l) => confirmNoKind(confirm(l)))).toEqual(['cancel', 'cancel', 'cancel', 'cancel']);
   });
 
   it('names every click of a confirm card for its bubble, and nothing else the person wrote', () => {

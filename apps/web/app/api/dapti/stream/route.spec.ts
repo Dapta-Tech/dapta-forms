@@ -196,6 +196,21 @@ describe('POST /api/dapti/stream', () => {
     expect(await res.json()).toEqual({ error: 'DAPTI_NOT_IN_WORKSPACE' });
   });
 
+  it('says Dapti cannot run here for a 403 whose body names the workspace code', async () => {
+    upstream.mockResolvedValueOnce(new Response('{"detail":{"error":"workspace_access_denied","message":"no"}}', { status: 403 }));
+    const res = await POST(post({ question: 'hola' }));
+    expect(await res.json()).toEqual({ error: 'DAPTI_NOT_IN_WORKSPACE' });
+  });
+
+  it('keeps any other 403 as "not available right now" (a key, a firewall), never "not in this workspace"', async () => {
+    for (const body of ['{"detail":"Agent not available for your account"}', '<html>Forbidden</html>', '']) {
+      upstream.mockResolvedValueOnce(new Response(body, { status: 403 }));
+      const res = await POST(post({ question: 'hola' }));
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+    }
+  });
+
   it('passes any other first error through, for the chat to offer Try again', async () => {
     const text = 'event: error\ndata: {"error": "workspace_validation_failed"}\n\n';
     upstream.mockResolvedValueOnce(new Response(text, { headers: { 'content-type': 'text/event-stream' } }));

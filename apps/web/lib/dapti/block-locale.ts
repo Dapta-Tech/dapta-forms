@@ -18,11 +18,13 @@ const ES_WORDS = new Set([
   'de', 'del', 'la', 'el', 'los', 'las', 'que', 'qué', 'cuál', 'cuáles', 'cómo', 'para', 'por', 'con', 'una', 'unos',
   'tu', 'tus', 'su', 'sus', 'mis', 'es', 'son', 'y', 'en', 'al', 'se', 'este', 'esta', 'estos', 'quieres', 'prefieres',
   'usar', 'puedes', 'está', 'más', 'sin', 'también', 'hay', 'nuevo', 'nueva', 'cambios', 'borrador',
+  'muestra', 'muéstrame', 'borra', 'elimina', 'formularios', 'tengo', 'quiero', 'cuántos', 'cuántas',
 ]);
 
 const EN_WORDS = new Set([
   'the', 'which', 'what', 'would', 'you', 'your', 'should', 'use', 'for', 'with', 'and', 'is', 'are', 'to', 'of',
   'this', 'these', 'do', 'want', 'how', 'it', 'on', 'in', 'from', 'that', 'will', 'can', 'new', 'changes', 'draft',
+  'my', 'show', 'delete', 'list', 'all', 'please', 'give', 'many',
 ]);
 
 /**

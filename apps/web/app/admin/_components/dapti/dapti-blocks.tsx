@@ -64,6 +64,8 @@ export interface BlockProps {
    * next. Absent: open.
    */
   confirmState?: DaptiConfirmState;
+  /** Which button answered a `dcb-confirm` (`daptiConfirmChoices`), null while none did. */
+  confirmChoice?: DaptiConfirmReply['kind'] | null;
   /** The Dapta app, for the blocks only it can complete; null hides their button. */
   daptaUrl: string | null;
   /**
@@ -380,12 +382,13 @@ function Fields({ fields }: { fields: { label: string; value: string }[] }) {
   );
 }
 
-function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', conversationFormId }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
+function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', confirmChoice = null, conversationFormId }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
   const confirm = block.confirm || m.confirmDefault;
   const cancel = block.cancel || m.confirmCard.cancel;
   const danger = block.tone === 'danger';
   // The button the person chose, named only when Dapti gave it a name.
-  const chosen = block.confirm.trim();
+  // A discard still working (or stopped) names the Discard button, not Publish.
+  const chosen = (confirmChoice === 'discard' ? block.cancel : block.confirm).trim();
   const say = (plain: string, named: string) => (chosen ? t(named, { label: chosen }) : plain);
   const c = m.confirmCard;
   // A publish card still open shows what it publishes; once answered, the

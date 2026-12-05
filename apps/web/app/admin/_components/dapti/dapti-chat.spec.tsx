@@ -862,6 +862,22 @@ describe('DaptiChat confirm cards', () => {
     expect(outcome.querySelector('.pi-trash')).not.toBeNull();
   });
 
+  it('names the Discard button, not Publish, while the discard runs, and never says discarded for a turn that failed', async () => {
+    const PUBLISH =
+      'Guardé el cambio como borrador.\n\n```dcb-confirm\ntitle: Publicar QA-REL contacto\nconfirm: Publicar\ncancel: Descartar cambios\n```';
+    fetchMock.mockResolvedValueOnce(answerTurn(PUBLISH)).mockResolvedValueOnce(sseResponse('event: error\ndata: {"message": "boom"}\n\n'));
+    await mountWith();
+    await type('Cambia el título de QA-REL contacto');
+    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Descartar cambios')!.click());
+    await settle();
+    const card = cards()[0]!;
+    expect(card.getAttribute('data-confirm-state')).toBe('failed');
+    const outcome = card.querySelector('[data-testid="dapti-confirm-outcome"]')!.textContent!;
+    expect(outcome).toContain('Descartar cambios');
+    expect(outcome).not.toContain('Publicar');
+    expect(outcome).not.toBe(es.confirmCard.discarded);
+  });
+
   it('records Keep as draft as kept, in English', async () => {
     const PUBLISH_NEW =
       'The form is saved as a draft.\n\n```dcb-confirm\ntitle: Publish Leads Q1\ndescription: "It goes live at your public link."\nconfirm: Publish\ncancel: Keep as draft\n```';
