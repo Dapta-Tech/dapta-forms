@@ -286,7 +286,8 @@ describe('one caller resolver for every chat route', () => {
     hostFetch.mockResolvedValueOnce(json({ accountId: 'acc-1', daptaWorkspaceId: null }));
     let res = await call();
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+    // The stream route's code for the same case: Dapti cannot run in this workspace.
+    expect(await res.json()).toEqual({ error: 'DAPTI_NOT_IN_WORKSPACE' });
     vi.stubEnv('DAPTI_CHAT_ENABLED', 'false');
     res = await call();
     expect(res.status).toBe(404);

@@ -79,6 +79,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   const meRes = await hostFetch('/v1/me');
   if (!meRes.ok) return fail(502, 'DAPTI_UNAVAILABLE');
   const me = (await meRes.json().catch(() => null)) as Me | null;
+  // An unreadable answer says nothing about the workspace: not "not here".
+  if (!me) return fail(502, 'DAPTI_UNAVAILABLE');
   // The tab's workspace, not only the shared cookie's: a turn sent from a tab
   // that another tab moved to another workspace is refused, naming that one,
   // before anything is read or written there.

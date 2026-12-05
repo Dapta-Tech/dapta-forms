@@ -159,6 +159,14 @@ describe('POST /api/dapti/stream', () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
+  it('an unreadable /v1/me answer is "not available", never "not in this workspace"', async () => {
+    hostFetch.mockResolvedValueOnce(new Response('<html>', { status: 200 }));
+    const res = await POST(post({ question: 'hola' }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'DAPTI_UNAVAILABLE' });
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it('answers unavailable when Dapti is down', async () => {
     upstream.mockResolvedValueOnce(new Response('upstream says no', { status: 503 }));
     const res = await POST(post({ question: 'hola' }));
