@@ -119,6 +119,26 @@ test('asking for a form shows Dapti\'s answer and blocks in dForms style', async
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+test('where the home is the chat, the rail names it Dapti with Dapti\'s mark, and every answer carries Dapti\'s avatar', async ({ page }) => {
+  await openHome(page);
+  // The layout reads the deployment's switch (`daptiChatEnabled`) and hands it
+  // to the rail: the home's row (same test id, same route) reads "Dapti".
+  const home = page.getByTestId('nav-home').locator('visible=true');
+  await expect(home).toHaveText('Dapti');
+  await expect(home).toHaveAttribute('href', '/admin');
+  await expect(home).toHaveAttribute('aria-current', 'page');
+  await expect(home.locator('svg[data-dapti-glyph]')).toBeVisible();
+  await expect(home.locator('.pi-home')).toHaveCount(0);
+
+  await page.getByTestId('dapti-suggestions').getByRole('button').first().click();
+  const answer = page.getByTestId('dapti-assistant-message').first();
+  await expect(answer).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+  const avatar = answer.locator('svg[data-dapti-avatar]');
+  await expect(avatar).toBeVisible();
+  expect(await avatar.evaluate((el) => [el.getBoundingClientRect().width, el.getBoundingClientRect().height])).toEqual([24, 24]);
+  await expect(answer.locator('.pi-sparkles')).toHaveCount(0);
+});
+
 test('a block of an invented type reads as text', async ({ page }) => {
   await setMode('hologram');
   await openHome(page);

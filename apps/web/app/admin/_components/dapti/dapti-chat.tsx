@@ -55,6 +55,7 @@ import { DaptiLinksProvider } from './dapti-public-link';
 import { DaptiSteps } from './dapti-steps';
 import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter, formatCount } from './dapti-usage';
 import { DaptiWorkspaceChanged } from './dapti-workspace';
+import { DaptiAvatar } from '@/components/brand/dapti-avatar';
 
 /**
  * The side padding around the column, the same for the log and every row of
@@ -1482,9 +1483,7 @@ function AssistantMessage({
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-2.5" data-testid="dapti-assistant-message" data-status={message.status}>
       <span className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
-        <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-signal text-signal-foreground">
-          <i className="pi pi-sparkles" style={{ fontSize: 11 }} />
-        </span>
+        <DaptiAvatar size={24} className="shrink-0" />
         Dapti
       </span>
       <DaptiSteps message={message} m={m} quiet={quiet} />

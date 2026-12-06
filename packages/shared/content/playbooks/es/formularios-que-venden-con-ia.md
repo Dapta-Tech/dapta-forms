@@ -57,12 +57,12 @@ dForms es un creador de formularios con IA, gratis: sin planes, sin límite de r
 
 1. Abre app.dforms.ai en tu computadora.
 2. Te lleva a la pantalla de inicio de sesión de Dapta. Si todavía no tienes cuenta, créala ahí mismo con Google, Microsoft, LinkedIn o tu correo.
-3. La primera vez sale una configuración corta: Tu cuenta, Conocerte y Tu primer formulario. Contesta y llegas a Inicio.
+3. La primera vez sale una configuración corta: Tu cuenta, Conocerte y Tu primer formulario. Contesta y llegas al chat con Dapti, lo primero del menú de la izquierda.
 4. Listo. Deja esa pestaña abierta: el conector del paso siguiente se vincula con esta misma cuenta.
 
 **Importante:** usa el mismo correo aquí y al conectar Claude o ChatGPT. Si el conector te rechaza, abre app.dforms.ai otra vez con esa cuenta y vuelve a intentar. «Conecta tu agente», en el menú de la izquierda, tiene la URL y los pasos listos para copiar.
 
-<!-- img: formularios-que-venden-con-ia/inicio-de-dforms | Pantalla de Inicio de app.dforms.ai con el menú de la izquierda y la opción «Conecta tu agente» resaltada -->
+<!-- img: formularios-que-venden-con-ia/inicio-de-dforms | Pantalla de inicio de app.dforms.ai con el menú de la izquierda y la opción «Conecta tu agente» resaltada -->
 
 ### Lo que tu IA puede hacer en dForms, una vez conectada
 

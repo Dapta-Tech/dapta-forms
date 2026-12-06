@@ -539,7 +539,14 @@ export interface FormsMessages {
       };
       /** Left-nav item labels (icon + label). */
       nav: {
+        /** The first item, the home (/admin), on a deployment without the chat with Dapti. */
         home: string;
+        /**
+         * The same item where the home IS the chat with Dapti (`daptiChatEnabled`):
+         * named after Dapti and drawn with Dapti's mark. A proper noun, the same
+         * in every language.
+         */
+        dapti: string;
         forms: string;
         submissions: string;
         analytics: string;
@@ -4280,6 +4287,7 @@ export const en: FormsMessages = {
       },
       nav: {
         home: 'Home',
+        dapti: 'Dapti',
         forms: 'Forms',
         submissions: 'Submissions',
         analytics: 'Analytics',
@@ -7756,6 +7764,7 @@ export const es: FormsMessages = {
       },
       nav: {
         home: 'Inicio',
+        dapti: 'Dapti',
         forms: 'Formularios',
         submissions: 'Respuestas',
         analytics: 'Analíticas',

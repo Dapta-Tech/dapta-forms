@@ -49,6 +49,7 @@ import { DaptiRecent } from './dapti-recent';
 import { DAPTI_COLUMN } from './dapti-layout';
 import { rearmRailAutoCollapse, setRailAutoCollapse } from '@/lib/rail-auto-collapse';
 import { useWorkspaceSwitch } from '@/components/workspace-switch';
+import { DaptiAvatar } from '@/components/brand/dapti-avatar';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
@@ -1137,9 +1138,7 @@ export function DaptiHome({
       >
         {desktopFull && !actionsSlot ? (
           <span className="mr-auto flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground" data-testid="dapti-bar-title">
-            <span aria-hidden className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-signal text-signal-foreground">
-              <i className="pi pi-sparkles" style={{ fontSize: 11 }} />
-            </span>
+            <DaptiAvatar size={24} className="shrink-0" />
             <span className="truncate">Dapti</span>
           </span>
         ) : null}

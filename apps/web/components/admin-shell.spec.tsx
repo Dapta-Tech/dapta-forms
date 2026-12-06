@@ -20,7 +20,7 @@ vi.mock('next/navigation', () => ({
 
 import { AdminShell } from './admin-shell';
 
-function render(opts: { pathname: string; collapsed?: boolean; locale?: Locale }) {
+function render(opts: { pathname: string; collapsed?: boolean; locale?: Locale; dapti?: boolean }) {
   nav.pathname = opts.pathname;
   const m = getMessages(opts.locale ?? 'en').admin;
   return renderToStaticMarkup(
@@ -29,6 +29,7 @@ function render(opts: { pathname: string; collapsed?: boolean; locale?: Locale }
       messages={m.chrome}
       accountNav={m.account.nav}
       initialCollapsed={opts.collapsed ?? false}
+      dapti={opts.dapti}
     >
       <p>page</p>
     </AdminShell>,
@@ -171,5 +172,50 @@ describe('AdminShell: Integrations', () => {
     const [a] = integrationLinks(desktop);
     expect(a).toContain(`title="${label}"`);
     expect(integrationBody(desktop)).toContain(`<span class="sr-only">${label}</span>`);
+  });
+});
+
+/** Every home link (`nav-home`), and the first one's whole markup. */
+const homeLinks = (html: string) => html.match(/<a [^>]*data-testid="nav-home"[^>]*>/g) ?? [];
+const homeBody = (html: string) => html.match(/<a [^>]*data-testid="nav-home"[\s\S]*?<\/a>/)?.[0] ?? '';
+
+describe('AdminShell: the home row', () => {
+  it('is "Dapti" with Dapti\'s line mark, in both rails, where the home is the chat with Dapti', () => {
+    for (const locale of ['en', 'es'] as const) {
+      const html = render({ pathname: '/admin', locale, dapti: true });
+      const { desktop, drawer } = rails(html);
+      for (const rail of [desktop, drawer]) {
+        const [a] = homeLinks(rail);
+        expect(a).toContain('href="/admin"');
+        expect(a).toContain('aria-current="page"');
+        const body = homeBody(rail);
+        expect(body).toContain('>Dapti</span>');
+        // The rail icons' grid and stroke, in currentColor, hidden from screen readers.
+        expect(body).toMatch(/<svg[^>]*viewBox="0 0 24 24"[^>]*width="20"[^>]*height="20"[^>]*stroke="currentColor"[^>]*stroke-width="2"/);
+        expect(body).toContain('data-dapti-glyph=""');
+        expect(body).toContain('aria-hidden="true"');
+        expect(body).not.toContain('pi-home');
+      }
+    }
+  });
+
+  it('on the collapsed rail keeps "Dapti" as the tooltip and for screen readers', () => {
+    const { desktop } = rails(render({ pathname: '/admin/forms', collapsed: true, dapti: true }));
+    const [a] = homeLinks(desktop);
+    expect(a).toContain('title="Dapti"');
+    expect(a).not.toContain('aria-current');
+    expect(homeBody(desktop)).toContain('<span class="sr-only">Dapti</span>');
+  });
+
+  it('stays "Home" with the house where there is no chat with Dapti (a fork, or Dapti off)', () => {
+    for (const locale of ['en', 'es'] as const) {
+      const label = getMessages(locale).admin.chrome.nav.home;
+      for (const dapti of [undefined, false]) {
+        const body = homeBody(render({ pathname: '/admin', locale, dapti }));
+        expect(body).toContain(`>${label}</span>`);
+        expect(body).toContain('pi-home');
+        expect(body).not.toContain('data-dapti-glyph');
+      }
+    }
   });
 });

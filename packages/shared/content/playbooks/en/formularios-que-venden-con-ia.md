@@ -57,12 +57,12 @@ dForms is a free AI form builder: no plans, no response limits and no credit car
 
 1. Open app.dforms.ai on your computer.
 2. It takes you to the Dapta sign-in screen. If you don't have an account yet, create one right there with Google, Microsoft, LinkedIn or your email.
-3. The first time, you'll see a short setup: Your account, Get to know you and Your first form. Answer it and you land on Home.
+3. The first time, you'll see a short setup: Your account, Get to know you and Your first form. Answer it and you land on the chat with Dapti, the first item of the left menu.
 4. Done. Keep that tab open: the connector in the next step links to this same account.
 
 **Important:** use the same email here and when you connect Claude or ChatGPT. If the connector rejects you, open app.dforms.ai again with that account and try again. “Connect your agent”, in the left menu, has the URL and the steps ready to copy.
 
-<!-- img: formularios-que-venden-con-ia/inicio-de-dforms | The Home screen of app.dforms.ai with the left menu and the “Connect your agent” option highlighted -->
+<!-- img: formularios-que-venden-con-ia/inicio-de-dforms | The start screen of app.dforms.ai with the left menu and the “Connect your agent” option highlighted -->
 
 ### What your AI can do in dForms once it's connected
 
