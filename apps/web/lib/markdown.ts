@@ -67,7 +67,7 @@ function isTableStart(lines: string[], i: number): boolean {
 }
 
 /** One list from `lines[i]`; returns the list and the index after it. */
-function parseList(lines: string[], start: number): [Block, number] {
+function parseList(lines: string[], start: number, options: MarkdownOptions): [Block, number] {
   const first = ITEM.exec(lines[start]!)!;
   const baseIndent = first[1]!.length;
   const ordered = /\d/.test(first[2]!);
@@ -106,7 +106,7 @@ function parseList(lines: string[], start: number): [Block, number] {
       }
       break;
     }
-    items.push(parseLines(body));
+    items.push(parseLines(body, options));
     // Blank lines between two items of the same list keep the list going.
     let j = i;
     while (j < lines.length && isBlank(lines[j]!)) j += 1;
@@ -117,7 +117,7 @@ function parseList(lines: string[], start: number): [Block, number] {
   return [{ kind: 'list', ordered, start: ordered ? Number.parseInt(first[2]!, 10) || 1 : 1, items }, i];
 }
 
-function parseLines(input: string[]): Block[] {
+function parseLines(input: string[], options: MarkdownOptions): Block[] {
   // A copy: a comment that closes mid-line leaves the rest of that line to read.
   const lines = [...input];
   const out: Block[] = [];
@@ -174,7 +174,7 @@ function parseLines(input: string[]): Block[] {
         inner.push(lines[i]!.replace(QUOTE, ''));
         i += 1;
       }
-      out.push({ kind: 'quote', blocks: parseLines(inner) });
+      out.push({ kind: 'quote', blocks: parseLines(inner, options) });
       continue;
     }
     if (isTableStart(lines, i)) {
@@ -186,7 +186,7 @@ function parseLines(input: string[]): Block[] {
       continue;
     }
     if (ITEM.test(line)) {
-      const [list, next] = parseList(lines, i);
+      const [list, next] = parseList(lines, i, options);
       out.push(list);
       i = next;
       continue;
@@ -196,14 +196,25 @@ function parseLines(input: string[]): Block[] {
       para.push(lines[i]!.trim());
       i += 1;
     }
-    out.push({ kind: 'paragraph', text: para.join(' ') });
+    out.push({ kind: 'paragraph', text: para.join(options.breaks ? '\n' : ' ') });
   }
   return out;
 }
 
+/** What a caller may turn on in `parseMarkdown`. */
+export interface MarkdownOptions {
+  /**
+   * A single line break inside a paragraph stays a line break (`\n` in the
+   * paragraph's text), as chat apps draw it, instead of joining the lines
+   * with a space. Off by default: the playbooks render as they always did;
+   * Dapti's answers turn it on.
+   */
+  breaks?: boolean;
+}
+
 /** The blocks of a markdown text. */
-export function parseMarkdown(markdown: string): Block[] {
-  return parseLines(markdown.replace(/\r\n?/g, '\n').split('\n'));
+export function parseMarkdown(markdown: string, options: MarkdownOptions = {}): Block[] {
+  return parseLines(markdown.replace(/\r\n?/g, '\n').split('\n'), options);
 }
 
 /**

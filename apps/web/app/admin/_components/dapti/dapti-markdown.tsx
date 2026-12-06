@@ -308,8 +308,9 @@ function Paragraph({ text, nested }: { text: string; nested: boolean }) {
   const chips = useDaptiLinks();
   const alone = !nested && chips ? standaloneLink(text, chips.origin) : null;
   if (alone && chips) return <DaptiLinkCard link={alone.link} label={alone.label} setup={chips} />;
+  // A line break Dapti wrote inside a paragraph stays one (`breaks`).
   return (
-    <p className="mt-3 first:mt-0">
+    <p className="mt-3 whitespace-pre-line first:mt-0">
       <Text text={text} />
     </p>
   );
@@ -397,7 +398,7 @@ export function DaptiMarkdown({
   links?: DaptiLinkChipSetup | null;
   growing?: boolean;
 }) {
-  const blocks = parseMarkdown(text);
+  const blocks = parseMarkdown(text, { breaks: true });
   return (
     <DaptiLinksProvider value={links}>
       {/* On a touch screen only, clipped side to side, never up and down: the

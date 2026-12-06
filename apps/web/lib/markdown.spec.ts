@@ -16,6 +16,22 @@ describe('parseMarkdown', () => {
     ]);
   });
 
+  it('keeps a single line break inside a paragraph only with breaks on (Dapti), never across blocks', () => {
+    const md = 'Una línea\nque sigue.\n\n- uno\n  dos\n\n> Cita\n> larga\n\n| A |\n| --- |\n| x |';
+    expect(parseMarkdown(md, { breaks: true })).toEqual([
+      { kind: 'paragraph', text: 'Una línea\nque sigue.' },
+      { kind: 'list', ordered: false, start: 1, items: [[{ kind: 'paragraph', text: 'uno\ndos' }]] },
+      { kind: 'quote', blocks: [{ kind: 'paragraph', text: 'Cita\nlarga' }] },
+      { kind: 'table', header: ['A'], rows: [['x']] },
+    ]);
+    // A lazy continuation of a list item stays in the item, on its own line.
+    expect(parseMarkdown('- uno\nsigue', { breaks: true })).toEqual([
+      { kind: 'list', ordered: false, start: 1, items: [[{ kind: 'paragraph', text: 'uno\nsigue' }]] },
+    ]);
+    // The playbooks: joined with a space, as always.
+    expect(parseMarkdown(md)[0]).toEqual({ kind: 'paragraph', text: 'Una línea que sigue.' });
+  });
+
   it('reads an ordered list with a nested list and a numbered start', () => {
     const [list] = parseMarkdown('3. Primero:\n   - a\n   - b\n4. Segundo') as [Extract<Block, { kind: 'list' }>];
     expect(list.ordered).toBe(true);
