@@ -306,7 +306,7 @@ function Icon({
 }) {
   if (name === 'mcp') return <McpLogos size={size} paused={paused} />;
   if (name === 'integrations') return <IntegrationLogos size={size} paused={paused} />;
-  if (name === 'dapti') return <DaptiGlyph size={size} className={className} />;
+  if (name === 'dapti') return <DaptiGlyph size={size} className={`shrink-0${className ? ` ${className}` : ''}`} />;
   return (
     <i
       aria-hidden
