@@ -68,6 +68,10 @@ describe('where YAML would refuse the card, dForms keeps the text', () => {
     [`'It's'`, "It's", 'a bare quote inside: js-yaml throws'],
     [`"never closed`, '"never closed', 'unclosed: js-yaml throws'],
     [String.raw`"path\"`, 'path\\', 'the old reading: outer quotes off, nothing decoded'],
+    [`"Mesa "VIP" #2 por favor"`, 'Mesa "VIP" #2 por favor', 'a bare quote, then a comment-like tail: js-yaml throws'],
+    [`"Mesa" #VIP"`, 'Mesa" #VIP', 'the line ends with the quote: the old reading, never a cut value'],
+    [`'Rock 'n' # roll'`, "Rock 'n' # roll", 'the same with single quotes'],
+    ['|', '|', 'a block header with nothing under it: the character, as before'],
   ];
 
   it.each(table)('%s', (written, text) => {
@@ -137,6 +141,11 @@ describe('values over several lines (js-yaml parity)', () => {
     ['double quoted, escaped break', 'title: "a \\\n   b"\n'],
     ['double quoted, escape before a break', 'title: "a\\t\n  b"\n'],
     ['single quoted over two lines', "title: 'It''s\n  here'\n"],
+    ['literal, a blank line with extra spaces', 'title: |\n  a\n     \n  b\n'],
+    ['folded, a blank line with extra spaces', 'title: >\n  a\n     \n  b\n'],
+    ['literal, trailing blank line with extra spaces', 'title: |+\n  a\n     \nnext: x\n'],
+    ['literal clip, trailing blank line with extra spaces', 'title: |\n  a\n     \nnext: x\n'],
+    ['folded strip, trailing blank line with extra spaces', 'title: >-\n  a\n     \nnext: x\n'],
   ];
 
   it.each(table)('%s', (_, body) => {
@@ -232,6 +241,27 @@ describe('cards written under the no-escape rule render exactly as before', () =
   });
 });
 
+describe('a data card never loses the end of a value', () => {
+  const responsesWith = (answer: string) =>
+    splitDaptiSegments(['```dcb-responses', 'form_id: frm_1', 'rows:', '  - response_id: r1', '    name: Ana', '    q1: Mesa', answer, '    summary: |', '```'].join('\n'))[0];
+
+  it('reads a mid-value quote before a hash as part of the value', () => {
+    const [seg] = splitDaptiSegments(['```dcb-responses', 'form_id: frm_1', 'rows:', '  - response_id: r1', '    name: Ana', '    q1: Mesa', '    a1: "Mesa "VIP" #2 por favor"', '```'].join('\n'));
+    expect(seg).toMatchObject({ kind: 'block', block: { rows: [{ answers: [{ value: 'Mesa "VIP" #2 por favor' }] }] } });
+  });
+
+  it('shows a card whose block scalar has no lines as text, not as an empty value', () => {
+    expect(responsesWith('    a1: Sí')?.kind).toBe('text');
+  });
+
+  it('keeps only the first line of a quote continued at its key\'s own column, and says so (YAML would join it)', () => {
+    // js-yaml reads `a b`; dForms only joins lines indented past the key, so
+    // an unclosed quote never swallows the next key. A data card falls back to text.
+    const body = 'title: "a\nb"';
+    expect(parseDcbBody(body)).toEqual({ data: { title: '"a' }, complete: false });
+  });
+});
+
 describe('what reads the card text sees the decoded text', () => {
   it('detects the language of a card written with escapes', () => {
     const [seg] = splitDaptiSegments('```dcb-select\nquestion: "\\u00bfCu\\u00e1l de estos prefieres para tu formulario?"\noptions:\n  - label: Uno\n  - label: Dos\n```');
@@ -258,6 +288,8 @@ describe('no pathological input stalls the parser', () => {
       `title: "${'\\'.repeat(n)}"`,
       `title: |\n${'  x\n'.repeat(n)}`,
       `rows:\n${'  - a: "x\n'.repeat(n / 10)}`,
+      `title: "${'x  \n  '.repeat(n)}"`,
+      `title: '${'x \n\n  '.repeat(n)}'`,
     ];
     const start = Date.now();
     for (const body of bodies) parseDcbBody(body);

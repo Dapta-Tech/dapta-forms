@@ -52,5 +52,8 @@ describe('standaloneLink', () => {
     expect(standaloneLink('https://docs.example.com/ab12cd/f/x', ORIGIN)).toBeNull();
     expect(standaloneLink(`${ORIGIN}/admin/forms`, ORIGIN)).toBeNull();
     expect(standaloneLink(FORM.url, null)).toBeNull();
+    // A paragraph keeps its line breaks in the chat: text above the link still makes it a link of the text.
+    expect(standaloneLink(`Tu form:\n${FORM.url}`, ORIGIN)).toBeNull();
+    expect(standaloneLink(`${FORM.url}\n`, ORIGIN)).toEqual({ link: FORM, label: FORM.slug });
   });
 });

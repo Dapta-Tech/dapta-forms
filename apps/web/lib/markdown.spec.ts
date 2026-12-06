@@ -24,6 +24,10 @@ describe('parseMarkdown', () => {
       { kind: 'quote', blocks: [{ kind: 'paragraph', text: 'Cita\nlarga' }] },
       { kind: 'table', header: ['A'], rows: [['x']] },
     ]);
+    // A lazy continuation of a list item stays in the item, on its own line.
+    expect(parseMarkdown('- uno\nsigue', { breaks: true })).toEqual([
+      { kind: 'list', ordered: false, start: 1, items: [[{ kind: 'paragraph', text: 'uno\nsigue' }]] },
+    ]);
     // The playbooks: joined with a space, as always.
     expect(parseMarkdown(md)[0]).toEqual({ kind: 'paragraph', text: 'Una línea que sigue.' });
   });

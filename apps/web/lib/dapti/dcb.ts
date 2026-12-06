@@ -121,19 +121,10 @@ const ESCAPES: Readonly<Record<string, string>> = {
 /** The hex digits a `\x`, `\u` or `\U` escape takes. */
 const HEX_ESCAPES: Readonly<Record<string, number>> = { x: 2, u: 4, U: 8 };
 
-/**
- * What may follow the closing quote of a scalar, up to the end of its line:
- * nothing, or a comment after white space. Sticky, so each check reads only
- * the white space after one quote and the whole scan stays linear.
- */
-const AFTER_CLOSE = /(?:[ \t]+#[^\n]*|[ \t]*)(?:\n|$)/y;
-
-/** `text` without the spaces and tabs at its end (only those: YAML trims no other white space). */
-function trimBlanks(text: string): string {
-  let n = text.length;
-  while (n > 0 && (text[n - 1] === ' ' || text[n - 1] === '\t')) n -= 1;
-  return text.slice(0, n);
-}
+/** A closing quote with nothing after it on its line. Sticky: it reads only the blanks after one quote. */
+const CLOSE_AT_EOL = /[ \t]*(?:\n|$)/y;
+/** A closing quote followed by a comment. Sticky, like the one above. */
+const CLOSE_BEFORE_COMMENT = /[ \t]+#/y;
 
 /**
  * A quoted scalar's text, from its opening quote to the end of `src` (which
@@ -146,38 +137,57 @@ function trimBlanks(text: string): string {
  * Kinder than YAML where YAML would refuse the whole card: an escape it does
  * not know (`\q`, `\x4`, a code point past U+10FFFF) is kept as written,
  * and a quote in the middle (`"Say "hi""`) is kept as a character; only one
- * followed by nothing, or by a comment, closes the scalar. Null when nothing
- * closes it.
+ * followed by nothing, or by a comment, closes the scalar, and one followed
+ * by a comment only when its line does not end with the same quote (the old
+ * reading of `"Mesa "VIP" #2"` was the whole text, and a card must not lose
+ * its end). Null when nothing closes it.
  */
 function quotedScalar(src: string): { text: string; end: number } | null {
   const q = src[0];
   let out = '';
-  /** How much of `out` a line break may not trim: text an escape put there. */
-  let fixed = 0;
+  /** Spaces and tabs read but not yet kept: a line break drops them, anything else keeps them. */
+  let blanks = '';
+  let lineEnd = src.indexOf('\n');
+  /** Whether the current line ends with the scalar's quote (computed once per line). */
+  let endsWithQuote: boolean | null = null;
+  const keep = (text: string) => {
+    out += blanks + text;
+    blanks = '';
+  };
   let i = 1;
   while (i < src.length) {
     const c = src[i]!;
     if (c === q) {
       if (q === "'" && src[i + 1] === "'") {
-        out += "'";
-        fixed = out.length;
+        keep("'");
         i += 2;
         continue;
       }
-      AFTER_CLOSE.lastIndex = i + 1;
-      if (AFTER_CLOSE.test(src)) {
-        const lineEnd = src.indexOf('\n', i);
+      CLOSE_AT_EOL.lastIndex = i + 1;
+      CLOSE_BEFORE_COMMENT.lastIndex = i + 1;
+      let closes = CLOSE_AT_EOL.test(src);
+      if (!closes && CLOSE_BEFORE_COMMENT.test(src)) {
+        // `"x" # note` closes before a comment, but not when the line ends
+        // with the same quote: `"Mesa "VIP" #2"` was always the whole text.
+        if (endsWithQuote === null) {
+          let k = (lineEnd < 0 ? src.length : lineEnd) - 1;
+          while (k > i && (src[k] === ' ' || src[k] === '\t')) k -= 1;
+          endsWithQuote = k > i && src[k] === q;
+        }
+        closes = !endsWithQuote;
+      }
+      if (closes) {
+        out += blanks;
         return { text: out, end: lineEnd < 0 ? src.length : lineEnd };
       }
-      out += c;
-      fixed = out.length;
+      keep(c);
       i += 1;
       continue;
     }
     if (c === '\n') {
-      // A line break inside the scalar: trailing white space goes, the
-      // break folds to a space, each empty line after it to a newline.
-      out = out.slice(0, fixed) + trimBlanks(out.slice(fixed));
+      // A line break inside the scalar: trailing blanks go, the break folds
+      // to a space, each empty line after it to a newline.
+      blanks = '';
       let breaks = 0;
       i += 1;
       for (;;) {
@@ -187,41 +197,44 @@ function quotedScalar(src: string): { text: string; end: number } | null {
         i += 1;
       }
       out += breaks ? '\n'.repeat(breaks) : ' ';
-      fixed = out.length;
+      lineEnd = src.indexOf('\n', i);
+      endsWithQuote = null;
       continue;
     }
     if (q === '"' && c === '\\') {
       const e = src[i + 1];
       if (e === '\n') {
         // An escaped line break: the next line follows with nothing between.
+        out += blanks;
+        blanks = '';
         i += 2;
         while (src[i] === ' ' || src[i] === '\t') i += 1;
-        fixed = out.length;
+        lineEnd = src.indexOf('\n', i);
+        endsWithQuote = null;
         continue;
       }
       if (e !== undefined && Object.hasOwn(ESCAPES, e)) {
-        out += ESCAPES[e];
-        fixed = out.length;
+        keep(ESCAPES[e]!);
         i += 2;
         continue;
       }
       const digits = e === undefined ? undefined : HEX_ESCAPES[e];
       if (digits) {
         const hex = src.slice(i + 2, i + 2 + digits);
-        const code = /^[0-9a-fA-F]+$/.test(hex) && hex.length === digits ? Number.parseInt(hex, 16) : -1;
+        const code = hex.length === digits && /^[0-9a-fA-F]+$/.test(hex) ? Number.parseInt(hex, 16) : -1;
         if (code >= 0 && code <= 0x10ffff) {
-          out += String.fromCodePoint(code);
-          fixed = out.length;
+          keep(String.fromCodePoint(code));
           i += 2 + digits;
           continue;
         }
       }
       // Unknown or malformed: kept as written, backslash included.
-      out += c;
+      keep(c);
       i += 1;
       continue;
     }
-    out += c;
+    if (c === ' ' || c === '\t') blanks += c;
+    else keep(c);
     i += 1;
   }
   return null;
@@ -247,7 +260,7 @@ const BLOCK_HEADER = /^([|>])([1-9][-+]?|[-+][1-9]?)?(?:[ \t]+#.*)?$/;
  * The lines of a block scalar under a key at column `col`, from `lines[start]`:
  * its text as YAML reads it, and the index of the first line after it.
  */
-function blockScalar(header: RegExpExecArray, lines: string[], start: number, col: number): { text: string; next: number } {
+function blockScalar(header: RegExpExecArray, lines: string[], start: number, col: number): { text: string; next: number; empty: boolean } {
   const folded = header[1] === '>';
   const flags = header[2] ?? '';
   const chomp = flags.includes('-') ? 'strip' : flags.includes('+') ? 'keep' : 'clip';
@@ -262,7 +275,8 @@ function blockScalar(header: RegExpExecArray, lines: string[], start: number, co
   let next = start;
   for (; next < limit; next++) {
     const line = lines[next]!;
-    if (!line.trim()) body.push('');
+    // A blank line keeps the blanks past the block's indentation, as YAML does.
+    if (!line.trim()) body.push(line.length > indent ? line.slice(indent) : '');
     else if (indentOf(line) >= indent) body.push(line.slice(indent));
     // A line less indented than the block's first ends it.
     else break;
@@ -298,7 +312,7 @@ function blockScalar(header: RegExpExecArray, lines: string[], start: number, co
   // Chomping: `-` drops the final line break, `+` keeps every trailing one, the default keeps one.
   if (body.length && chomp !== 'strip') text += '\n';
   if (chomp === 'keep') text += '\n'.repeat(trailing);
-  return { text, next };
+  return { text, next, empty: !body.length };
 }
 
 /** How a value was written: plain text may be read as a boolean or an inline list; quoted and block text never. */
@@ -322,6 +336,9 @@ function readScalar(value: string, lines: string[], at: number, col: number): Sc
   const header = BLOCK_HEADER.exec(v);
   if (header) {
     const block = blockScalar(header, lines, at + 1, col);
+    // A header with no lines under it is read as before: the character itself,
+    // and not whole, so a data card shows its text instead of an empty value.
+    if (block.empty) return { text: v, plain: true, next: at + 1, whole: false };
     return { text: block.text, plain: false, next: block.next, whole: true };
   }
   if (v[0] !== '"' && v[0] !== "'") return { text: v, plain: true, next: at + 1, whole: true };
