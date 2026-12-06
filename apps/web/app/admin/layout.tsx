@@ -136,6 +136,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       >
       <AdminShell
         initialCollapsed={initialCollapsed}
+        dapti={daptiChatEnabled()}
         themePref={await getThemePref()}
         messages={chrome}
         accountNav={adminMessages.account.nav}

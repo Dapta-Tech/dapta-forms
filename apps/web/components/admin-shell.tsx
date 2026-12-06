@@ -34,6 +34,7 @@ import {
 } from '@quill/shared';
 import { AppSwitcher } from '@/components/app-switcher';
 import { BrandMark, BrandWordmark } from '@/components/brand/brand';
+import { DaptiGlyph } from '@/components/brand/dapti-avatar';
 import { ProfileMenu } from '@/components/profile-menu';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
@@ -74,6 +75,7 @@ type ChromeMessages = FormsMessages['admin']['chrome'];
 
 type IconName =
   | 'home'
+  | 'dapti'
   | 'forms'
   | 'submissions'
   | 'analytics'
@@ -87,6 +89,8 @@ type IconName =
 
 interface NavItem {
   key: keyof ChromeMessages['nav'];
+  /** The catalog entry its label comes from, when not `key` (see `DAPTI_HOME`). */
+  labelKey?: keyof ChromeMessages['nav'];
   href: string;
   icon: IconName;
   /** Active when the path matches any of these (prefix) in addition to href. */
@@ -184,6 +188,22 @@ const NAV: NavEntry[] = [
     : []),
 ];
 
+/**
+ * The home's row where the home IS the chat with Dapti (`daptiChatEnabled`,
+ * read by the layout): named "Dapti" and drawn with Dapti's mark instead of
+ * a house. Same key, so its `nav-home` test id, its route (`/admin`) and
+ * anything keyed by it stay as they were. A deployment without the chat (a
+ * fork, or Dapti switched off) keeps "Home" and the house: there, the home is
+ * the forms summary, and a row named after an assistant that is not there
+ * would promise something the page does not have.
+ */
+const DAPTI_HOME: NavItem = { key: 'home', labelKey: 'dapti', href: '/admin', icon: 'dapti' };
+
+/** The rail's entries for this deployment: `NAV`, with the home as Dapti's when the chat is on. */
+function navEntries(dapti: boolean): NavEntry[] {
+  return dapti ? NAV.map((entry) => (!isNavGroup(entry) && entry.key === 'home' ? DAPTI_HOME : entry)) : NAV;
+}
+
 const NAV_COLLAPSED_KEY = 'forms.nav.collapsed';
 
 const NAV_GROUPS: NavGroup[] = NAV.filter(isNavGroup);
@@ -254,10 +274,13 @@ const PEEK_CLOSE_MS = 160;
 // Salesforce, HighLevel, Google Sheets, Calendly, dCal, Dapta). Integrations
 // keeps a plain row, not the green tint: one invitation in the rail reads as
 // one, and two stacked green rows would read as neither.
+// One more, same 20px: the home's row, where the home is the chat with Dapti,
+// is drawn with Dapti's own line mark (`DaptiGlyph`), on the rail icons' 24px
+// grid and 2px stroke, in `currentColor` like them.
 type AnimatedIcon = 'mcp' | 'integrations';
 const ANIMATED_ICONS: ReadonlySet<IconName> = new Set<AnimatedIcon>(['mcp', 'integrations']);
 
-const PI_BY_NAME: Record<Exclude<IconName, AnimatedIcon>, string> = {
+const PI_BY_NAME: Record<Exclude<IconName, AnimatedIcon | 'dapti'>, string> = {
   home: 'pi-home',
   forms: 'pi-file-edit',
   submissions: 'pi-inbox',
@@ -283,6 +306,7 @@ function Icon({
 }) {
   if (name === 'mcp') return <McpLogos size={size} paused={paused} />;
   if (name === 'integrations') return <IntegrationLogos size={size} paused={paused} />;
+  if (name === 'dapti') return <DaptiGlyph size={size} className={className} />;
   return (
     <i
       aria-hidden
@@ -461,6 +485,7 @@ function NavLinks({
   referralM,
   onReferral,
   productHunt,
+  dapti = false,
 }: {
   collapsed: boolean;
   nav: ChromeMessages['nav'];
@@ -484,6 +509,8 @@ function NavLinks({
   onReferral?: () => void;
   /** The Product Hunt review row's copy, or null when this build has none (forks). */
   productHunt: ChromeMessages['productHunt'] | null;
+  /** The home is the chat with Dapti: its row reads "Dapti" with Dapti's mark (`DAPTI_HOME`). */
+  dapti?: boolean;
 }) {
   const pathname = usePathname();
   const hrefOf = (item: NavItem) => (item.localizedHref ? docsHref : item.href);
@@ -506,7 +533,7 @@ function NavLinks({
   /** One rail link, as a row of the open or collapsed rail (or of an open group). */
   const renderLink = (item: NavItem, rowCollapsed: boolean) => {
     const href = hrefOf(item);
-    const label = nav[item.key];
+    const label = nav[item.labelKey ?? item.key];
     const itemBadge = badgeFor(item.key);
     const navigate = navigateFor(item.key);
     const active = activeOf(item);
@@ -585,7 +612,7 @@ function NavLinks({
 
   return (
     <ul className="flex flex-col gap-1">
-      {NAV.map((entry) =>
+      {navEntries(dapti).map((entry) =>
         isNavGroup(entry) ? (
           <li key={entry.key}>
             <NavGroupEntry
@@ -1044,6 +1071,7 @@ export function AdminShell({
   playbooksNew = 0,
   referral = null,
   productHunt = IS_DAPTA_BRAND,
+  dapti = false,
   children,
 }: {
   user: ShellUser | null;
@@ -1078,6 +1106,12 @@ export function AdminShell({
   referral?: ShellReferral | null;
   /** Show the Product Hunt review row: Dapta's own builds only (the default says which). */
   productHunt?: boolean;
+  /**
+   * The home is the chat with Dapti on this deployment (`daptiChatEnabled`,
+   * read by the layout): the rail's first row is "Dapti" with Dapti's mark.
+   * Absent or false, "Home" with the house, as before.
+   */
+  dapti?: boolean;
   children: ReactNode;
 }) {
   // Tagged once for both rails (desktop and drawer), like the other suite doors.
@@ -1629,6 +1663,7 @@ export function AdminShell({
             referralM={messages.referral}
             onReferral={openReferral}
             productHunt={productHunt ? messages.productHunt : null}
+            dapti={dapti}
           />
         </nav>
         {renderFooter(railCollapsed)}
@@ -1696,6 +1731,7 @@ export function AdminShell({
             referralM={messages.referral}
             onReferral={openReferral}
             productHunt={productHunt ? messages.productHunt : null}
+            dapti={dapti}
           />
         </nav>
         {renderFooter(false, () => setDrawerOpen(false))}

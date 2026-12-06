@@ -135,6 +135,11 @@ describe('DaptiChat', () => {
     expect(q('[data-testid="dapti-user-message"]')?.textContent).toContain('Crea un form de leads');
     const answer = q('[data-testid="dapti-assistant-message"]')!;
     expect(answer.getAttribute('data-status')).toBe('done');
+    // Signed by Dapti's avatar (the robot on the green disc), decorative beside the name.
+    const avatar = answer.querySelector('svg[data-dapti-avatar]')!;
+    expect(avatar.getAttribute('aria-hidden')).toBe('true');
+    expect(avatar.parentElement?.textContent).toBe('Dapti');
+    expect(answer.querySelector('.pi-sparkles')).toBeNull();
     expect(answer.querySelector('[data-testid="dapti-markdown"]')?.textContent).toContain('Listo, creé el form Leads Q1');
     expect(answer.querySelector('strong')?.textContent).toBe('Leads Q1');
     expect(qa('[data-testid="dapti-block"]').map((b) => b.getAttribute('data-dcb-type'))).toEqual(['dcb-card', 'dcb-select']);
