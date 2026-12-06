@@ -395,12 +395,13 @@ test('Cancel on an English card says Cancel and Cancelled, and sends the protoco
   await shot(page, '261-cancel-en', info.project.name);
 });
 
-test('Descartar cambios on a publish card says Descarto los cambios and Cambios descartados (issue #261)', async ({ page }, info) => {
+test('Descartar on a publish card says Descarto los cambios and Cambios descartados (issue #261)', async ({ page }, info) => {
   await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode: 'publish-es' }) });
   await openHome(page);
   await ask(page, 'Cambia el título de QA-REL contacto');
   const card = page.locator('[data-dcb-type="dcb-confirm"]');
-  await card.getByRole('button', { name: 'Descartar cambios' }).click();
+  // Dapti's "Descartar cambios" reads "Descartar" on the publish card (#441); the click is still a discard.
+  await card.getByRole('button', { name: 'Descartar', exact: true }).click();
   await expect(page.getByTestId('dapti-assistant-message')).toHaveCount(2);
   await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
   await expect(page.getByTestId('dapti-user-text').last()).toHaveText('Descarto los cambios');
