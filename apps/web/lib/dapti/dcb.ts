@@ -1,5 +1,5 @@
 import { DAPTA_HANDOFF_DCB_TYPES, isSupportedDcbType, type DcbType } from './dcb-types';
-import { looseDataBody, toMetrics, toResponses, type DcbMetrics, type DcbResponses } from './dcb-data';
+import { toMetrics, toResponses, type DcbMetrics, type DcbResponses } from './dcb-data';
 
 /**
  * Dapti's answers carry interactive blocks (DCB) as fenced code with a
@@ -92,15 +92,260 @@ export type DaptiSegment =
 /** Unclosed fences are kept out of the text too, so half-streamed YAML never flashes on screen. */
 const DCB_FENCE = /```(dcb-[a-z0-9-]+)[ \t]*\n([\s\S]*?)(```|$)/g;
 
-function unquote(value: string): string {
-  const v = value.trim();
-  return /^(["']).*\1$/.test(v) ? v.slice(1, -1) : v;
+/**
+ * The one-character escapes of a YAML 1.2 double-quoted scalar, as js-yaml
+ * and PyYAML read them (adminpanel and WhatsApp parse the same blocks with
+ * those), so a value reads the same on every surface.
+ */
+const ESCAPES: Readonly<Record<string, string>> = {
+  '0': '\0',
+  a: '\x07',
+  b: '\b',
+  t: '\t',
+  '\t': '\t',
+  n: '\n',
+  v: '\v',
+  f: '\f',
+  r: '\r',
+  e: '\x1b',
+  ' ': ' ',
+  '"': '"',
+  '/': '/',
+  '\\': '\\',
+  N: '\u0085',
+  _: ' ',
+  L: ' ',
+  P: ' ',
+};
+
+/** The hex digits a `\x`, `\u` or `\U` escape takes. */
+const HEX_ESCAPES: Readonly<Record<string, number>> = { x: 2, u: 4, U: 8 };
+
+/**
+ * What may follow the closing quote of a scalar, up to the end of its line:
+ * nothing, or a comment after white space. Sticky, so each check reads only
+ * the white space after one quote and the whole scan stays linear.
+ */
+const AFTER_CLOSE = /(?:[ \t]+#[^\n]*|[ \t]*)(?:\n|$)/y;
+
+/** `text` without the spaces and tabs at its end (only those: YAML trims no other white space). */
+function trimBlanks(text: string): string {
+  let n = text.length;
+  while (n > 0 && (text[n - 1] === ' ' || text[n - 1] === '\t')) n -= 1;
+  return text.slice(0, n);
 }
 
-function scalar(value: string, plain = false): Scalar | Scalar[] {
+/**
+ * A quoted scalar's text, from its opening quote to the end of `src` (which
+ * may span lines), with YAML's semantics: in double quotes the escapes above
+ * plus `\xXX`, `\uXXXX` and `\UXXXXXXXX`, and a `\` at the end of a line
+ * joins the next one with no space; in single quotes `''` is one `'` and
+ * nothing else escapes. A line break folds to a space, an empty line to a
+ * newline, and the white space around a break goes, as in YAML.
+ *
+ * Kinder than YAML where YAML would refuse the whole card: an escape it does
+ * not know (`\q`, `\x4`, a code point past U+10FFFF) is kept as written,
+ * and a quote in the middle (`"Say "hi""`) is kept as a character; only one
+ * followed by nothing, or by a comment, closes the scalar. Null when nothing
+ * closes it.
+ */
+function quotedScalar(src: string): { text: string; end: number } | null {
+  const q = src[0];
+  let out = '';
+  /** How much of `out` a line break may not trim: text an escape put there. */
+  let fixed = 0;
+  let i = 1;
+  while (i < src.length) {
+    const c = src[i]!;
+    if (c === q) {
+      if (q === "'" && src[i + 1] === "'") {
+        out += "'";
+        fixed = out.length;
+        i += 2;
+        continue;
+      }
+      AFTER_CLOSE.lastIndex = i + 1;
+      if (AFTER_CLOSE.test(src)) {
+        const lineEnd = src.indexOf('\n', i);
+        return { text: out, end: lineEnd < 0 ? src.length : lineEnd };
+      }
+      out += c;
+      fixed = out.length;
+      i += 1;
+      continue;
+    }
+    if (c === '\n') {
+      // A line break inside the scalar: trailing white space goes, the
+      // break folds to a space, each empty line after it to a newline.
+      out = out.slice(0, fixed) + trimBlanks(out.slice(fixed));
+      let breaks = 0;
+      i += 1;
+      for (;;) {
+        while (src[i] === ' ' || src[i] === '\t') i += 1;
+        if (src[i] !== '\n') break;
+        breaks += 1;
+        i += 1;
+      }
+      out += breaks ? '\n'.repeat(breaks) : ' ';
+      fixed = out.length;
+      continue;
+    }
+    if (q === '"' && c === '\\') {
+      const e = src[i + 1];
+      if (e === '\n') {
+        // An escaped line break: the next line follows with nothing between.
+        i += 2;
+        while (src[i] === ' ' || src[i] === '\t') i += 1;
+        fixed = out.length;
+        continue;
+      }
+      if (e !== undefined && Object.hasOwn(ESCAPES, e)) {
+        out += ESCAPES[e];
+        fixed = out.length;
+        i += 2;
+        continue;
+      }
+      const digits = e === undefined ? undefined : HEX_ESCAPES[e];
+      if (digits) {
+        const hex = src.slice(i + 2, i + 2 + digits);
+        const code = /^[0-9a-fA-F]+$/.test(hex) && hex.length === digits ? Number.parseInt(hex, 16) : -1;
+        if (code >= 0 && code <= 0x10ffff) {
+          out += String.fromCodePoint(code);
+          fixed = out.length;
+          i += 2 + digits;
+          continue;
+        }
+      }
+      // Unknown or malformed: kept as written, backslash included.
+      out += c;
+      i += 1;
+      continue;
+    }
+    out += c;
+    i += 1;
+  }
+  return null;
+}
+
+/** Leading white space of a raw line. */
+function indentOf(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+/** A line that only continues the value above it: blank, or indented past the key's column. */
+function continues(line: string, col: number): boolean {
+  return !line.trim() || indentOf(line) > col;
+}
+
+/**
+ * A YAML block scalar header: `|` (literal) or `>` (folded), then at most an
+ * indentation digit and a chomping sign in either order, then maybe a comment.
+ */
+const BLOCK_HEADER = /^([|>])([1-9][-+]?|[-+][1-9]?)?(?:[ \t]+#.*)?$/;
+
+/**
+ * The lines of a block scalar under a key at column `col`, from `lines[start]`:
+ * its text as YAML reads it, and the index of the first line after it.
+ */
+function blockScalar(header: RegExpExecArray, lines: string[], start: number, col: number): { text: string; next: number } {
+  const folded = header[1] === '>';
+  const flags = header[2] ?? '';
+  const chomp = flags.includes('-') ? 'strip' : flags.includes('+') ? 'keep' : 'clip';
+  const digit = /[1-9]/.exec(flags);
+  let end = start;
+  while (end < lines.length && continues(lines[end]!, col)) end += 1;
+  // The body's last piece is not a line when nothing follows it (no line break after it).
+  const limit = end === lines.length && end > start && !lines[end - 1]!.trim() ? end - 1 : end;
+  const first = lines.slice(start, limit).find((l) => l.trim());
+  const indent = digit ? col + Number(digit[0]) : first ? indentOf(first) : col + 1;
+  const body: string[] = [];
+  let next = start;
+  for (; next < limit; next++) {
+    const line = lines[next]!;
+    if (!line.trim()) body.push('');
+    else if (indentOf(line) >= indent) body.push(line.slice(indent));
+    // A line less indented than the block's first ends it.
+    else break;
+  }
+  if (next === limit) next = end;
+  let trailing = 0;
+  while (body.length && body[body.length - 1] === '') {
+    body.pop();
+    trailing += 1;
+  }
+  let text = '';
+  if (!folded) {
+    text = body.join('\n');
+  } else {
+    // Folding: a break between two lines of text is a space, each empty line
+    // a newline, and the breaks around a more indented line stay as they are.
+    let prev: 'none' | 'text' | 'more' = 'none';
+    let empties = 0;
+    for (const line of body) {
+      if (!line) {
+        empties += 1;
+        continue;
+      }
+      const more = line[0] === ' ' || line[0] === '\t';
+      if (prev === 'none') text += '\n'.repeat(empties);
+      else if (prev === 'text' && !more) text += empties ? '\n'.repeat(empties) : ' ';
+      else text += '\n'.repeat(empties + 1);
+      text += line;
+      prev = more ? 'more' : 'text';
+      empties = 0;
+    }
+  }
+  // Chomping: `-` drops the final line break, `+` keeps every trailing one, the default keeps one.
+  if (body.length && chomp !== 'strip') text += '\n';
+  if (chomp === 'keep') text += '\n'.repeat(trailing);
+  return { text, next };
+}
+
+/** How a value was written: plain text may be read as a boolean or an inline list; quoted and block text never. */
+interface ScalarRead {
+  text: string;
+  plain: boolean;
+  /** The index of the first line after the value. */
+  next: number;
+  /** False when the value was kept as written because it never closed: part of it may be missing. */
+  whole: boolean;
+}
+
+/**
+ * The value after `key:` on `lines[at]`, whose key starts at column `col`:
+ * plain, quoted (on one line or several) or a block scalar. A quote that
+ * never closes is read as the old parser read it: its outer quotes off when
+ * the line ends with the quote it opened with, else the text as written.
+ */
+function readScalar(value: string, lines: string[], at: number, col: number): ScalarRead {
   const v = value.trim();
-  // Text only: a title like `[Q4] resumen` or a quoted `"true"` stays as written.
-  if (plain) return unquote(v);
+  const header = BLOCK_HEADER.exec(v);
+  if (header) {
+    const block = blockScalar(header, lines, at + 1, col);
+    return { text: block.text, plain: false, next: block.next, whole: true };
+  }
+  if (v[0] !== '"' && v[0] !== "'") return { text: v, plain: true, next: at + 1, whole: true };
+  let end = at + 1;
+  while (end < lines.length && continues(lines[end]!, col)) end += 1;
+  const src = [v, ...lines.slice(at + 1, end)].join('\n');
+  const quoted = quotedScalar(src);
+  if (quoted) {
+    const used = src.slice(0, quoted.end).split('\n').length - 1;
+    return { text: quoted.text, plain: false, next: at + 1 + used, whole: true };
+  }
+  const old = v.length >= 2 && v[v.length - 1] === v[0];
+  return { text: old ? v.slice(1, -1) : v, plain: !old, next: at + 1, whole: old };
+}
+
+/** A whole value written on its own (an inline list's item): quoted or plain, never spanning lines. */
+function unquote(value: string): string {
+  return readScalar(value, [value], 0, 0).text;
+}
+
+/** A top-level value: unquoted `true`/`false` are booleans and `[a, b]` a list; a quoted `"true"` stays text. */
+function scalar(read: ScalarRead, plain: boolean): Scalar | Scalar[] {
+  const v = read.text;
+  if (plain || !read.plain) return v;
   // An inline list: `allowed_countries: [US, MX, CO]`.
   if (/^\[.*\]$/.test(v)) {
     return v
@@ -109,10 +354,9 @@ function scalar(value: string, plain = false): Scalar | Scalar[] {
       .map((s) => unquote(s))
       .filter(Boolean);
   }
-  const u = unquote(v);
-  if (u === 'true') return true;
-  if (u === 'false') return false;
-  return u;
+  if (v === 'true') return true;
+  if (v === 'false') return false;
+  return v;
 }
 
 /** The first `:` that separates a key from its value (a URL's `https:` is not one: it never follows a key). */
@@ -126,72 +370,136 @@ function splitKey(line: string): [string, string] | null {
 
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+/** A parsed body, and whether every line of it was read (no line skipped, no quote left open). */
+export interface DcbBody {
+  data: DcbRecord;
+  complete: boolean;
+}
+
 /**
  * DCB bodies are flat YAML: `key: value`, plus one level of either a list of
- * `- key: value` items, a list of `- scalar`, or a map of `key: value`.
- * `plain` keeps every top-level value as text (no inline lists, no booleans),
- * for the data blocks, whose values are all text.
+ * `- key: value` items, a list of `- scalar`, or a map of `key: value`. A
+ * value may be plain, quoted (with YAML's escapes, on one line or several),
+ * or a `|` / `>` block scalar. `plain` keeps every top-level value as text
+ * (no inline lists, no booleans), for the data blocks, whose values are all
+ * text.
  */
-export function parseDcbYaml(body: string, { plain = false }: { plain?: boolean } = {}): DcbRecord {
+export function parseDcbBody(body: string, { plain = false }: { plain?: boolean } = {}): DcbBody {
   const out: DcbRecord = {};
+  let complete = true;
   let openKey: string | null = null;
   let item: Record<string, string> | null = null;
+  const lines = body.replace(/\r\n?/g, '\n').split('\n');
 
-  for (const raw of body.split('\n')) {
-    if (!raw.trim() || raw.trim().startsWith('#')) continue;
+  let i = 0;
+  while (i < lines.length) {
+    const raw = lines[i]!;
+    if (!raw.trim() || raw.trim().startsWith('#')) {
+      i += 1;
+      continue;
+    }
     const indented = /^\s/.test(raw);
     const line = raw.trim();
     const isItem = line.startsWith('- ') || line === '-';
+    const skip = () => {
+      complete = false;
+      i += 1;
+    };
 
     if (!indented && !isItem) {
       const kv = splitKey(line);
       if (!kv) {
         openKey = null;
+        skip();
         continue;
       }
       const [key, value] = kv;
       item = null;
       if (value.trim()) {
-        out[key] = scalar(value, plain);
+        const read = readScalar(value, lines, i, 0);
+        out[key] = scalar(read, plain);
+        if (!read.whole) complete = false;
         openKey = null;
+        i = read.next;
       } else {
         openKey = key;
         out[key] = [];
+        i += 1;
       }
       continue;
     }
-    if (!openKey) continue;
+    if (!openKey) {
+      skip();
+      continue;
+    }
     const current = out[openKey];
 
     if (isItem) {
-      if (!Array.isArray(current)) continue;
-      const rest = line.slice(1).trim();
+      if (!Array.isArray(current)) {
+        skip();
+        continue;
+      }
+      const dash = raw.indexOf('-');
+      const after = raw.slice(dash + 1);
+      const rest = after.trim();
       const kv = splitKey(rest);
+      // The column the item's first key (or its scalar) starts at.
+      const col = dash + 1 + indentOf(after);
+      const read = kv ? readScalar(kv[1], lines, i, col) : readScalar(rest, lines, i, dash);
+      if (!read.whole) complete = false;
       if (kv) {
-        item = { [kv[0]]: unquote(kv[1]) };
+        item = { [kv[0]]: read.text };
         (current as Record<string, string>[]).push(item);
       } else {
         item = null;
-        (current as Scalar[]).push(unquote(rest));
+        (current as Scalar[]).push(read.text);
       }
+      i = read.next;
       continue;
     }
     // An indented `key: value`: a field of the current item, or of a map.
     const kv = splitKey(line);
-    if (!kv) continue;
-    if (item) {
-      item[kv[0]] = unquote(kv[1]);
-    } else if (Array.isArray(current) && current.length === 0) {
-      out[openKey] = { [kv[0]]: unquote(kv[1]) };
-    } else if (current && typeof current === 'object' && !Array.isArray(current)) {
-      (current as Record<string, string>)[kv[0]] = unquote(kv[1]);
+    const isMap = current && typeof current === 'object' && !Array.isArray(current);
+    if (!kv || !(item || isMap || (Array.isArray(current) && current.length === 0))) {
+      skip();
+      continue;
     }
+    const read = readScalar(kv[1], lines, i, indentOf(raw));
+    if (!read.whole) complete = false;
+    if (item) {
+      item[kv[0]] = read.text;
+    } else if (Array.isArray(current)) {
+      out[openKey] = { [kv[0]]: read.text };
+    } else {
+      (current as Record<string, string>)[kv[0]] = read.text;
+    }
+    i = read.next;
   }
-  return out;
+  return { data: out, complete };
 }
 
+/** The record of a DCB body (`parseDcbBody` without the completeness flag). */
+export function parseDcbYaml(body: string, options: { plain?: boolean } = {}): DcbRecord {
+  return parseDcbBody(body, options).data;
+}
+
+/** A text value as written: an unquoted `true` or `false` read as a boolean is text again here. */
 function str(value: DcbValue | undefined): string {
+  if (typeof value === 'boolean') return String(value);
   return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * A yes/no setting: an unquoted `true`/`false`, or the same word quoted (a
+ * quoted one is text since quoted scalars stopped being read as booleans,
+ * and cards written before that still say `allow_other: "false"`). Anything
+ * else is undefined, so each caller keeps its own default.
+ */
+function flag(value: DcbValue | undefined): boolean | undefined {
+  if (typeof value === 'boolean') return value;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return undefined;
 }
 
 function records(value: DcbValue | undefined): Record<string, string>[] {
@@ -243,7 +551,7 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
       const opts = options(data.options);
       if (!opts.length) return null;
       const kind = str(data.kind).toLowerCase();
-      return { type, question: str(data.question), options: opts, allowOther: data.allow_other !== false, ...(kind ? { kind } : {}) };
+      return { type, question: str(data.question), options: opts, allowOther: flag(data.allow_other) !== false, ...(kind ? { kind } : {}) };
     }
     case 'dcb-template-select': {
       const opts = options(data.options);
@@ -281,7 +589,7 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
       return { type, label: str(data.label), allowedCountries: stringList(data.allowed_countries).map((c) => c.toUpperCase()) };
     case 'dcb-context-panel': {
       const label = str(data.label);
-      const loading = data.loading === true;
+      const loading = flag(data.loading) === true;
       const route = str(data.route);
       if (!label || (!loading && !route)) return null;
       return { type, label, route, loading };
@@ -342,8 +650,11 @@ export function splitDaptiSegments(text: string): DaptiSegment[] {
       continue;
     }
     // The data blocks are all text: read without YAML's coercions, and only
-    // when every line was read (a value broken over lines falls back to text).
-    const data = DATA_BLOCK_TYPES.has(type) ? (looseDataBody(body) ? null : parseDcbYaml(body, { plain: true })) : parseDcbYaml(body);
+    // when every line was read (a plain value broken over lines, or a quote
+    // that never closes, falls back to text: never a card missing part of an answer).
+    const isData = DATA_BLOCK_TYPES.has(type);
+    const parsed = parseDcbBody(body, { plain: isData });
+    const data = isData && !parsed.complete ? null : parsed.data;
     const block = data ? toDaptiBlock(type, data) : null;
     segments.push(block ? { kind: 'block', block } : { kind: 'text', type, text: body.trim() });
   }

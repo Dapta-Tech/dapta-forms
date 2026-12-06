@@ -139,6 +139,14 @@ describe('DaptiMarkdown', () => {
     expect([...view.querySelectorAll('tbody td')].map((c) => c.textContent)).toEqual(['uno', '2', 'extra']);
   });
 
+  it('keeps a line break Dapti wrote inside a paragraph', async () => {
+    const view = await render('Nombre: Ana\nCorreo: ana@example.com\n\nOtro párrafo');
+    const [first, second] = [...view.querySelectorAll('p')];
+    expect(first!.textContent).toBe('Nombre: Ana\nCorreo: ana@example.com');
+    expect(first!.className).toContain('whitespace-pre-line');
+    expect(second!.textContent).toBe('Otro párrafo');
+  });
+
   it('never interprets raw HTML in an answer', async () => {
     const view = await render('Hola <img src=x onerror=alert(1)> **ya**');
     expect(view.querySelector('img')).toBeNull();
