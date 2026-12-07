@@ -45,11 +45,20 @@ function collect(value: unknown, key: string, out: string[]) {
   else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) collect(v, k, out);
 }
 
+/**
+ * Web addresses and the targets of markdown links: like a card's `link`, they
+ * are not Dapti's words. A form's address carries its slug, and a slug such
+ * as `encuesta-de-satisfaccion-en-la-tienda` would read as Spanish words in
+ * an English answer.
+ */
+const ADDRESSES = /\]\([^)\s]*\)|\b(?:https?:\/\/|www\.)[^\s)>\]]+/gi;
+
 /** The language a piece of text is clearly written in, or null when it does not say. */
 export function textLocale(text: string): Locale | null {
-  let es = /[¿¡]/.test(text) ? 2 : 0;
+  const words = text.replace(ADDRESSES, ' ');
+  let es = /[¿¡]/.test(words) ? 2 : 0;
   let en = 0;
-  for (const word of text.toLowerCase().match(/\p{L}+/gu) ?? []) {
+  for (const word of words.toLowerCase().match(/\p{L}+/gu) ?? []) {
     if (ES_WORDS.has(word)) es += 1;
     else if (EN_WORDS.has(word)) en += 1;
   }
