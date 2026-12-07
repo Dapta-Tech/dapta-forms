@@ -16,6 +16,7 @@ import { CSV_FILE_BASE64, USAGE_FREE, csvExportTurn, failedToolTurn, toolPending
 import { artifactTurn, handoffTurn, shortTurn } from '@/lib/dapti/fixtures';
 import { ToastProvider } from '@/components/toast';
 import { DaptiChat } from './dapti-chat';
+import { daptiButton } from './dapti-buttons';
 import { DaptiMarkdown } from './dapti-markdown';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 import { resumedChatMessages } from '@/lib/dapti/resume';
@@ -545,6 +546,21 @@ describe('DaptiChat files, reports and the Dapta handoff', () => {
     expect(link.getAttribute('href')).toBe('https://app.example.com/home?prompt_token=tok-2');
     expect(link.target).toBe('_blank');
     expect(link.rel).toContain('noopener');
+  });
+
+  // The e2e boots name no Dapta app (no NEXT_PUBLIC_PLATFORM_URL), so the
+  // handoff card has no button there: its look is checked here.
+  it('draws the handoff buttons as the standard ones: Open is the primary action, the link and Copy secondary', async () => {
+    vi.stubGlobal('open', vi.fn(() => null));
+    await mountWith();
+    await ask(handoffTurn('conv-20'));
+    const open = q('[data-testid="dapti-handoff-open"]') as HTMLButtonElement;
+    expect(open.className).toBe(daptiButton('primary'));
+    fetchMock.mockResolvedValueOnce(Response.json({ url: 'https://app.example.com/', fallback: true }));
+    await act(async () => open.click());
+    await settle();
+    expect((q('[data-dcb-type="dcb-dapta-handoff"] a') as HTMLAnchorElement).className).toBe(daptiButton('secondary'));
+    expect((q('[data-testid="dapti-handoff-copy"]') as HTMLButtonElement).className).toBe(daptiButton('secondary', 'mt-3'));
   });
 
   it('never follows a link the route did not build for Dapta', async () => {

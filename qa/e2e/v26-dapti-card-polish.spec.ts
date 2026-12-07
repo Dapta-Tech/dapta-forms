@@ -256,7 +256,7 @@ test('every button of every card is the standard one', async ({ page }) => {
   await expect(page.getByTestId('dapti-link-card')).toHaveCount(1);
 });
 
-test('the publish card, the responses, a report, the handoff and a lost answer use the standard buttons too', async ({ page }) => {
+test('the publish card, the responses, a report and a lost answer use the standard buttons too', async ({ page }) => {
   const id = await createForm();
   await saveDraft(id);
   await setTurns([
@@ -283,7 +283,11 @@ test('the publish card, the responses, a report, the handoff and a lost answer u
   await expect(page.getByTestId('dapti-publish-thumb')).toHaveCount(2);
   await expect(page.getByTestId('dapti-responses-all')).toBeVisible();
   await expect(page.getByTestId('dapti-artifact')).toHaveCount(1);
-  await expect(page.locator('[data-dcb-type="dcb-dapta-handoff"]')).toBeVisible();
+  // This boot names no Dapta app (no NEXT_PUBLIC_PLATFORM_URL), so the handoff
+  // card draws no button to measure; dapti-chat.spec.tsx checks its buttons' look.
+  const handoff = page.locator('[data-dcb-type="dcb-dapta-handoff"]');
+  await expect(handoff).toBeVisible();
+  await expect(handoff.getByRole('button')).toHaveCount(0);
   // Dapti's "Descartar cambios" reads as one word on the publish card.
   expect(seen).toEqual(expect.arrayContaining(['Publicar', 'Descartar']));
 
@@ -300,8 +304,13 @@ test('the publish card, the responses, a report, the handoff and a lost answer u
   await page.getByTestId('dapti-history-row').first().click();
   const lost = page.getByTestId('dapti-lost');
   await expect(lost).toBeVisible();
-  const buttons = await standardButtons(page);
-  expect(buttons.some((b) => b.text.length > 0)).toBe(true);
+  await standardButtons(page);
+  // "Open the builder" comes first, and it is the one primary action.
+  const actions = lost.locator('a, button');
+  await expect(actions.first()).toHaveAttribute('href', /\/admin/);
+  const fills = await actions.evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor));
+  expect(fills.length).toBeGreaterThan(1);
+  expect(fills.slice(1).every((fill) => fill !== fills[0]), `fills ${fills.join(', ')}`).toBe(true);
 });
 
 test('a dForms face named in bold is drawn in that face', async ({ page }) => {
