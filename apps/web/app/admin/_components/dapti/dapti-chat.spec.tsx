@@ -847,7 +847,7 @@ describe('DaptiChat confirm cards', () => {
     expect(qa('[data-testid="dapti-user-text"]').at(-1)!.textContent).toBe('Confirm: Create form');
   });
 
-  it('records Descartar cambios as a discard: its bubble, its state and its icon, while it still sends Cancelo', async () => {
+  it('records Descartar cambios as a discard: it sends the discard words, and its bubble, state and icon say it (issue #261)', async () => {
     const PUBLISH =
       'Guardé el cambio como borrador.\n\n```dcb-confirm\ntitle: Publicar QA-REL contacto\ndescription: "Descartar cambios borra el borrador; no se puede deshacer."\nconfirm: Publicar\ncancel: Descartar cambios\n```';
     fetchMock
@@ -858,13 +858,47 @@ describe('DaptiChat confirm cards', () => {
     await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Descartar')!.click());
     await settle();
 
-    expect(sent(1)).toBe('Cancelo');
+    // An order no model reads as "do nothing", in the card's language (Spanish here, on an English platform).
+    expect(sent(1)).toBe('Descarta los cambios del borrador');
     expect(qa('[data-testid="dapti-user-text"]').at(-1)!.textContent).toBe('Descarto los cambios');
     const card = cards()[0]!;
     expect(card.getAttribute('data-confirm-state')).toBe('discarded');
     const outcome = card.querySelector('[data-testid="dapti-confirm-outcome"]')!;
     expect(outcome.textContent).toBe(es.confirmCard.discarded);
     expect(outcome.querySelector('.pi-trash')).not.toBeNull();
+  });
+
+  it('sends Discard the draft changes from an English publish card', async () => {
+    const PUBLISH_EN =
+      'I saved the change as a draft.\n\n```dcb-confirm\ntitle: Publish the changes to QA-REL contact\ndescription: "Discard changes throws the draft away; it cannot be undone."\nconfirm: Publish\ncancel: Discard changes\n```';
+    fetchMock
+      .mockResolvedValueOnce(answerTurn(PUBLISH_EN))
+      .mockResolvedValueOnce(answerTurn('Done, I discarded the draft.', [{ name: 'dforms_discard_draft', status: 'done' }]));
+    await mountWith({ m: es });
+    await type('Change the title of QA-REL contact');
+    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Discard')!.click());
+    await settle();
+    expect(sent(1)).toBe('Discard the draft changes');
+    expect(qa('[data-testid="dapti-user-text"]').at(-1)!.textContent).toBe('Discard the changes');
+    expect(cards()[0]!.getAttribute('data-confirm-state')).toBe('discarded');
+  });
+
+  it('never says Cambios descartados when the turn after Descartar discarded nothing (issue #261, haiku)', async () => {
+    const PUBLISH =
+      'Guardé el cambio como borrador.\n\n```dcb-confirm\ntitle: Publicar QA-QA2 escapes\ndescription: "De rojo a morado. Puedes descartar los cambios después."\nconfirm: Publicar\ncancel: Descartar cambios\n```';
+    fetchMock
+      .mockResolvedValueOnce(answerTurn(PUBLISH))
+      .mockResolvedValueOnce(answerTurn('Los cambios siguen en borrador y no se publicaron.'));
+    await mountWith();
+    await type('Cambia el color de QA-QA2 escapes a morado');
+    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Descartar')!.click());
+    await settle();
+    const card = cards()[0]!;
+    expect(card.getAttribute('data-confirm-state')).toBe('answered');
+    const outcome = card.querySelector('[data-testid="dapti-confirm-outcome"]')!;
+    expect(outcome.textContent).toBe(es.confirmCard.answered);
+    expect(outcome.textContent).not.toBe(es.confirmCard.discarded);
+    expect(outcome.querySelector('.pi-trash')).toBeNull();
   });
 
   it('names the Discard button, not Publish, while the discard runs, and never says discarded for a turn that failed', async () => {
@@ -898,7 +932,9 @@ describe('DaptiChat confirm cards', () => {
   });
 
   it('replays a stored conversation with the protocol words in the card language, and a stored discard as discarded', async () => {
-    const msg = (id: string, role: 'user' | 'assistant', text: string) => ({ id, role, text, tools: [], status: 'done' as const });
+    type Tools = { name: string; label: string; status: 'done' }[];
+    const msg = (id: string, role: 'user' | 'assistant', text: string, tools: Tools = []) => ({ id, role, text, tools, status: 'done' as const });
+    const discardStep: Tools = [{ name: 'dforms_discard_draft', label: 'discard', status: 'done' }];
     const DELETE_EN = 'This deletes the form for good.\n\n```dcb-confirm\ntitle: Delete form\nconfirm: Delete form\ncancel: Cancel\ntone: danger\n```';
     const PUBLISH = 'Guardé el cambio como borrador.\n\n```dcb-confirm\ntitle: Publicar QA-REL contacto\nconfirm: Publicar\ncancel: Descartar cambios\n```';
     await mountWith({
@@ -911,8 +947,13 @@ describe('DaptiChat confirm cards', () => {
         msg('4', 'assistant', 'OK, nothing was deleted.'),
         msg('5', 'user', 'Cambia el título de QA-REL contacto'),
         msg('6', 'assistant', PUBLISH),
+        // Stored before #261: the discard button sent Cancelo.
         msg('7', 'user', 'Cancelo'),
-        msg('8', 'assistant', 'Listo, descarté el borrador.'),
+        msg('8', 'assistant', 'Listo, descarté el borrador.', discardStep),
+        msg('9', 'user', 'Cambia el color de QA-REL contacto'),
+        msg('10', 'assistant', PUBLISH),
+        msg('11', 'user', 'Descarta los cambios del borrador'),
+        msg('12', 'assistant', 'Los cambios siguen en borrador.'),
       ],
     });
     expect(qa('[data-testid="dapti-user-text"]').map((b) => b.textContent)).toEqual([
@@ -920,8 +961,11 @@ describe('DaptiChat confirm cards', () => {
       'Cancel',
       'Cambia el título de QA-REL contacto',
       'Descarto los cambios',
+      'Cambia el color de QA-REL contacto',
+      'Descarto los cambios',
     ]);
-    expect(cards().map((c) => c.getAttribute('data-confirm-state'))).toEqual(['cancelled', 'discarded']);
+    // A stored turn that ran no discard never says discarded.
+    expect(cards().map((c) => c.getAttribute('data-confirm-state'))).toEqual(['cancelled', 'discarded', 'answered']);
   });
 
   it('draws the steps and "Writing the answer" in the language of the question, not the platform, before any word arrives', async () => {

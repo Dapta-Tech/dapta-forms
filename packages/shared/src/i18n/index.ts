@@ -1018,8 +1018,13 @@ export interface FormsMessages {
           doneWith: string;
           /** A cancelled card. */
           cancelled: string;
-          /** A publish card whose other button threw the draft away. */
+          /** A publish card whose other button threw the draft away: the turn after it ran the discard. */
           discarded: string;
+          /**
+           * A publish card whose other button was clicked, but the turn after it
+           * discarded nothing: neutral, the answer below says what happened.
+           */
+          answered: string;
           /** A publish card of a form never published whose other button left it a draft. */
           kept: string;
           /** The person's bubble for a confirm card's main button: `{label}` is the button. */
@@ -4598,6 +4603,7 @@ export const en: FormsMessages = {
           doneWith: 'Done: {label}',
           cancelled: 'Cancelled',
           discarded: 'Changes discarded',
+          answered: 'Answered below',
           kept: 'Kept as a draft',
           replyConfirm: 'Confirm: {label}',
           replyCancel: 'Cancel',
@@ -8075,6 +8081,7 @@ export const es: FormsMessages = {
           doneWith: 'Hecho: {label}',
           cancelled: 'Cancelado',
           discarded: 'Cambios descartados',
+          answered: 'Respondido abajo',
           kept: 'Quedó en borrador',
           replyConfirm: 'Confirmo: {label}',
           replyCancel: 'Cancelo',

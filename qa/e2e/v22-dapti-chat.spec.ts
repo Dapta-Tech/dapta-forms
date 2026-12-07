@@ -415,7 +415,7 @@ test('Cancel on an English card says Cancel and Cancelled, and sends the protoco
   await shot(page, '261-cancel-en', info.project.name);
 });
 
-test('Descartar on a publish card says Descarto los cambios and Cambios descartados (issue #261)', async ({ page }, info) => {
+test('Descartar on a publish card sends the discard words and says Cambios descartados once the draft is gone (issue #261)', async ({ page }, info) => {
   await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode: 'publish-es' }) });
   await openHome(page);
   await ask(page, 'Cambia el título de QA-REL contacto');
@@ -429,8 +429,23 @@ test('Descartar on a publish card says Descarto los cambios and Cambios descarta
   await expect(card.getByTestId('dapti-confirm-outcome')).toHaveText('Cambios descartados');
   await expect(page.getByTestId('dapti-assistant-message').last().getByTestId('dapti-tool')).toHaveText('Deshice los cambios');
   const received = (await (await fetch(`${MOCK}/__requests`)).json()) as { body: { question: string } }[];
-  expect(received.at(-1)!.body.question).toBe('Cancelo');
+  // An order no model reads as "do nothing", never the bare Cancelo.
+  expect(received.at(-1)!.body.question).toBe('Descarta los cambios del borrador');
   await shot(page, '261-discard-es', info.project.name);
+});
+
+test('Descartar never says Cambios descartados when the turn discarded nothing (issue #261, haiku)', async ({ page }, info) => {
+  await fetch(`${MOCK}/__mode`, { method: 'POST', body: JSON.stringify({ mode: 'publish-es-keep' }) });
+  await openHome(page);
+  await ask(page, 'Cambia el título de QA-REL contacto');
+  const card = page.locator('[data-dcb-type="dcb-confirm"]');
+  await card.getByRole('button', { name: 'Descartar', exact: true }).click();
+  await expect(page.getByTestId('dapti-assistant-message')).toHaveCount(2);
+  await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+  await expect(card).toHaveAttribute('data-confirm-state', 'answered');
+  await expect(card.getByTestId('dapti-confirm-outcome')).toHaveText('Respondido abajo');
+  await expect(page.getByTestId('dapti-assistant-message').last()).toContainText('siguen en borrador');
+  await shot(page, '261-discard-es-kept', info.project.name);
 });
 
 test('the steps follow a Spanish question on an English platform when the answer is mostly names (issue #261)', async ({ page }, info) => {
