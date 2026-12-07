@@ -18,6 +18,14 @@ describe('textLocale', () => {
     expect(textLocale('Which color should the buttons use?')).toBe('en');
   });
 
+  it('never reads the words of a web address or a link target', () => {
+    // A Spanish slug in an English answer: the answer is English.
+    expect(textLocale('Your form is live: https://acme.dforms.ai/f/encuesta-de-satisfaccion-del-cliente-en-la-tienda')).toBe('en');
+    expect(textLocale('It is ready: [the form](/admin/forms/registro-de-la-feria-en-la-tienda) and www.tienda.com/es/de-la-casa')).toBe('en');
+    // The words a link shows are still read.
+    expect(textLocale('Abre [el form de la tienda](https://acme.dforms.ai/f/store)')).toBe('es');
+  });
+
   it('says nothing about names alone', () => {
     expect(textLocale('Oliva suave #6F7251')).toBeNull();
     expect(textLocale('Inter')).toBeNull();

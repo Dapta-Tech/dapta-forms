@@ -775,6 +775,18 @@ describe('DaptiChat confirm cards', () => {
     expect(buttonsOf(cards()[0]!).map((b) => b.textContent)).toEqual(['Create', 'Cancel']);
   });
 
+  it('reads an English answer as English even when a link in it carries a Spanish slug', async () => {
+    const es = getMessages('es').admin.home.dapti;
+    fetchMock.mockResolvedValueOnce(
+      answerTurn(
+        'Your form is ready: https://acme.dforms.ai/f/encuesta-de-satisfaccion-del-cliente-en-la-tienda\n\n```dcb-confirm\ntitle: Publish it\nconfirm: Publish\n```',
+      ),
+    );
+    await mountWith({ m: es });
+    await type('Publish the survey');
+    expect(buttonsOf(cards()[0]!).map((b) => b.textContent)).toEqual(['Publish', 'Cancel']);
+  });
+
   it('writes the outcome in the platform language when the card does not say its own', async () => {
     const en = getMessages('en').admin.home.dapti;
     fetchMock
