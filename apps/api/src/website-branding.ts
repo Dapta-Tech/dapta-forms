@@ -704,16 +704,23 @@ function wellFormed(svg: string): boolean {
 function inlineSvg(markup: string): { url: string } | { reason: 'large' | 'unusable' } {
   if (!markup) return { reason: 'unusable' };
   if (markup.length > MAX_SVG_MARKUP) return { reason: 'large' };
-  let svg = markup
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<(title|desc|metadata)[\s>][\s\S]*?<\/\1>/gi, '')
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/\s+(?:on[a-z]+|class|role|title|aria-[\w-]+|data-[\w-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/>[^<]*</g, '><')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+  // One pass can leave what it cut around: `<scr<script></script>ipt>` becomes
+  // `<script>`. Strip until nothing changes, then refuse anything still left.
+  let svg = markup;
+  for (let pass = 0, before = ''; svg !== before; pass++) {
+    if (pass === 8) return { reason: 'unusable' };
+    before = svg;
+    svg = svg
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
+      .replace(/<style\b[\s\S]*?<\/style\s*>/gi, '')
+      .replace(/<(title|desc|metadata)[\s>][\s\S]*?<\/\1\s*>/gi, '')
+      .replace(/<foreignObject\b[\s\S]*?<\/foreignObject\s*>/gi, '')
+      .replace(/\s+(?:on[a-z]+|class|role|title|aria-[\w-]+|data-[\w-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/>[^<]*</g, '><');
+  }
+  svg = svg.replace(/\s{2,}/g, ' ').trim();
+  if (/<!--|<\/?(?:script|style|foreignObject|title|desc|metadata)\b|\son[a-z]+\s*=/i.test(svg)) return { reason: 'unusable' };
   if (!/^<svg[\s>]/i.test(svg)) return { reason: 'unusable' };
   // An unquoted attribute value is HTML, never XML.
   if (/\s[\w:-]+\s*=\s*[^"'\s>]/.test(svg)) return { reason: 'unusable' };

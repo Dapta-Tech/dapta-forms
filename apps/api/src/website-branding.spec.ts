@@ -232,6 +232,23 @@ describe('readWebsiteBranding on harder pages', () => {
     expect(decoded).not.toMatch(/script|onload/i);
   });
 
+  it('leaves no script behind when the SVG hides one inside another', async () => {
+    const svgs = [
+      '<svg viewBox="0 0 10 10"><scr<script></script>ipt>alert(1)</script><circle cx="5" cy="5" r="4"/></svg>',
+      '<svg viewBox="0 0 10 10"><foreignObj<foreignObject></foreignObject>ect><p>x</p></foreignObject><circle cx="5" cy="5" r="4"/></svg>',
+      '<svg viewBox="0 0 10 10"><script>alert(1)</script ><circle cx="5" cy="5" r="4"/></svg>',
+    ];
+    for (const [i, svg] of svgs.entries()) {
+      const host = `https://nested${i}.example/`;
+      const { fetch } = fixtures({ [host]: { body: `<header><a class="logo" href="/">${svg}</a></header>` } });
+      const b = await readWebsiteBranding(new URL(host), { fetch });
+      for (const logo of b.logos.filter((l) => l.source === 'inline_svg')) {
+        const decoded = decodeURIComponent(logo.url.slice('data:image/svg+xml,'.length));
+        expect(decoded).not.toMatch(/<\/?script|<\/?foreignObject|alert/i);
+      }
+    }
+  });
+
   it('says so when the inline SVG logo is too large to keep as a URL', async () => {
     const path = `<path d="${'M0 0L1 1'.repeat(400)}"/>`;
     const { fetch } = fixtures({ 'https://bigsvg.example/': { body: `<header><div class="logo"><svg viewBox="0 0 9 9">${path}</svg></div></header>` } });
