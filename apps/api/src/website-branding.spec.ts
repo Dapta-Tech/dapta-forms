@@ -232,6 +232,60 @@ describe('readWebsiteBranding on harder pages', () => {
     expect(decoded).not.toMatch(/script|onload/i);
   });
 
+  const inlineLogo = async (svg: string, host: string) => {
+    const { fetch } = fixtures({ [host]: { body: `<header><a class="logo" href="/">${svg}</a></header>` } });
+    const b = await readWebsiteBranding(new URL(host), { fetch });
+    const logo = b.logos.find((l) => l.source === 'inline_svg');
+    return logo ? decodeURIComponent(logo.url.slice('data:image/svg+xml,'.length)) : null;
+  };
+
+  it('leaves no script behind when the SVG hides one inside another', async () => {
+    const svgs = [
+      '<svg viewBox="0 0 10 10"><scr<script></script>ipt>alert(1)</script><circle cx="5" cy="5" r="4"/></svg>',
+      '<svg viewBox="0 0 10 10"><foreignObj<foreignObject></foreignObject>ect><p>x</p></foreignObject><circle cx="5" cy="5" r="4"/></svg>',
+      '<svg viewBox="0 0 10 10"><script>alert(1)</script ><circle cx="5" cy="5" r="4"/></svg>',
+      '<svg viewBox="0 0 10 10"><title/><circle cx="5" cy="5" r="4"/></svg>',
+      '<svg xmlns:s="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/><s:script>alert(1)</s:script></svg>',
+    ];
+    for (const [i, svg] of svgs.entries()) {
+      const decoded = await inlineLogo(svg, `https://nested${i}.example/`);
+      expect(decoded, svg).not.toBeNull();
+      expect(decoded).toContain('<circle');
+      expect(decoded).not.toMatch(/<\/?script|<\/?foreignObject|<title|alert/i);
+    }
+  });
+
+  it('refuses an inline SVG that keeps a way to run or link out after cleaning', async () => {
+    const svgs = [
+      '<svg viewBox="0 0 9 9"><a href="javascript:alert(1)"><path d="M0 0L1 1"/></a></svg>',
+      '<svg viewBox="0 0 9 9"><path d="M0 0L1 1"/><set attributeName="href" to="javascript:alert(1)"/></svg>',
+      '<svg viewBox="0 0 9 9"><path d="M0 0L1 1"/><animate attributeName="fill" to="red"/></svg>',
+      '<svg viewBox="0 0 9 9"><image xlink:href="data:image/svg+xml,<svg/>" width="9" height="9"/></svg>',
+    ];
+    for (const [i, svg] of svgs.entries()) {
+      expect(await inlineLogo(svg, `https://refused${i}.example/`), svg).toBeNull();
+    }
+  });
+
+  it('drops handlers written without a space and words in editor attributes', async () => {
+    const decoded = await inlineLogo(
+      '<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 9 9" inkscape:label="Acme Corp"><path/onload="alert(1)" d="M0 0L1 1"/></svg>',
+      'https://editor.example/',
+    );
+    expect(decoded).not.toBeNull();
+    expect(decoded).toContain('<path d="M0 0L1 1"/>');
+    expect(decoded).not.toMatch(/onload|alert|Acme/i);
+  });
+
+  it('keeps the links a logo needs inside itself', async () => {
+    const decoded = await inlineLogo(
+      '<svg viewBox="0 0 9 9"><defs><linearGradient id="g"><stop offset="0" stop-color="#e11d48"/></linearGradient><path id="p" d="M0 0L1 1"/></defs><use href="#p" fill="url(#g)"/></svg>',
+      'https://gradient.example/',
+    );
+    expect(decoded).toContain('<use href="#p" fill="url(#g)"/>');
+    expect(decoded).toContain('id="g"');
+  });
+
   it('says so when the inline SVG logo is too large to keep as a URL', async () => {
     const path = `<path d="${'M0 0L1 1'.repeat(400)}"/>`;
     const { fetch } = fixtures({ 'https://bigsvg.example/': { body: `<header><div class="logo"><svg viewBox="0 0 9 9">${path}</svg></div></header>` } });

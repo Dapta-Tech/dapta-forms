@@ -675,6 +675,14 @@ export function svgDataUrl(markup: string): string | null {
   return 'url' in r ? r.url : null;
 }
 
+/** Every element an inline SVG logo may keep, by local name: shapes, groups, paints and filters. Anything else (`set`, `animate`, `a`, a script under a prefix) refuses the logo. */
+const SVG_ELEMENTS = new Set([
+  'svg', 'g', 'defs', 'symbol', 'use', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'image',
+  'text', 'tspan', 'lineargradient', 'radialgradient', 'stop', 'clippath', 'mask', 'pattern', 'filter',
+  'feblend', 'fecolormatrix', 'fecomposite', 'fedropshadow', 'feflood', 'fegaussianblur', 'femerge', 'femergenode',
+  'femorphology', 'feoffset',
+]);
+
 /** Drawing elements: an SVG with none of them (only a `<use>` of a symbol elsewhere on the page) draws nothing on its own. */
 const SVG_SHAPES = /<(?:path|rect|circle|ellipse|line|polyline|polygon|image)[\s/>]/i;
 
@@ -704,16 +712,31 @@ function wellFormed(svg: string): boolean {
 function inlineSvg(markup: string): { url: string } | { reason: 'large' | 'unusable' } {
   if (!markup) return { reason: 'unusable' };
   if (markup.length > MAX_SVG_MARKUP) return { reason: 'large' };
-  let svg = markup
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<(title|desc|metadata)[\s>][\s\S]*?<\/\1>/gi, '')
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/\s+(?:on[a-z]+|class|role|title|aria-[\w-]+|data-[\w-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/>[^<]*</g, '><')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+  // One pass can leave what it cut around: `<scr<script></script>ipt>` becomes
+  // `<script>`. Strip until nothing changes, then check what is left against
+  // what an SVG logo is made of, and refuse anything else.
+  let svg = markup;
+  for (let pass = 0, before = ''; svg !== before; pass++) {
+    if (pass === 8) return { reason: 'unusable' };
+    before = svg;
+    svg = svg
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<(?:[\w.-]+:)?(?:title|desc|metadata)\b[^>]*\/>/gi, '')
+      .replace(/<((?:[\w.-]+:)?(?:script|style|title|desc|metadata|foreignObject))\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+      .replace(/[\s/]+(?:[\w.-]+:)?(?:on[a-z]+|class|role|title|label|aria-[\w-]+|data-[\w-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s/>]+)/gi, ' ')
+      // Editor attributes (`inkscape:label="Acme Corp"`) carry an author's words; only links and namespaces keep a prefix.
+      .replace(/[\s/]+(?!xlink:href\b|xmlns:|xml:)[\w.-]+:[\w.-]+\s*=\s*("[^"]*"|'[^']*'|[^\s/>]+)/gi, ' ')
+      .replace(/>[^<]*</g, '><');
+  }
+  svg = svg.replace(/\s{2,}/g, ' ').replace(/\s+(\/?>)/g, '$1').trim();
+  for (const [, name] of svg.matchAll(/<\/?([a-zA-Z][\w:.-]*)/g)) {
+    if (!SVG_ELEMENTS.has(name!.replace(/^[\w.-]+:/, '').toLowerCase())) return { reason: 'unusable' };
+  }
+  if (/[\s/](?:[\w.-]+:)?on[a-z]+\s*=/i.test(svg)) return { reason: 'unusable' };
+  // A link points inside the logo, at an image address (an `<img>` loads none) or at an embedded raster: never a script.
+  for (const [, , dq, sq] of svg.matchAll(/[\s/](?:xlink:)?href\s*=\s*("([^"]*)"|'([^']*)')/gi)) {
+    if (!/^(?:#|https?:\/\/|data:image\/(?:png|jpe?g|gif|webp)[;,])/i.test((dq ?? sq ?? '').trim())) return { reason: 'unusable' };
+  }
   if (!/^<svg[\s>]/i.test(svg)) return { reason: 'unusable' };
   // An unquoted attribute value is HTML, never XML.
   if (/\s[\w:-]+\s*=\s*[^"'\s>]/.test(svg)) return { reason: 'unusable' };
