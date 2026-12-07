@@ -407,10 +407,11 @@ function ConfirmBlock({
   cardLocale,
 }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
   const confirm = block.confirm || m.confirmDefault;
-  // A discard button sends an order no model reads as "do nothing" (issue
-  // #261), in the card's language; when the card does not say, its label does.
+  // The discard button of a publish card sends an order no model reads as
+  // "do nothing" (issue #261), in the card's language; when the card does not
+  // say, its label does. Any other card's Cancel sends `Cancelo`.
   const cancelMessage =
-    confirmNoKind(block) === 'discard'
+    isPublishCard(block) && confirmNoKind(block) === 'discard'
       ? discardMessageFor(cardLocale ?? (/^discard\b/i.test(block.cancel.trim()) ? 'en' : 'es'))
       : CANCEL_MESSAGE;
   // "Descartar cambios" fits beside Publicar on a phone only as "Descartar";

@@ -508,8 +508,8 @@ describe('daptiConfirmStates', () => {
     // The haiku bug: the turn finished, ran nothing, and said the draft stays.
     expect(after(dapti('Los cambios siguen en borrador y no se publicaron.'))).toEqual(['answered']);
     expect(after(dapti('Los cambios siguen en borrador.'), CANCEL_MESSAGE)).toEqual(['answered']);
-    // The discard failed, or another tool ran: not discarded.
-    expect(after(dapti('No pude descartarlo.', discardTool('failed')))).toEqual(['answered']);
+    // The discard ran and failed: failed, never discarded. Another tool alone: answered.
+    expect(after(dapti('No pude descartarlo.', discardTool('failed')))).toEqual(['failed']);
     expect(after(dapti('Listo.', [{ name: 'dforms_get_form', label: 'get', status: 'done' }]))).toEqual(['answered']);
     expect(after(dapti('Listo.', [{ name: 'dforms_get_form', label: 'get', status: 'done' }, ...discardTool('done')]))).toEqual(['discarded']);
     // Stopped after the discard ran: discarded.

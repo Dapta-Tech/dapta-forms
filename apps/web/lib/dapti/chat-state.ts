@@ -456,8 +456,8 @@ function isDiscardMessage(text: string): boolean {
  * chat lost track of), `failed` when it stopped and ran no change. A "no" on
  * a publish card is not a plain cancel: `discarded` when its other button
  * (`Descartar cambios` / `Discard changes`) answered and the turn after it ran
- * `dforms_discard_draft`; `answered` when that turn finished without
- * discarding (the model read the click another way, or the discard failed):
+ * `dforms_discard_draft`; `failed` when the discard ran and failed; `answered`
+ * when that turn finished without running it (the model read the click another way):
  * the card claims nothing and Dapti's answer says what happened; `kept` when
  * it left a form never published as a draft (`Dejar en borrador` / `Keep as
  * draft`).
@@ -495,6 +495,11 @@ function discardedIn(reply: DaptiChatMessage | undefined): boolean {
   return !!reply && reply.role === 'assistant' && reply.tools.some((tool) => tool.status === 'done' && bareDformsTool(tool.name) === 'discard_draft');
 }
 
+/** The turn ran `dforms_discard_draft` and it failed. */
+function discardFailedIn(reply: DaptiChatMessage | undefined): boolean {
+  return !!reply && reply.role === 'assistant' && reply.tools.some((tool) => tool.status === 'failed' && bareDformsTool(tool.name) === 'discard_draft');
+}
+
 /**
  * What a card says after its "no". Cancel and Keep as draft run nothing, so
  * they are settled at the click. Discard runs `dforms_discard_draft`: like a
@@ -508,7 +513,9 @@ function afterNo(kind: DaptiConfirmNo, reply: DaptiChatMessage | undefined): Dap
   if (kind === 'keep') return 'kept';
   const state = afterYes(reply);
   if (state !== 'confirmed') return state;
-  return discardedIn(reply) ? 'discarded' : 'answered';
+  if (discardedIn(reply)) return 'discarded';
+  // The discard ran and failed: say so, as a failed yes does.
+  return discardFailedIn(reply) ? 'failed' : 'answered';
 }
 
 /**

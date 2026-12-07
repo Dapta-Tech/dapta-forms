@@ -883,6 +883,28 @@ describe('DaptiChat confirm cards', () => {
     expect(cards()[0]!.getAttribute('data-confirm-state')).toBe('discarded');
   });
 
+  it('takes the wire language from the card, not from its label, and sends Cancelo from a non-publish card labelled Descartar', async () => {
+    // An English answer around a Spanish label: the card speaks English.
+    const MIXED =
+      'I saved the change as a draft.\n\n```dcb-confirm\ntitle: Publish the changes\nconfirm: Publish\ncancel: Descartar cambios\n```';
+    fetchMock.mockResolvedValueOnce(answerTurn(MIXED)).mockResolvedValueOnce(answerTurn('Done, I discarded the draft.', [{ name: 'dforms_discard_draft', status: 'done' }]));
+    await mountWith({ m: es });
+    await type('Change the title of QA-REL contact');
+    await act(async () => buttonsOf(cards()[0]!).at(-1)!.click());
+    await settle();
+    expect(sent(1)).toBe('Discard the draft changes');
+  });
+
+  it('sends Cancelo from a card that only looks like a discard (not a publish card)', async () => {
+    const OTHER = 'Listo.\n\n```dcb-confirm\ntitle: Crear Leads Q1\nconfirm: Crear form\ncancel: Descartar\n```';
+    fetchMock.mockResolvedValueOnce(answerTurn(OTHER)).mockResolvedValueOnce(answerTurn('Listo, no creé nada.'));
+    await mountWith();
+    await type('Crea un form de leads');
+    await act(async () => buttonsOf(cards()[0]!).find((b) => b.textContent === 'Descartar')!.click());
+    await settle();
+    expect(sent(1)).toBe('Cancelo');
+  });
+
   it('never says Cambios descartados when the turn after Descartar discarded nothing (issue #261, haiku)', async () => {
     const PUBLISH =
       'Guardé el cambio como borrador.\n\n```dcb-confirm\ntitle: Publicar QA-QA2 escapes\ndescription: "De rojo a morado. Puedes descartar los cambios después."\nconfirm: Publicar\ncancel: Descartar cambios\n```';
