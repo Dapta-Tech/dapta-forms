@@ -36,6 +36,7 @@ import {
 } from '@/lib/dapti/usage';
 import { daptiFetch, isNotInWorkspace, readCurrentWorkspace, readWorkspaceChanged, type DaptiWorkspace } from '@/lib/dapti/workspace-pin';
 import { cn } from '@/lib/cn';
+import { randomId } from '@/lib/random-id';
 import { PLATFORM_URL } from '@/lib/suite';
 import {
   DaptiBlockView,
@@ -331,6 +332,15 @@ export function DaptiChat({
   const memoryShownBefore = useRef(carry?.memoryNoticeShown === true);
   const [origin, setOrigin] = useState<string | undefined>(undefined);
   const conversationId = useRef<string | null>(initialConversationId);
+  /**
+   * The id this chat sends before Dapti names its conversation: minted once
+   * per chat, so every turn of a new chat reaches the same engine session (and
+   * the same model) even when Dapti could not store the conversation and
+   * never names it. Dapti stores a new conversation under this exact id, so
+   * the id it names is normally this one. `conversationId` keeps meaning "the
+   * conversation Dapti stored": recovery and history only look there.
+   */
+  const [draftConversationId] = useState(randomId);
   const liteAck = useRef(false);
   const abort = useRef<AbortController | null>(null);
   /** The person pressed Stop: an abort is theirs, not the chat going away. */
@@ -716,7 +726,7 @@ export function DaptiChat({
           headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
           body: JSON.stringify({
             question,
-            conversationId: conversationId.current,
+            conversationId: conversationId.current ?? draftConversationId,
             formId,
             timezone: browserTimezone(),
             liteUpgradeAck: liteAck.current,

@@ -128,7 +128,9 @@ describe('DaptiChat', () => {
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe('/api/dapti/stream');
     const sent = JSON.parse(init.body);
-    expect(sent).toMatchObject({ question: 'Crea un form de leads para mi negocio', conversationId: null, formId: null });
+    expect(sent).toMatchObject({ question: 'Crea un form de leads para mi negocio', formId: null });
+    // A new chat names its conversation itself, so every turn reaches the same session.
+    expect(sent.conversationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     // The browser sends the message and where it is, nothing else.
     expect(Object.keys(sent).sort()).toEqual(['conversationId', 'formId', 'liteUpgradeAck', 'question', 'timezone']);
     expect(JSON.stringify(init.headers).toLowerCase()).not.toContain('authorization');
@@ -163,6 +165,40 @@ describe('DaptiChat', () => {
     const chosen = qa('[data-dcb-type="dcb-select"] button').find((b) => b.textContent?.includes('Publicarlo'))!;
     expect(chosen.getAttribute('aria-pressed')).toBe('true');
     expect((chosen as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps sending its own conversation id while Dapti names none', async () => {
+    // Dapti could not store the conversation: no event of either turn names it.
+    fetchMock
+      .mockResolvedValueOnce(sseResponse(sseText(createFormTurn(''))))
+      .mockResolvedValueOnce(sseResponse(sseText([{ data: { type: 'final_response', content: 'Publicado.' } }, { data: { type: 'done' } }])));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    const option = qa('[data-dcb-type="dcb-select"] button').find((b) => b.textContent?.includes('Publicarlo')) as HTMLButtonElement;
+    await act(async () => option.click());
+    await settle();
+
+    const [first, second] = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body).conversationId);
+    expect(first).toEqual(expect.any(String));
+    expect(second).toBe(first);
+  });
+
+  it('gives each new chat its own conversation id', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(createFormTurn(''))));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    // A new chat is a new DaptiChat (the start page remounts it).
+    act(() => root!.unmount());
+    host!.remove();
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(createFormTurn(''))));
+    await mount();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+
+    const [first, second] = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body).conversationId);
+    expect(second).not.toBe(first);
   });
 
   it('shows an invented block type as text', async () => {
