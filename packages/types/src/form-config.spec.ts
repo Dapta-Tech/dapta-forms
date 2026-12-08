@@ -139,6 +139,43 @@ describe('formConfigSchema — reveal presentation (additive)', () => {
  * destination objects must answer "no extra" rather than throw and turn a bad
  * request into a 500.
  */
+describe('formConfigSchema: background image is https only', () => {
+  const withImage = (backgroundImage: unknown) => ({
+    ...baseConfig(),
+    branding: { backgroundStyle: 'image', backgroundImage },
+  });
+  const parsedImage = (backgroundImage: unknown) => {
+    const r = formConfigSchema.safeParse(withImage(backgroundImage));
+    return r.success ? r.data.branding?.backgroundImage : 'REFUSED';
+  };
+
+  it('upgrades a legacy http image to https instead of refusing the config', () => {
+    expect(parsedImage('http://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
+    expect(parsedImage('HTTP://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
+    expect(parsedImage('ht\ttp://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
+    expect(parsedImage('\u0001http://cdn.example.com/bg.jpg')).toBe('\u0001https://cdn.example.com/bg.jpg');
+  });
+
+  it('keeps https, data:image, relative paths and null as sent', () => {
+    expect(parsedImage('https://cdn.example.com/bg.jpg')).toBe('https://cdn.example.com/bg.jpg');
+    expect(parsedImage('data:image/png;base64,iVBORw0KGgo=')).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect(parsedImage('//cdn.example.com/bg.jpg')).toBe('//cdn.example.com/bg.jpg');
+    expect(parsedImage('/assets/bg.jpg')).toBe('/assets/bg.jpg');
+    expect(parsedImage(null)).toBeNull();
+  });
+
+  it('still refuses script protocols and non-image data URIs', () => {
+    expect(parsedImage('javascript:alert(1)')).toBe('REFUSED');
+    expect(parsedImage('vbscript:msgbox(1)')).toBe('REFUSED');
+    expect(parsedImage('data:text/html,<script>alert(1)</script>')).toBe('REFUSED');
+  });
+
+  it('leaves an http logo alone: only the background image is upgraded', () => {
+    const r = formConfigSchema.parse({ ...baseConfig(), branding: { logo: 'http://cdn.example.com/l.png' } });
+    expect(r.branding?.logo).toBe('http://cdn.example.com/l.png');
+  });
+});
+
 describe('hasExtraHubspotDestination', () => {
   const hubspot = { type: 'hubspot', enabled: true, settings: {} };
   const webhook = { type: 'webhook', enabled: true, settings: { url: 'https://x.test/h' } };

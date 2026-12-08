@@ -91,6 +91,8 @@ export interface FormsExplorerProps {
   heading?: React.ReactNode;
   /** The page's buttons (new folder, create form), set to the right of it. */
   actions?: React.ReactNode;
+  /** Between the header row and the list: the workspace's figures, when the page shows them. */
+  summary?: React.ReactNode;
   labels: FormsExplorerLabels;
   rowLabels: FormRowLabels;
   actionLabels: FormRowActionLabels;
@@ -320,6 +322,7 @@ export function FormsExplorer(props: FormsExplorerProps) {
           {props.actions}
         </div>
       </div>
+      {props.summary}
       <p
         role="status"
         aria-live="polite"
@@ -342,7 +345,7 @@ export function FormsExplorer(props: FormsExplorerProps) {
         <div
           aria-hidden
           className={cn(
-            "hidden items-center rounded-t-[15px] bg-sidebar px-5 py-2.5 text-xs font-medium uppercase tracking-wider text-faint",
+            "hidden items-center rounded-t-[15px] bg-sidebar px-5 py-2.5 text-xs font-medium text-faint",
             ROW_GRID,
           )}
         >

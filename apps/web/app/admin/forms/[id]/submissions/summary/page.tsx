@@ -136,6 +136,7 @@ export default async function SubmissionsSummaryPage({
         labels={{ ...m.nav, forms: m.chrome.nav.forms }}
         name={form.name}
         hasDraft={form.draftConfig != null}
+        live={(form.config.steps?.length ?? 0) > 0}
         statusLabels={m.forms}
       />
       <div className="mx-auto max-w-[1520px] px-6 py-6 sm:px-8">

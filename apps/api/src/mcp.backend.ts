@@ -4,7 +4,7 @@ import {
   findApiKeyPrincipal,
   getFormById,
   grantStaffAccess,
-  listLiveStepCounts,
+  listFormCreators,
   membershipsBySubject,
   searchProjectedAccounts,
   sql,
@@ -32,6 +32,9 @@ import {
   type FormAnalytics,
   type FormDetail,
   type FormListItem,
+  type FormResponseCountsView,
+  type FormsScopeQuery,
+  type ListFormsQuery,
   type McpCaller,
   type McpConnection,
   type McpStaffAccess,
@@ -41,7 +44,9 @@ import {
   type StaffWorkspaceHit,
   type UpdateFormInput,
   type WhoAmI,
+  normalizeWorkspaceSearch,
 } from '@quill/mcp';
+import type { FormsAnalyticsResponse } from '@quill/types';
 import type { AdminCrudController } from './admin-crud.controller';
 import type { AnalyticsController } from './analytics.controller';
 import { API_KEY_PREFIX, hashApiKey } from './api-keys';
@@ -92,7 +97,7 @@ export const MCP_FORM_HANDLERS = [
   'discardDraft',
   'formSubmissions',
 ] as const;
-export const MCP_ANALYTICS_HANDLERS = ['formAnalytics'] as const;
+export const MCP_ANALYTICS_HANDLERS = ['formAnalytics', 'formsAnalytics'] as const;
 
 /** The handlers the backend calls. The controllers themselves in the app; fakes in a spec. */
 export interface McpHandlers {
@@ -335,8 +340,9 @@ interface Person {
 function memberCaller(
   person: Person,
   label: string,
-  m: { accountId: string; accountName: string; memberId: string; role: string },
+  m: { accountId: string; accountName: string; memberId: string; role: string; workspaceAlias?: string },
   access: 'member' | 'staff' = 'member',
+  channel?: 'dapti',
 ): McpCaller {
   return {
     accountId: m.accountId,
@@ -348,12 +354,125 @@ function memberCaller(
     label,
     personId: person.id,
     ...(access === 'staff' ? { access } : {}),
-    context: { req: inProcessRequest({ accountId: m.accountId, memberId: m.memberId }) } satisfies ApiCallerContext,
+    ...(m.workspaceAlias !== undefined ? { workspaceAlias: m.workspaceAlias } : {}),
+    context: {
+      req: inProcessRequest({ accountId: m.accountId, memberId: m.memberId, ...(channel ? { channel } : {}) }),
+    } satisfies ApiCallerContext,
   };
 }
 
+/**
+ * The connection the internal tool routes act as (`dapti-tools.controller.ts`):
+ * one person with exactly one workspace, the one the caller verified, as the
+ * person's active member there (the route found it). Built here, like every
+ * in-process principal, so the boot check on `McpHandlers` covers what it can
+ * reach. Its calls are marked `channel: 'dapti'` (a form it creates records
+ * `created_via = 'chat'`), and it takes the same write bucket as an MCP
+ * connection of the same member.
+ *
+ * `m.workspaceAlias` is the identity service's id of the workspace, the one
+ * the caller verified and knows it by (`account.external_id`, read from this
+ * database, never from an argument): a `workspace_id` naming it reaches this
+ * member, and every result and workspace list shows it, so the assistant sees
+ * one workspace under one id.
+ */
+export function internalRouteConnection(
+  person: { id: string; email: string | null },
+  m: { accountId: string; accountName: string; memberId: string; role: string; workspaceAlias?: string },
+  opts: { isStaff?: boolean } = {},
+): McpConnection {
+  const label = `dapti:${person.id}`;
+  return {
+    personId: person.id,
+    email: person.email,
+    label,
+    workspaces: [memberCaller(person, label, m, 'member', 'dapti')],
+    // Reported only (results say `staff: true`); a member connection never searches or enters other workspaces.
+    ...(opts.isStaff ? { isStaff: true } : {}),
+  };
+}
+
+/**
+ * The connection the internal tool routes act as for STAFF of the deployment
+ * (the caller judged the verified email with `isStaffEmail`) in a workspace
+ * where the person holds no active membership. It carries no workspace of its
+ * own and a `staff` access scoped to that one workspace, so it enters exactly
+ * as the MCP door's `staffAccessFor(...).enter` does: only when a tool that
+ * acts in a workspace runs there (`resolveWorkspace`, after its arguments
+ * parsed), through the `admin` row `grantStaffAccess` mints or finds
+ * (`access_grant = 'staff'`). A tool that acts in no workspace, or a call
+ * with invalid arguments, writes no row and logs no entry. Its calls are
+ * marked `access: 'staff'` and `channel: 'dapti'`, the entry is logged as
+ * `mcp.staff_access` with `channel: 'dapti'`, and `list_my_workspaces` says
+ * `staff: true`.
+ *
+ * `person.email` is the email dForms already holds for the person (or null),
+ * never the caller's scope email: it is what a minted grant row carries.
+ *
+ * Checked up front, before any tool runs (both read only):
+ *   - null when `accountId` is not an account staff may enter
+ *     (`grantableAccount`): local-only, or never projected.
+ *   - throws `MEMBERSHIP_NOT_ACTIVE` when the person holds a membership of
+ *     their own there that is not active (disabled, removed, an invitation).
+ */
+export async function internalRouteStaffConnection(
+  db: Db,
+  person: { id: string; email: string | null },
+  accountId: string,
+  log: (line: string) => void = defaultStaffLog,
+): Promise<McpConnection | null> {
+  const account = await grantableAccount(db, accountId);
+  if (!account || account.id !== accountId) return null;
+  const held = await db.get<{ access_grant: string | null }>(
+    sql`SELECT access_grant FROM member WHERE account_id = ${account.id} AND external_id = ${person.id} LIMIT 1`,
+  );
+  if (held && held.access_grant === null) throw membershipNotActive();
+  const label = `dapti:${person.id}`;
+  // Either id of the one pinned account, ignoring case: the tools lower-case
+  // every workspace_id they compare, and this can only ever match that account.
+  const pinned = (id: string): boolean => {
+    const wanted = id.trim().toLowerCase();
+    return wanted === account.id.toLowerCase() || wanted === account.workspaceId.toLowerCase();
+  };
+  const staff: McpStaffAccess = {
+    // The only workspace these routes act in: listed when its name matches.
+    async search(query) {
+      const q = query.trim().toLowerCase();
+      const needle = normalizeWorkspaceSearch(query);
+      const name = account.name.toLowerCase();
+      const hit = name.includes(q) || (needle !== '' && normalizeWorkspaceSearch(account.name).includes(needle));
+      if (!hit) return [];
+      return [
+        { id: account.workspaceId, localId: account.id, name: account.name, accountName: null, role: 'admin', access: 'staff', matchedOn: 'name' },
+      ];
+    },
+    async enter(workspaceId) {
+      if (!pinned(workspaceId)) return null;
+      return enterThroughStaffGrant(db, person, null, label, account, log, 'dapti');
+    },
+    // One workspace only: results never offer a search for another.
+    pinned: true,
+  };
+  return { personId: person.id, email: person.email, label, workspaces: [], staff };
+}
+
+/**
+ * The email dForms already holds for a person, from a membership of their
+ * own (never a staff grant row), or null. Prefers an active one, then the
+ * oldest.
+ */
+export async function heldEmailOf(db: Db, personId: string): Promise<string | null> {
+  const row = await db.get<{ email: string | null }>(
+    sql`SELECT email FROM member
+        WHERE external_id = ${personId} AND access_grant IS NULL AND email IS NOT NULL
+        ORDER BY (status = 'active') DESC, created_at ASC, id ASC LIMIT 1`,
+  );
+  return row?.email ?? null;
+}
+
 const staffLogger = new Logger('McpStaffAccess');
-const defaultStaffLog = (line: string): void => staffLogger.log(line);
+/** Where a staff entry is logged when no sink is given: one JSON line each. */
+export const defaultStaffLog = (line: string): void => staffLogger.log(line);
 
 /** Ids are stored lowercase UUIDs; an upper-case copy names the same workspace. */
 const UUID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -417,6 +536,12 @@ function staffAccessFor(
 ): McpStaffAccess {
   return {
     async search(query, limit) {
+      // This door holds no bearer to ask the identity service whether a hit
+      // still exists there (docs/adr/0004): what it filters is what this
+      // database knows. A local-only or parked (`legacy:`) account is never a
+      // hit, so a workspace the cleanup script parked as gone upstream
+      // (`apps/api/src/cli/ghost-workspaces.ts`) is never offered, and
+      // `grantableAccount` refuses it on entry.
       const hits = await searchProjectedAccounts(db, query.trim().toLowerCase(), { limit });
       const out: StaffWorkspaceHit[] = [];
       for (const hit of hits) {
@@ -444,45 +569,73 @@ function staffAccessFor(
       // Named by the identity service's id, but a workspace of their own: as that member.
       const mine = own.find((w) => w.accountId === account.id);
       if (mine) return mine;
-      const held = await db.get<{ id: string; status: string; access_grant: string | null }>(
-        sql`SELECT id, status, access_grant FROM member WHERE account_id = ${account.id} AND external_id = ${person.id} LIMIT 1`,
-      );
-      // A membership of the person's own that is not active stays as it is:
-      // a member the owner disabled stays disabled, an invitation stays one.
-      if (held && held.access_grant === null) throw membershipNotActive();
-      let memberId: string;
-      let granted = false;
-      if (held && held.status === 'active' && held.access_grant === 'staff') {
-        memberId = held.id;
-      } else {
-        try {
-          ({ memberId } = await grantStaffAccess(
-            db,
-            { externalId: person.id, email: tokenEmail ?? person.email, displayName: null },
-            { workspaceId: account.workspaceId, workspaceName: account.name, iamAccountId: account.iamAccountId },
-          ));
-        } catch (error) {
-          // A membership appeared between the read above and the grant.
-          if (error instanceof StaffGrantRefused) throw membershipNotActive();
-          throw error;
-        }
-        granted = true;
-      }
-      log(
-        JSON.stringify({
-          msg: 'mcp.staff_access',
-          channel: 'mcp',
-          via: 'staff_grant',
-          personId: person.id,
-          accountId: account.id,
-          memberId,
-          workspaceId: account.workspaceId,
-          granted,
-        }),
-      );
-      return memberCaller(person, label, { accountId: account.id, accountName: account.name, memberId, role: 'admin' }, 'staff');
+      return enterThroughStaffGrant(db, person, tokenEmail, label, account, log, 'mcp');
     },
   };
+}
+
+/**
+ * Staff entry into `account`, where the person is not acting as an active
+ * member of their own: shared by the MCP door (`staffAccessFor(...).enter`,
+ * channel `mcp`) and the internal tool routes (`internalRouteStaffConnection`,
+ * channel `dapti`), so both apply one rule. A membership of the person's own
+ * there that is not active is never replaced (MEMBERSHIP_NOT_ACTIVE).
+ * Otherwise the person acts as the active `admin` grant row, reused or minted
+ * by `grantStaffAccess`, and the entry is logged as `mcp.staff_access` with
+ * the channel it came through.
+ */
+async function enterThroughStaffGrant(
+  db: Db,
+  person: Person,
+  tokenEmail: string | null,
+  label: string,
+  account: GrantableAccount,
+  log: (line: string) => void,
+  channel: 'mcp' | 'dapti',
+): Promise<McpCaller> {
+  const held = await db.get<{ id: string; status: string; access_grant: string | null }>(
+    sql`SELECT id, status, access_grant FROM member WHERE account_id = ${account.id} AND external_id = ${person.id} LIMIT 1`,
+  );
+  // A membership of the person's own that is not active stays as it is:
+  // a member the owner disabled stays disabled, an invitation stays one.
+  if (held && held.access_grant === null) throw membershipNotActive();
+  let memberId: string;
+  let granted = false;
+  if (held && held.status === 'active' && held.access_grant === 'staff') {
+    memberId = held.id;
+  } else {
+    try {
+      ({ memberId } = await grantStaffAccess(
+        db,
+        { externalId: person.id, email: tokenEmail ?? person.email, displayName: null },
+        { workspaceId: account.workspaceId, workspaceName: account.name, iamAccountId: account.iamAccountId },
+      ));
+    } catch (error) {
+      // A membership appeared between the read above and the grant.
+      if (error instanceof StaffGrantRefused) throw membershipNotActive();
+      throw error;
+    }
+    granted = true;
+  }
+  log(
+    JSON.stringify({
+      msg: 'mcp.staff_access',
+      channel,
+      via: 'staff_grant',
+      personId: person.id,
+      accountId: account.id,
+      memberId,
+      workspaceId: account.workspaceId,
+      granted,
+    }),
+  );
+  return memberCaller(
+    person,
+    label,
+    { accountId: account.id, accountName: account.name, memberId, role: 'admin' },
+    'staff',
+    channel === 'dapti' ? 'dapti' : undefined,
+  );
 }
 
 export function reqOf(caller: McpCaller): ReqLike {
@@ -592,15 +745,30 @@ export class ApiFormsBackend implements CoreFormsBackend {
     });
   }
 
-  listForms(caller: McpCaller): Promise<FormListItem[]> {
+  listForms(caller: McpCaller, query: ListFormsQuery = {}): Promise<FormListItem[]> {
     return run(async () => {
       // In parallel: the counts are only used once the route has resolved the
       // caller (it throws otherwise), and they read the same workspace.
-      const [forms, live] = await Promise.all([
-        this.handlers().forms.listForms(reqOf(caller)),
-        listLiveStepCounts(this.db, caller.accountId),
+      const [forms, creators] = await Promise.all([
+        this.handlers().forms.listForms(reqOf(caller), {
+          ...(query.counts ? { counts: '1' } : {}),
+          ...(query.from !== undefined ? { from: query.from } : {}),
+          ...(query.to !== undefined ? { to: query.to } : {}),
+          ...(query.timeZone !== undefined ? { tz: query.timeZone } : {}),
+          ...(query.sort === 'responses' ? { sort: 'responses' } : {}),
+        }),
+        listFormCreators(this.db, caller.accountId),
       ]);
-      return forms.map((f) => ({ ...listItemOf(f), liveStepCount: live.get(f.id) ?? null }));
+      return forms.map((f) => {
+        const responses = (f as { responses?: FormResponseCountsView }).responses;
+        return {
+          ...listItemOf(f),
+          // The route counts the live steps of each form already (FormSummary).
+          liveStepCount: (f as { liveStepCount?: number }).liveStepCount ?? null,
+          createdBy: creators.get(f.id) ?? null,
+          ...(responses ? { responses } : {}),
+        };
+      });
     });
   }
 
@@ -684,6 +852,21 @@ export class ApiFormsBackend implements CoreFormsBackend {
         offset: page.offset,
       };
     });
+  }
+
+  formsAnalytics(caller: McpCaller, query: FormsScopeQuery & AnalyticsQuery): Promise<FormsAnalyticsResponse> {
+    return run(() =>
+      this.handlers().analytics.formsAnalytics(
+        reqOf(caller),
+        query.formIds?.join(','),
+        query.folderId,
+        query.from,
+        query.to,
+        query.timeZone,
+        String(query.limit),
+        String(query.offset),
+      ),
+    );
   }
 
   formAnalytics(caller: McpCaller, formId: string, query: AnalyticsQuery): Promise<FormAnalytics> {

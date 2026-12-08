@@ -15,6 +15,10 @@ import { referralBannerVisible } from '@/lib/referral-banner';
 import { resolveProductAnalytics } from '@/lib/product-analytics';
 import { ProductAnalytics } from '@/components/analytics/product-analytics';
 import { PlatformGtm, resolvePlatformGtmId } from '@/components/analytics/platform-gtm';
+import { daptiChatEnabled } from '@/lib/dapti/config';
+import { restoreProbeScript } from '@/lib/dapti/conversation-store';
+import { switchProbeScript } from '@/lib/workspace-switch';
+import { WorkspaceSwitchProvider } from '@/components/workspace-switch';
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const jar = await cookies();
@@ -106,13 +110,39 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         canClaim={isAdminRole(me.role) && me.accessGrant !== 'staff'}
         message={chrome.timezoneAutoSet}
       />
+      {/* The home with the chat, reloaded with a conversation kept in the tab:
+          before the first paint, the empty start page the server drew is
+          hidden until the home draws the conversation (`restoreProbeScript`).
+          In the layout, not the page: the layout is drawn by the server only,
+          so the script runs while the page loads and is never added by a
+          client navigation (where the home knows at once what to draw). */}
+      {daptiChatEnabled() ? <script dangerouslySetInnerHTML={{ __html: restoreProbeScript(me.accountId) }} /> : null}
+      {/* A page a workspace switch lands on: the "Switching to {name}" overlay
+          that covered the old page is up again before the first paint, and
+          the provider below takes it over until the new home has rendered
+          (`lib/workspace-switch.ts`). Server-drawn layout only, like the probe
+          above: a client navigation never runs it. */}
+      <script dangerouslySetInnerHTML={{ __html: switchProbeScript(chrome.workspaces.switchingTo) }} />
+      <WorkspaceSwitchProvider
+        currentAccountId={me.accountId}
+        m={{
+          switchingTo: chrome.workspaces.switchingTo,
+          switchErrorFailed: chrome.workspaces.switchErrorFailed,
+          switchErrorForbidden: chrome.workspaces.switchErrorForbidden,
+          switchErrorMembership: chrome.workspaces.switchErrorMembership,
+          switchErrorNotFound: chrome.workspaces.switchErrorNotFound,
+          switchErrorUnsaved: chrome.workspaces.switchErrorUnsaved,
+        }}
+      >
       <AdminShell
         initialCollapsed={initialCollapsed}
+        dapti={daptiChatEnabled()}
         themePref={await getThemePref()}
         messages={chrome}
         accountNav={adminMessages.account.nav}
         workspaces={workspaces}
         currentAccountId={me.accountId}
+        currentWorkspace={{ accountName: me.accountName, accessGrant: me.accessGrant }}
         staff={me.staff}
         announcement={
           announcement
@@ -159,6 +189,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           </WorkspaceAttributionProvider>
         </WorkspaceTimeZoneProvider>
       </AdminShell>
+      </WorkspaceSwitchProvider>
     </ToastProvider>
   );
 }

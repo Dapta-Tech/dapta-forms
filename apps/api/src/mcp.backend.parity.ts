@@ -1,6 +1,6 @@
 import { HttpException } from '@nestjs/common';
 import { getFormById, type Db } from '@quill/db';
-import { linkPageToInput } from '@quill/types';
+import { linkPageToInput, type FormsSummaryResponse } from '@quill/types';
 import {
   type Answers,
   type FormConfig as EngineConfig,
@@ -20,6 +20,7 @@ import {
   type FolderItem,
   type FormDetail,
   type FormsBackend,
+  type FormsScopeQuery,
   type LinkPageList,
   type LinkPageTarget,
   type LinkPageView,
@@ -33,6 +34,7 @@ import {
   type ResponseFilter,
   type VanityStatus,
   type WebhookPing,
+  type WebsiteBrandingView,
 } from '@quill/mcp';
 import type { AdminCrudController } from './admin-crud.controller';
 import type { AnalyticsController } from './analytics.controller';
@@ -96,9 +98,9 @@ export const MCP_PARITY_HANDLERS = {
     'myProfile',
     'vanity',
   ],
-  analytics: ['submission', 'exportCsv', 'deleteSubmission', 'deleteSubmissions', 'formSummary', 'submissionFacets', 'summaryAnswers'],
+  analytics: ['submission', 'exportCsv', 'deleteSubmission', 'deleteSubmissions', 'formSummary', 'formsSummary', 'submissionFacets', 'summaryAnswers'],
   destinations: ['putDestinations', 'pingWebhook'],
-  branding: ['get', 'put', 'apply', 'revert'],
+  branding: ['get', 'put', 'apply', 'revert', 'website'],
   linkPage: ['get', 'put', 'list', 'create', 'one', 'update', 'remove', 'duplicate'],
   integrations: ['list', 'webhooks', 'hubspotProperties', 'goHighLevelFieldList', 'calendlyEventTypes'],
 } as const;
@@ -333,6 +335,24 @@ export class ApiMcpBackend extends ApiFormsBackend implements FormsBackend {
     return run(() => this.parity().analytics.formSummary(reqOf(caller), formId, filterQuery(filter)));
   }
 
+  formsSummary(
+    caller: McpCaller,
+    query: FormsScopeQuery & Pick<ResponseFilter, 'status' | 'from' | 'to'>,
+  ): Promise<FormsSummaryResponse> {
+    return run(() =>
+      this.parity().analytics.formsSummary(
+        reqOf(caller),
+        query.formIds?.join(','),
+        query.folderId,
+        query.status && query.status !== 'all' ? query.status : undefined,
+        query.from,
+        query.to,
+        String(query.limit),
+        String(query.offset),
+      ),
+    );
+  }
+
   responseFacets(caller: McpCaller, formId: string): Promise<SubmissionFacets> {
     return run(() => this.parity().analytics.submissionFacets(reqOf(caller), formId));
   }
@@ -367,6 +387,10 @@ export class ApiMcpBackend extends ApiFormsBackend implements FormsBackend {
 
   revertBrandKit(caller: McpCaller, formIds: string[]) {
     return run(() => this.parity().branding.revert(reqOf(caller), { formIds }));
+  }
+
+  websiteBranding(caller: McpCaller, url: string): Promise<WebsiteBrandingView> {
+    return run(() => this.parity().branding.website(reqOf(caller), url));
   }
 
   // --- Link page --------------------------------------------------------------
@@ -439,6 +463,7 @@ export class ApiMcpBackend extends ApiFormsBackend implements FormsBackend {
           id: p.id,
           slug: p.slug,
           name: p.name,
+          title: p.title,
           isDefault: p.isDefault,
           live: p.live,
           buttons: p.buttons,

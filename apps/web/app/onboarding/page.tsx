@@ -10,6 +10,7 @@ import { currentOnboardingCohort } from '@/lib/dapta-onboarding';
 import { resolveProductAnalytics } from '@/lib/product-analytics';
 import { ProductAnalytics } from '@/components/analytics/product-analytics';
 import { PlatformGtm, resolvePlatformGtmId } from '@/components/analytics/platform-gtm';
+import { daptiChatEnabled } from '@/lib/dapti/config';
 import { OnboardingWizard } from './wizard';
 
 /**
@@ -101,7 +102,15 @@ export default async function OnboardingPage({
           ),
         }}
       />
-      <OnboardingWizard messages={messages} locale={locale} cohort={cohort} hub={hub} />
+      <OnboardingWizard
+        messages={messages}
+        locale={locale}
+        cohort={cohort}
+        hub={hub}
+        // The first form can be born in the chat with Dapti where the home has
+        // it: the deployment turned it on and the workspace can reach Dapti.
+        chat={daptiChatEnabled() && Boolean(me.daptaWorkspaceId)}
+      />
     </>
   );
 }

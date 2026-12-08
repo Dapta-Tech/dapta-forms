@@ -49,7 +49,16 @@ const pageIdArg = z.string().min(1).max(64).describe('The page id, from list_lin
 const pageIdOptional = pageIdArg
   .optional()
   .describe('The page id, from list_link_pages. Absent: the default page, the one at /{accountCode}.');
-const nameArg = z.string().max(80).describe('An internal name to tell pages apart ("Expo 2026"). Visitors never see it.');
+const nameArg = z
+  .string()
+  .max(80)
+  .describe(
+    'The page\'s name in the dForms list (Account settings, Public page) and in list_link_pages, such as "Expo 2026". Visitors never see it. A person\'s "name" or "rename the page" is this field.',
+  );
+
+/** Which of the two fields a person means: said in the update and create descriptions. */
+const NAME_OR_TITLE =
+  'A person\'s "title" or "heading" is page.name; "name" or "rename" is the top level name. When both read the same and the person changes "the title", change both in one call.';
 const slugArg = z
   .string()
   .min(3)
@@ -61,7 +70,14 @@ const formRef = z.object({ id: z.string(), slug: z.string(), name: z.string(), t
 const viewOutput = z.object({
   page_id: z.string().nullable().describe('The page id; null when the workspace has no page yet.'),
   slug: z.string().nullable().describe('The page slug; the default page is served at /{accountCode} whatever its slug.'),
-  name: z.string().nullable().describe('The internal name; blank when nobody named it.'),
+  name: z
+    .string()
+    .nullable()
+    .describe('The page\'s name in the dForms list; blank when nobody named it. Visitors never see it.'),
+  title: z
+    .string()
+    .nullable()
+    .describe('The title visitors see at the top of the page (page.name); null when blank, and the page then shows the workspace name.'),
   is_default: z.boolean().describe('True for the page at /{accountCode}.'),
   account_code: z.string().describe('The workspace code the pages live under.'),
   public_url: z
@@ -77,10 +93,15 @@ const viewOutput = z.object({
   brand_kit: z.record(z.string(), z.unknown()).nullable().describe('The brand kit the page takes its type, default colors and default logo from.'),
 });
 
+/** The stored heading, trimmed; null when blank or absent. */
+const titleOf = (page: Record<string, unknown> | null): string | null =>
+  typeof page?.['name'] === 'string' && page['name'].trim() ? page['name'].trim() : null;
+
 const viewOf = (v: LinkPageView) => ({
   page_id: v.id,
   slug: v.slug,
   name: v.name,
+  title: titleOf(v.page),
   is_default: v.isDefault,
   account_code: v.accountCode,
   public_url: v.publicUrl,
@@ -138,7 +159,10 @@ const itemInput = z.discriminatedUnion('type', [
 
 const pageInput = z.object({
   enabled: z.boolean().optional().describe('True publishes the page at public_url. False or absent keeps it unpublished, and public_url answers 404.'),
-  name: optionalText(80, 'The heading. Blank, null or absent shows the workspace name.'),
+  name: optionalText(
+    80,
+    'The title visitors see at the top of the page (a person\'s "title" or "heading"). Blank, null or absent shows the workspace name.',
+  ),
   bio: optionalText(280, 'One line under the heading.'),
   logo: z
     .string()
@@ -184,10 +208,11 @@ export const updateLinkPage: ToolDef = {
   description: [
     'Change a workspace link page: the default one unless page_id names another.',
     'page replaces the whole content: a field left out is no longer set. The page sent is usually what get_link_page returned, with only the requested change.',
-    'Fields: enabled, name, bio, logo (absent: the brand kit logo; null: none; else an http(s) URL), items (ordered, at most 30: {type:"form", formId} or {type:"link", label, url}), socials (instagram, x, youtube, tiktok, and whatsapp with its country code) and colors (primaryColor, background, foreground as hex; absent: the brand kit\'s).',
+    'Fields: enabled, name (the title visitors see), bio, logo (absent: the brand kit logo; null: none; else an http(s) URL), items (ordered, at most 30: {type:"form", formId} or {type:"link", label, url}), socials (instagram, x, youtube, tiktok, and whatsapp with its country code) and colors (primaryColor, background, foreground as hex; absent: the brand kit\'s).',
     'WhatsApp is stored as digits and get_link_page returns it with its + again, so send it back as read.',
     'Fonts come from the workspace brand kit: change them with update_brand_kit.',
-    'With page_id, name, slug (the old address keeps redirecting) and make_default can change too.',
+    'With page_id, the top level name (the page\'s name in the dForms list), slug (the old address keeps redirecting) and make_default can change too.',
+    NAME_OR_TITLE,
     'With enabled false, public_url answers 404. Without page_id, page: null deletes the default page when it is the only one; delete other pages with delete_link_page.',
     CONFIRM_FIRST,
     'Any member can use it.',
@@ -239,7 +264,8 @@ const listOutput = z.object({
     z.object({
       page_id: z.string(),
       slug: z.string(),
-      name: z.string(),
+      name: z.string().describe('The page\'s name in the dForms list; blank when nobody named it. Visitors never see it.'),
+      title: z.string().nullable().describe('The title visitors see at the top of the page (page.name); null when blank.'),
       is_default: z.boolean(),
       live: z.boolean(),
       buttons: z.number(),
@@ -256,6 +282,7 @@ const listOf = (l: LinkPageList) => ({
     page_id: p.id,
     slug: p.slug,
     name: p.name,
+    title: p.title ?? null,
     is_default: p.isDefault,
     live: p.live,
     buttons: p.buttons,
@@ -268,7 +295,7 @@ export const listLinkPages: ToolDef = {
   name: 'list_link_pages',
   title: 'List the workspace link pages',
   description:
-    'Every public page of the workspace, the default (at /{accountCode}) first: its page_id, slug, internal name, whether it is live, how many buttons it holds and its public_url. Read it to find the page_id the other link page tools take. Any member can use it.',
+    'Every public page of the workspace, the default (at /{accountCode}) first: its page_id, slug, name (the page\'s name in the dForms list, never seen by visitors), title (the heading visitors see, page.name; null when blank), whether it is live, how many buttons it holds and its public_url. Name and title can differ: show both when they do. Read it to find the page_id the other link page tools take. Any member can use it.',
   write: false,
   workspace: 'required',
   annotations: READ,
@@ -293,7 +320,9 @@ export const createLinkPage: ToolDef = {
   name: 'create_link_page',
   title: 'Create a workspace link page',
   description:
-    'Add a public page to the workspace (at most 20), for an event, a channel or a country. It lives at /{accountCode}/p/{slug}, except the workspace\'s first page, which becomes the default at /{accountCode}. page takes the same fields as update_link_page; absent, the page starts empty and unpublished. Any member can use it.',
+    'Add a public page to the workspace (at most 20), for an event, a channel or a country. It lives at /{accountCode}/p/{slug}, except the workspace\'s first page, which becomes the default at /{accountCode}. page takes the same fields as update_link_page; absent, the page starts empty and unpublished. ' +
+    NAME_OR_TITLE +
+    ' Any member can use it.',
   write: true,
   workspace: 'required',
   // Open world: the new page can go live on a public address.
@@ -319,7 +348,9 @@ export const createLinkPage: ToolDef = {
 const duplicateInput = z.object({
   workspace_id: workspaceId,
   page_id: pageIdArg,
-  name: nameArg.optional().describe('The copy\'s internal name. Absent: the original\'s.'),
+  name: nameArg
+    .optional()
+    .describe('The copy\'s name in the dForms list. Absent: the original\'s followed by " (copy)", cut to 80 characters; a blank name stays blank.'),
   slug: slugArg.optional().describe('The copy\'s address after /p/. Absent: the original\'s with -2, -3 and so on.'),
 });
 
@@ -327,7 +358,7 @@ export const duplicateLinkPage: ToolDef = {
   name: 'duplicate_link_page',
   title: 'Duplicate a workspace link page',
   description:
-    'Copy a page under a new slug, unpublished and never the default, so it can be edited (for the next event, say) before update_link_page publishes it. Any member can use it.',
+    'Copy a page under a new slug, unpublished and never the default, so it can be edited (for the next event, say) before update_link_page publishes it. Without name, the copy is named "<original> (copy)", so the list tells the two apart. Any member can use it.',
   write: true,
   workspace: 'required',
   annotations: WRITE,

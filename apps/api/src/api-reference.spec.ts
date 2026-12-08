@@ -378,6 +378,20 @@ describe('every API_REFERENCE example, through the real handlers with an API key
     }) as unknown as typeof fetch;
     const goHighLevelFields = new GoHighLevelFieldsService(db, env);
     goHighLevelFields.fetchImpl = providers;
+    // The website branding example reads a fixture page instead of the network.
+    const branding = new BrandingController(db, key);
+    branding.websiteFetch = async (url) => ({
+      url,
+      status: 200,
+      contentType: 'text/html',
+      charset: 'utf-8',
+      truncated: false,
+      body: Buffer.from(
+        '<head><title>Example</title><meta name="theme-color" content="#3ddc84">' +
+          '<style>body{background:#ffffff;color:#1a1a1c;font-family:Poppins,sans-serif}.btn{background:#3ddc84}</style></head>' +
+          '<header><img class="logo" src="/logo.svg" alt="Example"></header>',
+      ),
+    });
     const destinations = new FormDestinationsController(db, key, env);
     // The webhook test call answers from here instead of the network.
     destinations.fetchImpl = (async () => new Response('ok', { status: 200 })) as unknown as typeof fetch;
@@ -395,7 +409,7 @@ describe('every API_REFERENCE example, through the real handlers with an API key
         env,
       ),
       new AnalyticsController(db, key, new AnalyticsService(db)),
-      new BrandingController(db, key),
+      branding,
       new LinkPageController(key, new LinkPageService(db), env),
       new IntegrationsController(
         key,

@@ -69,11 +69,19 @@ describe('workspace link page storage', () => {
   it('lists only this workspace’s forms, oldest first, with the public title when set', async () => {
     const now = Date.now();
     const a = await insertForm(accountId, 'contact', 'Contact (internal)', { version: 1, steps: [], title: ' Talk to us ' }, now);
-    const b = await insertForm(accountId, 'quote', 'Quote', { version: 1, steps: [] }, now + 1);
+    const b = await insertForm(
+      accountId,
+      'quote',
+      'Quote',
+      { version: 1, steps: [{ key: 'q', type: 'text', question: 'Q?' }] },
+      now + 1,
+    );
     await insertForm(otherId, 'theirs', 'Theirs', { version: 1, steps: [] }, now);
+    // `live`: false for a form whose live version has no step (never published).
     expect(await listLinkPageForms(db, accountId)).toEqual([
-      { id: a, slug: 'contact', name: 'Contact (internal)', title: 'Talk to us' },
-      { id: b, slug: 'quote', name: 'Quote', title: null },
+      { id: a, slug: 'contact', name: 'Contact (internal)', title: 'Talk to us', live: false },
+      { id: b, slug: 'quote', name: 'Quote', title: null, live: true },
     ]);
+    expect((await listLinkPageForms(db, accountId, { liveOnly: true })).map((f) => f.id)).toEqual([b]);
   });
 });

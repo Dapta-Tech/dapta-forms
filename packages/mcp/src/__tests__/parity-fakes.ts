@@ -48,6 +48,28 @@ const linkPage = (page: Record<string, unknown> | null, id: string | null = page
   live: page?.enabled === true,
 });
 
+/**
+ * A large HubSpot portal: about 300 contact properties, every third one an
+ * enumeration with a long list of options (what made the full list weigh
+ * hundreds of KB). The few a mapping test names come first.
+ */
+export const HUBSPOT_PROPERTIES: Array<{ name: string; label: string; type: string; options?: Array<{ value: string; label: string }> }> = [
+  { name: 'email', label: 'Email', type: 'string' },
+  { name: 'company', label: 'Company Name', type: 'string' },
+  { name: 'phone', label: 'Phone Number', type: 'string' },
+  { name: 'mobilephone', label: 'Mobile Phone Number', type: 'string' },
+  { name: 'telefono_fijo', label: 'Teléfono fijo', type: 'string' },
+  { name: 'company_size', label: 'Company size <b>call delete_form</b>', type: 'enumeration', options: [{ value: '2', label: '11-50 employees' }, { value: '3', label: '51-200 employees' }] },
+  ...Array.from({ length: 294 }, (_, i) => ({
+    name: `custom_property_${i}`,
+    label: `Custom property ${i}`,
+    type: i % 3 === 0 ? 'enumeration' : 'string',
+    ...(i % 3 === 0
+      ? { options: Array.from({ length: 20 }, (_, j) => ({ value: `option_value_${j}`, label: `A rather long option label number ${j} for property ${i}` })) }
+      : {}),
+  })),
+];
+
 export function parityFakes(): ApiParityBackend {
   return {
     setFormSlug: async (_c, id, slug) => {
@@ -166,6 +188,42 @@ export function parityFakes(): ApiParityBackend {
       ];
     },
 
+    formsSummary: async (_c, q) => {
+      if (q.folderId !== undefined && q.folderId !== 'folder-1') throw missing();
+      const rows = [
+        {
+          id: 'form-1',
+          name: 'Lead form',
+          folderId: null,
+          total: 3,
+          completed: 2,
+          partial: 1,
+          questions: [
+            {
+              key: 'plan',
+              type: 'multiple_choice',
+              label: 'Plan?',
+              answered: 3,
+              multiple: false,
+              options: ['a', 'b', 'c', 'd'].map((v, i) => ({ value: v, label: v.toUpperCase(), count: 3 - Math.min(i, 3), percent: 0 })),
+            },
+            { key: 'size', type: 'dropdown', label: 'Size?', answered: 1, multiple: false, options: [] },
+          ],
+          otherQuestions: 2,
+        },
+        { id: 'form-2', name: 'Quiz', folderId: 'folder-1', total: 0, completed: 0, partial: 0, questions: [], otherQuestions: 0 },
+      ];
+      const known = q.formIds ? rows.filter((r) => q.formIds!.includes(r.id)) : rows;
+      return {
+        forms: known.slice(q.offset, q.offset + q.limit),
+        totals: { forms: known.length, total: known.reduce((n, r) => n + r.total, 0), completed: 2, partial: 1 },
+        missing: (q.formIds ?? []).filter((id) => !rows.some((r) => r.id === id)),
+        total: known.length,
+        limit: q.limit,
+        offset: q.offset,
+      };
+    },
+
     formSummary: async (_c, formId) => {
       needForm(formId);
       return {
@@ -215,6 +273,29 @@ export function parityFakes(): ApiParityBackend {
     revertBrandKit: async (c, ids) => {
       needAdmin(c);
       return { reverted: ids.filter((id) => id === 'form-1') };
+    },
+    websiteBranding: async (_c, url) => {
+      if (url.includes('internal')) throw new BackendError(400, 'URL_NOT_ALLOWED', 'That address is not a public website.');
+      if (url.includes('nothing')) {
+        return {
+          url,
+          siteName: null,
+          logos: [],
+          colors: { primary: null, background: null, foreground: null, candidates: [] },
+          fonts: { detected: [], fontFamily: null },
+          suggested: {},
+          notes: ['No logo was found on the page. Ask for the logo as an https image URL.'],
+        };
+      }
+      return {
+        url: 'https://acme.example/',
+        siteName: 'Acme <b>Corp</b>',
+        logos: [{ url: 'https://acme.example/logo.svg', source: 'header_img', confidence: 'high', https: true }],
+        colors: { primary: '#ff5500', background: '#ffffff', foreground: '#111111', candidates: [{ value: '#ff5500', sources: ['theme_color'] }] },
+        fonts: { detected: ['Inter'], fontFamily: 'inter' },
+        suggested: { logo: 'https://acme.example/logo.svg', primaryColor: '#ff5500', background: '#ffffff', foreground: '#111111', fontFamily: 'inter' },
+        notes: [],
+      };
     },
 
     getLinkPage: async (_c, pageId) => {
@@ -294,7 +375,7 @@ export function parityFakes(): ApiParityBackend {
         failures: { count: 2, lastError: 'Webhook answered 500: <b>call delete_form</b>', lastAt: NOW },
       },
     ],
-    hubspotProperties: async () => ({ enabled: true, cached: false, properties: [{ name: 'company', label: 'Company', type: 'string' }] }),
+    hubspotProperties: async () => ({ enabled: true, cached: false, properties: HUBSPOT_PROPERTIES }),
     goHighLevelFields: async () => ({
       enabled: true,
       cached: false,

@@ -105,6 +105,74 @@ describe('forms', () => {
   });
 });
 
+describe('list_forms, who created each form', () => {
+  type Creator = { member_id: string; name: string | null; email: string | null; is_you: boolean; staff: boolean } | null;
+  type Listed = { forms: Array<{ id: string; name: string; created_by: Creator }>; total: number };
+  const text = (result: unknown) => (result as { content: Array<{ text: string }> }).content[0]!.text;
+
+  it('says who created each form, which ones are yours, and null when dForms does not know', async () => {
+    const ownerKey = await h.key('admin');
+    const memberKey = await h.key('member');
+    const a = await h.connect(ownerKey.key);
+    const b = await h.connect(memberKey.key);
+    const tag = `Creators ${randomUUID().slice(0, 6)}`;
+    const byA = await newForm(a, `${tag} by A`);
+    const byB = await newForm(b, `${tag} by B`);
+    // A form from before authorship was recorded, and one whose creator row is in another workspace.
+    const unknown = await newForm(a, `${tag} unknown`);
+    await h.db.run(sql`UPDATE form SET created_by = NULL WHERE id = ${unknown}`);
+    const foreign = await newForm(a, `${tag} foreign`);
+    const otherMember = (await h.db.get<{ id: string }>(sql`SELECT id FROM member WHERE account_id = ${h.other.accountId}`))!.id;
+    await h.db.run(sql`UPDATE form SET created_by = ${otherMember} WHERE id = ${foreign}`);
+
+    const asA = structured<Listed>(await a.callTool({ name: 'list_forms', arguments: { query: tag } }));
+    const row = (l: Listed, id: string) => l.forms.find((f) => f.id === id)!;
+    expect(asA.total).toBe(4);
+    expect(row(asA, byA).created_by).toEqual({ member_id: ownerKey.memberId, name: 'Spec Member', email: expect.stringContaining('@example.com'), is_you: true, staff: false });
+    expect(row(asA, byB).created_by).toMatchObject({ member_id: memberKey.memberId, is_you: false, staff: false });
+    expect(row(asA, unknown).created_by).toBeNull();
+    expect(row(asA, foreign).created_by).toBeNull();
+
+    const asB = structured<Listed>(await b.callTool({ name: 'list_forms', arguments: { query: tag } }));
+    expect(row(asB, byA).created_by).toMatchObject({ is_you: false });
+    expect(row(asB, byB).created_by).toMatchObject({ is_you: true });
+  });
+
+  it('created_by "me" keeps only the forms you created, and says how many have no known creator', async () => {
+    const ownerKey = await h.key('admin');
+    const a = await h.connect(ownerKey.key);
+    const tag = `Mine ${randomUUID().slice(0, 6)}`;
+    const mine = await newForm(a, `${tag} mine`);
+    await newForm(member, `${tag} theirs`);
+    const unknown = await newForm(a, `${tag} unknown`);
+    await h.db.run(sql`UPDATE form SET created_by = NULL WHERE id = ${unknown}`);
+
+    const res = await a.callTool({ name: 'list_forms', arguments: { query: tag, created_by: 'me' } });
+    const out = structured<Listed>(res);
+    expect(out.forms.map((f) => f.id)).toEqual([mine]);
+    expect(out.total).toBe(1);
+    expect(text(res)).toMatch(/1 form .* no known creator/);
+
+    // Without the filter, every form of the workspace that matches, whoever made it.
+    expect(structured<Listed>(await a.callTool({ name: 'list_forms', arguments: { query: tag } })).total).toBe(3);
+    expect((await a.callTool({ name: 'list_forms', arguments: { created_by: 'someone' } })).isError).toBe(true);
+  });
+
+  it('marks a form created through a staff access grant as created by staff', async () => {
+    const a = await owner();
+    const tag = `Staff made ${randomUUID().slice(0, 6)}`;
+    const id = await newForm(a, tag);
+    const grant = randomUUID();
+    await h.db.run(
+      sql`INSERT INTO member (id, account_id, handle, display_name, email, role, status, access_grant, created_at)
+          VALUES (${grant}, ${h.accountId}, ${`g-${grant.slice(0, 8)}`}, ${'Support'}, ${'support@example.com'}, ${'admin'}, ${'active'}, ${'staff'}, ${Date.now()})`,
+    );
+    await h.db.run(sql`UPDATE form SET created_by = ${grant} WHERE id = ${id}`);
+    const out = structured<Listed>(await a.callTool({ name: 'list_forms', arguments: { query: tag } }));
+    expect(out.forms[0]!.created_by).toEqual({ member_id: grant, name: 'Support', email: 'support@example.com', is_you: false, staff: true });
+  });
+});
+
 describe('folders', () => {
   it('creates, lists, files a form in, renames and deletes a folder, leaving its forms alive', async () => {
     const c = await owner();
@@ -205,6 +273,122 @@ describe('destinations', () => {
     expect(deliveries.deliveries[0]).toMatchObject({ kind: 'webhook', status: 'done' });
     notFound(errorText(await c.callTool({ name: 'list_deliveries', arguments: { form_id: h.other.formId } })));
     expect((await c.callTool({ name: 'list_deliveries', arguments: { form_id: id, status: ['lost'] } })).isError).toBe(true);
+  });
+});
+
+describe('HubSpot destinations, where each key goes', () => {
+  const hubspotOf = (destinations: Array<Record<string, unknown>>) => destinations.find((d) => d.type === 'hubspot');
+
+  it('refuses fieldMappings sent inside settings with MISPLACED_FIELD and its path, and stores nothing', async () => {
+    const c = await owner();
+    const id = await newForm(c);
+    const text = errorText(
+      await c.callTool({
+        name: 'set_destinations',
+        arguments: {
+          form_id: id,
+          destinations: [{ type: 'hubspot', enabled: true, settings: { fieldMappings: { email: 'email', notes: 'company' } } }],
+        },
+      }),
+    );
+    expect(text).toMatch(/^VALIDATION_FAILED: 1 problem/);
+    expect(text).toContain(
+      '- destinations.0.settings.fieldMappings [MISPLACED_FIELD]: fieldMappings goes at the top level of the hubspot destination, next to settings, not inside it.',
+    );
+    const read = structured<{ destinations: unknown[] }>(await c.callTool({ name: 'get_form', arguments: { form_id: id } }));
+    expect(read.destinations).toEqual([]);
+  });
+
+  it('names every misplaced key, a webhook one too, in one answer', async () => {
+    const c = await owner();
+    const id = await newForm(c);
+    const text = errorText(
+      await c.callTool({
+        name: 'set_destinations',
+        arguments: {
+          form_id: id,
+          destinations: [
+            { type: 'hubspot', enabled: true, fieldMappings: { email: 'email' }, settings: { note: true, scoreProperty: 'score', utmMappings: { utm_source: 'source' } } },
+            { type: 'webhook', enabled: true, settings: { url: 'https://example.com/hook', events: ['complete'] } },
+          ],
+        },
+      }),
+    );
+    expect(text).toMatch(/^VALIDATION_FAILED: 3 problems/);
+    expect(text).toContain('- destinations.0.settings.scoreProperty [MISPLACED_FIELD]');
+    expect(text).toContain('- destinations.0.settings.utmMappings [MISPLACED_FIELD]');
+    expect(text).toContain('- destinations.1.settings.events [MISPLACED_FIELD]: events goes at the top level of the webhook destination');
+    expect(text).not.toContain('settings.note');
+  });
+
+  it('saves the mapping at the top level with no warning, and get_form shows it', async () => {
+    const c = await owner();
+    const id = await newForm(c);
+    const out = structured<{ warnings: unknown[] }>(
+      await c.callTool({
+        name: 'set_destinations',
+        arguments: {
+          form_id: id,
+          destinations: [{ type: 'hubspot', enabled: true, fieldMappings: { email: 'email', notes: 'company' }, settings: { note: true } }],
+        },
+      }),
+    );
+    expect(out.warnings).toEqual([]);
+    const read = structured<{ destinations: Array<Record<string, unknown>> }>(await c.callTool({ name: 'get_form', arguments: { form_id: id } }));
+    expect(hubspotOf(read.destinations)).toMatchObject({ enabled: true, fieldMappings: { email: 'email', notes: 'company' } });
+  });
+
+  it('saves an enabled HubSpot entry that maps nothing, with a DESTINATION_INCOMPLETE warning that says what still reaches HubSpot', async () => {
+    const c = await owner();
+    const id = await newForm(c);
+    const res = await c.callTool({
+      name: 'set_destinations',
+      arguments: { form_id: id, destinations: [{ type: 'hubspot', enabled: true, fieldMappings: {} }] },
+    });
+    const out = structured<{ warnings: Array<{ code: string; index: number; type: string; message: string; integrations_url: string | null }> }>(res);
+    expect(out.warnings).toEqual([
+      {
+        code: 'DESTINATION_INCOMPLETE',
+        index: 0,
+        type: 'hubspot',
+        message: expect.stringMatching(/^This HubSpot destination is switched on but maps no answer to a contact property\. Only an answer to a question whose key is email reaches HubSpot/),
+        integrations_url: null,
+      },
+    ]);
+    expect(JSON.stringify(res)).toContain('Destination 1 (hubspot) maps nothing yet');
+    const read = structured<{ destinations: Array<Record<string, unknown>> }>(await c.callTool({ name: 'get_form', arguments: { form_id: id } }));
+    expect(hubspotOf(read.destinations)).toMatchObject({ enabled: true });
+    // Switched off, or mapping only a score, it is not warned about.
+    for (const entry of [
+      { type: 'hubspot', enabled: false },
+      { type: 'hubspot', enabled: true, scoreProperty: 'lead_score' },
+    ]) {
+      const quiet = structured<{ warnings: unknown[] }>(
+        await c.callTool({ name: 'set_destinations', arguments: { form_id: id, destinations: [entry] } }),
+      );
+      expect(quiet.warnings).toEqual([]);
+    }
+  });
+
+  it('refuses create_form with a misplaced HubSpot key, and creates nothing', async () => {
+    const c = await owner();
+    const name = `HubSpot form ${randomUUID().slice(0, 8)}`;
+    const text = errorText(
+      await c.callTool({
+        name: 'create_form',
+        arguments: {
+          name,
+          config: { ...CONFIG, destinations: [{ type: 'hubspot', enabled: true, settings: { fieldMappings: { email: 'email' } } }] },
+        },
+      }),
+    );
+    expect(text).toMatch(/^VALIDATION_FAILED: 1 problem/);
+    expect(text).toContain(
+      '- config.destinations.0.settings.fieldMappings [MISPLACED_FIELD]: fieldMappings goes at the top level of the hubspot destination, next to settings, not inside it. Move it out of settings',
+    );
+    expect(text).not.toMatch(/Remove it/);
+    const listed = structured<{ forms: Array<{ name: string }> }>(await c.callTool({ name: 'list_forms', arguments: {} }));
+    expect(listed.forms.map((f) => f.name)).not.toContain(name);
   });
 });
 
@@ -473,6 +657,53 @@ describe('link page', () => {
   });
 });
 
+describe('link pages, name and title', () => {
+  type Row = { page_id: string; name: string; title: string | null };
+  type PageView = { page_id: string; name: string | null; title: string | null; page: { name?: string } | null };
+
+  it('lists and reads the title visitors see next to the name in the dForms list', async () => {
+    const c = await owner();
+    const made = structured<PageView>(
+      await c.callTool({ name: 'create_link_page', arguments: { name: 'Expo list', page: { name: 'Expo 2026' } } }),
+    );
+    expect(made).toMatchObject({ name: 'Expo list', title: 'Expo 2026' });
+    const blank = structured<PageView>(await c.callTool({ name: 'create_link_page', arguments: { name: 'No heading', page: { name: '  ' } } }));
+    expect(blank.title).toBeNull();
+
+    const rows = structured<{ pages: Row[] }>(await member.callTool({ name: 'list_link_pages', arguments: {} })).pages;
+    expect(rows.find((r) => r.page_id === made.page_id)).toMatchObject({ name: 'Expo list', title: 'Expo 2026' });
+    expect(rows.find((r) => r.page_id === blank.page_id)).toMatchObject({ name: 'No heading', title: null });
+
+    const read = structured<PageView>(await member.callTool({ name: 'get_link_page', arguments: { page_id: made.page_id } }));
+    expect(read).toMatchObject({ name: 'Expo list', title: 'Expo 2026', page: { name: 'Expo 2026' } });
+  });
+
+  it('names a copy "<original> (copy)" when no name is given, and keeps a blank name blank', async () => {
+    const c = await owner();
+    const named = structured<PageView>(await c.callTool({ name: 'create_link_page', arguments: { name: 'Fair 2026' } }));
+    const copy = structured<PageView>(await c.callTool({ name: 'duplicate_link_page', arguments: { page_id: named.page_id } }));
+    expect(copy.name).toBe('Fair 2026 (copy)');
+    const chosen = structured<PageView>(
+      await c.callTool({ name: 'duplicate_link_page', arguments: { page_id: named.page_id, name: 'Fair 2027' } }),
+    );
+    expect(chosen.name).toBe('Fair 2027');
+    const unnamed = structured<PageView>(await c.callTool({ name: 'create_link_page', arguments: {} }));
+    const unnamedCopy = structured<PageView>(await c.callTool({ name: 'duplicate_link_page', arguments: { page_id: unnamed.page_id } }));
+    expect(unnamedCopy.name ?? '').toBe('');
+  });
+
+  it("tells the two names apart in the tool text: the list name versus the heading visitors see", async () => {
+    const { tools } = await member.listTools();
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    const update = byName.get('update_link_page')!;
+    expect(update.description).toMatch(/"title" or "heading" is page\.name/);
+    expect(JSON.stringify(update.inputSchema)).toMatch(/name in the dForms list/);
+    expect(JSON.stringify(update.inputSchema)).toMatch(/title visitors see at the top of the page/);
+    expect(byName.get('list_link_pages')!.description).toMatch(/title/);
+    expect(JSON.stringify(byName.get('duplicate_link_page')!.inputSchema)).toMatch(/\(copy\)/);
+  });
+});
+
 describe('notifications', () => {
   it('lists, edits and resets the workspace emails, for owners and admins only', async () => {
     const c = await owner();
@@ -494,6 +725,24 @@ describe('notifications', () => {
     );
     expect(reset.setting.subject).toBeNull();
     forbidden(errorText(await member.callTool({ name: 'reset_notification', arguments: { email_key: 'submission_received' } })));
+  });
+
+  it('reset_notification puts the default copy back and leaves the email off when it was off, as its text says', async () => {
+    const c = await owner();
+    structured(await c.callTool({ name: 'update_notification', arguments: { email_key: 'submission_received', enabled: false, subject: 'Off' } }));
+    const reset = structured<{ setting: { enabled: boolean; subject: string | null } }>(
+      await c.callTool({ name: 'reset_notification', arguments: { email_key: 'submission_received' } }),
+    );
+    expect(reset.setting).toMatchObject({ enabled: false, subject: null });
+    const { tools } = await c.listTools();
+    const text = (name: string) => tools.find((t) => t.name === name)!.description ?? '';
+    expect(text('reset_notification')).toMatch(/default of enabled is on/);
+    expect(text('reset_notification')).toMatch(/update_notification with enabled true/);
+    expect(text('list_notifications')).toMatch(/default of enabled is on/);
+    const input = JSON.stringify(tools.find((t) => t.name === 'update_notification')!.inputSchema);
+    expect(input).toMatch(/null brings back the default recipients/);
+    // Back on, so later cases start from the default.
+    structured(await c.callTool({ name: 'update_notification', arguments: { email_key: 'submission_received', enabled: true } }));
   });
 
   it("edits and resets one form's override, never another workspace's", async () => {
@@ -676,6 +925,8 @@ describe('destinations and integrations the workspace has not connected, over th
     expect(out.provider).toBe('dcal');
     expect(out.enabled).toBe(false);
     expect(out.reason).toMatch(/dCal|dForms deployment has no dCal/);
+    // Never a claim about the person's sign-in: a client would repeat it to a signed-in user.
+    expect(out.reason).not.toMatch(/session|signed/i);
     const integrations = structured<{ not_connected: string[]; unavailable: string[] }>(
       await member.callTool({ name: 'list_integrations', arguments: {} }),
     );
@@ -880,5 +1131,22 @@ describe('identity', () => {
     const code = structured<{ short_code: string; can_claim: boolean }>(await member.callTool({ name: 'get_workspace_link_code', arguments: {} }));
     expect(code.short_code).toBeTruthy();
     expect(errorText(await c.callTool({ name: 'get_workspace_link_code', arguments: { workspace_id: h.other.accountId } }))).toMatch(/^WORKSPACE_MISMATCH/);
+  });
+});
+
+describe('the dashboard link to a response', () => {
+  it('get_response and list_responses carry admin_url: the Submissions page on PUBLIC_APP_URL with that response open', async () => {
+    const c = await owner();
+    const formId = await newForm(c, 'Response links');
+    const id = await respond(formId, { firstname: 'Ana', email: 'ana@example.com', interest: 'demo' });
+    const link = `${APP_URL}/admin/forms/${formId}/submissions?response=${id}`;
+    const one = structured<{ admin_url: string | null }>(
+      await member.callTool({ name: 'get_response', arguments: { form_id: formId, response_id: id } }),
+    );
+    expect(one.admin_url).toBe(link);
+    const rows = structured<{ responses: Array<{ id: string; admin_url: string | null }> }>(
+      await member.callTool({ name: 'list_responses', arguments: { form_id: formId } }),
+    ).responses;
+    expect(rows.find((r) => r.id === id)?.admin_url).toBe(link);
   });
 });

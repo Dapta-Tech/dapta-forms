@@ -8,6 +8,13 @@ import { AdminShell } from '../../apps/web/components/admin-shell';
 import { AgentCard } from '../../apps/web/app/admin/_components/agent-card';
 import { getMessages, type Locale } from '@quill/shared';
 import type { IntegrationStatus } from '../../apps/web/lib/admin-api';
+import { DaptiAttachments } from '../../apps/web/app/admin/_components/dapti/dapti-files';
+import { DaptiBlockView } from '../../apps/web/app/admin/_components/dapti/dapti-blocks';
+import { DAPTI_COLUMN } from '../../apps/web/app/admin/_components/dapti/dapti-layout';
+import type { DaptiArtifact, DaptiDocument } from '../../apps/web/lib/dapti/chat-state';
+import { DaptiChoiceProvider } from '../../apps/web/app/admin/_components/dapti/dapti-choice';
+import { splitDaptiSegments } from '../../apps/web/lib/dapti/dcb';
+import type { FormConfig } from '@quill/engine';
 
 /**
  * Browser entry for qa/component: turns placeholders in the page into real
@@ -135,6 +142,62 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-admin-home]')) 
           <AgentCard m={messages.home.agentCard} />
         </div>
       </AdminShell>,
+    ),
+  );
+}
+/**
+ * `<div data-dapti-cards='{"locale":"en","documents":[...],"artifacts":[...],"handoff":{"title":"...","prompt":"..."}}'>`:
+ * the cards the Dapti chat draws beside an answer (files, reports, "Do it with
+ * Dapti"), inside the same width the chat gives an answer.
+ */
+for (const host of document.querySelectorAll<HTMLElement>('[data-dapti-cards]')) {
+  const spec = JSON.parse(host.dataset.daptiCards ?? '{}') as {
+    locale?: Locale;
+    documents?: DaptiDocument[];
+    artifacts?: DaptiArtifact[];
+    handoff?: { title: string; prompt: string };
+  };
+  const m = getMessages(spec.locale ?? 'en').admin.home.dapti;
+  flushSync(() =>
+    createRoot(host).render(
+      <div className="flex max-w-full flex-col items-start gap-2">
+        <DaptiAttachments documents={spec.documents} artifacts={spec.artifacts} m={m} />
+        {spec.handoff ? (
+          <div className={DAPTI_COLUMN}>
+            <DaptiBlockView
+              block={{ type: 'dcb-dapta-handoff', ...spec.handoff }}
+              m={m}
+              onSend={() => undefined}
+              answer={null}
+              disabled={false}
+              daptaUrl={null}
+              daptaHandoff
+            />
+          </div>
+        ) : null}
+      </div>,
+    ),
+  );
+}
+/**
+ * `<div data-dapti-choice='{"locale":"es","text":"```dcb-select\n...```","question":"¿Cuál es tu nombre?"}'>`:
+ * a choice card (fonts, colors) as the chat draws it, inside the chat's
+ * column, with a form on screen whose first question is `question` (the
+ * sample line each font is set in).
+ */
+for (const host of document.querySelectorAll<HTMLElement>('[data-dapti-choice]')) {
+  const spec = JSON.parse(host.dataset.daptiChoice ?? '{}') as { locale?: Locale; text: string; question?: string };
+  const m = getMessages(spec.locale ?? 'en').admin.home.dapti;
+  const block = splitDaptiSegments(spec.text).flatMap((seg) => (seg.kind === 'block' ? [seg.block] : []))[0];
+  const form = (spec.question ? { version: 1, steps: [{ key: 'q1', type: 'text', question: spec.question }] } : null) as FormConfig | null;
+  if (!block) continue;
+  flushSync(() =>
+    createRoot(host).render(
+      <div className={DAPTI_COLUMN}>
+        <DaptiChoiceProvider form={form} preview={null}>
+          <DaptiBlockView block={block} m={m} onSend={() => undefined} answer={null} disabled={false} daptaUrl={null} />
+        </DaptiChoiceProvider>
+      </div>,
     ),
   );
 }

@@ -26,12 +26,14 @@ import {
   type FormConfig as EngineConfig,
   type FormFieldType,
 } from '@quill/engine';
+import { formDestinationSchema } from '@quill/types';
 import { isAgentPrincipal, type HostPrincipal } from './auth.provider';
 import { dotPath, type ValidationIssue } from './validation';
 
 export const UNSUPPORTED_FIELD = 'UNSUPPORTED_FIELD';
 export const EMPTY_QUESTION = 'EMPTY_QUESTION';
 export const STEPS_REQUIRED = 'STEPS_REQUIRED';
+export const MISPLACED_FIELD = 'MISPLACED_FIELD';
 
 const UNSUPPORTED_MESSAGE = 'This field has no control in the editor.';
 const EMPTY_QUESTION_MESSAGE = 'Every step needs a question.';
@@ -131,6 +133,47 @@ const COMPLETE_ALWAYS_MESSAGE =
  */
 const TITLE_OPTIONAL_TYPES: ReadonlySet<unknown> = new Set(['reveal', 'message', 'scheduler']);
 
+/** A schema node with the wrappers (default, optional, nullable, effects) taken off. */
+function unwrapSchema(schema: unknown): unknown {
+  let node = schema as { _def?: { innerType?: unknown; schema?: unknown } } | undefined;
+  for (let i = 0; i < 10 && node?._def; i++) {
+    const inner = node._def.innerType ?? node._def.schema;
+    if (!inner) break;
+    node = inner as typeof node;
+  }
+  return node;
+}
+
+/** The keys of an object schema, or none when the node is not one. */
+function shapeKeys(schema: unknown): string[] {
+  const shape = (unwrapSchema(schema) as { shape?: unknown } | undefined)?.shape;
+  return isObj(shape) ? Object.keys(shape) : [];
+}
+
+/**
+ * Per destination type with a `settings` object, the keys that belong NEXT TO
+ * `settings` and never inside it: the type's top level keys minus the keys its
+ * `settings` object takes (and `settings` itself). Read from the destination
+ * schemas at load time, so a field added to a type later is covered at once.
+ *
+ * The schema strips an unknown key under `settings` without a word, so a
+ * HubSpot `fieldMappings` sent there would save as an entry that maps nothing
+ * while the write answers ok. An agent is told where the key goes instead.
+ */
+const TOP_LEVEL_ONLY: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  formDestinationSchema.options.flatMap((option) => {
+    const shape = option.shape as Record<string, unknown>;
+    const type = (unwrapSchema(shape.type) as { value?: unknown } | undefined)?.value;
+    if (typeof type !== 'string' || !('settings' in shape)) return [];
+    const inSettings = new Set(shapeKeys(shape.settings));
+    const keys = Object.keys(shape).filter((k) => k !== 'settings' && !inSettings.has(k));
+    return [[type, new Set(keys)] as const];
+  }),
+);
+
+const misplacedMessage = (key: string, type: string) =>
+  `${key} goes at the top level of the ${type} destination, next to settings, not inside it.`;
+
 function at(value: unknown, path: Path): unknown {
   let node = value;
   for (const segment of path) {
@@ -146,7 +189,10 @@ const unsupported = (path: Path): ValidationIssue => ({
   code: UNSUPPORTED_FIELD,
 });
 
-/** Webhook entries of a `destinations` array carrying fields Connect cannot show. */
+/**
+ * Entries of a `destinations` array carrying fields Connect cannot show, or a
+ * top level key sent inside `settings` (MISPLACED_FIELD).
+ */
 export function strictDestinationIssues(destinations: unknown, prefix: Path): ValidationIssue[] {
   if (!Array.isArray(destinations)) return [];
   const issues: ValidationIssue[] = [];
@@ -162,6 +208,17 @@ export function strictDestinationIssues(destinations: unknown, prefix: Path): Va
       !entry.events.includes('complete')
     ) {
       issues.push({ ...unsupported([...prefix, i, 'events']), message: COMPLETE_ALWAYS_MESSAGE });
+    }
+    const topLevelOnly = isObj(entry) && typeof entry.type === 'string' ? TOP_LEVEL_ONLY.get(entry.type) : undefined;
+    if (topLevelOnly && isObj(entry) && isObj(entry.settings)) {
+      for (const key of Object.keys(entry.settings)) {
+        if (!topLevelOnly.has(key)) continue;
+        issues.push({
+          path: dotPath([...prefix, i, 'settings', key]),
+          message: misplacedMessage(key, entry.type as string),
+          code: MISPLACED_FIELD,
+        });
+      }
     }
     if (!isObj(entry) || entry.type !== 'webhook') return;
     for (const field of WEBHOOK_FIELDS) {

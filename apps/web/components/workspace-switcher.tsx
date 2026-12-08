@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useTransition,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
@@ -21,6 +20,8 @@ import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { SearchClearButton } from '@/components/ui/search-clear-button';
 import { CreateWorkspaceDialog } from '@/components/create-workspace-dialog';
 import { callAction, isTransportError } from '@/lib/call-action';
+import { useWorkspaceSwitch } from '@/components/workspace-switch';
+import { disambiguate, type WorkspaceNameDetail } from '@/lib/workspace-names';
 
 type Messages = FormsMessages['admin']['chrome']['workspaces'];
 
@@ -46,6 +47,9 @@ interface Row {
   estate: boolean;
   /** Why an estate row matched when its name did not (staff search). */
   hint?: { kind: 'email' | 'form'; value: string } | null;
+  /** The public link code; null for search rows, which do not carry one. */
+  code: string | null;
+  memberCount: number;
 }
 
 /**
@@ -66,9 +70,12 @@ interface Row {
  * "All workspaces" eyebrow. Replies are tagged with the query they answered, so
  * a slow reply for an older query is never painted over a newer one.
  *
- * Switching is a server action: it rewrites the signed session cookie and
- * reloads. It grants nothing on its own; the API re-checks membership (or the
- * staff grant) on every request, so the worst a tampered choice can do is 403.
+ * Switching is a server action: it rewrites the signed session cookie. It
+ * grants nothing on its own; the API re-checks membership (or the staff
+ * grant) on every request, so the worst a tampered choice can do is 403. The
+ * switch runs through the admin's one switch flow (`useWorkspaceSwitch`): a
+ * full-screen "Switching to {name}" state, then the new workspace's home
+ * replaces the page, or a toast when it does not go through.
  *
  * The panel renders through AnchoredMenu, a portal to document.body, because
  * the rail clips it (overflow-y-auto) and, more importantly, buries it: the
@@ -85,6 +92,7 @@ export function WorkspaceSwitcher({
   currentAccountId,
   collapsed = false,
   staff = false,
+  currentFallback,
   m,
 }: {
   workspaces: Workspace[];
@@ -92,11 +100,14 @@ export function WorkspaceSwitcher({
   collapsed?: boolean;
   /** Staff of the deployment: the search box is always shown and reaches the whole estate. */
   staff?: boolean;
+  /** The current workspace as the session knows it, when `workspaces` lacks it (the list failed to load). */
+  currentFallback?: { accountName: string; accessGrant: 'staff' | null };
   m: Messages;
 }) {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [pending, start] = useTransition();
+  const switcher = useWorkspaceSwitch();
+  const pending = switcher.switching;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -159,14 +170,20 @@ export function WorkspaceSwitcher({
   // panel `visibility: hidden` until it has measured and placed itself, and a
   // hidden input ignores `.focus()` without a word, so this retries for a few
   // frames instead of firing once into the void.
+  // Not on a touch screen: there the caret opens the keyboard over the list
+  // the person came to tap, and iOS zooms in on the box (the zoom stayed on the
+  // page after a switch, shifted and without the chat's composer). There focus
+  // goes to the first row instead, so VoiceOver and a keyboard still land
+  // inside the menu, and no keyboard opens.
   useEffect(() => {
     if (!open || !showSearch) return;
+    const touch = typeof window.matchMedia === 'function' && !window.matchMedia('(pointer: fine)').matches;
     let frame = 0;
     let tries = 0;
     const attempt = () => {
-      const el = inputRef.current;
+      const el = touch ? listRef.current?.querySelector<HTMLElement>('[role="menuitem"]') : inputRef.current;
       if (el) {
-        el.focus();
+        el.focus({ preventScroll: touch });
         if (document.activeElement === el) return;
       }
       if (++tries < 10) frame = requestAnimationFrame(attempt);
@@ -175,7 +192,8 @@ export function WorkspaceSwitcher({
     return () => cancelAnimationFrame(frame);
   }, [open, showSearch]);
 
-  const current = workspaces.find((w) => w.accountId === currentAccountId);
+  const current: { accountName: string; accessGrant: 'staff' | null } | undefined =
+    workspaces.find((w) => w.accountId === currentAccountId) ?? currentFallback;
   const label = current?.accountName ?? m.unknown;
 
   // Own workspaces first (the prop list, filtered client-side, plus any own row
@@ -194,6 +212,8 @@ export function WorkspaceSwitcher({
         status: w.status,
         staff: w.accessGrant === 'staff',
         estate: false,
+        code: w.accountCode,
+        memberCount: w.memberCount,
       });
     }
     const estateRows: Row[] = [];
@@ -211,6 +231,8 @@ export function WorkspaceSwitcher({
           status: r.status,
           staff: r.accessGrant === 'staff',
           estate: false,
+          code: null,
+          memberCount: r.memberCount,
         });
         continue;
       }
@@ -225,31 +247,41 @@ export function WorkspaceSwitcher({
         staff: true,
         estate: true,
         hint: r.hint ?? null,
+        code: null,
+        memberCount: r.memberCount,
       });
     }
     return { own: ownRows, estate: estateRows };
   }, [workspaces, needle, results]);
 
-  function choose(accountId: string) {
-    if (accountId === currentAccountId) {
-      setOpen(false);
-      return;
-    }
-    start(async () => {
-      await callAction(() => switchWorkspaceAction(accountId));
-    });
+  // Rows on screen that share a name (case and accents ignored) each get a
+  // second line that tells them apart; unique names get none.
+  const details = useMemo(() => disambiguate([...own, ...estate]), [own, estate]);
+
+  function detailText(d: WorkspaceNameDetail): string {
+    if (d.kind === 'code') return t(m.linkCode, { code: d.code });
+    return d.count === 1 ? m.membersOne : t(m.membersOther, { count: d.count });
   }
 
+  // Picking any row closes the menu first, so it never sits over the page
+  // while the switch runs. The current workspace is no switch at all: no
+  // overlay, nothing reset. The overlay, the landing and a failure's toast
+  // belong to the switch flow (`components/workspace-switch.tsx`).
   function pick(row: Row) {
+    setOpen(false);
+    // Focus on the trigger before the switch starts: the switch gives focus
+    // back to what held it when it began, and the row picked goes with the
+    // menu, so a refusal would leave focus nowhere.
+    triggerRef.current?.focus({ preventScroll: true });
     if (row.accountId) {
-      choose(row.accountId);
+      const accountId = row.accountId;
+      if (accountId === currentAccountId) return;
+      void switcher.switchTo({ name: row.name, accountId }, () => switchWorkspaceAction(accountId));
       return;
     }
     const workspaceId = row.workspaceId;
     if (!workspaceId) return;
-    start(async () => {
-      await callAction(() => enterEstateWorkspaceAction(workspaceId));
-    });
+    void switcher.switchTo({ name: row.name, accountId: null }, () => enterEstateWorkspaceAction(workspaceId));
   }
 
   // Roving focus over the real buttons: ArrowDown/ArrowUp walk every
@@ -294,6 +326,7 @@ export function WorkspaceSwitcher({
 
   function renderRow(row: Row) {
     const active = row.accountId !== null && row.accountId === currentAccountId;
+    const detail = details.get(row.key);
     return (
       <button
         key={row.key}
@@ -312,6 +345,12 @@ export function WorkspaceSwitcher({
         />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate">{row.name}</span>
+          {/* Another visible row has the same name: say which one this is. */}
+          {detail ? (
+            <span className="truncate text-2xs text-faint" data-testid="workspace-option-detail">
+              {detailText(detail)}
+            </span>
+          ) : null}
           {/* Matched by a member's email or a form's name, not by the workspace
               name: say so, or the row reads as a wrong answer. */}
           {row.hint ? (
@@ -348,7 +387,7 @@ export function WorkspaceSwitcher({
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={pending}
-        title={collapsed ? label : undefined}
+        title={collapsed ? (current?.accessGrant === 'staff' ? `${label} (${m.staff})` : label) : undefined}
         className={`flex w-full items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
           collapsed ? 'justify-center' : ''
         }`}
@@ -364,6 +403,17 @@ export function WorkspaceSwitcher({
             <span className="min-w-0 flex-1 truncate text-foreground" data-testid="workspace-current">
               {label}
             </span>
+            {/* In this one by the staff grant: said on the trigger too, so a
+                customer workspace left open from another day never passes
+                for one of your own. */}
+            {current?.accessGrant === 'staff' ? (
+              <span
+                className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground"
+                data-testid="workspace-current-staff"
+              >
+                {m.staff}
+              </span>
+            ) : null}
             <i
               aria-hidden
               className={`pi ${pending ? 'pi-spinner pi-spin' : 'pi-chevron-down'} text-muted-foreground`}
@@ -407,7 +457,7 @@ export function WorkspaceSwitcher({
                 autoComplete="off"
                 spellCheck={false}
                 data-testid="workspace-search-input"
-                className="w-full rounded-md border border-input bg-background py-1.5 pl-7 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-md border border-input bg-background py-1.5 pl-7 pr-8 text-base pointer-fine:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
               <SearchClearButton
                 query={query}

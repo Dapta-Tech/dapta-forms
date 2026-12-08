@@ -16,7 +16,9 @@ const setFormSlugInput = z.object({
     .string()
     .min(1)
     .max(80)
-    .describe('The new last segment of the public link: lowercase letters, numbers and hyphens, up to 80 characters.'),
+    .describe(
+      'The new last segment of the public link: lowercase letters, numbers and hyphens, up to 80 characters. Send the slug the user asked for, hyphenated, with every word kept ("qa s1 con espacios" is qa-s1-con-espacios), never shortened. SLUG_INVALID answers a shape it refuses; nothing is rewritten.',
+    ),
 });
 
 export const setFormSlug: ToolDef = {
@@ -42,16 +44,22 @@ export const setFormSlug: ToolDef = {
 
 // --- duplicate_form -----------------------------------------------------------
 
+/** A copy of a form never published: its live config has no step and its draft holds the work. */
+function neverPublished(f: { config: unknown; draftConfig: unknown }): boolean {
+  const steps = (f.config as { steps?: unknown } | null)?.steps;
+  return !(Array.isArray(steps) && steps.length > 0) && f.draftConfig != null;
+}
+
 const duplicateFormInput = z.object({ workspace_id: workspaceId, form_id: formIdArg });
 
 export const duplicateForm: ToolDef = {
   name: 'duplicate_form',
   title: 'Duplicate a form',
   description:
-    'Copy a form, with its live config, into a new form named "<name> (copy)", in the same folder, with its own link and no responses. The copy is live at once. Not idempotent: after a failure or a timeout, list_forms shows whether the copy was created before a retry.',
+    'Copy a form, with its live config, into a new form named "<name> (copy)", in the same folder, with its own link and no responses. The copy is live at once, except the copy of a form never published (is_live false): it takes the draft of that form and stays unpublished too, until publish_form. Not idempotent: after a failure or a timeout, list_forms shows whether the copy was created before a retry.',
   write: true,
   workspace: 'required',
-  // The copy is live at once at its own public link.
+  // The copy is live at once at its own public link (unless its original was never published).
   annotations: { ...WRITE, openWorldHint: true },
   input: duplicateFormInput,
   output: z.object({ form: formSummary }),
@@ -59,7 +67,9 @@ export const duplicateForm: ToolDef = {
     const f = await attempt(ctx.backend.duplicateForm(actingAs(ctx), args.form_id), FORM_MISSING);
     return {
       data: { form: summaryOf(f) },
-      summary: `Created "${f.name}" (${f.id}), a copy of ${args.form_id}. ${linkOf(f.publicUrl)}`,
+      summary: neverPublished(f)
+        ? `Created "${f.name}" (${f.id}), a copy of ${args.form_id}, unpublished like the original: its config is the draft and nobody can answer it until publish_form.`
+        : `Created "${f.name}" (${f.id}), a copy of ${args.form_id}. ${linkOf(f.publicUrl)}`,
       affected: [args.form_id, f.id],
     };
   },

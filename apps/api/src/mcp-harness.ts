@@ -15,6 +15,7 @@ import { generateApiKey } from './api-keys';
 import { configureCors } from './cors';
 import { configureDeprecatedHosts } from './deprecated-hosts';
 import { linkPageBodyParser } from './link-page-body';
+import { DaptiToolsController } from './dapti-tools.controller';
 import { McpController } from './mcp.controller';
 
 /**
@@ -60,6 +61,8 @@ export interface Harness {
   link(subject: string, personId: string, opts?: { seenAt?: number }): Promise<void>;
   /** The lines the API logged for MCP sign-ins that reach no workspace, or are refused. */
   oauthLog: string[];
+  /** The `mcp.staff_access` lines, from the MCP door and the internal tool routes alike. */
+  staffLog: string[];
   post(body: unknown, headers?: Record<string, string>, path?: string): Promise<Response>;
   close(): Promise<void>;
 }
@@ -91,6 +94,7 @@ const ENV_KEYS = [
   'WORKOS_AUTHKIT_DOMAIN',
   'MCP_PUBLIC_URL',
   'OPENAI_APPS_CHALLENGE_TOKEN',
+  'DAPTI_SERVICE_KEY',
   'OAUTH_LINK_MAX_AGE_DAYS',
   'IAM_STAFF_DOMAINS',
   'JWT_SECRET',
@@ -184,6 +188,9 @@ export async function bootHarness(
   app.get(McpController).server.auditSink = (line) => audit.push(line);
   const oauthLog: string[] = [];
   app.get(McpController).oauthLogSink = (line) => oauthLog.push(line);
+  const staffLog: string[] = [];
+  app.get(McpController).staffLogSink = (line) => staffLog.push(line);
+  app.get(DaptiToolsController).staffLogSink = (line) => staffLog.push(line);
   const base = `http://127.0.0.1:${port}`;
 
   const mint = async (account: string, memberId: string): Promise<string> => {
@@ -258,6 +265,7 @@ export async function bootHarness(
       await db.run(sql`UPDATE member SET login_seen_at = ${seenAt} WHERE external_id = ${personId} AND access_grant IS NULL`);
     },
     oauthLog,
+    staffLog,
     post: (body, headers = {}, path = '/mcp') =>
       fetch(`${base}${path}`, {
         method: 'POST',

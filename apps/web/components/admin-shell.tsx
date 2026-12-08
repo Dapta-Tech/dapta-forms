@@ -12,13 +12,21 @@ import {
   type ReactNode,
   type TransitionEvent as ReactTransitionEvent,
 } from 'react';
+import { cn } from '@/lib/cn';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import {
+  declineRailAutoCollapse,
+  railAutoCollapsed,
+  railAutoCollapsedOnServer,
+  subscribeRailAutoCollapse,
+} from '@/lib/rail-auto-collapse';
 import {
   initialNavGroupOpen,
   isNavGroupActive,
   isNavItemActive,
   navGroupStorageKey,
+  t,
   type AnnouncementCopy,
   type AnnouncementRailItem,
   type AnnouncementVideo,
@@ -26,10 +34,12 @@ import {
 } from '@quill/shared';
 import { AppSwitcher } from '@/components/app-switcher';
 import { BrandMark, BrandWordmark } from '@/components/brand/brand';
+import { DaptiGlyph } from '@/components/brand/dapti-avatar';
 import { ProfileMenu } from '@/components/profile-menu';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
 import { McpLogos } from '@/components/mcp-logos';
+import { MOBILE_TOP_BAR_ACTIONS_ID, MOBILE_TOP_BAR_TABS_ID } from '@/components/mobile-top-bar';
 import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { IntegrationLogos } from '@/components/integration-logos';
 import {
@@ -65,6 +75,7 @@ type ChromeMessages = FormsMessages['admin']['chrome'];
 
 type IconName =
   | 'home'
+  | 'dapti'
   | 'forms'
   | 'submissions'
   | 'analytics'
@@ -78,6 +89,8 @@ type IconName =
 
 interface NavItem {
   key: keyof ChromeMessages['nav'];
+  /** The catalog entry its label comes from, when not `key` (see `DAPTI_HOME`). */
+  labelKey?: keyof ChromeMessages['nav'];
   href: string;
   icon: IconName;
   /** Active when the path matches any of these (prefix) in addition to href. */
@@ -175,6 +188,22 @@ const NAV: NavEntry[] = [
     : []),
 ];
 
+/**
+ * The home's row where the home IS the chat with Dapti (`daptiChatEnabled`,
+ * read by the layout): named "Dapti" and drawn with Dapti's mark instead of
+ * a house. Same key, so its `nav-home` test id, its route (`/admin`) and
+ * anything keyed by it stay as they were. A deployment without the chat (a
+ * fork, or Dapti switched off) keeps "Home" and the house: there, the home is
+ * the forms summary, and a row named after an assistant that is not there
+ * would promise something the page does not have.
+ */
+const DAPTI_HOME: NavItem = { key: 'home', labelKey: 'dapti', href: '/admin', icon: 'dapti' };
+
+/** The rail's entries for this deployment: `NAV`, with the home as Dapti's when the chat is on. */
+function navEntries(dapti: boolean): NavEntry[] {
+  return dapti ? NAV.map((entry) => (!isNavGroup(entry) && entry.key === 'home' ? DAPTI_HOME : entry)) : NAV;
+}
+
 const NAV_COLLAPSED_KEY = 'forms.nav.collapsed';
 
 const NAV_GROUPS: NavGroup[] = NAV.filter(isNavGroup);
@@ -245,10 +274,13 @@ const PEEK_CLOSE_MS = 160;
 // Salesforce, HighLevel, Google Sheets, Calendly, dCal, Dapta). Integrations
 // keeps a plain row, not the green tint: one invitation in the rail reads as
 // one, and two stacked green rows would read as neither.
+// One more, same 20px: the home's row, where the home is the chat with Dapti,
+// is drawn with Dapti's own line mark (`DaptiGlyph`), on the rail icons' 24px
+// grid and 2px stroke, in `currentColor` like them.
 type AnimatedIcon = 'mcp' | 'integrations';
 const ANIMATED_ICONS: ReadonlySet<IconName> = new Set<AnimatedIcon>(['mcp', 'integrations']);
 
-const PI_BY_NAME: Record<Exclude<IconName, AnimatedIcon>, string> = {
+const PI_BY_NAME: Record<Exclude<IconName, AnimatedIcon | 'dapti'>, string> = {
   home: 'pi-home',
   forms: 'pi-file-edit',
   submissions: 'pi-inbox',
@@ -274,6 +306,7 @@ function Icon({
 }) {
   if (name === 'mcp') return <McpLogos size={size} paused={paused} />;
   if (name === 'integrations') return <IntegrationLogos size={size} paused={paused} />;
+  if (name === 'dapti') return <DaptiGlyph size={size} className={`shrink-0${className ? ` ${className}` : ''}`} />;
   return (
     <i
       aria-hidden
@@ -452,6 +485,7 @@ function NavLinks({
   referralM,
   onReferral,
   productHunt,
+  dapti = false,
 }: {
   collapsed: boolean;
   nav: ChromeMessages['nav'];
@@ -475,6 +509,8 @@ function NavLinks({
   onReferral?: () => void;
   /** The Product Hunt review row's copy, or null when this build has none (forks). */
   productHunt: ChromeMessages['productHunt'] | null;
+  /** The home is the chat with Dapti: its row reads "Dapti" with Dapti's mark (`DAPTI_HOME`). */
+  dapti?: boolean;
 }) {
   const pathname = usePathname();
   const hrefOf = (item: NavItem) => (item.localizedHref ? docsHref : item.href);
@@ -497,7 +533,7 @@ function NavLinks({
   /** One rail link, as a row of the open or collapsed rail (or of an open group). */
   const renderLink = (item: NavItem, rowCollapsed: boolean) => {
     const href = hrefOf(item);
-    const label = nav[item.key];
+    const label = nav[item.labelKey ?? item.key];
     const itemBadge = badgeFor(item.key);
     const navigate = navigateFor(item.key);
     const active = activeOf(item);
@@ -576,7 +612,7 @@ function NavLinks({
 
   return (
     <ul className="flex flex-col gap-1">
-      {NAV.map((entry) =>
+      {navEntries(dapti).map((entry) =>
         isNavGroup(entry) ? (
           <li key={entry.key}>
             <NavGroupEntry
@@ -1029,11 +1065,13 @@ export function AdminShell({
   themePref = 'light',
   workspaces = [],
   currentAccountId,
+  currentWorkspace: sessionWorkspace,
   staff = false,
   announcement = null,
   playbooksNew = 0,
   referral = null,
   productHunt = IS_DAPTA_BRAND,
+  dapti = false,
   children,
 }: {
   user: ShellUser | null;
@@ -1051,6 +1089,11 @@ export function AdminShell({
   currentAccountId?: string;
   /** Staff of the deployment: the switcher's search reaches the whole estate. */
   staff?: boolean;
+  /**
+   * The current workspace as the session knows it, for the phone chip when
+   * `workspaces` lacks it (the list failed to load and came back empty).
+   */
+  currentWorkspace?: { accountName: string; accessGrant: 'staff' | null };
   /** The announcement this person gets, or null (see `ShellAnnouncement`). */
   announcement?: ShellAnnouncement | null;
   /**
@@ -1063,6 +1106,12 @@ export function AdminShell({
   referral?: ShellReferral | null;
   /** Show the Product Hunt review row: Dapta's own builds only (the default says which). */
   productHunt?: boolean;
+  /**
+   * The home is the chat with Dapti on this deployment (`daptiChatEnabled`,
+   * read by the layout): the rail's first row is "Dapti" with Dapti's mark.
+   * Absent or false, "Home" with the house, as before.
+   */
+  dapti?: boolean;
   children: ReactNode;
 }) {
   // Tagged once for both rails (desktop and drawer), like the other suite doors.
@@ -1070,7 +1119,23 @@ export function AdminShell({
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // A workspace switch lands on the same path (`/admin`), so nothing else
+  // closes the drawer it was made from: it stayed open over the new
+  // workspace's page. Closed when the workspace changes (set during render,
+  // React's pattern for state that follows a prop).
+  const [drawerAccount, setDrawerAccount] = useState(currentAccountId);
+  if (drawerAccount !== currentAccountId) {
+    setDrawerAccount(currentAccountId);
+    setDrawerOpen(false);
+  }
   const navGroups = useNavGroupsOpen(pathname);
+  const listedWorkspace = currentAccountId ? workspaces.find((w) => w.accountId === currentAccountId) : undefined;
+  // From the list, or from the session when the list failed to load: staff in
+  // a customer workspace must still see where they are.
+  const currentWorkspace = listedWorkspace ?? sessionWorkspace;
+  const mobileWorkspace =
+    currentWorkspace && (staff || workspaces.length > 1 || currentWorkspace.accessGrant === 'staff') ? currentWorkspace : null;
+  const mobileWorkspaceStaff = mobileWorkspace?.accessGrant === 'staff';
   const [referralOpen, setReferralOpen] = useState(false);
   // Where the referral dialog was opened from, for its open, copy and share events.
   const [referralSurface, setReferralSurface] = useState<ReferralSurface>('menu');
@@ -1100,7 +1165,13 @@ export function AdminShell({
   // `peeking` starts false and `studio` is known during SSR, so the server
   // render, the hydration render and the first paint all agree on 64px. That
   // is the same no-FOUC contract the cookie buys everywhere else.
-  const railCollapsed = studio ? !peeking : collapsed;
+  //
+  // A page can also ask the rail to rest collapsed for a while (the home's
+  // chat with Dapti in a conversation, `lib/rail-auto-collapse.ts`): the same
+  // 64px, and the saved preference is neither read nor written for it. The
+  // server never asks, so the first paint is still the cookie's.
+  const autoCollapsed = useSyncExternalStore(subscribeRailAutoCollapse, railAutoCollapsed, railAutoCollapsedOnServer);
+  const railCollapsed = studio ? !peeking : collapsed || autoCollapsed;
 
   // ── In-app announcement ──────────────────────────────────────────────────
   // The layout is not re-rendered on client navigation, so what it read at load
@@ -1194,6 +1265,14 @@ export function AdminShell({
   // Persist the desktop rail preference to a cookie so the SERVER renders the
   // correct width on the next load (no flash) — see AdminLayout.
   const toggleCollapse = () => {
+    // Resting collapsed on a page's behalf: opening it is the person's
+    // answer, kept for that conversation. Over an open preference that is all (the
+    // preference is not written); over a collapsed one the click also opens
+    // the preference, as it would anywhere else.
+    if (autoCollapsed) {
+      declineRailAutoCollapse();
+      if (!collapsed) return;
+    }
     setCollapsed((c) => {
       const next = !c;
       try {
@@ -1415,12 +1494,30 @@ export function AdminShell({
     // its bottom edge is on screen whatever sits above it (the banner, the
     // mobile top bar). Closing the banner unmounts it and the builder grows
     // into the room at once. Every other page is as tall as its content.
-    <div className={studio ? 'flex h-dvh flex-col overflow-hidden md:flex-row' : 'flex min-h-dvh flex-col md:flex-row'}>
+    //
+    // The home with the chat with Dapti (`data-dapti-home`, admin/page.tsx) is
+    // one screen too, from `md` up: the document never scrolls there, <main>
+    // is a column (the referral strip, then the home), and only the home's
+    // own regions scroll (the messages; the start page when it is taller than
+    // the window). `overflow-clip`, not `hidden`: a clipped box is no scroll
+    // container, so no `scrollIntoView` can move it either. Positioned too, or
+    // an absolutely placed element further down (an `sr-only` label in a long
+    // conversation) escapes the clip and the document grows. Read from the
+    // page's markup, so the server's first paint already has it, and the
+    // home without the chat (and a phone, which locks itself) is untouched.
+    <div
+      className={
+        studio
+          ? 'flex h-dvh flex-col overflow-hidden md:flex-row'
+          : 'flex min-h-dvh flex-col md:flex-row md:has-[[data-dapti-home]]:relative md:has-[[data-dapti-home]]:h-dvh md:has-[[data-dapti-home]]:overflow-clip'
+      }
+    >
       {/* Mobile top bar (<768px). Inert while the drawer is open so focus can't
           escape the modal (WCAG 2.4.3 / APG modal-dialog). */}
       <header
         inert={drawerOpen || undefined}
-        className="sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 md:hidden"
+        data-testid="mobile-top-bar"
+        className="group/topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 has-[[data-top-bar-tabs]]:gap-1 max-[359px]:has-[[data-top-bar-tabs]]:px-2 md:hidden"
       >
         <button
           type="button"
@@ -1431,12 +1528,62 @@ export function AdminShell({
         >
           <i aria-hidden className="pi pi-bars" style={{ fontSize: 20 }} />
         </button>
+        {/* A page's segmented control (the home's Chat and Preview tabs), right
+            after the menu. Empty on every other page, and then it takes no room. */}
+        <div id={MOBILE_TOP_BAR_TABS_ID} className="flex min-w-0 flex-1 empty:hidden" />
+        {/* The wordmark gives its place to the tabs while a page shows them
+            (`data-top-bar-tabs`), in CSS so nothing flashes. */}
+        <span className="contents group-has-[[data-top-bar-tabs]]/topbar:hidden" data-testid="mobile-top-bar-brand">
         {/* Under 360px the hamburger plus the wordmark crowds the bar, so the
             mark takes over. Done in CSS rather than JS so there is no flash on
-            first paint and no resize listener. Only the visible one is display:
-            block, so only one accessible name reaches the a11y tree. */}
-        <BrandWordmark className="hidden h-6 w-auto text-foreground min-[360px]:block" labelled />
-        <BrandMark className="h-6 w-auto text-foreground min-[360px]:hidden" labelled />
+            first paint and no resize listener. Only the visible one is
+            displayed, so only one accessible name reaches the a11y tree. The
+            switch sits on a wrapper of each: a build without the Dapta brand
+            draws a fallback chip that does not take the class, and both used
+            to show side by side. */}
+        <span className="hidden items-center min-[360px]:flex">
+          <BrandWordmark className="h-6 w-auto text-foreground" labelled />
+        </span>
+        <span className="flex items-center min-[360px]:hidden">
+          <BrandMark className="h-6 w-auto text-foreground" labelled />
+        </span>
+        </span>
+        {/* Which workspace this is, on a phone too (the switcher lives in the
+            drawer): with several workspaces, and always for staff, with the
+            Staff mark when it is entered by the staff grant. Opens the drawer. */}
+        {mobileWorkspace ? (
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label={t(mobileWorkspaceStaff ? messages.workspaces.currentStaff : messages.workspaces.current, {
+              name: mobileWorkspace.accountName,
+            })}
+            aria-expanded={drawerOpen}
+            data-testid="mobile-workspace-chip"
+            // Beside the tabs the chip steps aside too (its workspace is still
+            // named in the drawer), except the Staff mark: a staff member keeps
+            // the sign that this is a customer's workspace, as the mark alone.
+            className={cn(
+              'flex min-h-11 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-muted',
+              !mobileWorkspaceStaff && 'group-has-[[data-top-bar-tabs]]/topbar:hidden',
+              mobileWorkspaceStaff && 'group-has-[[data-top-bar-tabs]]/topbar:shrink-0 group-has-[[data-top-bar-tabs]]/topbar:px-1',
+            )}
+          >
+            {/* The Staff mark first, so a long name truncates and the mark never does. */}
+            {mobileWorkspaceStaff ? (
+              <span aria-hidden className="shrink-0 rounded-sm bg-muted px-1 py-0.5 text-2xs font-medium">
+                {messages.workspaces.staff}
+              </span>
+            ) : null}
+            <span aria-hidden className="truncate group-has-[[data-top-bar-tabs]]/topbar:hidden">
+              {mobileWorkspace.accountName}
+            </span>
+          </button>
+        ) : null}
+        {/* A page's own actions on a phone, beside the title instead of on a
+            row of their own (the home's chat portals Conversations and New
+            conversation here). Empty on every other page. */}
+        <div id={MOBILE_TOP_BAR_ACTIONS_ID} className="ml-auto flex items-center gap-1 empty:hidden" />
       </header>
 
       {/* Desktop sidebar — flush, bordered, collapsible rail.
@@ -1491,6 +1638,7 @@ export function AdminShell({
               currentAccountId={currentAccountId}
               collapsed={railCollapsed}
               staff={staff}
+              currentFallback={sessionWorkspace}
               m={messages.workspaces}
             />
           ) : null}
@@ -1515,6 +1663,7 @@ export function AdminShell({
             referralM={messages.referral}
             onReferral={openReferral}
             productHunt={productHunt ? messages.productHunt : null}
+            dapti={dapti}
           />
         </nav>
         {renderFooter(railCollapsed)}
@@ -1561,6 +1710,7 @@ export function AdminShell({
               workspaces={workspaces}
               currentAccountId={currentAccountId}
               staff={staff}
+              currentFallback={sessionWorkspace}
               m={messages.workspaces}
             />
           ) : null}
@@ -1581,6 +1731,7 @@ export function AdminShell({
             referralM={messages.referral}
             onReferral={openReferral}
             productHunt={productHunt ? messages.productHunt : null}
+            dapti={dapti}
           />
         </nav>
         {renderFooter(false, () => setDrawerOpen(false))}
@@ -1588,7 +1739,11 @@ export function AdminShell({
 
       <main
         inert={drawerOpen || undefined}
-        className={studio ? 'flex min-h-0 min-w-0 flex-1 flex-col bg-background' : 'min-w-0 flex-1 bg-background'}
+        className={
+          studio
+            ? 'flex min-h-0 min-w-0 flex-1 flex-col bg-background'
+            : 'min-w-0 flex-1 bg-background md:has-[[data-dapti-home]]:flex md:has-[[data-dapti-home]]:min-h-0 md:has-[[data-dapti-home]]:flex-col md:has-[[data-dapti-home]]:overflow-clip'
+        }
       >
         {/* The referral banner, at the top of the main area, the form builder
             included: there <main> is a column and the builder fills what the

@@ -128,7 +128,7 @@ describe('a form never published with a step is not a link to share', () => {
     const { c } = await client({ backend: { getForm: async () => empty } });
     const result = await c.callTool({ name: 'get_form', arguments: { form_id: 'form-1' } });
     expect(structured(result)).toMatchObject({ is_live: false, live_step_count: 0, has_unpublished_draft: true });
-    expect(text(result)).toContain('opens an empty form: do not share it until publish_form');
+    expect(text(result)).toContain('not published notice: do not share it until publish_form');
     expect(text(result)).not.toContain('Public link');
   });
 
@@ -152,7 +152,7 @@ describe('a form never published with a step is not a link to share', () => {
     const { c } = await client({ backend: { createForm: async () => form({ config: config([]) }) } });
     const result = await c.callTool({ name: 'create_form', arguments: { name: 'Empty', config: config([]) } });
     expect(text(result)).not.toContain('It is live now');
-    expect(text(result)).toContain('opens an empty form');
+    expect(text(result)).toContain('not published');
   });
 });
 

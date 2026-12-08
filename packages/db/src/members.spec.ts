@@ -140,9 +140,12 @@ describe('listPublishedFormsForAccount — public title extraction', () => {
                     ${JSON.stringify(config)}, ${Date.now()}, ${Date.now()})`,
       );
     };
-    await mk('with-title', { version: 1, title: '  Público  ', steps: [] });
-    await mk('no-title', { version: 1, steps: [] });
-    await mk('empty-title', { version: 1, title: '   ', steps: [] });
+    // Live forms (one step each): a form never published is not listed at all.
+    const steps = [{ key: 'q', type: 'text', question: 'Q?' }];
+    await mk('with-title', { version: 1, title: '  Público  ', steps });
+    await mk('no-title', { version: 1, steps });
+    await mk('empty-title', { version: 1, title: '   ', steps });
+    await mk('never-published', { version: 1, title: 'Secreto', steps: [] });
 
     const rows = await listPublishedFormsForAccount(db, account!.code);
     const bySlug = Object.fromEntries(rows.map((r) => [r.slug, r]));
@@ -150,5 +153,6 @@ describe('listPublishedFormsForAccount — public title extraction', () => {
     expect(bySlug['with-title']!.name).toBe('Internal with-title');
     expect(bySlug['no-title']!.title).toBeNull();
     expect(bySlug['empty-title']!.title).toBeNull(); // whitespace = unset
+    expect(bySlug['never-published']).toBeUndefined();
   });
 });

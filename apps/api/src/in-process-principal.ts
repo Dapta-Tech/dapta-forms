@@ -33,6 +33,14 @@ export interface InProcessPrincipal {
    * database holds). Absent for an MCP connection.
    */
   readonly apiKeyHash?: string;
+  /**
+   * Where the tool call came in, when it is not the MCP endpoint: `dapti`
+   * for the internal tool routes an in-app assistant calls server to server
+   * (`dapti-tools.controller.ts`). A label for the created-via metric and the
+   * product events only, like `HostPrincipal.channel`: it grants and refuses
+   * nothing. Absent: the MCP endpoint.
+   */
+  readonly channel?: 'dapti';
 }
 
 const PRINCIPALS = new WeakMap<object, InProcessPrincipal>();

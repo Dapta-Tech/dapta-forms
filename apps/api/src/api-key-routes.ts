@@ -78,6 +78,8 @@ export const API_KEY_ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   // Analytics.
   'GET /v1/forms/:id/analytics',
   'GET /v1/forms/:id/summary',
+  'GET /v1/analytics/forms',
+  'GET /v1/analytics/forms/summary',
   'GET /v1/forms/:id/summary/:stepKey/answers',
 
   // Brand kit.
@@ -85,6 +87,9 @@ export const API_KEY_ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   'PUT /v1/branding',
   'POST /v1/branding/apply',
   'POST /v1/branding/revert',
+  // What a website's markup says about its brand, to propose as the kit or a
+  // form's branding. Reads nothing of the workspace; the fetch is guarded.
+  'GET /v1/branding/website',
 
   // The workspace link pages (any member, as in the dashboard). `/v1/link-page`
   // is the default page, as it was when a workspace had one.

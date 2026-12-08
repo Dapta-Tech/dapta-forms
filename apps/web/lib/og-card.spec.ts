@@ -86,6 +86,17 @@ describe('resolveCardStyle — the authored card', () => {
   });
 });
 
+describe('resolveCardStyle: a legacy http background image', () => {
+  it('fetches the photograph over https, as the form page shows it', () => {
+    const style = resolveCardStyle({
+      background: '#ffffff',
+      backgroundStyle: 'image',
+      backgroundImage: 'http://cdn.example.com/hero.png',
+    });
+    expect(style.backdropUrl).toBe('https://cdn.example.com/hero.png');
+  });
+});
+
 describe('resolveCardStyle — the shape axes', () => {
   it('squares every role for a sharp form, the pill included', () => {
     const { radii } = resolveCardStyle({ radius: 'sharp' });

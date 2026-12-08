@@ -17,6 +17,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { fileTypeFromBuffer } from 'file-type';
 import type { Db } from '@quill/db';
 import {
+  configHasSteps,
   getPublishedForm,
   getSubmissionAnswersForAccount,
   getSubmissionAnswersUnscoped,
@@ -158,6 +159,10 @@ export class UploadService {
 
     const form = await getPublishedForm(this.db, accountCode, slug);
     if (!form) return { error: 'NOT_FOUND', message: 'Form not found.', status: 404 };
+    // Never published: nothing may be answered on it, files included.
+    if (!configHasSteps(form.config)) {
+      return { error: 'NOT_PUBLISHED', message: 'This form is not published yet.', status: 404 };
+    }
 
     const step = (form.config as FormConfig).steps.find((s) => s.key === input.stepKey);
     if (!step || step.type !== 'file') {

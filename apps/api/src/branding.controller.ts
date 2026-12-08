@@ -2,9 +2,12 @@ import {
   Body,
   Controller,
   Get,
+  HttpException,
+  HttpStatus,
   Inject,
   Post,
   Put,
+  Query,
   Req,
 } from '@nestjs/common';
 import type { Db } from '@quill/db';
@@ -20,8 +23,16 @@ import { AuthService, type ReqLike } from './auth.service';
 import { assertAdmin } from './permissions';
 import { parse } from './validation';
 import { DB } from './tokens';
+import { TokenBucketRateLimiter, type RateLimiter } from './rate-limit';
+import { readWebsiteBranding, type WebsiteBranding } from './website-branding';
+import { DEFAULT_POLICY, normalizeWebsiteUrl, safeFetch, WebsiteFetchError, type FetchPolicy, type WebsiteFetcher } from './website-fetch';
 
 const formIdsSchema = z.object({ formIds: z.array(z.string().min(1)).min(1).max(500) });
+const websiteQuerySchema = z.object({ url: z.string().trim().min(1, 'Send the address of a website in `url`.').max(2048) });
+
+/** Website reads per member and per API pod: a burst of 10, then one every 6 seconds. Each one makes up to six outbound requests. */
+export const WEBSITE_READS_BURST = 10;
+export const WEBSITE_READS_PER_MINUTE = 10;
 
 /**
  * The workspace brand kit (`/v1/branding`). Reads are open to every member so
@@ -37,11 +48,45 @@ export class BrandingController {
     @Inject(AuthService) private readonly auth: AuthService,
   ) {}
 
+  /** How `website` fetches. Fields so a spec can read fixtures instead of the network. */
+  websiteFetch: WebsiteFetcher = safeFetch;
+  websitePolicy: Pick<FetchPolicy, 'allowedPorts'> = DEFAULT_POLICY;
+  websiteLimiter: RateLimiter = new TokenBucketRateLimiter(WEBSITE_READS_BURST, WEBSITE_READS_PER_MINUTE / 60);
+
   @Get()
   async get(@Req() req: ReqLike) {
     const p = await this.auth.resolveHost(req);
     const row = await getAccountBranding(this.db, p.accountId);
     return { config: row?.config ?? null, updatedAt: row?.updatedAt ?? null };
+  }
+
+  /**
+   * `GET /v1/branding/website?url=`: what a website's own markup says about
+   * its brand (logo candidates, colours, typeface, name), for a person or an
+   * agent to propose as the kit or a form's branding. Any member: it reads
+   * nothing of the workspace and writes nothing, and nothing fetched is
+   * stored. The fetch is guarded against reaching anything but a public
+   * website (`website-fetch.ts`).
+   */
+  @Get('website')
+  async website(@Req() req: ReqLike, @Query('url') url: unknown): Promise<WebsiteBranding> {
+    const p = await this.auth.resolveHost(req);
+    const query = parse(websiteQuerySchema, { url });
+    const { allowed, retryAfterMs } = this.websiteLimiter.take(`website:${p.memberId}`);
+    if (!allowed) {
+      const retryAfterSec = Math.max(1, Math.ceil(retryAfterMs / 1000));
+      (req as { res?: { setHeader?: (k: string, v: string) => void } }).res?.setHeader?.('Retry-After', String(retryAfterSec));
+      throw new HttpException(
+        { error: 'RATE_LIMITED', message: `Too many website reads. Retry in ${retryAfterSec} s.`, retryAfterSec },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    try {
+      return await readWebsiteBranding(normalizeWebsiteUrl(query.url, this.websitePolicy), { fetch: this.websiteFetch });
+    } catch (err) {
+      if (err instanceof WebsiteFetchError) throw new HttpException({ error: err.code, message: err.message }, err.status);
+      throw err;
+    }
   }
 
   @Put()

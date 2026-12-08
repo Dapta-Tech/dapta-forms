@@ -16,6 +16,22 @@ describe('parseMarkdown', () => {
     ]);
   });
 
+  it('keeps a single line break inside a paragraph only with breaks on (Dapti), never across blocks', () => {
+    const md = 'Una línea\nque sigue.\n\n- uno\n  dos\n\n> Cita\n> larga\n\n| A |\n| --- |\n| x |';
+    expect(parseMarkdown(md, { breaks: true })).toEqual([
+      { kind: 'paragraph', text: 'Una línea\nque sigue.' },
+      { kind: 'list', ordered: false, start: 1, items: [[{ kind: 'paragraph', text: 'uno\ndos' }]] },
+      { kind: 'quote', blocks: [{ kind: 'paragraph', text: 'Cita\nlarga' }] },
+      { kind: 'table', header: ['A'], rows: [['x']] },
+    ]);
+    // A lazy continuation of a list item stays in the item, on its own line.
+    expect(parseMarkdown('- uno\nsigue', { breaks: true })).toEqual([
+      { kind: 'list', ordered: false, start: 1, items: [[{ kind: 'paragraph', text: 'uno\nsigue' }]] },
+    ]);
+    // The playbooks: joined with a space, as always.
+    expect(parseMarkdown(md)[0]).toEqual({ kind: 'paragraph', text: 'Una línea que sigue.' });
+  });
+
   it('reads an ordered list with a nested list and a numbered start', () => {
     const [list] = parseMarkdown('3. Primero:\n   - a\n   - b\n4. Segundo') as [Extract<Block, { kind: 'list' }>];
     expect(list.ordered).toBe(true);
@@ -166,5 +182,42 @@ describe('parseInline', () => {
     expect(parseInline('[x](/\\evil.example)')).toEqual([{ kind: 'text', text: 'x' }]);
     expect(safeHref('#seccion')).toBe('#seccion');
     expect(safeHref('JaVaScRiPt:alert(1)')).toBeNull();
+  });
+});
+
+describe('parseInline with autolink (Dapti answers)', () => {
+  it('turns a bare https address into a link, without the punctuation that ends the sentence', () => {
+    expect(parseInline('Live at https://forms.example.com/acme/p/links.', { autolink: true })).toEqual([
+      { kind: 'text', text: 'Live at ' },
+      { kind: 'link', href: 'https://forms.example.com/acme/p/links', children: [{ kind: 'text', text: 'https://forms.example.com/acme/p/links' }] },
+      { kind: 'text', text: '.' },
+    ]);
+    expect(parseInline('(see https://example.com/a), then go!', { autolink: true })[1]).toEqual({
+      kind: 'link',
+      href: 'https://example.com/a',
+      children: [{ kind: 'text', text: 'https://example.com/a' }],
+    });
+    // A parenthesis the address opened stays in it.
+    expect(parseInline('https://example.com/wiki/A_(b)', { autolink: true })[0]).toMatchObject({ href: 'https://example.com/wiki/A_(b)' });
+  });
+
+  it('autolinks inside bold, and never inside a markdown link or inline code', () => {
+    expect(parseInline('**https://example.com/x**', { autolink: true })).toEqual([
+      { kind: 'strong', children: [{ kind: 'link', href: 'https://example.com/x', children: [{ kind: 'text', text: 'https://example.com/x' }] }] },
+    ]);
+    expect(parseInline('[https://example.com/x](https://example.com/y)', { autolink: true })).toEqual([
+      { kind: 'link', href: 'https://example.com/y', children: [{ kind: 'text', text: 'https://example.com/x' }] },
+    ]);
+    expect(parseInline('`https://example.com/x`', { autolink: true })).toEqual([{ kind: 'code', text: 'https://example.com/x' }]);
+  });
+
+  it('keeps other schemes and the tail of a longer word as text', () => {
+    for (const text of ['javascript:alert(1)', 'http://example.com/a', 'xhttps://example.com', 'data:text/html,hi', 'https://']) {
+      expect(parseInline(text, { autolink: true }).every((n) => n.kind === 'text')).toBe(true);
+    }
+  });
+
+  it('is off by default, so the playbooks render as before', () => {
+    expect(parseInline('Live at https://example.com/a.')).toEqual([{ kind: 'text', text: 'Live at https://example.com/a.' }]);
   });
 });

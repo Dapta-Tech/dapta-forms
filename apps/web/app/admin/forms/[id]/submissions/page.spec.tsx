@@ -26,6 +26,7 @@ import type { SubmissionsPage as SubmissionsPageData } from '@quill/types';
 
 const getForm = vi.fn();
 const listSubmissions = vi.fn();
+const getSubmission = vi.fn();
 const me = vi.fn();
 const getSubmissionFacets = vi.fn(async () => ({ total: 0, completed: 0, partial: 0, choices: {} }));
 
@@ -33,6 +34,7 @@ vi.mock('@/lib/admin-api', () => ({
   adminApi: {
     getForm: (...a: unknown[]) => getForm(...a),
     listSubmissions: (...a: unknown[]) => listSubmissions(...a),
+    getSubmission: (...a: unknown[]) => getSubmission(...a),
     me: (...a: unknown[]) => me(...a),
     getSubmissionFacets: (...a: unknown[]) => getSubmissionFacets(...(a as [])),
   },
@@ -587,6 +589,45 @@ describe('response panel', () => {
 
   it('opens the response named in ?response=', async () => {
     expect(viewer(await tree({ response: 's1' }))?.props.initialId).toBe('s1');
+  });
+
+  // The MCP's admin_url is `/admin/forms/<id>/submissions?response=<id>` and
+  // nothing else: the first page of the default size, unfiltered. A response
+  // that is not on that page (an older one, past the 25 newest) is read by id
+  // and handed to the viewer on its own, so the link opens it however far
+  // down the table it sits.
+  describe('a ?response= that is not on this page', () => {
+    const older = { ...submission('s_older'), data: { story: 'An answer from long ago.' } };
+
+    it('reads it by id and hands it to the panel, without adding it to the table', async () => {
+      getSubmission.mockResolvedValue(older);
+      const v = viewer(await tree({ response: 's_older' }));
+      expect(getSubmission).toHaveBeenCalledTimes(1);
+      expect(getSubmission).toHaveBeenCalledWith(FORM_ID, 's_older');
+      expect(v?.props.items.map((i) => i.id)).toEqual(['s0', 's1']);
+      expect(v?.props.initialId).toBe('s_older');
+      const linked = (v?.props as { linked?: { id: string; answers: unknown[] } }).linked;
+      expect(linked?.id).toBe('s_older');
+      expect(linked?.answers).toEqual([
+        { key: 'story', label: 'Tell us', kind: 'text', text: 'An answer from long ago.', long: true },
+      ]);
+    });
+
+    it('opens nothing when the API does not find it (deleted, another form or workspace)', async () => {
+      const { ApiError } = (await import('@/lib/admin-api')) as unknown as {
+        ApiError: new (status: number, message: string) => Error;
+      };
+      getSubmission.mockRejectedValue(new ApiError(404, 'Not found.'));
+      const v = viewer(await tree({ response: 's_gone' }));
+      expect(v?.props.items.map((i) => i.id)).toEqual(['s0', 's1']);
+      expect((v?.props as { linked?: unknown }).linked ?? null).toBeNull();
+    });
+
+    it('does not read anything by id when the response is on the page, or none is named', async () => {
+      await tree({ response: 's1' });
+      await tree({});
+      expect(getSubmission).not.toHaveBeenCalled();
+    });
   });
 
   it('opens the full-screen sheet from ?view=sheet, and only from that value', async () => {

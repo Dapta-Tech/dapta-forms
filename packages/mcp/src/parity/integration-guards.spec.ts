@@ -530,8 +530,10 @@ describe('list_event_types', () => {
         event_types: [],
         create_event_url: 'https://cal.example.test/admin/event-types',
       });
-      expect(out['reason']).toMatch(/^dCal event types need a signed-in Dapta session/);
-      expect(out['reason']).toMatch(/Pick the event in the form editor/);
+      expect(out['reason']).toMatch(/^dCal event types are picked in the form editor's scheduler step/);
+      expect(out['reason']).toMatch(/editor_url/);
+      // Never a claim about the person's sign-in: a client would repeat it to a signed-in user.
+      expect(out['reason']).not.toMatch(/session|signed in|sign-in|signed-in/i);
       expect(asked).toEqual([]);
     } finally {
       await h.close();
@@ -577,9 +579,12 @@ describe('list_event_types', () => {
     }
   });
 
-  it('says in its description that dCal needs a signed-in session', () => {
+  it("says in its description that dCal events are picked in the editor's scheduler step, and never to tell the user they are signed out", () => {
     const tool = CATALOG.find((t) => t.name === 'list_event_types')!;
-    expect(tool.description).toMatch(/dCal event types need a signed-in Dapta session/);
-    expect(tool.description).toMatch(/pick the event in the form editor/i);
+    expect(tool.description).toMatch(/dCal event types are picked in the form editor's scheduler step/);
+    expect(tool.description).toMatch(/Never tell the user they are signed out/);
+    expect(tool.description).not.toMatch(/need a signed-in Dapta session/);
+    const integrations = CATALOG.find((t) => t.name === 'list_integrations')!;
+    expect(integrations.description).not.toMatch(/session/i);
   });
 });

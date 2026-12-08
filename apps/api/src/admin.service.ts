@@ -26,6 +26,7 @@ import type {
 } from '@quill/types';
 import type { HostPrincipal } from './auth.service';
 import { isAdmin } from './permissions';
+import { upstreamWorkspaceIdOf } from './staff';
 import { DisabledEntitlementsProvider, type EntitlementsProvider } from './entitlements.provider';
 import { DaptaSyncEffects } from './dapta-sync-effects';
 import { EmailEffects } from './email-effects';
@@ -119,9 +120,16 @@ export class AdminService {
         required = false;
       }
     }
+    // The identity service's id of this workspace, for the dashboard SERVER to
+    // reach services keyed by it (the Dapti chat). Null on a workspace that has
+    // none (the local provider, a legacy row): those features stay off there.
+    const account = await this.db.get<{ external_id: string | null }>(
+      sql`SELECT external_id FROM account WHERE id = ${p.accountId} LIMIT 1`,
+    );
     // Only while the wizard is owed: it is all this decides (the hub's short one).
     return {
       ...view,
+      daptaWorkspaceId: upstreamWorkspaceIdOf(account?.external_id),
       onboardingRequired: required,
       ...(required ? { foundingMember: await this.founded(p) } : {}),
     };
@@ -250,6 +258,10 @@ export class AdminService {
     // as the early hook: a local never-rejecting insert, not a network call.
     await this.daptaSync?.enqueueComplete(p.accountId, p.memberId);
     await this.sendHubPlaybook(p, input);
+
+    // The first form is born in the chat with Dapti: the wizard is done, the
+    // answers are stored and synced, and nothing is created here.
+    if (input.start === 'chat') return { completed: true, formId: null };
 
     // Not guarded by `hasExtraHubspotDestination`, unlike POST /v1/forms: the
     // config here is a static server-authored template from the registry, never

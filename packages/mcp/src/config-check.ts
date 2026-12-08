@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { normalizeConfig, uniqueKey } from '@quill/engine';
+import { normalizeConfig, uniqueKey, upgradeHttpImageUrl } from '@quill/engine';
 import { formConfigSchema } from '@quill/types';
 import type { ZodTypeAny } from 'zod';
 import type { BackendIssue } from './backend';
@@ -72,6 +72,27 @@ function unwrap(schema: ZodTypeAny): ZodTypeAny {
   return node;
 }
 
+/**
+ * A destination key sent inside `settings` that belongs next to it (a HubSpot
+ * `fieldMappings`, a webhook `events`): reported as MISPLACED_FIELD with where
+ * it goes, the API's own code for it, instead of an unknown field to remove.
+ */
+function relabelMisplaced(out: BackendIssue[], from: number, entry: Obj, shape: Record<string, ZodTypeAny>, settingsPath: Path): void {
+  if (typeof entry.type !== 'string') return;
+  const prefix = `${dot(settingsPath)}.`;
+  for (let i = from; i < out.length; i++) {
+    const issue = out[i]!;
+    if (issue.code !== 'unrecognized_keys' || !issue.path.startsWith(prefix)) continue;
+    const key = issue.path.slice(prefix.length);
+    if (key.includes('.') || key === 'settings' || !(key in shape)) continue;
+    out[i] = {
+      path: issue.path,
+      code: 'MISPLACED_FIELD',
+      message: `${key} goes at the top level of the ${entry.type} destination, next to settings, not inside it.`,
+    };
+  }
+}
+
 /** Every key of `value` that `schema` does not know, at any depth. */
 function unknownKeys(value: unknown, schema: ZodTypeAny, path: Path, out: BackendIssue[]): void {
   const node = unwrap(schema);
@@ -82,8 +103,11 @@ function unknownKeys(value: unknown, schema: ZodTypeAny, path: Path, out: Backen
       const shape = (def.shape as () => Record<string, ZodTypeAny>)();
       const open = def.unknownKeys === 'passthrough' || kind(def.catchall) !== 'ZodNever';
       for (const [key, child] of Object.entries(value)) {
-        if (key in shape) unknownKeys(child, shape[key]!, [...path, key], out);
-        else if (!open)
+        if (key in shape) {
+          const from = out.length;
+          unknownKeys(child, shape[key]!, [...path, key], out);
+          if (key === 'settings') relabelMisplaced(out, from, value, shape, [...path, key]);
+        } else if (!open)
           out.push({ path: dot([...path, key]), code: 'unrecognized_keys', message: `"${key}" is not a field dForms knows here.` });
       }
       return;
@@ -305,6 +329,31 @@ export function configWarnings(config: unknown): string[] {
       'config.scoring.enabled is true but the form has no outcomes: every response gets a score, but no score picks a result message or redirect. Add outcomes if the score should choose the ending.',
     );
   }
+  const branding = isObj(config.branding) ? config.branding : null;
+  if (branding) {
+    const image = typeof branding.backgroundImage === 'string' ? branding.backgroundImage.trim() : '';
+    if (image && branding.backgroundStyle !== 'image') {
+      warnings.push(
+        'config.branding.backgroundImage is set but backgroundStyle is not "image", so the form does not show it. Set backgroundStyle to "image" to show the image.',
+      );
+    }
+    if (branding.backgroundStyle === 'image' && !image) {
+      warnings.push('config.branding.backgroundStyle is "image" but backgroundImage is empty, so the form shows its solid background colour.');
+    }
+    for (const key of ['backgroundImage', 'logo'] as const) {
+      const url = branding[key];
+      const value = typeof url === 'string' ? url.trim() : '';
+      if (key === 'backgroundImage' && value && upgradeHttpImageUrl(value) !== value) {
+        warnings.push(
+          'config.branding.backgroundImage is an http URL: dForms saves and shows it as https, because the form page is served over https. Check the image loads at its https address.',
+        );
+      } else if (/^http:\/\//i.test(value)) {
+        warnings.push(`config.branding.${key} is an http URL: the form page is served over https, so browsers block the image. Use its https address.`);
+      } else if (value && !/^(?:https:\/\/|\/\/|data:image\/)/i.test(value)) {
+        warnings.push(`config.branding.${key} is not a full https URL, so the form page cannot load it. Use the image's whole address, starting with https://.`);
+      }
+    }
+  }
   return warnings;
 }
 
@@ -413,6 +462,7 @@ export function markInherited(issues: BackendIssue[], sent: unknown, stored: unk
 /** Codes only the MCP refuses; the API saves them as it always has (see the top of this file). */
 const MCP_ONLY_CODES: ReadonlySet<string> = new Set([
   'unrecognized_keys',
+  'MISPLACED_FIELD',
   'DUPLICATE_KEY',
   'DUPLICATE_VALUE',
   'DUPLICATE_ID',
@@ -468,6 +518,7 @@ function savedChange(issue: BackendIssue, sent: unknown, saved: Saved | null): s
   const savedStep = list === 'steps' ? saved?.steps[i] : undefined;
   switch (issue.code) {
     case 'unrecognized_keys':
+    case 'MISPLACED_FIELD':
       return `the draft does not keep "${issue.path.split('.').pop()}", because dForms drops fields it does not know`;
     case 'DUPLICATE_KEY': {
       const key = savedStep?.key;

@@ -13,7 +13,8 @@
  * issues for a body the route refuses).
  */
 import type { SubmissionFacets, SubmissionsSummary, SummaryAnswer } from '@quill/engine';
-import type { DestinationWarning, FormDetail, McpCaller, ResponseItem, ResponseStatus } from './backend';
+import type { FormsSummaryResponse } from '@quill/types';
+import type { DestinationWarning, FormDetail, FormsScopeQuery, McpCaller, ResponseItem, ResponseStatus } from './backend';
 
 /** One folder of the workspace. */
 export interface FolderItem {
@@ -156,6 +157,26 @@ export interface BrandKitView {
   updatedAt: number | null;
 }
 
+/**
+ * What a website's markup says about its brand (`GET /v1/branding/website`).
+ * Everything in it came from a third party's page: names are untrusted text,
+ * and the tool cleans them before a model reads them.
+ */
+export interface WebsiteBrandingView {
+  url: string;
+  siteName: string | null;
+  logos: Array<{ url: string; source: string; confidence: 'high' | 'medium' | 'low'; https: boolean }>;
+  colors: {
+    primary: string | null;
+    background: string | null;
+    foreground: string | null;
+    candidates: Array<{ value: string; sources: string[] }>;
+  };
+  fonts: { detected: string[]; fontFamily: string | null };
+  suggested: { logo?: string; primaryColor?: string; background?: string; foreground?: string; fontFamily?: string };
+  notes: string[];
+}
+
 /** One of the workspace's forms, as the link page knows it. */
 export interface LinkPageFormRef {
   id: string;
@@ -192,7 +213,10 @@ export interface LinkPageView {
 export interface LinkPageListItem {
   id: string;
   slug: string;
+  /** The page's name in the dForms list; visitors never see it. */
   name: string;
+  /** The title visitors see (the stored `page.name`), null when blank. Absent from a backend that does not report it. */
+  title?: string | null;
   isDefault: boolean;
   live: boolean;
   buttons: number;
@@ -269,6 +293,11 @@ export interface ApiParityBackend {
 
   // Analytics
   formSummary(caller: McpCaller, formId: string, filter: ResponseFilter): Promise<SubmissionsSummary>;
+  /** Several forms' responses and choice counts (`GET /v1/analytics/forms/summary`). */
+  formsSummary(
+    caller: McpCaller,
+    query: FormsScopeQuery & Pick<ResponseFilter, 'status' | 'from' | 'to'>,
+  ): Promise<FormsSummaryResponse>;
   responseFacets(caller: McpCaller, formId: string): Promise<SubmissionFacets>;
   searchAnswers(caller: McpCaller, formId: string, stepKey: string, query: AnswerSearchQuery): Promise<AnswerSearchPage>;
 
@@ -277,6 +306,8 @@ export interface ApiParityBackend {
   updateBrandKit(caller: McpCaller, kit: Record<string, unknown>): Promise<BrandKitView>;
   applyBrandKit(caller: McpCaller, formIds: string[]): Promise<{ applied: string[] }>;
   revertBrandKit(caller: McpCaller, formIds: string[]): Promise<{ reverted: string[] }>;
+  /** Read a public website's branding (any member). 400 `URL_NOT_ALLOWED`, 422 `WEBSITE_UNREADABLE`, 429 `RATE_LIMITED`. */
+  websiteBranding(caller: McpCaller, url: string): Promise<WebsiteBrandingView>;
 
   // Link pages (any member, as the REST routes)
   /** The default page, or the page `pageId` names (404 `PAGE_NOT_FOUND` when it is not this workspace's). */

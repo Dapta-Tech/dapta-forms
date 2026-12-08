@@ -31,6 +31,7 @@ import {
   isImageIcon,
   isSafeHttpUrl,
   isSafeImageUrl,
+  upgradeHttpImageUrl,
 } from '@quill/engine';
 import { submissionVisitSchema, submissionVisitViewSchema } from './submission-visit';
 import {
@@ -47,6 +48,21 @@ export * from './gohighlevel';
 const safeImageUrl = z
   .string()
   .max(2048)
+  .refine(isSafeImageUrl, { message: 'Image URL protocol not allowed.' });
+
+/**
+ * A form's background image: https only, because an http image on the https
+ * form page is mixed content. A plain `http:` value is UPGRADED to `https:`,
+ * not refused, so a config saved before the rule keeps parsing (invariant #4)
+ * and is stored the way browsers already load it. Everything else
+ * `safeImageUrl` allows (https, `data:image/`, relative and protocol-relative
+ * paths) is kept; script protocols stay refused. Logos, icons and the og
+ * image keep `safeImageUrl`.
+ */
+const httpsBackgroundImageUrl = z
+  .string()
+  .max(2048)
+  .transform(upgradeHttpImageUrl)
   .refine(isSafeImageUrl, { message: 'Image URL protocol not allowed.' });
 
 // --- Identity enums (kept from the platform, portable across SQLite & PG) ----
@@ -425,7 +441,7 @@ export const formBrandingSchema = z.object({
   background: cssColor.nullable().optional(),
   foreground: cssColor.nullable().optional(),
   backgroundStyle: z.enum(FORM_BACKGROUND_STYLES).optional(),
-  backgroundImage: safeImageUrl.nullable().optional(),
+  backgroundImage: httpsBackgroundImageUrl.nullable().optional(),
   backgroundOverlay: z.number().min(0).max(100).optional(),
 
   // Typography.
@@ -1953,6 +1969,13 @@ export type FormFolderPatch = z.infer<typeof formFolderPatchSchema>;
 /** POST /v1/forms may file the new form straight into a folder (PUT /v1/forms/:id never moves it). */
 export const formCreateInputSchema = formInputSchema.extend({
   folderId: z.string().min(1).nullable().optional(),
+  /**
+   * `false` creates the form UNPUBLISHED: `config` is stored as its draft and
+   * the public link shows that the form is not published yet, until
+   * POST /v1/forms/:id/publish makes the draft live. Absent or `true`: live at
+   * once, as every create was before the field.
+   */
+  publish: z.boolean().optional(),
 });
 export type FormCreateInput = z.infer<typeof formCreateInputSchema>;
 
@@ -2320,6 +2343,82 @@ export const analyticsResponseSchema = z.object({
   }),
 });
 export type AnalyticsResponse = z.infer<typeof analyticsResponseSchema>;
+
+// --- Several forms at once (GET /v1/analytics/forms and /summary) ------------
+// ADDITIVE. The same metric definitions as `AnalyticsResponse`, one row per
+// form, plus the group's totals. A total that is a rate is computed from the
+// summed numerator and denominator (never an average of the rows' rates), and
+// the group's median time is the median of every completed response's time.
+
+/** The headline funnel of one form, as `AnalyticsResponse` defines each metric. */
+export interface FormFunnelMetrics {
+  views: number;
+  starts: number;
+  submissions: number;
+  /** submissions / starts as a percentage (1 decimal), capped at 100; null without starts. */
+  completionRate: number | null;
+  /** Median whole seconds from open to completion; null when none is derivable. */
+  timeToComplete: number | null;
+  partialSubmits: number;
+  bookings: number;
+}
+
+export interface FormsAnalyticsRow extends FormFunnelMetrics {
+  id: string;
+  name: string;
+  folderId: string | null;
+}
+
+export interface FormsAnalyticsResponse {
+  /** One page of forms, most submissions first (then most views, then name). */
+  forms: FormsAnalyticsRow[];
+  /** Every form in the scope summed, not only this page. */
+  totals: FormFunnelMetrics & { forms: number };
+  /** Requested form ids that are not forms of this workspace. */
+  missing: string[];
+  /** Forms in the scope, before limit and offset. */
+  total: number;
+  limit: number;
+  offset: number;
+  range: { from: number | null; to: number | null; timeZone: string };
+}
+
+/** One choice question of a form, as the several-forms summary counts it. */
+export interface FormsSummaryChoice {
+  key: string;
+  type: string;
+  label: string;
+  /** Responses that answered it. */
+  answered: number;
+  multiple: boolean;
+  /** Every option, most chosen first; percent of the people who answered. */
+  options: Array<{ value: string; label: string; count: number; percent: number }>;
+}
+
+export interface FormsSummaryRow {
+  id: string;
+  name: string;
+  folderId: string | null;
+  /** Responses the filter matches. */
+  total: number;
+  completed: number;
+  partial: number;
+  /** The form's choice questions (single or multiple choice, dropdown), in form order. */
+  questions: FormsSummaryChoice[];
+  /** Answering questions that are not choices (written, scale, file, booking): read them per form. */
+  otherQuestions: number;
+}
+
+export interface FormsSummaryResponse {
+  /** One page of forms, most responses first (then name). */
+  forms: FormsSummaryRow[];
+  /** Every form in the scope summed, not only this page. */
+  totals: { forms: number; total: number; completed: number; partial: number };
+  missing: string[];
+  total: number;
+  limit: number;
+  offset: number;
+}
 
 // --- Submissions listing (paginated + filtered) ------------------------------
 // ADDITIVE: the admin submissions table response. `status` narrows to complete
@@ -2834,6 +2933,15 @@ export const ONBOARDING_FLOWS = ['hub'] as const;
 export type OnboardingFlow = (typeof ONBOARDING_FLOWS)[number];
 
 /**
+ * Where the first form is born when the wizard ends: from the template picked
+ * (the default), or in the chat with Dapti, where the deployment has it on.
+ * `chat` completes the wizard and creates no form: the person describes it to
+ * Dapti on the home instead.
+ */
+export const ONBOARDING_STARTS = ['template', 'chat'] as const;
+export type OnboardingStart = (typeof ONBOARDING_STARTS)[number];
+
+/**
  * The two questions of the `hub` flow: the same pair the `dapta` cohort answers.
  *
  * Neither has a home in the IAM question bank, so a cold signup on this flow
@@ -3006,5 +3114,11 @@ export const onboardingCompleteSchema = z.object({
   playbook: z.string().max(120).optional().catch(undefined),
   /** The language they were reading the hub in, when the link said so. */
   playbookLocale: z.enum(['en', 'es']).optional().catch(undefined),
+  /**
+   * `chat`: the first form is born in the chat with Dapti, so the completion
+   * creates none (`template` is then only recorded). Tolerant like the hub
+   * fields: a bad value reads as the template path.
+   */
+  start: z.enum(ONBOARDING_STARTS).optional().catch(undefined),
 });
 export type OnboardingCompleteInput = z.infer<typeof onboardingCompleteSchema>;

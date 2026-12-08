@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from 'react';
 import { notFound, redirect } from 'next/navigation';
-import type { FormConfig, SubmissionsPage } from '@quill/types';
+import type { FormConfig, SubmissionsPage, SubmissionView } from '@quill/types';
 import {
   formatAnswerCell,
   isInputlessStep,
@@ -106,6 +106,12 @@ function orNotFound(e: unknown): never {
   throw e;
 }
 
+/** A response that is not there (deleted, another form's, another workspace's) is no response. */
+function orNone(e: unknown): null {
+  if (e instanceof ApiError && e.status === 404) return null;
+  throw e;
+}
+
 export default async function SubmissionsPage({
   params,
   searchParams,
@@ -156,6 +162,15 @@ export default async function SubmissionsPage({
   // the rows, only a change of rows remounts: walking, the panel and the
   // cursor keep their state otherwise.
   const key = `${filterParams(filter).toString()}:${offset}:${size}:${page.items.map((row) => row.id).join(',')}`;
+  // `?response=` names a response to open. A link to one (the dashboard's own,
+  // or the one the MCP hands out) carries no page: when the response is not
+  // among these rows (an older one, or one the filter hides) it is read by id,
+  // through the same account join as the list, and opened on its own.
+  const responseId = one(sp.response);
+  const linked =
+    responseId && !page.items.some((row) => row.id === responseId)
+      ? await adminApi.getSubmission(id, responseId).catch(orNone)
+      : null;
   const columns = filterColumns({
     steps,
     scoring,
@@ -196,6 +211,7 @@ export default async function SubmissionsPage({
         labels={{ ...m.nav, forms: m.chrome.nav.forms }}
         name={form.name}
         hasDraft={form.draftConfig != null}
+        live={(form.config.steps?.length ?? 0) > 0}
         statusLabels={m.forms}
         actions={
           <>
@@ -260,7 +276,8 @@ export default async function SubmissionsPage({
               size={size}
               locale={locale}
               timeZone={timeZone}
-              responseId={one(sp.response)}
+              responseId={responseId}
+              linked={linked}
               sheet={one(sp.view) === SHEET_VIEW}
               viewTabs={viewTabs}
               searchable={scope.searchable === true}
@@ -299,6 +316,7 @@ function SubmissionsData({
   locale,
   timeZone,
   responseId,
+  linked,
   sheet,
   viewTabs,
   searchable,
@@ -323,6 +341,8 @@ function SubmissionsData({
   timeZone: string;
   /** `?response=`: the response to open in the panel on load. */
   responseId?: string;
+  /** That response, read by id because it is not on this page; null otherwise. */
+  linked: SubmissionView | null;
   /** `?view=sheet`: open the table as the full-screen sheet on load. */
   sheet: boolean;
   /** Summary | Responses, drawn at the head of the table's toolbar. */
@@ -387,6 +407,7 @@ function SubmissionsData({
   // Every response on this page, formatted for the side panel: the rows open
   // it, and its arrows walk this same list.
   const details = page.items.map((row) => buildResponseDetail(row, steps, { locale, timeZone, scoring }));
+  const linkedDetail = linked ? buildResponseDetail(linked, steps, { locale, timeZone, scoring }) : null;
   // Every column, for the one cell that says a filter matched nothing.
   const columnCount = 4 + (scoring ? 1 : 0) + steps.length;
   const pagerButton =
@@ -403,6 +424,7 @@ function SubmissionsData({
         title={title}
         items={details}
         initialId={responseId}
+        linked={linkedDetail}
         initialSheet={sheet}
         fileLabels={fileLabels}
         labels={{

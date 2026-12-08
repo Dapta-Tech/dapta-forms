@@ -18,12 +18,19 @@ import {
 import type { FormSpamProtection, FormTracking } from '@quill/types';
 import { formConfigSchema } from '@quill/types';
 import { getMessages } from '@quill/shared';
-import { optionLocksAction, saveFormAction, type SaveFormResult, type StaleConflict } from '@/app/admin/actions';
+import {
+  loadFormVersionAction,
+  optionLocksAction,
+  saveFormAction,
+  type SaveFormResult,
+  type StaleConflict,
+} from '@/app/admin/actions';
 import { sameSavedContent, type SavedContent } from '@/lib/stale-save';
 import { useToast } from '@/components/toast';
 import { callAction, isTransportError } from '@/lib/call-action';
 import { useAutosave } from '@/lib/use-autosave';
 import { clearDraftBackup, readDraftBackup, writeDraftBackup } from '@/lib/draft-backup';
+import { createDaptiWriteMark, subscribeFormWrites } from '@/lib/form-write-signal';
 import { cn } from '@/lib/cn';
 import type { AttributionStatus } from '@/lib/admin-api';
 import type { ReferralLock } from '@/lib/referral-lock';
@@ -56,6 +63,7 @@ import { FlowPanel } from './_components/flow-panel';
 import { EndingPanel } from './_components/ending-panel';
 import { ConnectPanel } from './_components/connect-panel';
 import { PublishButton } from './publish-button';
+import { useFormFreshness } from './use-form-freshness';
 import { LinkActions } from './link-actions';
 import { DevicePreviewModal } from './_components/device-preview-modal';
 import {
@@ -77,6 +85,43 @@ const AUTOSAVE_MS = 900;
 interface EditorSnapshot {
   name: string;
   config: FormConfig;
+}
+
+/**
+ * Edits the local backup holds that are not on screen. `crash`: offered on
+ * load, work from an earlier session that never reached the server.
+ * `conflict`: this tab's edits, set aside a moment ago when the person chose
+ * the saved version over them.
+ */
+type Recovery = EditorSnapshot & { kind: 'crash' | 'conflict' };
+
+/** Who wrote the version a conflict or a refresh found, as far as this tab knows. */
+type WriterSource = 'dapti' | 'unknown';
+
+/**
+ * A version of the form as the server holds it, ready to be put on screen.
+ * `locks` and `publicPath` are optional: a revert answers without them.
+ */
+interface ServerVersion {
+  updatedAt: number;
+  saved: SavedContent;
+  hasDraft: boolean;
+  previousPublishedAt: number | null;
+  /** Whether the live version has steps (false: never published). Absent: unknown, kept as it was. */
+  live?: boolean;
+  locks?: Record<string, string[]>;
+  publicPath?: string;
+}
+
+/** The slug a public path ends with (`/{account}/f/{slug}`), as the API spells it. */
+function slugOfPath(path: string): string | undefined {
+  const last = path.slice(path.lastIndexOf('/') + 1);
+  if (!last) return undefined;
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return undefined;
+  }
 }
 
 // `results` is deliberately NOT in this list: `parseTab('results')` falls
@@ -154,6 +199,7 @@ export function FormEditor({
   m,
   initialHasDraft = false,
   initialPreviousPublishedAt = null,
+  initialLive = true,
   updatedAt,
   lockedValues = {},
   uploads,
@@ -171,6 +217,12 @@ export function FormEditor({
   initialHasDraft?: boolean;
   /** When the version a revert would bring back went live; null = nothing to revert to. */
   initialPreviousPublishedAt?: number | null;
+  /**
+   * Whether the LIVE version has steps when the page loaded. False: the form
+   * was never published, so its link only says so, and the sharing controls
+   * say it too until a publish makes it live.
+   */
+  initialLive?: boolean;
   /** Server row's last-write stamp — gates the crash-recovery offer. */
   updatedAt?: number;
   /**
@@ -234,6 +286,8 @@ export function FormEditor({
    * is most likely to press next.
    */
   const [publicPath, setPublicPath] = useState(initialPublicPath);
+  /** Whether the live version has steps: false until the first publish of a form never published. */
+  const [live, setLive] = useState(initialLive);
   /**
    * Locked option values, as STATE rather than the prop they arrive as: a step
    * key can be renamed in this session and the locks are filed under it.
@@ -249,19 +303,23 @@ export function FormEditor({
   const [tab, setTabState] = useState<Tab>(() => parseTab(searchParams.get('tab')));
   // …and switching syncs the URL shallowly (no navigation, no RSC refetch).
 
+  /** Union in locks read off the LIVE config. Never replaces: see `setTab`. */
+  const mergeLocks = useCallback((next: Record<string, string[]>) => {
+    setLocks((prev) => {
+      const merged: Record<string, string[]> = { ...prev };
+      for (const [key, values] of Object.entries(next)) {
+        merged[key] = [...new Set([...(merged[key] ?? []), ...values])];
+      }
+      return merged;
+    });
+  }, []);
   /** Union in the locks the server reads off the LIVE config now (see `setTab`). */
   const refreshLocks = useCallback(() => {
     void callAction(() => optionLocksAction(id)).then((res) => {
       if (isTransportError(res) || !res.ok) return;
-      setLocks((prev) => {
-        const merged: Record<string, string[]> = { ...prev };
-        for (const [key, values] of Object.entries(res.locks)) {
-          merged[key] = [...new Set([...(merged[key] ?? []), ...values])];
-        }
-        return merged;
-      });
+      mergeLocks(res.locks);
     });
-  }, [id]);
+  }, [id, mergeLocks]);
 
   const setTab = useCallback(
     (next: Tab) => {
@@ -294,6 +352,19 @@ export function FormEditor({
   const [previewOpen, setPreviewOpen] = useState(false);
   /** Whether the Publish control has changes waiting; drives the badge beside the name. */
   const [unpublished, setUnpublished] = useState(initialHasDraft);
+  /**
+   * What the Publish control starts from. It reads its draft state from props
+   * once, so when the editor puts another server version on screen it is
+   * remounted (`key`) with that version's draft state, and counts only the
+   * saves made after it (`saveBase`).
+   */
+  const [publishSeed, setPublishSeed] = useState({
+    key: 0,
+    hasDraft: initialHasDraft,
+    previousPublishedAt: initialPreviousPublishedAt,
+    saveBase: 0,
+  });
+  const saveBaseRef = useRef(0);
   const [focusCanvas, setFocusCanvas] = useState(0);
   const [saveCount, setSaveCount] = useState(0);
   // Same count, readable synchronously by Publish right after it awaits the
@@ -322,8 +393,18 @@ export function FormEditor({
   // it stores, and a comparison against our pre-parse snapshot would read its
   // added defaults as someone else's edit.
   const lastSavedRef = useRef<SavedContent>({ name: initialName, config: initialConfig });
-  /** A refused save whose server content differs from ours: the person decides. */
-  const [conflict, setConflict] = useState<{ updatedAt: number | null } | null>(null);
+  /**
+   * A refused save whose server content differs from ours: the person decides.
+   * `source` is `dapti` when Dapti, in another tab of this browser, just wrote
+   * this form (`form-write-signal`); anything else is `unknown` and the copy
+   * stays generic.
+   */
+  const [conflict, setConflict] = useState<{ updatedAt: number | null; source: WriterSource } | null>(null);
+  /** Dapti's recent writes to this form, as the chat announced them. */
+  const daptiMark = useRef(createDaptiWriteMark());
+  const writer = (): WriterSource => (daptiMark.current.active(Date.now()) ? 'dapti' : 'unknown');
+  /** "See saved version" is reading the form. */
+  const [loadingSaved, setLoadingSaved] = useState(false);
 
   /**
    * One guarded write, with the one resolution that needs no human: a 409
@@ -346,7 +427,7 @@ export function FormEditor({
         stampRef.current = res.updatedAt;
         continue;
       }
-      setConflict({ updatedAt: res.updatedAt });
+      setConflict({ updatedAt: res.updatedAt, source: writer() });
       return res;
     }
     // Unreachable: the loop returns on every path; TypeScript wants a tail.
@@ -358,14 +439,83 @@ export function FormEditor({
       stampRef.current = res.updatedAt;
       return 'retry';
     }
-    setConflict({ updatedAt: res.updatedAt });
+    setConflict({ updatedAt: res.updatedAt, source: writer() });
     return 'stop';
   }
-  /** "See saved version": the backup already holds this tab's edits (written
-   *  before every save), so a reload offers them back over the newer row. */
-  function reloadForConflict() {
-    writeDraftBackup(id, latest.current.name, latest.current.config);
-    window.location.reload();
+  /**
+   * The ONE path that puts a server version on screen: the version's stamp
+   * and content become what this editor last saw, name and config are opened
+   * as on load, the selected question is kept by key (clamped when it is
+   * gone), locks and the public path follow, the conflict closes and the
+   * autosave is told the screen matches the server.
+   *
+   * `revert`: the Publish control ran the revert and already knows its own
+   * draft state, so it is left mounted. Any other reason (`conflict`: "See
+   * saved version"; `refresh`: a clean builder found a newer version) remounts
+   * it with the version's draft state, which also sets the "Unpublished
+   * changes" badge.
+   */
+  function adoptServerVersion(view: ServerVersion, reason: 'conflict' | 'refresh' | 'revert') {
+    stampRef.current = view.updatedAt;
+    lastSavedRef.current = view.saved;
+    if (view.locks) mergeLocks(view.locks);
+    else refreshLocks();
+    if (view.publicPath) setPublicPath(view.publicPath);
+    if (view.live !== undefined) setLive(view.live);
+    const stored = view.saved.config as FormConfig;
+    const opened = openConfig(stored);
+    const before = latest.current.config.steps;
+    setName(view.saved.name);
+    setConfig(opened);
+    setSelected((prev) => {
+      if (!opened.steps.length) return null;
+      const key = prev != null ? before[prev]?.key : undefined;
+      const same = key != null ? opened.steps.findIndex((s) => s.key === key) : -1;
+      if (same >= 0) return same;
+      return Math.min(Math.max(prev ?? 0, 0), opened.steps.length - 1);
+    });
+    setConflict(null);
+    if (reason !== 'revert') reseedPublish(view);
+    autosave.markClean();
+    // A legacy shape folded in on open still has to be saved, as on load.
+    if (opened !== stored) autosave.markDirty();
+  }
+  /**
+   * Remount the Publish control with a server version's draft state, counting
+   * only the saves made after it. Also sets the "Unpublished changes" badge.
+   */
+  function reseedPublish(view: Pick<ServerVersion, 'hasDraft' | 'previousPublishedAt'>) {
+    saveBaseRef.current = saveCountRef.current;
+    setPublishSeed((seed) => ({
+      key: seed.key + 1,
+      hasDraft: view.hasDraft,
+      previousPublishedAt: view.previousPublishedAt,
+      saveBase: saveCountRef.current,
+    }));
+    setUnpublished(view.hasDraft);
+  }
+  /**
+   * "See saved version": set this tab's edits aside (into the local backup,
+   * so they survive a reload too), read the form and put it on screen in
+   * place. No reload: a reload while the edits are unsaved asks "Leave
+   * site?" and, cancelled, did nothing at all. A failed read changes nothing.
+   */
+  async function seeSavedVersion() {
+    if (loadingSaved) return;
+    const mine: EditorSnapshot = { name: latest.current.name, config: latest.current.config };
+    writeDraftBackup(id, mine.name, mine.config);
+    setLoadingSaved(true);
+    try {
+      const res = await callAction(() => loadFormVersionAction(id, slugOfPath(publicPath)));
+      if (isTransportError(res) || !res.ok) {
+        toastRef.current.error(bm.shell.conflictLoadFailed);
+        return;
+      }
+      adoptServerVersion(res, 'conflict');
+      setRecovery({ ...mine, kind: 'conflict' });
+    } finally {
+      setLoadingSaved(false);
+    }
   }
   /**
    * A revert landed. It moved the row's stamp, so adopt it. With a draft
@@ -375,18 +525,22 @@ export function FormEditor({
    * would save the version just taken down as a fresh draft. The values it
    * made live are locked like any published value.
    */
-  function onReverted(res: { updatedAt: number; saved: SavedContent; hasDraft: boolean }) {
-    stampRef.current = res.updatedAt;
-    lastSavedRef.current = res.saved;
-    refreshLocks();
-    if (res.hasDraft) return;
-    const stored = res.saved.config as FormConfig;
-    const opened = openConfig(stored);
-    setName(res.saved.name);
-    setConfig(opened);
-    setSelected(opened.steps.length ? 0 : null);
+  function onReverted(res: {
+    updatedAt: number;
+    saved: SavedContent;
+    hasDraft: boolean;
+    previousPublishedAt: number | null;
+    live: boolean;
+  }) {
+    setLive(res.live);
+    if (res.hasDraft) {
+      stampRef.current = res.updatedAt;
+      lastSavedRef.current = res.saved;
+      refreshLocks();
+      return;
+    }
+    adoptServerVersion(res, 'revert');
     setRecovery(null);
-    if (opened !== stored) autosave.markDirty();
   }
   /** "Keep mine": take the newer stamp and let the next save overwrite. */
   function overwriteConflict() {
@@ -464,12 +618,90 @@ export function FormEditor({
   useEffect(() => {
     publishFormSave(id, { status: autosave.status, detail: autosave.detail });
   }, [id, autosave.status, autosave.detail]);
+  // --- Freshness: notice a change made somewhere else -----------------------
+  // Another tab, a teammate or Dapti can change this form while it is open.
+  // The builder reads it again on focus, on the tab becoming visible and every
+  // 30 s while visible (`useFormFreshness`). Clean: the new version goes on
+  // screen in place, with a toast. Unsaved edits: the conflict banner shows
+  // now, before more typing goes into a version the server will refuse. Only
+  // the stamp moved (this tab's own slug rename or Connect mapping): taken
+  // quietly. Skipped while a save is in flight or a conflict is already open;
+  // `error` (edits stuck, for example invalid) still checks, as dirty.
+  const conflictRef = useRef(conflict);
+  conflictRef.current = conflict;
+  const loadingSavedRef = useRef(loadingSaved);
+  loadingSavedRef.current = loadingSaved;
+  const unpublishedRef = useRef(unpublished);
+  unpublishedRef.current = unpublished;
+  const publishSeedRef = useRef(publishSeed);
+  publishSeedRef.current = publishSeed;
+  const publicPathRef = useRef(publicPath);
+  publicPathRef.current = publicPath;
+  const freshness = useFormFreshness({
+    read: async () => {
+      const res = await callAction(() => loadFormVersionAction(id, slugOfPath(publicPathRef.current)));
+      return isTransportError(res) || !res.ok ? null : res;
+    },
+    getLocal: () => ({
+      stamp: stampRef.current,
+      lastSaved: lastSavedRef.current,
+      dirty: autosave.getStatus() !== 'saved',
+    }),
+    canCheck: () => {
+      const s = autosave.getStatus();
+      return (s === 'saved' || s === 'error') && !conflictRef.current && !loadingSavedRef.current;
+    },
+    onDecision: (decision, view) => {
+      if (decision === 'load') {
+        const dapti = writer() === 'dapti';
+        adoptServerVersion(view, 'refresh');
+        toastRef.current.toast(dapti ? bm.shell.freshLoadedDapti : bm.shell.freshLoaded, 'info');
+        return;
+      }
+      if (decision === 'conflict') {
+        setConflict({ updatedAt: view.updatedAt, source: writer() });
+        return;
+      }
+      // adopt-stamp: same content, so nothing on screen moves. The stamp,
+      // the server's canonical copy, a moved slug, locks a publish elsewhere
+      // added and the Publish control's draft state follow quietly.
+      stampRef.current = view.updatedAt;
+      lastSavedRef.current = view.saved;
+      if (view.publicPath) setPublicPath(view.publicPath);
+      mergeLocks(view.locks);
+      if (
+        view.hasDraft !== unpublishedRef.current ||
+        view.previousPublishedAt !== publishSeedRef.current.previousPublishedAt
+      ) {
+        reseedPublish(view);
+      }
+    },
+  });
+  // Dapti in another tab of this browser announces each write to this form:
+  // check at once, and call what the check finds Dapti's. A signal that
+  // reaches a hidden tab holds until the tab shows again (the check waits
+  // for that too). `checkNow` is stable.
+  const { checkNow } = freshness;
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'hidden') daptiMark.current.seen(Date.now());
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const stop = subscribeFormWrites(id, () => {
+      daptiMark.current.note(Date.now(), document.visibilityState !== 'hidden');
+      void checkNow();
+    });
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      stop();
+    };
+  }, [id, checkNow]);
   const shownSave = useCombinedSave(id);
   const status = shownSave.status;
   const statusDetailText = shownSave.detail;
 
   // --- Crash recovery: work the backup caught that never reached the server --
-  const [recovery, setRecovery] = useState<EditorSnapshot | null>(null);
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
   useEffect(() => {
     const b = readDraftBackup(id);
     if (!b) return;
@@ -484,7 +716,7 @@ export function FormEditor({
     }
     // Restore the RAW stored config (not the zod output): parsing only gates
     // validity — stripping unknown-but-additive keys here would lose data.
-    setRecovery({ name: b.name, config: b.config as FormConfig });
+    setRecovery({ name: b.name, config: b.config as FormConfig, kind: 'crash' });
     // Mount-only: the backup verdict is about the page load, not later edits.
   }, []);
   function restoreRecovery() {
@@ -1054,6 +1286,7 @@ export function FormEditor({
               formId={id}
               formName={name}
               onRenamed={setPublicPath}
+              live={live}
               labels={{
                 copyLink: bm.shell.copyLink,
                 copied: bm.shell.copied,
@@ -1070,6 +1303,7 @@ export function FormEditor({
                 qrDownloadPng: bm.shell.qrDownloadPng,
                 qrDownloadSvg: bm.shell.qrDownloadSvg,
                 qrPngFailed: bm.shell.qrPngFailed,
+                notLive: bm.shell.notLive,
                 renameLink: bm.shell.renameLink,
                 renameTitle: bm.shell.renameTitle,
                 renameIntro: bm.shell.renameIntro,
@@ -1086,9 +1320,12 @@ export function FormEditor({
           </div>
           <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-self-end">
             <PublishButton
+              // Remounted with the draft state of each server version the
+              // editor puts on screen (see `adoptServerVersion`).
+              key={publishSeed.key}
               formId={id}
-              initialHasDraft={initialHasDraft}
-              saveCount={saveCount}
+              initialHasDraft={publishSeed.hasDraft}
+              saveCount={saveCount - publishSeed.saveBase}
               // The DRAFT's own save state, not the combined one the indicator
               // above shows: integrations save straight to the live form and are
               // not part of what Publish publishes, so their state (a webhook
@@ -1097,26 +1334,29 @@ export function FormEditor({
               hasQuestions={hasQuestions}
               locale={locale}
               flush={autosave.flush}
-              getSaveCount={() => saveCountRef.current}
+              getSaveCount={() => saveCountRef.current - saveBaseRef.current}
               getStamp={() => stampRef.current}
-              onPublished={(stamp, saved) => {
+              onPublished={(stamp, saved, nowLive) => {
                 stampRef.current = stamp;
                 lastSavedRef.current = saved;
+                setLive(nowLive);
               }}
               onStale={resolveStale}
               onPendingChange={setUnpublished}
-              initialPreviousPublishedAt={initialPreviousPublishedAt}
+              initialPreviousPublishedAt={publishSeed.previousPublishedAt}
               onReverted={onReverted}
             />
           </div>
         </div>
       </header>
 
-      {/* Crash recovery: edits the local backup caught that never reached the
-          server (closed tab mid-outage, hung API). Offered once per load. */}
+      {/* Recovery: edits the local backup holds that are not on screen. Either
+          a crash (closed tab mid-outage, hung API), offered once per load, or
+          this tab's edits set aside by "See saved version". */}
       {recovery ? (
         <div
           data-testid="draft-recovery-banner"
+          data-kind={recovery.kind}
           className="flex flex-wrap items-center gap-3 border-b border-border bg-muted px-3 py-2 text-sm sm:px-4"
         >
           <i
@@ -1125,16 +1365,20 @@ export function FormEditor({
             style={{ fontSize: 14 }}
           />
           <p className="min-w-0 flex-1">
-            <span className="font-medium">{bm.shell.recoveryTitle}</span>{' '}
-            <span className="text-muted-foreground">{bm.shell.recoveryBody}</span>
+            <span className="font-medium">
+              {recovery.kind === 'conflict' ? bm.shell.setAsideTitle : bm.shell.recoveryTitle}
+            </span>{' '}
+            <span className="text-muted-foreground">
+              {recovery.kind === 'conflict' ? bm.shell.setAsideBody : bm.shell.recoveryBody}
+            </span>
           </p>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={restoreRecovery}
               className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {bm.shell.recoveryRestore}
+              {recovery.kind === 'conflict' ? bm.shell.setAsideRestore : bm.shell.recoveryRestore}
             </button>
             <button
               type="button"
@@ -1157,20 +1401,27 @@ export function FormEditor({
         >
           <i aria-hidden className="pi pi-exclamation-triangle shrink-0 text-destructive" style={{ fontSize: 14 }} />
           <p className="min-w-0 flex-1">
-            <span className="font-medium">{bm.shell.conflictTitle}</span>{' '}
-            <span className="text-muted-foreground">{bm.shell.conflictBody}</span>
+            <span className="font-medium">
+              {conflict.source === 'dapti' ? bm.shell.conflictTitleDapti : bm.shell.conflictTitle}
+            </span>{' '}
+            <span className="text-muted-foreground">
+              {conflict.source === 'dapti' ? bm.shell.conflictBodyDapti : bm.shell.conflictBody}
+            </span>
           </p>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={reloadForConflict}
-              className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => void seeSavedVersion()}
+              disabled={loadingSaved}
+              aria-busy={loadingSaved || undefined}
+              className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
             >
-              {bm.shell.conflictReload}
+              {conflict.source === 'dapti' ? bm.shell.conflictReloadDapti : bm.shell.conflictReload}
             </button>
             <button
               type="button"
               onClick={overwriteConflict}
+              disabled={loadingSaved}
               className="inline-flex h-8 items-center rounded-md border border-border px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {bm.shell.conflictOverwrite}
@@ -1415,6 +1666,7 @@ export function FormEditor({
             config={config}
             name={name}
             publicPath={publicPath}
+            live={live}
             locale={locale}
             layout={layout}
             onTitleChange={setTitle}

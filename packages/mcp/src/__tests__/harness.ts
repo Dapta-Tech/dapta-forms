@@ -9,6 +9,7 @@ import {
   type McpCaller,
   type ResponsesPage,
 } from '../backend';
+import type { FormsAnalyticsResponse } from '@quill/types';
 import { McpDoor, type McpDoorOptions } from '../door';
 import type { ApiParityBackend } from '../parity-backend';
 import { parityFakes } from './parity-fakes';
@@ -63,6 +64,24 @@ export function analytics(over: Partial<FormAnalytics> = {}): FormAnalytics {
   };
 }
 
+/** Two forms' funnels as `GET /v1/analytics/forms` answers them. */
+export function formsAnalytics(limit = 50, offset = 0, over: Partial<FormsAnalyticsResponse> = {}): FormsAnalyticsResponse {
+  const rows = [
+    { id: 'form-1', name: 'Lead form', folderId: null, views: 10, starts: 5, submissions: 3, completionRate: 60, timeToComplete: 42, partialSubmits: 1, bookings: 0 },
+    { id: 'form-2', name: 'Quiz', folderId: 'folder-1', views: 4, starts: 0, submissions: 1, completionRate: null, timeToComplete: null, partialSubmits: 0, bookings: 0 },
+  ];
+  return {
+    forms: rows.slice(offset, offset + limit),
+    totals: { forms: 2, views: 14, starts: 5, submissions: 4, completionRate: 80, timeToComplete: 40, partialSubmits: 1, bookings: 0 },
+    missing: [],
+    total: 2,
+    limit,
+    offset,
+    range: { from: null, to: null, timeZone: 'UTC' },
+    ...over,
+  };
+}
+
 /** A backend that records every call and answers from overridable functions. */
 export function fakeBackend(over: Partial<FormsBackend> = {}) {
   const calls: Array<{ method: string; caller: McpCaller; args: unknown[] }> = [];
@@ -101,6 +120,7 @@ export function fakeBackend(over: Partial<FormsBackend> = {}) {
     discardDraft: async (_c, id) => form({ id, updatedAt: NOW + 3 }),
     listResponses: async () => page,
     formAnalytics: async () => analytics(),
+    formsAnalytics: async (_c, q) => formsAnalytics(q.limit, q.offset),
     ...parityFakes(),
   };
   const merged = { ...base, ...over };
@@ -122,6 +142,7 @@ export function fakeBackend(over: Partial<FormsBackend> = {}) {
     discardDraft: record('discardDraft', merged.discardDraft),
     listResponses: record('listResponses', merged.listResponses),
     formAnalytics: record('formAnalytics', merged.formAnalytics),
+    formsAnalytics: record('formsAnalytics', merged.formsAnalytics),
   };
   return { backend, calls };
 }

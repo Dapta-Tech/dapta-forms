@@ -458,20 +458,28 @@ export async function setLinkPage(db: Db, accountId: string, page: unknown | nul
 /**
  * Every form in the workspace, as the page and its editor name them.
  *
- * A form is live from the moment it exists (its `config` IS the published
- * version; edits wait in `draft_config`), so "every form" and "every published
- * form" are the same list. A deleted form is simply absent, which is what
- * drops its button from the page. `config` rides along only for the public
- * title, extracted in JS because the column is jsonb on Postgres and TEXT on
- * SQLite.
+ * A form's `config` IS its published version (edits wait in `draft_config`).
+ * A form whose live config has no step was never published (created with
+ * `publish: false`, or blank): `liveOnly` (the PUBLIC page) leaves it out, so
+ * its button and name appear only once it is published; the editor lists it
+ * so the author can place it ahead of time. A deleted form is simply absent,
+ * which is what drops its button from the page. `config` rides along only for
+ * the public title and the step count, read in JS because the column is jsonb
+ * on Postgres and TEXT on SQLite.
  */
-export async function listLinkPageForms(db: Db, accountId: string): Promise<LinkPageFormRef[]> {
-  const rows = await db.all<Record<string, unknown>>(
+export async function listLinkPageForms(
+  db: Db,
+  accountId: string,
+  opts: { liveOnly?: boolean } = {},
+): Promise<LinkPageFormRef[]> {
+  const all = await db.all<Record<string, unknown>>(
     sql`SELECT id, slug, name, config FROM form WHERE account_id = ${accountId} ORDER BY created_at ASC`,
   );
-  return rows.map((r) => {
-    const config = parseJsonColumn<{ title?: unknown }>(r.config, {});
+  const refs = all.map((r) => {
+    const config = parseJsonColumn<{ title?: unknown; steps?: unknown }>(r.config, {});
     const title = typeof config.title === 'string' && config.title.trim() ? config.title.trim() : null;
-    return { id: String(r.id), slug: String(r.slug), name: String(r.name), title };
+    const live = Array.isArray(config.steps) && config.steps.length > 0;
+    return { id: String(r.id), slug: String(r.slug), name: String(r.name), title, live };
   });
+  return opts.liveOnly ? refs.filter((f) => f.live) : refs;
 }

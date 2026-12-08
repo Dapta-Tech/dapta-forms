@@ -154,6 +154,7 @@ export function ResponsesViewer({
   title,
   items,
   initialId,
+  linked,
   initialSheet = false,
   labels,
   fileLabels,
@@ -168,8 +169,14 @@ export function ResponsesViewer({
   /** The form's name, on the sheet's top bar. */
   title: string;
   items: ResponseDetail[];
-  /** `?response=` on load. Ignored when that response is not on this page. */
+  /** `?response=` on load. Ignored when that response is neither on this page nor `linked`. */
   initialId?: string;
+  /**
+   * The response `?response=` names, read by id because it is not on this page
+   * (an older one, past the rows shown, or one the filter hides). It opens on
+   * its own: it is not a row of this table, so there is nothing to walk to.
+   */
+  linked?: ResponseDetail | null;
   /** `?view=sheet` on load. */
   initialSheet?: boolean;
   labels: PanelLabels;
@@ -186,8 +193,13 @@ export function ResponsesViewer({
   searchSlot?: ReactNode;
   children: ReactNode;
 }) {
+  /** `linked`, only while it is not one of the rows: a row on the page always wins. */
+  const offPage = linked && !items.some((i) => i.id === linked.id) ? linked : null;
+  /** A response the panel can show: a row of this page, or the linked one. */
+  const detailOf = (id: string | null): ResponseDetail | null =>
+    id == null ? null : (items.find((i) => i.id === id) ?? (offPage?.id === id ? offPage : null));
   const [openId, setOpenId] = useState<string | null>(() =>
-    initialId && items.some((i) => i.id === initialId) ? initialId : null,
+    initialId && detailOf(initialId) ? initialId : null,
   );
   /**
    * The question the panel should land on: the cell that was clicked. Walking
@@ -215,7 +227,7 @@ export function ResponsesViewer({
   const openSheetRef = useRef<HTMLButtonElement>(null);
   const closeSheetRef = useRef<HTMLButtonElement>(null);
   const index = openId ? items.findIndex((i) => i.id === openId) : -1;
-  const current = index >= 0 ? items[index]! : null;
+  const current = detailOf(openId);
   /**
    * The last response opened. Closing clears `openId` at once (the dialog
    * contract ends there), but the drawer keeps drawing this one while it
@@ -223,7 +235,7 @@ export function ResponsesViewer({
    */
   const [shownId, setShownId] = useState(openId);
   const shownIndex = shownId ? items.findIndex((i) => i.id === shownId) : -1;
-  const shown = current ?? (shownIndex >= 0 ? items[shownIndex]! : null);
+  const shown = current ?? detailOf(shownId);
   const shownAt = current ? index : shownIndex;
   const pageIds = useMemo(() => items.map((i) => i.id), [items]);
   const selection = useSelection(pageIds);
@@ -252,6 +264,8 @@ export function ResponsesViewer({
 
   const go = useCallback(
     (delta: number) => {
+      // The linked response is not a row: there is no next one to walk to.
+      if (index < 0) return;
       const next = items[index + delta];
       if (next) show(next.id);
     },
@@ -298,14 +312,14 @@ export function ResponsesViewer({
   // The open response left the page (deleted from the panel, or by someone
   // else before a refresh): close rather than show a record that is gone.
   useEffect(() => {
-    if (openId && index < 0) show(null, null);
-  }, [openId, index, show]);
+    if (openId && !current) show(null, null);
+  }, [openId, current, show]);
 
   // The same on load: the table is mounted afresh after a delete, and a
   // `?response=` naming a row that is gone opens nothing, so drop it from the
   // address bar too rather than leave a link to a deleted response.
   useEffect(() => {
-    if (initialId && !items.some((i) => i.id === initialId)) writeParam(RESPONSE_PARAM, null);
+    if (initialId && !detailOf(initialId)) writeParam(RESPONSE_PARAM, null);
     // Once, on mount: later changes are the effect above's.
   }, []);
 
@@ -635,12 +649,12 @@ export function ResponsesViewer({
           shown ? (
             <PanelHeader
               detail={shown}
-              position={t(labels.responsePosition, {
-                n: shownAt + 1,
-                total: items.length,
-              })}
+              // The linked response has no place in this page: no "n of total".
+              position={
+                shownAt >= 0 ? t(labels.responsePosition, { n: shownAt + 1, total: items.length }) : ''
+              }
               hasPrev={shownAt > 0}
-              hasNext={shownAt < items.length - 1}
+              hasNext={shownAt >= 0 && shownAt < items.length - 1}
               onPrev={() => go(-1)}
               onNext={() => go(1)}
               onClose={() => show(null, null)}

@@ -144,8 +144,8 @@ describe('list_my_workspaces', () => {
     const c = await signIn(h, p.subject);
     const listed = structured<Listed>(await c.callTool({ name: 'list_my_workspaces', arguments: {} }));
     expect(listed.workspaces).toEqual([
-      { id: h.accountId, name: 'Acme Inc.', account_name: null, role: 'admin', access: 'member' },
-      { id: h.other.accountId, name: 'Globex', account_name: null, role: 'owner', access: 'member' },
+      { id: h.accountId, name: 'Acme Inc.', account_name: null, role: 'admin', access: 'admin' },
+      { id: h.other.accountId, name: 'Globex', account_name: null, role: 'owner', access: 'owner' },
     ]);
     expect(listed.next_step).toMatch(/workspace_id/);
   });
@@ -180,7 +180,7 @@ describe('list_my_workspaces, what it leaves out', () => {
     const listed = structured<Listed>(await c.callTool({ name: 'list_my_workspaces', arguments: {} }));
     expect(listed.workspaces).toEqual([
       { id: h.accountId, name: 'Acme Inc.', account_name: null, role: 'member', access: 'member' },
-      { id: h.other.accountId, name: 'Globex', account_name: null, role: 'admin', access: 'member' },
+      { id: h.other.accountId, name: 'Globex', account_name: null, role: 'admin', access: 'admin' },
     ]);
     // A member acts with the member role: reads work.
     expect(structured<{ workspace: { id: string } }>(await c.callTool({ name: 'list_forms', arguments: { workspace_id: h.accountId } })).workspace.id).toBe(
@@ -256,7 +256,7 @@ describe('a person with two workspaces and a different role in each', () => {
       arguments: { name: 'Globex lead form', config: LEAD, workspace_id: h.other.accountId },
     });
     const form = structured<Created>(created);
-    expect(form.workspace).toEqual({ id: h.other.accountId, name: 'Globex', access: 'member' });
+    expect(form.workspace).toEqual({ id: h.other.accountId, name: 'Globex', access: 'owner', staff: false });
     expect((created as { content: Array<{ text: string }> }).content[0]!.text).toContain('Globex');
     const row = await h.db.get<{ account_id: string; created_via: string }>(
       sql`SELECT account_id, created_via FROM form WHERE id = ${form.form.id}`,
@@ -397,7 +397,7 @@ describe('one workspace, or none', () => {
     expect(who).toMatchObject({ workspace: { id: h.other.accountId }, member: { id: member } });
     const forms = await c.callTool({ name: 'list_forms', arguments: {} });
     expect(structured<{ workspace: { name: string } }>(forms).workspace.name).toBe('Globex');
-    expect((forms as { content: Array<{ text: string }> }).content[0]!.text).toMatch(/^In workspace "Globex": /);
+    expect((forms as { content: Array<{ text: string }> }).content[0]!.text).toMatch(/^In workspace "Globex" \(admin\): /);
   });
 
   it('connects a linked person whose only memberships are invited or disabled, acting nowhere, and says to open dForms', async () => {
@@ -411,6 +411,24 @@ describe('one workspace, or none', () => {
     const c = await signIn(h, p.subject);
     expect(errorText(await c.callTool({ name: 'list_forms', arguments: {} }))).toBe(`NO_WORKSPACE: ${NO_WORKSPACE}`);
     expect(errorText(await c.callTool({ name: 'list_forms', arguments: { workspace_id: h.other.accountId } }))).toBe(`NO_WORKSPACE: ${NO_WORKSPACE}`);
+  });
+});
+
+describe('the ids an MCP connection sees for a workspace the identity service also names', () => {
+  it('keeps the local id in every result, whoami and list_my_workspaces included, and does not take the other id', async () => {
+    const h = await boot();
+    const upstream = randomUUID();
+    await h.db.run(sql`UPDATE account SET external_id = ${upstream} WHERE id = ${h.other.accountId}`);
+    const p = newPerson();
+    await join(h, p, h.other.accountId, 'admin');
+    const c = await signIn(h, p.subject);
+    const listed = structured<Listed>(await c.callTool({ name: 'list_my_workspaces', arguments: {} }));
+    expect(listed.workspaces.map((w) => w.id)).toEqual([h.other.accountId]);
+    const who = structured<{ workspace: { id: string } }>(await c.callTool({ name: 'whoami', arguments: {} }));
+    expect(who.workspace.id).toBe(h.other.accountId);
+    const forms = structured<{ workspace: { id: string } }>(await c.callTool({ name: 'list_forms', arguments: {} }));
+    expect(forms.workspace.id).toBe(h.other.accountId);
+    expect(errorText(await c.callTool({ name: 'list_forms', arguments: { workspace_id: upstream } }))).toMatch(/^NOT_FOUND: /);
   });
 });
 
@@ -436,9 +454,9 @@ describe('with an API key', () => {
     );
     expect(ownShouted.workspace.id).toBe(h.accountId.toLowerCase());
     const none = structured<{ workspace: { id: string; name: string } }>(await c.callTool({ name: 'list_forms', arguments: {} }));
-    expect(none.workspace).toEqual({ id: h.accountId, name: 'Acme Inc.', access: 'member' });
+    expect(none.workspace).toEqual({ id: h.accountId, name: 'Acme Inc.', access: 'admin', staff: false });
     const listed = structured<Listed>(await c.callTool({ name: 'list_my_workspaces', arguments: {} }));
-    expect(listed.workspaces).toEqual([{ id: h.accountId, name: 'Acme Inc.', account_name: null, role: 'admin', access: 'member' }]);
+    expect(listed.workspaces).toEqual([{ id: h.accountId, name: 'Acme Inc.', account_name: null, role: 'admin', access: 'admin' }]);
     const who = structured<{ person: unknown; key: { prefix: string } }>(await c.callTool({ name: 'whoami', arguments: {} }));
     expect(who).toMatchObject({ person: null, key: { prefix: key.slice(0, 12) } });
   });
@@ -481,7 +499,7 @@ describe('staff of the deployment, signed in over OAuth', () => {
     const p = newPerson({ domain: STAFF_DOMAIN });
     await join(h, p, h.accountId, 'admin');
     const c = await signIn(h, p.subject);
-    const acme = { id: h.accountId, name: 'Acme Inc.', account_name: null, role: 'admin', access: 'member' };
+    const acme = { id: h.accountId, name: 'Acme Inc.', account_name: null, role: 'admin', access: 'admin' };
 
     const mine = structured<Found>(await c.callTool({ name: 'list_my_workspaces', arguments: {} }));
     expect(mine).toMatchObject({ staff: false, truncated: false, workspaces: [acme] });
@@ -528,7 +546,7 @@ describe('staff of the deployment, signed in over OAuth', () => {
 
     const listed = structured<Found>(await c.callTool({ name: 'list_my_workspaces', arguments: {} }));
     expect(listed.workspaces.map((w) => [w.id, w.access])).toEqual([
-      [h.accountId, 'member'],
+      [h.accountId, 'admin'],
       [h.other.accountId, 'staff'],
     ]);
     // Still no search over other workspaces from a sign-in.
@@ -628,6 +646,11 @@ describe('staff of the deployment, by the verified email their token carries', (
     );
     expect(grants).toEqual([{ role: 'admin', access_grant: 'staff' }]);
     expect(h.audit.some((line) => (JSON.parse(line) as { via?: string }).via === 'staff_grant')).toBe(true);
+    // Each entry is logged on the MCP channel (the internal tool routes log theirs as dapti).
+    const entries = h.staffLog.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries[0]).toMatchObject({ msg: 'mcp.staff_access', channel: 'mcp', via: 'staff_grant', granted: true, accountId: h.other.accountId });
+    expect(entries.every((e) => e.channel === 'mcp')).toBe(true);
 
     // The next token without the claims (the person stopped being staff): the grant is out of reach.
     const later = await h.signIn(idp.client(p.subject));
@@ -686,6 +709,23 @@ describe('staff of the deployment, by the verified email their token carries', (
     const found = structured<Found>(await c.callTool({ name: 'list_my_workspaces', arguments: { search: 'initech' } }));
     expect(found).toMatchObject({ staff: true, workspaces: [] });
     for (const id of [local, unsynced]) {
+      expect(errorText(await c.callTool({ name: 'list_forms', arguments: { workspace_id: id } }))).toMatch(/^NOT_FOUND: /);
+    }
+    expect(await h.db.get(sql`SELECT id FROM member WHERE access_grant = 'staff'`)).toBeUndefined();
+  });
+
+  it('never offers or enters a workspace parked as gone upstream (legacy:ghost:), though it was synced and its forms remain', async () => {
+    const h = await boot({ IAM_STAFF_DOMAINS: STAFF_DOMAIN });
+    const { workspaceId } = await syncedGlobex(h);
+    const p = newPerson({ domain: STAFF_DOMAIN });
+    await join(h, p, h.accountId, 'admin');
+    const c = await signInWith(h, p.subject, { email: p.email, email_verified: true });
+    const name = (await h.db.get<{ name: string }>(sql`SELECT name FROM account WHERE id = ${h.other.accountId}`))!.name;
+    // What the ghost cleanup does to an account the identity service answers 404 for.
+    await h.db.run(sql`UPDATE account SET external_id = ${`legacy:ghost:${workspaceId}`} WHERE id = ${h.other.accountId}`);
+    const found = structured<Found>(await c.callTool({ name: 'list_my_workspaces', arguments: { search: name.slice(0, 6) } }));
+    expect(found.workspaces.some((w) => w.id === workspaceId || w.id === h.other.accountId)).toBe(false);
+    for (const id of [workspaceId, h.other.accountId]) {
       expect(errorText(await c.callTool({ name: 'list_forms', arguments: { workspace_id: id } }))).toMatch(/^NOT_FOUND: /);
     }
     expect(await h.db.get(sql`SELECT id FROM member WHERE access_grant = 'staff'`)).toBeUndefined();

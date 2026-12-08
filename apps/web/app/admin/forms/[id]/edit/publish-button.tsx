@@ -135,7 +135,8 @@ export function PublishButton({
   /** The editor's optimistic-lock stamp at click time (undefined = unguarded). */
   getStamp?: () => number | undefined;
   /** A publish landed: the row's new stamp and the content the server now holds. */
-  onPublished?: (updatedAt: number, saved: { name: string; config: unknown }) => void;
+  /** `live`: whether the live version has steps after the publish. */
+  onPublished?: (updatedAt: number, saved: { name: string; config: unknown }, live: boolean) => void;
   /** The server refused the publish as STALE. `retry` = only the stamp moved
    *  and the editor adopted the new one; `stop` = a real conflict, shown by the editor. */
   onStale?: (res: StaleConflict) => 'retry' | 'stop';
@@ -213,7 +214,7 @@ export function PublishButton({
       if (res.ok) {
         setPublishedAtCount(snapshot);
         setPreviousAt(res.previousPublishedAt);
-        onPublished?.(res.updatedAt, res.saved);
+        onPublished?.(res.updatedAt, res.saved, res.live);
         toast.success(m.published);
       } else if (!isTransportError(res) && 'conflict' in res) {
         // The editor's banner owns this one; the button just comes back.

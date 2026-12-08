@@ -1,7 +1,12 @@
 import { formatDate, getMessages, t } from '@quill/shared';
 import { adminApi } from '@/lib/admin-api';
+import { daptiChatEnabled } from '@/lib/dapti/config';
 import { getLocale } from '@/lib/locale';
+import { greetingName } from '@/lib/person';
+import { publishedWorkspacePagePath } from '@/lib/public-page';
 import { PageHeader } from '@/components/ui/page-header';
+import { FormsGreeting, FormsStatsBand, PublicPagePill, formsTotals } from '../_components/forms-summary';
+import { StartBanners } from '../_components/start-banners';
 import { CreateForm } from './create-form';
 import { FormsExplorer } from './forms-explorer';
 import { NewFolderButton } from './new-folder-button';
@@ -18,7 +23,21 @@ export default async function FormsList() {
   const locale = await getLocale();
   const messages = getMessages(locale).admin;
   const m = messages.forms;
-  const [me, forms, folders] = await Promise.all([adminApi.me(), adminApi.listForms(), adminApi.listFolders()]);
+  // With the chat with Dapti on, the home is only the chat, and the forms
+  // summary it used to open with (greeting, public link, figures) opens this
+  // page instead. Off (every fork), the home still has it and this page stays
+  // as it was, so nothing is said twice.
+  const summary = daptiChatEnabled();
+  const [me, forms, folders, linkPage, announcement] = await Promise.all([
+    adminApi.me(),
+    adminApi.listForms(),
+    adminApi.listFolders(),
+    // Missing or unreadable page reads as "not published": the pill hides.
+    summary ? adminApi.linkPage().catch(() => null) : null,
+    // The running announcement's banner, under the summary as on the chat's
+    // home; a failure just means no announcement.
+    summary ? adminApi.announcement().catch(() => null) : null,
+  ]);
 
   const createLabels = {
     create: m.create,
@@ -66,6 +85,42 @@ export default async function FormsList() {
     }),
   );
 
+  const h = messages.home;
+  const totals = formsTotals(analytics);
+  const publicUrl = summary ? publishedWorkspacePagePath(me.accountCode, linkPage?.page) : null;
+  const greeting = summary ? (
+    <FormsGreeting h={h} firstName={greetingName(me.displayName, me.email)}>
+      {publicUrl ? <PublicPagePill h={h} path={publicUrl} className="mt-3 w-fit" /> : null}
+    </FormsGreeting>
+  ) : null;
+  const bannerCopy =
+    announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
+  const stats = summary ? (
+    <>
+      <FormsStatsBand
+        h={h}
+        forms={forms.length}
+        totalSubmissions={totals.totalSubmissions}
+        completionRate={totals.completionRate}
+        className="mb-6"
+        dense
+      />
+      {/* The home's two small banners, with the chat's home's close state:
+          closed on one page, closed on both. Stacked on a phone (no docked
+          composer here), side by side from 36rem. */}
+      <StartBanners
+        accountId={me.accountId}
+        m={h.daptiStart}
+        announcement={
+          announcement?.banner && bannerCopy
+            ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
+            : null
+        }
+        className="mb-6"
+      />
+    </>
+  ) : null;
+
   const headerActions = (
     <>
       <NewFolderButton label={m.newFolder} labels={dialogLabels} />
@@ -77,7 +132,14 @@ export default async function FormsList() {
     <div className="mx-auto max-w-[1520px] px-6 py-10 sm:px-8">
       {forms.length === 0 && folders.length === 0 ? (
         <>
-          <PageHeader title={m.title} subtitle={m.subtitle} />
+          {summary ? (
+            <>
+              <div className="mb-6">{greeting}</div>
+              {stats}
+            </>
+          ) : (
+            <PageHeader title={m.title} subtitle={m.subtitle} />
+          )}
           <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-border bg-card/40 p-12 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
               <i aria-hidden className="pi pi-file-edit" style={{ fontSize: 20 }} />
@@ -97,13 +159,16 @@ export default async function FormsList() {
           locale={locale}
           updatedByForm={updatedByForm}
           statsByForm={statsByForm}
+          summary={stats}
           heading={
-            <div className="min-w-0">
-              <h1 className="text-3xl font-bold tracking-tight">{m.title}</h1>
-              <p className="mt-1 text-muted-foreground">
-                {forms.length === 1 ? m.folderCountOne : t(m.folderCount, { count: forms.length })}
-              </p>
-            </div>
+            greeting ?? (
+              <div className="min-w-0">
+                <h1 className="text-3xl font-bold tracking-tight">{m.title}</h1>
+                <p className="mt-1 text-muted-foreground">
+                  {forms.length === 1 ? m.folderCountOne : t(m.folderCount, { count: forms.length })}
+                </p>
+              </div>
+            )
           }
           actions={headerActions}
           labels={{
@@ -144,6 +209,8 @@ export default async function FormsList() {
             statusLiveHint: m.statusLiveHint,
             statusUnpublished: m.statusUnpublished,
             statusUnpublishedHint: m.statusUnpublishedHint,
+            statusNotPublished: m.statusNotPublished,
+            statusNotPublishedHint: m.statusNotPublishedHint,
             completionValue: messages.picker.completionValue,
             noCompletion: m.noCompletion,
           }}

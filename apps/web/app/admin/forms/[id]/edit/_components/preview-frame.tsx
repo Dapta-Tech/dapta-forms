@@ -85,6 +85,55 @@ export function previewNav(screens: readonly (readonly unknown[])[], screen: num
     },
   };
 }
+
+/**
+ * The step index the frame is asked to start on so that the step `key` is on
+ * screen: the first step of the screen that holds it, counted over the screens
+ * of an empty walk (`runtimeScreens` with no answers). Null when the key is not
+ * on that default path (unknown, or hidden by logic): the caller keeps the
+ * screen it shows rather than opening a wrong one.
+ */
+export function stepIndexForKey(screens: readonly (readonly { key: string }[])[], key: string): number | null {
+  let at = 0;
+  for (const members of screens) {
+    if (members.some((step) => step.key === key)) return at;
+    at += members.length;
+  }
+  return null;
+}
+
+/**
+ * How the frame sits in its panel.
+ *  - `device` (default): the preset width (390 / 768 / 1280) scaled to fit,
+ *    inside a device bezel. The builder and the desktop chat.
+ *  - `panel`: the form at the panel's own size and scale 1, no bezel, no stage
+ *    padding, no address bar. The chat's Preview tab on a phone, where the
+ *    panel IS a phone screen: a phone drawn inside it read at 6 or 7 px.
+ */
+export type PreviewFit = 'device' | 'panel';
+
+/**
+ * What the frame hands a host that draws its own one-row bar (`bar`): the
+ * pager, ready to place, and the two other controls of the toolbar it
+ * replaces, for the host to put where it fits (an overflow menu).
+ */
+export interface PreviewBarParts {
+  /** Previous, the position and Next; null where there are no screens to step through (one page, an empty form). */
+  pager: ReactNode | null;
+  /** Back to the start of the form (its cover, else its first screen), as "Restart preview" does. */
+  restart: () => void;
+  /** The note that nothing is submitted from the preview (`preview.inert`). */
+  inert: string;
+  /** "Restart preview", in the frame's language. */
+  restartLabel: string;
+}
+
+/**
+ * A 44x44 hit area around a control that is drawn smaller, for the phone fit:
+ * the button is the hit area and the inner mark keeps the drawing.
+ */
+const HIT_44 = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
 const DEVICE_ICON: Record<PreviewDevice, string> = {
   mobile: 'pi pi-mobile',
   tablet: 'pi pi-tablet',
@@ -129,6 +178,12 @@ export function PreviewFrame({
   hideAddressBar = false,
   endSlot,
   showAttribution = true,
+  deviceSwitch = true,
+  fit = 'device',
+  compactToolbar = false,
+  focus,
+  live = true,
+  bar,
   m,
 }: {
   device: PreviewDevice;
@@ -160,8 +215,41 @@ export function PreviewFrame({
    * config so the frame shows the badge exactly when the public form will.
    */
   showAttribution?: boolean;
+  /**
+   * Show the mobile/tablet/desktop switch and the viewport size. Off where the
+   * frame is itself on a phone (the chat's Preview tab): there the one useful
+   * width is the phone's, and the switch would not fit beside the navigation.
+   */
+  deviceSwitch?: boolean;
+  /** See {@link PreviewFit}. Absent = `device`, the framed preview. */
+  fit?: PreviewFit;
+  /**
+   * The toolbar gives way when its row is narrow (a container query): the
+   * viewport numbers first, then the device names (the icons stay, named for
+   * screen readers and on hover). The home's chat, where the preview sits
+   * beside the conversation on a tablet; the builder keeps its full toolbar.
+   */
+  compactToolbar?: boolean;
+  /**
+   * Open the screen that holds step `key`. Read when `tick` changes, so the
+   * same key can be focused twice (two edits of the same question). A key off
+   * the default path keeps the screen shown.
+   */
+  focus?: { key: string; tick: number };
+  /**
+   * False while the form was never published: the address bar says so beside
+   * its link, which until then shows only a not published notice.
+   */
+  live?: boolean;
+  /**
+   * The host's own bar in place of the toolbar: the phone's Preview tab draws
+   * one row (status, name, actions, pager) and is handed the pager and the
+   * other controls here. Absent, the frame draws its toolbar.
+   */
+  bar?: (parts: PreviewBarParts) => ReactNode;
   m: EditorMessages['preview'];
 }) {
+  const panel = fit === 'panel';
   const x = getPreviewExtras(locale);
   const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState('');
@@ -178,8 +266,15 @@ export function PreviewFrame({
   // origin is whatever host the author is actually on.
   useEffect(() => setOrigin(window.location.origin), []);
 
-  const { width, height } = PREVIEW_VIEWPORTS[device];
-  const { stageRef, scale } = useFitScale(width, height);
+  const preset = PREVIEW_VIEWPORTS[device];
+  const { stageRef, scale: fitScale, stage } = useFitScale(preset.width, preset.height);
+  // In the panel fit the frame's own viewport IS the stage: at a phone's panel
+  // width it falls in the public stylesheet's phone band by itself, so the
+  // form renders exactly as a respondent on that phone sees it. The stage is
+  // still sized by the panel alone (the framed box stays out of flow), so the
+  // frame follows the stage and never the other way round.
+  const { width, height } = panel && stage ? stage : preset;
+  const scale = panel ? 1 : fitScale;
 
   // Same gate as the renderer's `coverScreen` (`config.cover && enabled !==
   // false`): an ABSENT cover object means no cover screen — `?.` alone would
@@ -193,6 +288,19 @@ export function PreviewFrame({
     () => runtimeScreens(config as unknown as Parameters<typeof runtimeScreens>[0], {} as Answers),
     [config],
   );
+
+  // A new focus tick moves the frame, adjusted DURING the render that receives
+  // it (not in an effect): the new config and its screen then go out in one
+  // post, so the frame never shows the new form on the old screen first. A
+  // focus present when the frame mounts counts too (the chat's first read of
+  // a form Dapti edited).
+  const [focusTick, setFocusTick] = useState<number | undefined>(undefined);
+  if (focus && focus.tick !== focusTick) {
+    setFocusTick(focus.tick);
+    const index = stepIndexForKey(screens, focus.key);
+    if (index !== null) setScreen(index);
+  }
+
   const nav = previewNav(screens, screen, hasCover);
   const { total, effectiveScreen, position, canPrev, canNext } = nav;
 
@@ -263,6 +371,7 @@ export function PreviewFrame({
   const fullUrl = origin ? `${origin}${publicPath}` : publicPath;
   const displayUrl = fullUrl.replace(/^https?:\/\//, '');
   const percent = Math.round(scale * 100);
+  const positionLabel = `${m.step} ${position + 1} ${m.of} ${total}`;
   const viewportLabel =
     t(x.viewport, { width, height }) + (percent < 100 ? `: ${t(x.scaled, { percent })}` : '');
 
@@ -287,12 +396,59 @@ export function PreviewFrame({
     setRevision((n) => n + 1);
   }
 
+  const steppable = !(layout === 'vertical' || (total === 0 && !hasCover));
+  const barNode = bar
+    ? bar({
+        pager: steppable ? (
+          <span className="inline-flex shrink-0 items-center" data-testid="preview-pager">
+            <button
+              type="button"
+              onClick={() => go(-1)}
+              disabled={!canPrev}
+              title={m.previous}
+              aria-label={m.previous}
+              data-testid="preview-prev"
+              className={COMPACT_BUTTON}
+            >
+              <i aria-hidden className="pi pi-chevron-left" style={{ fontSize: 12 }} />
+            </button>
+            <span
+              className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+              aria-label={effectiveScreen !== 'cover' ? positionLabel : undefined}
+              title={effectiveScreen !== 'cover' ? positionLabel : undefined}
+              data-testid="preview-position"
+            >
+              {effectiveScreen === 'cover' ? m.coverTitle : `${position + 1}/${total}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => go(1)}
+              disabled={!canNext}
+              title={m.next}
+              aria-label={m.next}
+              data-testid="preview-next"
+              className={COMPACT_BUTTON}
+            >
+              <i aria-hidden className="pi pi-chevron-right" style={{ fontSize: 12 }} />
+            </button>
+          </span>
+        ) : null,
+        restart,
+        inert: m.inert,
+        restartLabel: x.restart,
+      })
+    : null;
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
+    <div className={cn('flex h-full min-h-0 flex-col', bar ? 'gap-0' : 'gap-2')}>
+      {barNode}
+      {bar ? null : (
+      <>
       {/* One row, three zones. The outer 1fr columns keep the device switch
           truly centred whatever the side clusters weigh; every control shares
           the same 32px height so nothing sits visually off the line. */}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+      {/* `compactToolbar`: a container, so the row can give way when narrow. */}
+      <div className={cn('grid grid-cols-[1fr_auto_1fr] items-center gap-2', compactToolbar && '@container')}>
         <div className="flex min-w-0 items-center gap-2">
           {layout === 'vertical' || (total === 0 && !hasCover) ? (
             /* One page has no screens to step through, and an empty slides
@@ -308,15 +464,25 @@ export function PreviewFrame({
                 title={m.previous}
                 aria-label={m.previous}
                 data-testid="preview-prev"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-input bg-card text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className={panel ? cn(HIT_44, 'group disabled:opacity-40') : CIRCLE_BUTTON}
               >
-                <i aria-hidden className="pi pi-chevron-left" style={{ fontSize: 11 }} />
+                <CircleMark panel={panel}>
+                  <i aria-hidden className="pi pi-chevron-left" style={{ fontSize: 11 }} />
+                </CircleMark>
               </button>
+              {/* On a phone the long "Step 5 of 5" did not fit between the
+                  arrows and was cut to "Step": the short form keeps its width,
+                  and the long one stays the accessible name. */}
               <span
-                className="inline-flex h-8 min-w-0 items-center truncate text-xs tabular-nums text-muted-foreground"
+                className={cn(
+                  'inline-flex h-8 items-center text-xs tabular-nums text-muted-foreground',
+                  panel ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate',
+                )}
+                aria-label={panel && effectiveScreen !== 'cover' ? positionLabel : undefined}
+                title={panel && effectiveScreen !== 'cover' ? positionLabel : undefined}
                 data-testid="preview-position"
               >
-                {effectiveScreen === 'cover' ? m.coverTitle : `${m.step} ${position + 1} ${m.of} ${total}`}
+                {effectiveScreen === 'cover' ? m.coverTitle : panel ? `${position + 1}/${total}` : positionLabel}
               </span>
               <button
                 type="button"
@@ -325,59 +491,81 @@ export function PreviewFrame({
                 title={m.next}
                 aria-label={m.next}
                 data-testid="preview-next"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-input bg-card text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className={panel ? cn(HIT_44, 'group disabled:opacity-40') : CIRCLE_BUTTON}
               >
-                <i aria-hidden className="pi pi-chevron-right" style={{ fontSize: 11 }} />
+                <CircleMark panel={panel}>
+                  <i aria-hidden className="pi pi-chevron-right" style={{ fontSize: 11 }} />
+                </CircleMark>
               </button>
             </>
           )}
         </div>
-        <div
-          role="radiogroup"
-          aria-label={m.device}
-          className="inline-flex h-8 items-center gap-0.5 rounded-full border border-input bg-card p-0.5"
-        >
-          {DEVICES.map((d) => (
-            <button
-              key={d}
-              type="button"
-              role="radio"
-              aria-checked={device === d}
-              onClick={() => onDeviceChange(d)}
-              data-testid={`preview-device-${d}`}
-              className={cn(
-                'inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                // Same mark as the Build canvas's own device toggle
-                // (editor-toolbar.tsx): two renderings of one control.
-                device === d
-                  ? 'bg-foreground text-background'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <i aria-hidden className={DEVICE_ICON[d]} style={{ fontSize: 12 }} />
-              {d === 'mobile' ? m.mobile : d === 'tablet' ? x.tablet : m.desktop}
-            </button>
-          ))}
-        </div>
+        {/* The panel fit has no device to switch: the panel is the device. */}
+        {panel ? (
+          <div />
+        ) : (
+          <div
+            role="radiogroup"
+            aria-label={m.device}
+            className={cn(
+              'h-8 items-center gap-0.5 rounded-full border border-input bg-card p-0.5',
+              deviceSwitch ? 'inline-flex' : 'hidden',
+            )}
+          >
+            {DEVICES.map((d) => (
+              <button
+                key={d}
+                type="button"
+                role="radio"
+                aria-checked={device === d}
+                onClick={() => onDeviceChange(d)}
+                data-testid={`preview-device-${d}`}
+                title={compactToolbar ? (d === 'mobile' ? m.mobile : d === 'tablet' ? x.tablet : m.desktop) : undefined}
+                className={cn(
+                  'inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  // Same mark as the Build canvas's own device toggle
+                  // (editor-toolbar.tsx): two renderings of one control.
+                  device === d
+                    ? 'bg-foreground text-background'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <i aria-hidden className={DEVICE_ICON[d]} style={{ fontSize: 12 }} />
+                {/* A compact toolbar under 24rem: the icons alone, their names
+                    kept for screen readers and on hover (`title`). */}
+                <span className={compactToolbar ? '@max-[24rem]:sr-only' : undefined}>{d === 'mobile' ? m.mobile : d === 'tablet' ? x.tablet : m.desktop}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex items-center gap-2 justify-self-end">
           {/* The real numbers, so "scaled to fit" can never be mistaken for
-              "rendered narrower" — the viewport is 1280 either way. */}
-          <span
-            title={viewportLabel}
-            aria-label={viewportLabel}
-            data-testid="preview-viewport"
-            className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-2xs tabular-nums text-muted-foreground/70"
-          >
-            {width} × {height}
-            {percent < 100 ? ` · ${percent}%` : ''}
-          </span>
+              "rendered narrower": the viewport is 1280 either way. */}
+          {panel ? null : (
+            <span
+              title={viewportLabel}
+              aria-label={viewportLabel}
+              data-testid="preview-viewport"
+              className={cn(
+                'h-8 shrink-0 items-center whitespace-nowrap text-2xs tabular-nums text-muted-foreground/70',
+                deviceSwitch ? 'inline-flex' : 'hidden',
+                compactToolbar && '@max-[28rem]:sr-only',
+              )}
+            >
+              {width} × {height}
+              {percent < 100 ? ` · ${percent}%` : ''}
+            </span>
+          )}
           <button
             type="button"
             onClick={restart}
             title={x.restart}
             aria-label={x.restart}
             data-testid="preview-restart"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              'inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              panel ? 'h-11 w-11' : 'h-8 w-8',
+            )}
           >
             <i aria-hidden className="pi pi-replay" style={{ fontSize: 12 }} />
           </button>
@@ -395,7 +583,10 @@ export function PreviewFrame({
               title={m.inert}
               aria-label={m.inert}
               data-testid="preview-inert"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+              className={cn(
+                'inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground',
+                panel ? 'h-11 w-11' : 'h-8 w-8',
+              )}
             >
               <i aria-hidden className="pi pi-info-circle" style={{ fontSize: 12 }} />
             </span>
@@ -403,56 +594,74 @@ export function PreviewFrame({
           {endSlot}
         </div>
       </div>
+      </>
+      )}
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-input bg-card">
-        {/* Address bar — the form's real public URL. */}
-        <div
-          className={cn(
-            'shrink-0 items-center gap-1.5 border-b border-border bg-card px-2.5 py-2',
-            hideAddressBar ? 'hidden' : 'flex',
-          )}
-        >
-          <span aria-hidden className="flex shrink-0 gap-1">
-            <span className="h-2 w-2 rounded-full bg-border" />
-            <span className="h-2 w-2 rounded-full bg-border" />
-            <span className="h-2 w-2 rounded-full bg-border" />
-          </span>
-          <span
-            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md bg-background px-2 py-1"
-            title={fullUrl}
+      {/* Under the host's own bar the form fills the card edge to edge: the
+          card is the frame, so a second border inside it would be chrome
+          about chrome. */}
+      <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden bg-card', bar ? null : 'rounded-xl border border-input')}>
+        {/* Address bar: the form's real public URL. The panel fit has none
+            (its host carries Copy link and Open beside the preview). */}
+        {panel ? null : (
+          <div
+            className={cn(
+              'shrink-0 items-center gap-1.5 border-b border-border bg-card px-2.5 py-2',
+              hideAddressBar ? 'hidden' : 'flex',
+            )}
           >
-            <i aria-hidden className="pi pi-lock shrink-0 text-muted-foreground" style={{ fontSize: 9 }} />
-            <span className="truncate text-xs text-muted-foreground">
-              <span className="sr-only">{m.urlLabel}: </span>
-              {displayUrl}
+            <span aria-hidden className="flex shrink-0 gap-1">
+              <span className="h-2 w-2 rounded-full bg-border" />
+              <span className="h-2 w-2 rounded-full bg-border" />
+              <span className="h-2 w-2 rounded-full bg-border" />
             </span>
-          </span>
-          <button
-            type="button"
-            onClick={copy}
-            title={copied ? m.copied : m.copyLink}
-            aria-label={copied ? m.copied : m.copyLink}
-            data-testid="preview-copy-link"
-            className="shrink-0 rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <i aria-hidden className={`pi ${copied ? 'pi-check' : 'pi-copy'}`} style={{ fontSize: 12 }} />
-          </button>
-          <a
-            href={publicPath}
-            target="_blank"
-            rel="noreferrer"
-            title={m.openForm}
-            aria-label={m.openForm}
-            className="shrink-0 rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <i aria-hidden className="pi pi-external-link" style={{ fontSize: 12 }} />
-          </a>
-        </div>
+            <span
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md bg-background px-2 py-1"
+              title={fullUrl}
+            >
+              <i aria-hidden className="pi pi-lock shrink-0 text-muted-foreground" style={{ fontSize: 9 }} />
+              <span className="truncate text-xs text-muted-foreground">
+                <span className="sr-only">{m.urlLabel}: </span>
+                {displayUrl}
+              </span>
+            </span>
+            {live ? null : (
+              <span
+                data-testid="preview-not-live"
+                title={m.notLiveHint}
+                className="shrink-0 rounded-full bg-warning/20 px-2 py-0.5 text-[11px] font-medium text-foreground"
+              >
+                {m.notLive}
+                <span className="sr-only">. {m.notLiveHint}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={copy}
+              title={copied ? m.copied : m.copyLink}
+              aria-label={copied ? m.copied : m.copyLink}
+              data-testid="preview-copy-link"
+              className="shrink-0 rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <i aria-hidden className={`pi ${copied ? 'pi-check' : 'pi-copy'}`} style={{ fontSize: 12 }} />
+            </button>
+            <a
+              href={publicPath}
+              target="_blank"
+              rel="noreferrer"
+              title={m.openForm}
+              aria-label={m.openForm}
+              className="shrink-0 rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <i aria-hidden className="pi pi-external-link" style={{ fontSize: 12 }} />
+            </a>
+          </div>
+        )}
 
         {/* `min-h` rather than `min-h-0`: on a narrow admin window this column
             has no definite height, and a stage of zero height would compute a
             scale of nothing. */}
-        <div className="flex min-h-[420px] flex-1 overflow-hidden bg-panel p-3">
+        <div className={cn('flex min-h-[420px] flex-1 overflow-hidden bg-panel', panel ? 'p-0' : 'p-3')}>
           {/* The stage is sized by the PANEL and never by the frame it holds —
               the framed box is taken OUT OF FLOW for exactly that reason. In
               flow, shrinking the frame would shrink the stage that measured it,
@@ -461,8 +670,10 @@ export function PreviewFrame({
           <div ref={stageRef} className="relative w-full flex-1">
             <div
               className={cn(
-                'absolute inset-x-0 top-0 mx-auto overflow-hidden border border-border bg-background shadow-sm',
-                device === 'mobile' ? 'rounded-[28px]' : 'rounded-lg',
+                'absolute inset-x-0 top-0 mx-auto overflow-hidden bg-background',
+                // No bezel in the panel fit: the form gets the whole panel.
+                panel ? null : 'border border-border shadow-sm',
+                panel ? null : device === 'mobile' ? 'rounded-[28px]' : 'rounded-lg',
               )}
               // content-box so the 1px chrome border cannot clip 2px off the
               // rendering it is framing.
@@ -473,9 +684,10 @@ export function PreviewFrame({
                 src={PREVIEW_ROUTE}
                 title={m.title}
                 data-testid="preview-iframe"
-                // The frame's INTERNAL size is always the preset; `scale` only
-                // changes the picture. This is what keeps `@media`, `dvh` and
-                // `vw` resolving at 390 / 768 / 1280 whatever the panel's width.
+                // The frame's INTERNAL size is the preset; `scale` only changes
+                // the picture. This is what keeps `@media`, `dvh` and `vw`
+                // resolving at 390 / 768 / 1280 whatever the panel's width. The
+                // panel fit is the one exception: there it is the stage's size.
                 style={{
                   width,
                   height,
@@ -494,6 +706,31 @@ export function PreviewFrame({
 }
 
 /**
+ * Previous and Next in a host's one-row bar: 32 px wide and the bar's 44 px
+ * tall, so three icons and the pager fit beside a form's name on a phone.
+ */
+const COMPACT_BUTTON =
+  'inline-flex h-11 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+/** Previous and Next as drawn in the framed preview: a 32px circle that is the button. */
+const CIRCLE_BUTTON =
+  'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-input bg-card text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+/**
+ * The 32px circle of Previous and Next. In the panel fit it is drawn inside a
+ * 44x44 button (the hit area); in the device fit the button is the circle and
+ * this adds nothing.
+ */
+function CircleMark({ panel, children }: { panel: boolean; children: ReactNode }) {
+  if (!panel) return <>{children}</>;
+  return (
+    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-input bg-card text-muted-foreground transition-colors group-hover:text-foreground">
+      {children}
+    </span>
+  );
+}
+
+/**
  * The largest scale (never above 1) at which `width × height` fits the stage.
  *
  * Measured with a ResizeObserver rather than a breakpoint guess because the
@@ -503,6 +740,8 @@ export function PreviewFrame({
 function useFitScale(width: number, height: number) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(1);
+  // The stage's own size, whole pixels, for the panel fit. Null until measured.
+  const [stage, setStage] = useState<{ width: number; height: number } | null>(null);
 
   const measure = useCallback(() => {
     const el = stageRef.current;
@@ -512,6 +751,8 @@ function useFitScale(width: number, height: number) {
     const next = Math.min(1, rect.width / width, rect.height / height);
     // Snapping kills the observe → resize → observe loop a raw setState invites.
     setScale((prev) => (Math.abs(prev - next) < 0.005 ? prev : next));
+    const size = { width: Math.floor(rect.width), height: Math.floor(rect.height) };
+    setStage((prev) => (prev && prev.width === size.width && prev.height === size.height ? prev : size));
   }, [width, height]);
 
   useEffect(() => {
@@ -523,5 +764,5 @@ function useFitScale(width: number, height: number) {
     return () => observer.disconnect();
   }, [measure]);
 
-  return { stageRef, scale };
+  return { stageRef, scale, stage };
 }

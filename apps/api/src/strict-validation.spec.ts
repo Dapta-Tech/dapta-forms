@@ -512,6 +512,58 @@ describe('a session keeps saving legacy forms exactly as before', () => {
   });
 });
 
+describe('a HubSpot key sent inside settings', () => {
+  const misplaced = {
+    destinations: [{ type: 'hubspot', enabled: true, settings: { fieldMappings: { email: 'email' } } }],
+  };
+
+  it('is refused for a key with MISPLACED_FIELD, and nothing is stored', async () => {
+    const r = await refusal(key.destinations.putDestinations(req(), formId, misplaced));
+    expect(r.issues).toEqual([
+      {
+        path: 'destinations.0.settings.fieldMappings',
+        code: 'MISPLACED_FIELD',
+        message: 'fieldMappings goes at the top level of the hubspot destination, next to settings, not inside it.',
+      },
+    ]);
+    expect(cfg((await getFormById(db, accountId, formId))!.config).destinations ?? []).toEqual([]);
+  });
+
+  it('is refused on POST /v1/forms for a key too', async () => {
+    const r = await refusal(
+      key.forms.createForm(req(), { name: 'Mapped', config: config([step()], { destinations: misplaced.destinations }) }),
+    );
+    expect(r.issues).toContainEqual(
+      expect.objectContaining({ path: 'config.destinations.0.settings.fieldMappings', code: 'MISPLACED_FIELD' }),
+    );
+  });
+
+  it('is not refused for a session: the editor never sends it, and the schema drops it as before', async () => {
+    const out = await session.destinations.putDestinations(req(), formId, misplaced);
+    const hubspot = (out.config as { destinations: Array<Record<string, unknown>> }).destinations[0]!;
+    expect(hubspot.settings).not.toHaveProperty('fieldMappings');
+    expect(hubspot.fieldMappings).toEqual({});
+  });
+
+  it('covers every key next to settings, read from the schema, and none of the keys settings takes', () => {
+    const entry = {
+      type: 'hubspot',
+      enabled: true,
+      settings: { note: true, formActivity: true, utmMappings: {}, dateProperty: 'x', valueMaps: {}, outcomeProperty: 'y', dayTimezone: 'UTC' },
+    };
+    expect(strictDestinationIssues([entry], ['destinations']).map((i) => i.path)).toEqual([
+      'destinations.0.settings.utmMappings',
+      'destinations.0.settings.dateProperty',
+      'destinations.0.settings.valueMaps',
+      'destinations.0.settings.outcomeProperty',
+      'destinations.0.settings.dayTimezone',
+    ]);
+    // A Google Sheets entry's columns go next to settings too; its spreadsheet goes inside.
+    const sheet = { type: 'google-sheets', enabled: true, settings: { spreadsheetId: 's', columns: [] } };
+    expect(strictDestinationIssues([sheet], ['destinations']).map((i) => i.path)).toEqual(['destinations.0.settings.columns']);
+  });
+});
+
 describe('POST /v1/forms drops the HubSpot mirror state', () => {
   const withMirror = config([step()], {
     destinations: [

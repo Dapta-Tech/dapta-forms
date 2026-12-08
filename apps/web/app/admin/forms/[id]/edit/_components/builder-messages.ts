@@ -31,12 +31,26 @@ export interface BuilderMessages {
     recoveryRestore: string;
     recoveryDiscard: string;
     /** The server refused a save because the form was written elsewhere since
-     *  this editor loaded it (another person, another tab). */
+     *  this editor loaded it (another person, another tab, Dapti). */
     conflict: string;
     conflictTitle: string;
     conflictBody: string;
     conflictReload: string;
     conflictOverwrite: string;
+    /** The same banner when Dapti, in another tab of this browser, just wrote the form. */
+    conflictTitleDapti: string;
+    conflictBodyDapti: string;
+    conflictReloadDapti: string;
+    /** "See saved version" could not read the form; nothing on screen changed. */
+    conflictLoadFailed: string;
+    /** Recovery banner after "See saved version": this tab's edits were set aside. */
+    setAsideTitle: string;
+    setAsideBody: string;
+    setAsideRestore: string;
+    /** A clean builder found a newer version somewhere else and now shows it. */
+    freshLoaded: string;
+    /** The same toast when the change came from Dapti in another tab of this browser. */
+    freshLoadedDapti: string;
     preview: string;
     publish: string;
     publishing: string;
@@ -65,6 +79,11 @@ export interface BuilderMessages {
     qr: string;
     qrTitle: string;
     qrIntro: string;
+    /**
+     * The form was never published (its live version has no steps): what its
+     * link, embed and QR code show until the first publish.
+     */
+    notLive: string;
     qrAlt: string;
     qrDownloadPng: string;
     qrDownloadSvg: string;
@@ -689,11 +708,20 @@ const en: BuilderMessages = {
     recoveryRestore: 'Restore edits',
     recoveryDiscard: 'Discard',
     conflict: 'Saved elsewhere',
-    conflictTitle: 'This form was saved from somewhere else',
+    conflictTitle: 'This form changed somewhere else',
     conflictBody:
-      'Another person, or another tab, saved this form while you were editing. Your edits here are not saved yet.',
+      'Someone else, another tab or Dapti saved this form while you were editing. Your edits here are not saved yet.',
     conflictReload: 'See saved version',
-    conflictOverwrite: 'Keep mine',
+    conflictOverwrite: 'Keep mine (replaces the other version)',
+    conflictTitleDapti: 'Dapti changed this form while you were editing',
+    conflictBodyDapti: 'Your edits here are not saved yet.',
+    conflictReloadDapti: "See Dapti's version",
+    conflictLoadFailed: 'Could not load the saved version. Try again.',
+    setAsideTitle: 'Your edits were set aside',
+    setAsideBody: 'You are seeing the saved version. Restore your edits to replace it, or discard them.',
+    setAsideRestore: 'Restore my edits',
+    freshLoaded: 'This form changed somewhere else. Showing the latest version.',
+    freshLoadedDapti: 'Dapti changed this form. Showing the latest version.',
     preview: 'Preview',
     publish: 'Publish',
     publishing: 'Publishing…',
@@ -716,6 +744,7 @@ const en: BuilderMessages = {
     openForm: 'Open form',
     qr: 'QR code',
     qrTitle: 'QR code for this form',
+    notLive: 'Not published yet: until you publish, this link only says the form is not published, and nobody can answer it.',
     qrIntro:
       'Print it on a flyer or put it on a slide. Scanning it opens the same link Copy link gives you, and it keeps working if you edit the link later.',
     qrAlt: 'QR code that opens this form',
@@ -1192,11 +1221,20 @@ const es: BuilderMessages = {
     recoveryRestore: 'Restaurar cambios',
     recoveryDiscard: 'Descartar',
     conflict: 'Guardado en otro lado',
-    conflictTitle: 'Este formulario se guardó desde otro lugar',
+    conflictTitle: 'Este formulario cambió en otro lugar',
     conflictBody:
-      'Otra persona, u otra pestaña, guardó este formulario mientras lo editabas. Tus cambios de aquí todavía no están guardados.',
+      'Otra persona, otra pestaña o Dapti guardó este formulario mientras lo editabas. Tus cambios de aquí todavía no están guardados.',
     conflictReload: 'Ver la versión guardada',
-    conflictOverwrite: 'Quedarme con lo mío',
+    conflictOverwrite: 'Quedarme con lo mío (reemplaza la otra versión)',
+    conflictTitleDapti: 'Dapti cambió este formulario mientras lo editabas',
+    conflictBodyDapti: 'Tus cambios de aquí todavía no están guardados.',
+    conflictReloadDapti: 'Ver la versión de Dapti',
+    conflictLoadFailed: 'No se pudo cargar la versión guardada. Inténtalo de nuevo.',
+    setAsideTitle: 'Tus cambios quedaron aparte',
+    setAsideBody: 'Estás viendo la versión guardada. Restaura tus cambios para reemplazarla, o descártalos.',
+    setAsideRestore: 'Restaurar mis cambios',
+    freshLoaded: 'Este formulario cambió en otro lugar. Te mostramos la última versión.',
+    freshLoadedDapti: 'Dapti cambió este formulario. Te mostramos la última versión.',
     preview: 'Vista previa',
     publish: 'Publicar',
     publishing: 'Publicando…',
@@ -1219,6 +1257,7 @@ const es: BuilderMessages = {
     openForm: 'Abrir formulario',
     qr: 'Código QR',
     qrTitle: 'Código QR de este formulario',
+    notLive: 'Aún no está publicado: hasta que lo publiques, este enlace solo dice que el formulario no está publicado y nadie puede responderlo.',
     qrIntro:
       'Imprímelo en un volante o ponlo en una diapositiva. Al escanearlo abre el mismo enlace que Copiar enlace, y sigue funcionando si luego editas el enlace.',
     qrAlt: 'Código QR que abre este formulario',

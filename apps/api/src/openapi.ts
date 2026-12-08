@@ -94,7 +94,7 @@ const destinationWarningSchema = {
       type: 'string',
       enum: ['INTEGRATION_NOT_CONNECTED', 'DESTINATION_INCOMPLETE'],
       description:
-        'INTEGRATION_NOT_CONNECTED: a Google Sheets, Salesforce or HighLevel entry whose provider is not connected (a browser session\u2019s save, or an entry an agent sent back exactly as stored). DESTINATION_INCOMPLETE: a Google Sheets entry with no spreadsheet or no column with a header yet, so no row is written.',
+        'INTEGRATION_NOT_CONNECTED: a Google Sheets, Salesforce or HighLevel entry whose provider is not connected (a browser session\u2019s save, or an entry an agent sent back exactly as stored). DESTINATION_INCOMPLETE: a Google Sheets entry with no spreadsheet or no column with a header yet, so no row is written; or an enabled HubSpot entry that maps no answer to a contact property (no fieldMappings, utmMappings, scoreProperty, dateProperty or staticProperties), so only an answer to a question whose key is email reaches HubSpot, as the contact\u2019s email.',
     },
     index: { type: 'integer', description: 'The position of the entry in the list that was sent.' },
     type: { type: 'string', description: 'The destination type of the entry.' },
@@ -455,7 +455,7 @@ export const openapiSpec = {
       get: {
         summary: 'List the workspace link pages',
         description:
-          'Body { accountCode, max, pages: [{ id, slug, name, isDefault, live, buttons, createdAt, updatedAt, publicUrl }] }, the default page first. A workspace keeps up to `max` (20) pages. Any member of the workspace may call it.',
+          'Body { accountCode, max, pages: [{ id, slug, name, title, isDefault, live, buttons, createdAt, updatedAt, publicUrl }] }, the default page first. `name` is the page\'s name in the dashboard list (visitors never see it); `title` is the heading visitors see (the page\'s `name`, trimmed), null when blank. A workspace keeps up to `max` (20) pages. Any member of the workspace may call it.',
         security: [{ hostSession: [] }],
         responses: { '200': { description: 'The pages' } },
       },
@@ -505,7 +505,7 @@ export const openapiSpec = {
       post: {
         summary: 'Duplicate a link page',
         description:
-          'Body { name?, slug? }. The copy has the same content, switched off, never the default, under the given slug or the original\'s with -2, -3 and so on. Answers the copy as GET /v1/link-pages/{id} does.',
+          'Body { name?, slug? }. The copy has the same content, switched off, never the default, under the given slug or the original\'s with -2, -3 and so on. Without `name`, the copy is named after the original followed by " (copy)", cut to 80 characters; a blank name stays blank. Answers the copy as GET /v1/link-pages/{id} does.',
         security: [{ hostSession: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         responses: { '201': { description: 'Created' }, '404': { description: 'Not found' }, '409': { description: 'SLUG_TAKEN or PAGE_LIMIT' } },
@@ -561,14 +561,14 @@ export const openapiSpec = {
       get: {
         summary: 'List forms (host)',
         description:
-          'Each item is { id, name, slug, brandAppliedAt, folderId, hasDraft, createdAt, updatedAt, publicUrl, editorUrl }. `hasDraft` is true while the form holds edits that have not been published; the public form keeps serving the last published config until then. `publicUrl` is the form\u2019s public link (the same one the dashboard copies, with the workspace\u2019s current code and the form\u2019s current slug) and `editorUrl` opens it in the builder; both are absolute URLs on PUBLIC_APP_URL, and null when the deployment does not set it. Every route that returns a form (create, get, update, slug, duplicate, publish) carries the same two fields.',
+          'Each item is { id, name, slug, brandAppliedAt, folderId, hasDraft, liveStepCount, createdAt, updatedAt, publicUrl, editorUrl }. `hasDraft` is true while the form holds edits that have not been published; the public form keeps serving the last published config until then. `liveStepCount` is how many steps that live config has: 0 means the form was never published with a step (created with `publish: false`, or blank), and its public link shows only that it is not published yet. `publicUrl` is the form\u2019s public link (the same one the dashboard copies, with the workspace\u2019s current code and the form\u2019s current slug) and `editorUrl` opens it in the builder; both are absolute URLs on PUBLIC_APP_URL, and null when the deployment does not set it. Every route that returns a form (create, get, update, slug, duplicate, publish) carries the same two fields. Optional `counts` (1 or true), `from`/`to` (epoch ms, ISO date-time, or YYYY-MM-DD read in `tz`, else the workspace time zone) and `sort` (updated|responses): with any of them each item also carries `responses` { total, completed, partial, lastAt, inRange }, where `inRange` is the same counts for responses started in the window (null without one), all counted in one query. `sort=responses` puts the most responses first (in the window when one is given), the most recently updated first among equals. Without these parameters the answer is unchanged.',
         security: [{ hostSession: [] }],
-        responses: { '200': { description: 'Forms' } },
+        responses: { '200': { description: 'Forms' }, '400': { description: 'A from or to that is not a date, or sent twice' } },
       },
       post: {
         summary: 'Create a form (host)',
         description:
-          'Body { name, slug?, config?, folderId? }. `folderId` files the new form in one of the workspace folders (404 for a folder outside it); absent = unfiled. The config is live at once. Destinations in the config follow the rule of PUT /v1/forms/{id}/destinations, with nothing stored to compare against: with an API key, an enabled Google Sheets or Salesforce destination whose provider the workspace has not connected is refused with 400 INTEGRATION_NOT_CONNECTED and nothing is created; a browser session is answered 201 with a warning instead. The 201 body is the form, plus `warnings` (each a DestinationWarning) when an enabled destination was saved but delivers nothing yet, such as a spreadsheet destination with no sheet. Not idempotent: after a failure or a timeout, list the forms before you try again.',
+          'Body { name, slug?, config?, folderId?, publish? }. `folderId` files the new form in one of the workspace folders (404 for a folder outside it); absent = unfiled. By default the config is live at once. `publish: false` creates the form unpublished instead: the config is stored as its `draftConfig` (with every check of a live create), the live `config` has no steps, so its public link shows only that the form is not published yet, and POST /v1/forms/{id}/publish makes the draft live. Destinations in the config follow the rule of PUT /v1/forms/{id}/destinations, with nothing stored to compare against: with an API key, an enabled Google Sheets or Salesforce destination whose provider the workspace has not connected is refused with 400 INTEGRATION_NOT_CONNECTED and nothing is created; a browser session is answered 201 with a warning instead. The 201 body is the form, plus `warnings` (each a DestinationWarning) when an enabled destination was saved but delivers nothing yet, such as a spreadsheet destination with no sheet. Not idempotent: after a failure or a timeout, list the forms before you try again.',
         security: [{ hostSession: [] }],
         responses: {
           '201': {
@@ -672,6 +672,32 @@ export const openapiSpec = {
         },
       },
     },
+    '/v1/analytics/forms': {
+      get: {
+        summary: 'The funnel of several forms at once (host)',
+        description:
+          'Optional `formIds` (1 to 100 ids, comma separated) or `folderId` (not both); neither is the whole workspace. Returns { forms, totals, total, limit, offset, missing, range }: one row per form { id, name, folderId, views, starts, submissions, completionRate, timeToComplete, partialSubmits, bookings }, most submissions first, and `totals` for every form in the scope (a total rate comes from the summed counts, never an average). `missing` lists ids that are not forms of this workspace. Optional from/to (epoch ms or YYYY-MM-DD in `tz`, else the workspace time zone), limit (up to 100) and offset.',
+        security: [{ hostSession: [] }],
+        responses: {
+          '200': { description: 'One row per form and the totals' },
+          '400': { description: 'Both formIds and folderId, a blank or repeated folderId, or more than 100 ids' },
+          '404': { description: 'The folder is not in this workspace' },
+        },
+      },
+    },
+    '/v1/analytics/forms/summary': {
+      get: {
+        summary: 'What the responses of several forms answered (host)',
+        description:
+          'Scoped like GET /v1/analytics/forms. Per form its responses (total, completed, partial) and its own choice questions with how many picked each option, most responses first; questions are never merged across forms, and `otherQuestions` counts the questions not summarized here. Optional status (all|completed|partial), from/to (epoch ms or YYYY-MM-DD in the workspace time zone, bound by startedAt), limit (up to 100) and offset.',
+        security: [{ hostSession: [] }],
+        responses: {
+          '200': { description: 'One entry per form and the totals' },
+          '400': { description: 'Both formIds and folderId, a blank or repeated folderId, or more than 100 ids' },
+          '404': { description: 'The folder is not in this workspace' },
+        },
+      },
+    },
     '/v1/forms/{id}/summary': {
       get: {
         summary: "A form's responses summarized question by question (host)",
@@ -760,7 +786,7 @@ export const openapiSpec = {
       post: {
         summary: 'Throw away the pending draft (host)',
         description:
-          'Body { expectedUpdatedAt? }. Drops the unpublished draft, so the editor and the next publish start from the live config again. The live config, the version kept for a revert and the publish dates do not change. A no-op without a draft. Allowed with an API key.',
+          'Body { expectedUpdatedAt? }. Drops the unpublished draft, so the editor and the next publish start from the live config again. The live config, the version kept for a revert and the publish dates do not change. A no-op without a draft. On a form never published (created with publish false) the draft is all there is: it is left empty and still unpublished; DELETE removes the form. Allowed with an API key.',
         security: [{ hostSession: [] }],
         responses: {
           '200': { description: 'The form, with draftConfig null' },
@@ -773,7 +799,7 @@ export const openapiSpec = {
       post: {
         summary: 'Put the previously published version back live (host)',
         description:
-          'Every publish keeps the config it replaces. This swaps the two: the previous version goes live again and the one it replaced becomes the previous, so a second revert undoes the first. The destinations the form has now are kept, and a pending draft is not touched. The answer is the form, with `previousPublishedAt` (epoch-ms of when the version a revert would bring back went live, or null when there is none). Allowed with an API key.',
+          'Every publish keeps the config it replaces, except the first publish of a form never published (its live config had no step), which keeps none: a revert then answers 409 NOTHING_TO_REVERT. This swaps the two: the previous version goes live again and the one it replaced becomes the previous, so a second revert undoes the first. The destinations the form has now are kept, and a pending draft is not touched. The answer is the form, with `previousPublishedAt` (epoch-ms of when the version a revert would bring back went live, or null when there is none). Allowed with an API key.',
         security: [{ hostSession: [] }],
         responses: {
           '200': { description: 'The form with the reverted config live' },
@@ -798,6 +824,21 @@ export const openapiSpec = {
         responses: {
           '200': { description: '{ config, updatedAt }' },
           '403': { description: 'Requires an admin or owner' },
+        },
+      },
+    },
+    '/v1/branding/website': {
+      get: {
+        summary: 'Read the branding of a public website (host)',
+        description:
+          'Query { url }: a public http or https website (https assumed without a scheme). Answers what its markup says about the brand: { url, siteName, logos: [{ url, source, confidence, https }], colors: { primary, background, foreground, candidates }, fonts: { detected, fontFamily }, suggested, notes }. suggested holds only what was found, in the fields of the brand kit and of a form branding. Any member; nothing is read from the workspace and nothing is stored. The fetch reaches public addresses only: ports 80 and 443, no credentials, every resolved address checked on the connection itself and again on each redirect (at most 5), 8 seconds and 1.5 MB at most. A burst of 10 reads per member, then one every 6 seconds; a 429 carries Retry-After.',
+        security: [{ hostSession: [] }],
+        parameters: [{ name: 'url', in: 'query', required: true, schema: { type: 'string' } }],
+        responses: {
+          '200': { description: '{ url, siteName, logos, colors, fonts, suggested, notes }' },
+          '400': { description: 'BAD_REQUEST (no url), or URL_NOT_ALLOWED: not a public http(s) website' },
+          '422': { description: 'WEBSITE_UNREADABLE: the site did not answer with a web page in time' },
+          '429': { description: 'RATE_LIMITED' },
         },
       },
     },

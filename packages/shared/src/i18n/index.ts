@@ -88,6 +88,13 @@ export interface FormsMessages {
     notFoundTitle: string;
     notFoundBody: string;
     notFoundHome: string;
+    /**
+     * The public link of a form that was never published (its live version
+     * has no steps, as when it is created unpublished): nothing of its draft
+     * is shown, only this.
+     */
+    notPublishedTitle: string;
+    notPublishedBody: string;
     /** Scheduler step (V6): copy for an unconfigured embed + the optional skip. */
     schedulerUnconfigured: string;
     schedulerSkip: string;
@@ -181,6 +188,8 @@ export interface FormsMessages {
       choose: string;
       /** Sub-line under it: what is accepted and how big. `{types}` and `{max}`. */
       accepts: string;
+      /** The same sub-line when the step accepts any type: only `{max}`. */
+      acceptsAny: string;
       /** Progress label while the bytes are moving. `{percent}`. */
       uploading: string;
       /** Removes the uploaded file and returns the control to idle. */
@@ -257,6 +266,8 @@ export interface FormsMessages {
       allFormsAdded: string;
       empty: string;
       formTag: string;
+      /** Beside a form never published: its button stays off the public page until it is published. */
+      formNotPublished: string;
       linkTag: string;
       linkLabel: string;
       linkLabelPlaceholder: string;
@@ -324,6 +335,8 @@ export interface FormsMessages {
       off: string;
       /** Accessible name of a row's publish switch. // {name} */
       toggleLabel: string;
+      /** Under a row's name, the title visitors see, only when the two differ. // {title} */
+      visitorTitle: string;
       /** // {n} */
       buttons: string;
       /** The same, for exactly one button. */
@@ -526,7 +539,14 @@ export interface FormsMessages {
       };
       /** Left-nav item labels (icon + label). */
       nav: {
+        /** The first item, the home (/admin), on a deployment without the chat with Dapti. */
         home: string;
+        /**
+         * The same item where the home IS the chat with Dapti (`daptiChatEnabled`):
+         * named after Dapti and drawn with Dapti's mark. A proper noun, the same
+         * in every language.
+         */
+        dapti: string;
         forms: string;
         submissions: string;
         analytics: string;
@@ -603,10 +623,35 @@ export interface FormsMessages {
         searchClear: string;
         /** Marks a workspace the person is in by access grant (deployment staff), or an estate row. */
         staff: string;
+        /** The phone top bar's workspace chip, read aloud: `{name}` is the workspace. It opens the menu. */
+        current: string;
+        /** The same chip for a workspace entered by the staff grant: says Staff, as the chip shows. */
+        currentStaff: string;
         /** Eyebrow over estate rows the person never opened here (staff only). */
         estate: string;
         /** Staff search: why a row matched when its name did not. `{name}` is the form. */
         hintForm: string;
+        /** Second line of a row whose name another visible row shares. `{code}` is its public link code. */
+        linkCode: string;
+        /** The same, for a row with no link code: its member count. */
+        membersOne: string;
+        /** {count} */
+        membersOther: string;
+        /**
+         * The full-screen state while a switch runs and the new workspace's
+         * home loads, read aloud too. `{name}` is the workspace entered.
+         */
+        switchingTo: string;
+        /** The switch did not go through (the call failed): the person is still where they were. */
+        switchErrorFailed: string;
+        /** The API refused the workspace (no membership, or no longer there). */
+        switchErrorForbidden: string;
+        /** Staff: their own membership there is disabled or pending, so the staff grant cannot open it. */
+        switchErrorMembership: string;
+        /** Staff entering an estate workspace the identity service no longer has (a stale local copy). */
+        switchErrorNotFound: string;
+        /** The page's editor could not save its pending edits first, so the switch did not start. */
+        switchErrorUnsaved: string;
       };
     };
     /** The dashboard home (/admin) — greeting, public link, stats, quick actions. */
@@ -660,6 +705,522 @@ export interface FormsMessages {
         /** The composer's placeholder before the prompt starts. // {app} */
         placeholder: string;
         connected: string;
+      };
+      /**
+       * Around the chat with Dapti: the live preview of the form it writes, the
+       * Chat and Preview tabs on a phone, and the history of conversations.
+       */
+      daptiHome: {
+        tabsLabel: string;
+        tabChat: string;
+        tabPreview: string;
+        /** Accessible name of the preview panel. */
+        previewLabel: string;
+        previewEmpty: string;
+        previewLoading: string;
+        previewError: string;
+        previewGone: string;
+        openInBuilder: string;
+        /** A choice card's option is drawn in the preview for now (hover or focus): nothing is saved. */
+        choicePreviewing: string;
+        draft: string;
+        published: string;
+        /** The preview draws edits that are not published yet. */
+        draftPending: string;
+        /** The status of a form never published (its live version has no steps). */
+        notPublished: string;
+        /** The preview's close button. */
+        closePreview: string;
+        /** The dot on a phone's Preview tab when a turn changed or opened the form. */
+        previewUpdated: string;
+        /**
+         * The phone preview's overflow button (restart, the note that nothing
+         * is submitted, close, and on a very narrow phone Copy link and Open).
+         */
+        previewMore: string;
+        /** Label of the list of forms the conversation touched, when there are several. */
+        formsTouched: string;
+        history: string;
+        historyTitle: string;
+        historyEmpty: string;
+        historyError: string;
+        historyLoading: string;
+        untitled: string;
+        newChat: string;
+        resumeError: string;
+        current: string;
+        /**
+         * On a phone, Dapti asked something (a select, a template pick or a
+         * confirm) and the person opened Preview before answering.
+         */
+        waiting: {
+          /** Accessible name of the dot on the Chat tab. */
+          dot: string;
+          /** The one line bar at the top of Preview. */
+          bar: string;
+          /** Its button: back to the Chat tab. */
+          goToChat: string;
+        };
+        /** A row of the Conversations panel and the panel itself. */
+        rows: {
+          /** Before the time of a conversation of yesterday. // {time} */
+          yesterday: string;
+          /** Accessible name of the button that closes the panel. */
+          close: string;
+        };
+        /**
+         * A turn worked on a folder or a link page, not on a form: the
+         * preview steps aside and the chat takes the width.
+         */
+        aside: {
+          /** The button that shows the form again. */
+          show: string;
+        };
+      };
+      /**
+       * The home when it is only the chat with Dapti: the greeting in the empty
+       * chat, the two small cards under the composer and the recent
+       * conversations. The forms summary lives on the Forms page instead.
+       */
+      daptiStart: {
+        /** The empty chat's heading with the person's first name. // {name} */
+        greetingNamed: string;
+        /** Accessible name of the banners under the composer (and above the Forms list). */
+        cardsLabel: string;
+        /** Accessible name of a banner's close button. // {title} */
+        dismiss: string;
+        /** The last conversations, under the cards. */
+        recentTitle: string;
+        /** Opens the whole Conversations panel. */
+        viewAll: string;
+        /** The small "Connect your agent" card of the start banners (the home's chat and the Forms page). */
+        agentCompact: {
+          title: string;
+          body: string;
+          cta: string;
+        };
+      };
+      /**
+       * The chat with Dapti that leads the home when the deployment turns it on
+       * (`DAPTI_CHAT_ENABLED`). Dapti's own answers are not in the catalog.
+       */
+      dapti: {
+        /** Accessible name of the chat region. */
+        label: string;
+        title: string;
+        subtitle: string;
+        /** Messages the empty chat offers; tapping one sends it. */
+        suggestions: string[];
+        placeholder: string;
+        send: string;
+        stop: string;
+        you: string;
+        thinking: string;
+        toolRunning: string; // {tool}
+        toolDone: string; // {tool}
+        toolFailed: string; // {tool}
+        /** A step the chat stopped listening to (Stop, a cut connection): it may still have run. */
+        toolUnknown: string; // {tool}
+        /**
+         * The steps under an answer (`lib/dapti/tool-labels.ts`): one plain
+         * phrase per group of tools, while it runs and once it is done, in
+         * place of the raw tool name; plus what folds them and the line
+         * under them.
+         */
+        steps: {
+          /** Accessible name of the list of steps. */
+          label: string;
+          groups: {
+            readForms: { running: string; done: string };
+            createForm: { running: string; done: string };
+            updateForm: { running: string; done: string };
+            publishForm: { running: string; done: string };
+            revertForm: { running: string; done: string };
+            duplicateForm: { running: string; done: string };
+            deleteForm: { running: string; done: string };
+            readResponses: { running: string; done: string };
+            readAnalytics: { running: string; done: string };
+            deleteResponses: { running: string; done: string };
+            exportResponses: { running: string; done: string };
+            readFolders: { running: string; done: string };
+            changeFolders: { running: string; done: string };
+            readBrandKit: { running: string; done: string };
+            readWebsite: { running: string; done: string };
+            changeBrandKit: { running: string; done: string };
+            readNotifications: { running: string; done: string };
+            changeNotifications: { running: string; done: string };
+            readDestinations: { running: string; done: string };
+            changeDestinations: { running: string; done: string };
+            testWebhook: { running: string; done: string };
+            readLinkPages: { running: string; done: string };
+            createLinkPage: { running: string; done: string };
+            updateLinkPage: { running: string; done: string };
+            deleteLinkPage: { running: string; done: string };
+            readIntegrations: { running: string; done: string };
+            readWorkspace: { running: string; done: string };
+            csvFile: { running: string; done: string };
+            forms: { running: string; done: string };
+          };
+          /** Beside a step that ran more than once. */
+          count: string; // {count}
+          /** The button that unfolds the earlier steps, one of them. */
+          moreOne: string;
+          /** The same button for several. */
+          moreOther: string; // {count}
+          /** The button that folds them again. */
+          fewer: string;
+          /** Every step is done and the text has not come yet. */
+          writing: string;
+          /** The elapsed time of a step running for more than 10 seconds. */
+          elapsed: string; // {seconds}
+          /** Under a step running for more than 10 seconds. */
+          slow: string;
+          /** Beside "Thinking" when nothing has come from Dapti for a while: the turn is still on. */
+          quiet: string;
+        };
+        /** Screen reader text while a conversation kept in the tab is read again. */
+        restoring: string;
+        unavailable: string;
+        /** This workspace has no Dapta workspace behind it (a local-only or retired workspace): Dapti cannot run here at all. */
+        unavailableWorkspace: string;
+        builderLink: string;
+        error: string;
+        interrupted: string;
+        retry: string;
+        /** The free messages of the day are used up (the full screen comes with the counter). */
+        limit: string;
+        /** Dapti stopped the turn because the Dapta credits could not be used (`credits_exhausted`). */
+        limitCredits: string;
+        /**
+         * What the person spends on Dapti: the counter under the composer, the
+         * screen once the free messages are used up, and the one-time memory note.
+         * Credits are never mentioned while free messages are left.
+         */
+        usage: {
+          free: string; // {used} {limit}
+          credits: string; // {balance}
+          /** On credits when the balance could not be read. */
+          creditsNoBalance: string;
+          creditsInfo: string;
+          creditsInfoLabel: string;
+          capTitle: string; // {limit}
+          capTitleNoCredits: string; // {limit}
+          capBody: string;
+          capBodyNoCredits: string;
+          useCredits: string; // {balance}
+          useCreditsNoBalance: string;
+          consentFailed: string;
+          whatIsDapta: string;
+          /** The message sent for the person after "What is Dapta?". */
+          whatIsDaptaQuestion: string;
+          /** "What is Dapta?" gave no extra turns: they were already taken today. */
+          whatIsDaptaUsed: string;
+          /** "What is Dapta?" could not reach Dapti. */
+          whatIsDaptaFailed: string;
+          continueClaude: string;
+          continueChatgpt: string;
+          paywallUnavailable: string;
+          memory: string;
+          memoryLink: string;
+        };
+        otherPlaceholder: string;
+        /**
+         * A choice card whose options are fonts, colors or logos
+         * (`dcb-select` with `kind`, `lib/dapti/choice-preview.ts`): each
+         * option is drawn as what it sets.
+         */
+        choice: {
+          /** The option that is the value in use now. */
+          current: string;
+          /** The sample line under a font option, in that font, when the form has no question yet. */
+          fontSample: string;
+          /** Sends the logo picked in the grid. */
+          logoUse: string;
+          /**
+           * The other way out of a logo card: asks Dapti for another logo (it
+           * asks for the image's address; nothing is uploaded from the chat).
+           */
+          logoOther: string;
+          /** What "Another logo" sends, as the person. */
+          logoOtherMessage: string;
+          /** A logo that cannot be drawn here: `{host}` is the site it comes from. */
+          logoUnavailable: string; // {host}
+        };
+        confirmDefault: string;
+        cancelDefault: string;
+        open: string;
+        phoneLabel: string;
+        phoneCountry: string;
+        phoneNumber: string;
+        phoneInvalid: string;
+        panelLoading: string;
+        upgradeTitle: string;
+        upgradeBody: string;
+        upgradeMax: string;
+        upgradeLite: string;
+        /** The upgrade card once the person chose to go on in Lite. */
+        upgradeChosen: string;
+        /** Sent back to Dapti when the card has no message of its own. */
+        upgradeLiteMessage: string;
+        handoffTitle: string;
+        handoffTitleNamed: string; // {name}
+        handoffBody: string;
+        handoffOpen: string;
+        /**
+         * What the chat draws beside Dapti's text: the files a turn made (a CSV
+         * export), the reports only Dapta opens, and "Do it with Dapti", which
+         * opens Dapta with the person's request already sent.
+         */
+        cards: {
+          fileDownload: string;
+          /** Accessible name of the Download button. */
+          fileDownloadLabel: string; // {name}
+          fileKindCsv: string;
+          fileKindFile: string;
+          fileRows: string; // {count}
+          fileRowsOne: string;
+          fileColumns: string; // {count}
+          fileColumnsOne: string;
+          /** The file in the answer could not be turned into a download. */
+          fileFailed: string;
+          artifactLabel: string;
+          artifactBody: string;
+          handoffAction: string;
+          handoffOpening: string;
+          /** Dapta opened without the request: the card shows it with a Copy button. */
+          handoffNoRequest: string;
+          /** Dapta could not be opened: the card shows the request with a Copy button. */
+          handoffFailed: string;
+          /** The button that copies the request shown in the card. */
+          handoffCopy: string;
+          /** The request was copied after a click on Copy. */
+          handoffCopied: string;
+          /** The browser did not let the request be copied: it stays on screen to select. */
+          handoffNotCopied: string;
+          /** The agent a Dapta-only block names, inside the request sent to Dapti in Dapta. */
+          handoffAgentNamed: string; // {name}
+          handoffAgent: string;
+          /** The request a Dapta-only block hands over, written as the person would ask Dapti. */
+          handoffPromptWebCall: string; // {agent}
+          handoffPromptPhoneCall: string; // {agent}
+          handoffPromptSequence: string; // {agent}
+        };
+        /**
+         * The confirm card (`dcb-confirm`): its default Cancel, the line under
+         * an answered card, and the outline a card shows while it streams in.
+         */
+        confirmCard: {
+          /** Cancel when Dapti names none. It cancels: it never asks to edit. */
+          cancel: string;
+          /** A confirmed card whose button had no label of its own. */
+          done: string;
+          /** A confirmed card: `{label}` is the button the person chose, as plain text. */
+          doneWith: string;
+          /** A cancelled card. */
+          cancelled: string;
+          /** A publish card whose other button threw the draft away: the turn after it ran the discard. */
+          discarded: string;
+          /**
+           * A publish card whose other button was clicked, but the turn after it
+           * discarded nothing: neutral, the answer below says what happened.
+           */
+          answered: string;
+          /** A publish card of a form never published whose other button left it a draft. */
+          kept: string;
+          /** The person's bubble for a confirm card's main button: `{label}` is the button. */
+          replyConfirm: string;
+          /** The person's bubble for a confirm card's Cancel. */
+          replyCancel: string;
+          /** The person's bubble for a publish card's Discard changes. */
+          replyDiscard: string;
+          /** The person's bubble for a publish card's Keep as draft. */
+          replyKeep: string;
+          /** Confirmed, but the turn that answered it did not finish (its message, with what to do, is right under). */
+          failed: string;
+          /** The same, with `{label}`: the button the person chose. */
+          failedWith: string;
+          /** Confirmed, and the turn that answers it is still working. */
+          running: string;
+          /** The same, with `{label}`. */
+          runningWith: string;
+          /** Confirmed, and the turn stopped while its change may have run. */
+          uncertain: string;
+          /** The same, with `{label}`. */
+          uncertainWith: string;
+          /** A `dcb-confirm` still streaming in. */
+          preparingConfirm: string;
+          /** A `dcb-select` or `dcb-template-select` still streaming in. */
+          preparingOptions: string;
+          /** Any other block still streaming in. */
+          preparing: string;
+          /** The publish card's Discard, short for Dapti's "Discard changes". */
+          discard: string;
+        };
+        /**
+         * A turn the chat lost sight of (the connection dropped, or the page
+         * reloaded mid answer). Dapti keeps running it, so the chat looks for
+         * the stored reply and never sends the question again by itself.
+         */
+        recovery: {
+          /** The connection dropped mid answer and the chat looks for the stored reply. */
+          checking: string;
+          /** A reload found the turn still running. */
+          stillWorking: string;
+          /** No reply turned up after a dropped connection. */
+          lostDrop: string;
+          /** No reply turned up after a reload. */
+          lostReload: string;
+          /** Looks for the stored reply once more; never sends the question. */
+          checkAgain: string;
+          /** The connection dropped before the conversation had an id: only a retry is left. */
+          droppedMayHaveRun: string;
+          /** Dapti's side ended the turn with no answer (not the connection); the chat looks for the stored reply. */
+          checkingEnded: string;
+          /** No reply turned up after Dapti's side ended the turn. */
+          lostEnded: string;
+          /** Dapti's side ended the turn before the conversation had an id: only a retry is left. */
+          endedMayHaveRun: string;
+          /** Nothing came from Dapti for too long; the chat stopped waiting and looks for the stored reply. */
+          checkingStalled: string;
+          /** No reply turned up after Dapti stopped responding. */
+          lostStalled: string;
+          /** Dapti stopped responding before the conversation had an id: only a retry is left. */
+          stalledMayHaveRun: string;
+          /** A stored conversation whose last question has no stored answer. */
+          lostHistory: string;
+          /** Puts the unanswered question back in the composer; never sends it by itself. */
+          askAgain: string;
+        };
+        /**
+         * Another tab switched dForms to another workspace after this tab
+         * loaded: the chat names both and lets the person pick, never acting
+         * in the other one. `{tab}` is this tab's workspace, `{current}` the
+         * one dForms is on now.
+         */
+        workspace: {
+          /** The card's line. */
+          changed: string;
+          /** Reloads the page, in the workspace dForms is on now. */
+          reload: string;
+          /** Moves dForms back to this tab's workspace; nothing is sent again. */
+          stay: string;
+          /** The switch back did not go through. */
+          stayFailed: string;
+          /** After "Stay": the message that was refused is in the composer again. */
+          sendAgain: string;
+          /** A message refused for the switch, once the card is gone. */
+          notSent: string;
+        };
+        /**
+         * The data cards of the chat: the pictures on a publish card
+         * (`dcb-confirm` with Publish), the figures and ranking of
+         * `dcb-metrics`, and the responses of `dcb-responses`.
+         */
+        renders: {
+          /** Label over the picture of the live form. */
+          published: string;
+          /** Label over the picture of the draft. */
+          draft: string;
+          /** The pictures' group, for a screen reader. */
+          compareLabel: string;
+          /** A picture's accessible name. // {state} {question} */
+          thumbnailAlt: string;
+          /** The same, when the form has no question yet. // {state} */
+          thumbnailAltEmpty: string;
+          /** The draft changes one design setting. */
+          designChangesOne: string;
+          /** The draft changes several. // {count} */
+          designChangesOther: string;
+          /** The draft changes no design setting (only questions or text). */
+          designChangesNone: string;
+          /** The rows of what the draft changes, for a screen reader. */
+          diffLabel: string;
+          /** Row label: the buttons' color. */
+          diffColor: string;
+          /** Row label: the typeface. */
+          diffFont: string;
+          /** Row label: the logo. */
+          diffLogo: string;
+          /** Between two names read aloud ("Manrope to Playfair"). */
+          diffTo: string;
+          /** Two color names, lower case, the first one capitalized by the card. // {from} {to} */
+          colorPair: string;
+          /** A color the form does not set: it keeps the one it always drew. */
+          colorDefault: string;
+          /** A logo the draft adds. */
+          logoAdded: string;
+          /** A logo the draft removes. */
+          logoRemoved: string;
+          /** The live form's logo, as its picture is read aloud (and shown when it cannot load). */
+          logoFrom: string;
+          /** The draft's logo, as its picture is read aloud (and shown when it cannot load). */
+          logoTo: string;
+          /** A custom font that keeps its name but loads another file. */
+          fontFileChanged: string;
+          /** Under the rows: one more design setting changes. */
+          diffMoreOne: string;
+          /** Under the rows: several more. // {count} */
+          diffMoreOther: string;
+          /** Color names, lower case, for the color row. */
+          colorNames: {
+            red: string;
+            orange: string;
+            yellow: string;
+            green: string;
+            teal: string;
+            blue: string;
+            purple: string;
+            pink: string;
+            brown: string;
+            black: string;
+            white: string;
+            gray: string;
+          };
+          /** The metrics card's name when Dapti gave it no title. */
+          metricsLabel: string;
+          /** The ranking's accessible name. */
+          rankingLabel: string;
+          /** The responses card's name when Dapti gave it no title. */
+          responsesLabel: string;
+          /** Under the list, when it holds part of the responses. // {shown} {total} */
+          responsesCount: string;
+          /** Opens the form's Submissions. */
+          responsesAll: string;
+          /** Opens one response in Submissions. */
+          responseOpen: string;
+          /** The score pill's accessible name. // {score} */
+          score: string;
+        };
+        /**
+         * The footer of a person who is never billed, long messages and the
+         * link chip of a public form or page.
+         */
+        polish: {
+          /** Staff or the Dapta team: the footer instead of a counter. */
+          notBilled: string;
+          /** A plan Dapti does not bill: the footer instead of a counter. */
+          includedInPlan: string;
+          /** Unfolds a long message of the person. */
+          showMore: string;
+          /** Folds it again. */
+          showLess: string;
+          /** The composer's counter from 2,000 characters. // {count} {limit} */
+          charCount: string;
+          /** Past the limit: Send is off, and the same line when the server refused the length. // {limit} */
+          tooLong: string;
+          /** A public form or page alone on its line, drawn as a card: opens it in a new tab. */
+          linkOpen: string;
+          /** The card's Copy: copies its address. */
+          linkCopy: string;
+          /** After a copy, on the card and on the copy icon of a link in the text. */
+          linkCopied: string;
+          /** After a copy the browser refused. */
+          linkCopyFailed: string;
+          /** The copy icon right after a public link in the text: its tooltip and its name for a screen reader. */
+          linkCopyLink: string;
+          /** Read after a public link's name by a screen reader: the link opens in a new tab. */
+          linkNewTab: string;
+        };
       };
     };
     /**
@@ -958,6 +1519,8 @@ export interface FormsMessages {
       manageErrorFailed: string;
       /** Staff opening a workspace where their own membership is disabled or pending: never replaced by staff access. */
       manageErrorMembershipNotActive: string;
+      /** Staff opening an estate workspace the identity service no longer has (deleted there, or never known to it). */
+      manageErrorWorkspaceGone: string;
       /** The identity service could not apply the change (role missing, member unmanaged, refused). */
       manageErrorUpstream: string;
       /** Ownership is a membership type upstream; only the Dapta app transfers it. */
@@ -1193,11 +1756,17 @@ export interface FormsMessages {
       colSubmissions: string;
       colCompletion: string;
       colUpdated: string;
-      /** Publish state of a row. A form is live from creation, so there are two. */
+      /**
+       * Publish state of a row: live, live with unpublished edits, or never
+       * published (the live version has no steps, as when a form is created
+       * unpublished).
+       */
       statusLive: string;
       statusLiveHint: string;
       statusUnpublished: string;
       statusUnpublishedHint: string;
+      statusNotPublished: string;
+      statusNotPublishedHint: string;
       /** Completion cell when nobody has started the form yet (no rate to compute). */
       noCompletion: string;
     };
@@ -1655,6 +2224,12 @@ export interface FormsMessages {
         copyLink: string;
         copied: string;
         openForm: string;
+        /**
+         * Beside the link while the form was never published (its live
+         * version has no steps): the link only says it is not published.
+         */
+        notLive: string;
+        notLiveHint: string;
         /** Says the frame is a picture of the form, not a working form. */
         inert: string;
         previous: string;
@@ -1692,6 +2267,8 @@ export interface FormsMessages {
         bgImage: string;
         backgroundImage: string;
         backgroundImageHint: string;
+        /** Under the background image field when the link is http: it is used as https. `{url}` is the https address. */
+        backgroundImageHttps: string;
         overlay: string;
         contrast: string;
         contrastText: string;
@@ -3319,6 +3896,12 @@ export interface FormsMessages {
         /** Badge on the card the previous answer pre-selected. */
         recommended: string;
         cta: string;
+        /** The way out of the templates when the chat with Dapti is on: the first form is born in the chat. */
+        chatTitle: string;
+        chatDescription: string;
+        chatCta: string;
+        /** Heading over the templates, under the chat option. */
+        orTemplate: string;
         /**
          * `name`/`description` are the CARD; `formName` is what the created form
          * is actually called. They are two strings because they are two jobs —
@@ -3402,6 +3985,8 @@ export const en: FormsMessages = {
     notFoundTitle: 'Not found',
     notFoundBody: 'This page doesn\u2019t exist.',
     notFoundHome: 'Go home',
+    notPublishedTitle: 'This form is not published yet',
+    notPublishedBody: 'It cannot be answered until it is published. Try again later.',
     schedulerUnconfigured: 'This scheduler has not been set up yet.',
     schedulerSkip: 'Skip for now',
     booking: {
@@ -3451,6 +4036,7 @@ export const en: FormsMessages = {
     upload: {
       choose: 'Choose a file',
       accepts: '{types}, up to {max} MB',
+      acceptsAny: 'Up to {max} MB',
       uploading: 'Uploading {percent}%',
       remove: 'Remove',
       failed: 'That upload did not finish.',
@@ -3515,6 +4101,7 @@ export const en: FormsMessages = {
       allFormsAdded: 'Every form is already on the page.',
       empty: 'No buttons yet. Add a form or a link.',
       formTag: 'Form',
+      formNotPublished: 'Not published: hidden on the page until you publish it',
       linkTag: 'Link',
       linkLabel: 'Label',
       linkLabelPlaceholder: 'Our website',
@@ -3580,6 +4167,7 @@ export const en: FormsMessages = {
       live: 'Published',
       off: 'Not published',
       toggleLabel: 'Publish {name}',
+      visitorTitle: 'Visitors see: {title}',
       buttons: '{n} buttons',
       buttonsOne: '1 button',
       edited: 'Edited {date}',
@@ -3704,6 +4292,7 @@ export const en: FormsMessages = {
       },
       nav: {
         home: 'Home',
+        dapti: 'Dapti',
         forms: 'Forms',
         submissions: 'Submissions',
         analytics: 'Analytics',
@@ -3749,8 +4338,20 @@ export const en: FormsMessages = {
         searchEmpty: 'No workspace matches that.',
         searchClear: 'Clear search',
         staff: 'Staff',
+        current: 'Workspace: {name} (open the menu)',
+        currentStaff: 'Staff {name}, a workspace you are in as staff (open the menu)',
         estate: 'All workspaces',
         hintForm: 'Form: {name}',
+        linkCode: 'Link code: {code}',
+        membersOne: '1 member',
+        membersOther: '{count} members',
+        switchingTo: 'Switching to {name}',
+        switchErrorFailed: 'Could not switch workspaces. You are still in this one; try again.',
+        switchErrorForbidden: 'You cannot open that workspace. You are still in this one.',
+        switchErrorMembership:
+          'Your own membership in that workspace is not active (its owner disabled it, or it is still an invitation), so staff access cannot open it.',
+        switchErrorNotFound: 'This workspace no longer exists in Dapta, so it cannot be opened. You are still in this one.',
+        switchErrorUnsaved: 'Your changes on this page are not saved yet, so you are still in this workspace. Try again once they are saved.',
       },
     },
     home: {
@@ -3797,6 +4398,311 @@ export const en: FormsMessages = {
         done: 'Done. It is live in dForms.',
         placeholder: 'Ask {app}…',
         connected: 'dForms connected',
+      },
+      daptiHome: {
+        tabsLabel: 'Chat and preview',
+        tabChat: 'Chat',
+        tabPreview: 'Preview',
+        previewLabel: 'Live preview',
+        previewEmpty: 'Your form shows up here while Dapti builds it.',
+        previewLoading: 'Loading the form',
+        previewError: 'The preview could not load. Open the form in the builder.',
+        previewGone: 'This form was deleted.',
+        openInBuilder: 'Open in the builder',
+        choicePreviewing: 'Preview only, not saved',
+        draft: 'Draft',
+        published: 'Published',
+        draftPending: 'Unpublished draft',
+        notPublished: 'Not published',
+        closePreview: 'Close preview',
+        previewUpdated: 'Preview updated',
+        previewMore: 'More preview actions',
+        formsTouched: 'Forms in this chat',
+        history: 'Conversations',
+        historyTitle: 'Your conversations in dForms',
+        historyEmpty: 'No conversations yet.',
+        historyError: 'The conversations could not load.',
+        historyLoading: 'Loading conversations',
+        untitled: 'Untitled conversation',
+        newChat: 'New conversation',
+        resumeError: 'This conversation could not open.',
+        current: 'Open now',
+        waiting: {
+          dot: 'Dapti is waiting for your answer',
+          bar: 'Dapti is asking you something',
+          goToChat: 'Go to chat',
+        },
+        rows: {
+          yesterday: 'Yesterday, {time}',
+          close: 'Close conversations',
+        },
+        aside: {
+          show: 'Show the form',
+        },
+      },
+      daptiStart: {
+        greetingNamed: 'Hi, {name}, what are we building today?',
+        cardsLabel: 'Get more out of dForms',
+        dismiss: 'Dismiss: {title}',
+        recentTitle: 'Recent conversations',
+        viewAll: 'View all',
+        agentCompact: {
+          title: 'Already have an agent? Use it with dForms',
+          body: 'Connect Claude, ChatGPT or Cursor and manage your forms from there.',
+          cta: 'Connect my agent',
+        },
+      },
+      dapti: {
+        label: 'Chat with Dapti',
+        title: 'What are we building today?',
+        subtitle: 'Dapti creates, edits, publishes and analyzes your forms for you. Just ask.',
+        suggestions: [
+          'Create a lead form for my business',
+          'Build a customer satisfaction survey',
+          'Make me a quiz that scores leads',
+          'How did my forms do this week?',
+        ],
+        placeholder: 'Message Dapti',
+        send: 'Send',
+        stop: 'Stop',
+        you: 'You',
+        thinking: 'Thinking',
+        toolRunning: 'Using {tool}',
+        toolDone: 'Done: {tool}',
+        toolFailed: 'Failed: {tool}',
+        toolUnknown: 'Not confirmed: {tool}',
+        steps: {
+          label: 'Steps',
+          groups: {
+            readForms: { running: 'Looking at your forms', done: 'Looked at your forms' },
+            createForm: { running: 'Creating the form', done: 'Created the form' },
+            updateForm: { running: 'Updating the form', done: 'Updated the form' },
+            publishForm: { running: 'Publishing the form', done: 'Published the form' },
+            revertForm: { running: 'Undoing the changes', done: 'Undid the changes' },
+            duplicateForm: { running: 'Duplicating the form', done: 'Duplicated the form' },
+            deleteForm: { running: 'Deleting the form', done: 'Deleted the form' },
+            readResponses: { running: 'Reading the responses', done: 'Read the responses' },
+            readAnalytics: { running: 'Looking at the stats', done: 'Looked at the stats' },
+            deleteResponses: { running: 'Deleting responses', done: 'Deleted responses' },
+            exportResponses: { running: 'Exporting the responses', done: 'Exported the responses' },
+            readFolders: { running: 'Looking at your folders', done: 'Looked at your folders' },
+            changeFolders: { running: 'Updating your folders', done: 'Updated your folders' },
+            readBrandKit: { running: 'Looking at your brand kit', done: 'Looked at your brand kit' },
+            readWebsite: { running: 'Reading the website', done: 'Read the website' },
+            changeBrandKit: { running: 'Updating your brand kit', done: 'Updated your brand kit' },
+            readNotifications: { running: 'Looking at your notifications', done: 'Looked at your notifications' },
+            changeNotifications: { running: 'Updating your notifications', done: 'Updated your notifications' },
+            readDestinations: { running: 'Checking where responses go', done: 'Checked where responses go' },
+            changeDestinations: { running: 'Setting where responses go', done: 'Set where responses go' },
+            testWebhook: { running: 'Testing the webhook', done: 'Tested the webhook' },
+            readLinkPages: { running: 'Looking at your link pages', done: 'Looked at your link pages' },
+            createLinkPage: { running: 'Creating the link page', done: 'Created the link page' },
+            updateLinkPage: { running: 'Updating the link page', done: 'Updated the link page' },
+            deleteLinkPage: { running: 'Deleting the link page', done: 'Deleted the link page' },
+            readIntegrations: { running: 'Checking your integrations', done: 'Checked your integrations' },
+            readWorkspace: { running: 'Checking your workspace', done: 'Checked your workspace' },
+            csvFile: { running: 'Preparing the CSV file', done: 'Prepared the CSV file' },
+            forms: { running: 'Working in dForms', done: 'Worked in dForms' },
+          },
+          count: '×{count}',
+          moreOne: '+1 step',
+          moreOther: '+{count} steps',
+          fewer: 'Fewer steps',
+          writing: 'Writing the answer',
+          elapsed: '{seconds} s',
+          slow: 'Big forms take up to a minute',
+          quiet: 'Taking longer than usual',
+        },
+        restoring: 'Opening your conversation',
+        unavailable: 'Dapti is not available right now. Keep going in the builder.',
+        unavailableWorkspace: 'Dapti is not available in this workspace. Keep going in the builder.',
+        builderLink: 'Open the builder',
+        error: 'Dapti ran into a problem with this answer.',
+        interrupted: 'The answer was cut off.',
+        retry: 'Try again',
+        limit: 'You used your free messages for today.',
+        limitCredits: 'Dapti could not use your Dapta credits for this message. Try again in a few minutes.',
+        usage: {
+          free: "You're using your free messages: {used} of {limit} today",
+          credits: "You're using Dapta credits: {balance} left",
+          creditsNoBalance: "You're using Dapta credits",
+          creditsInfo: 'These credits are shared with Dapta and also work for AI agents.',
+          creditsInfoLabel: 'About Dapta credits',
+          capTitle: 'You used your {limit} messages for today. They come back tomorrow.',
+          capTitleNoCredits: 'You used your {limit} messages for today. Come back tomorrow.',
+          capBody: 'You can keep going with your Dapta credits, or in Claude or ChatGPT with the dForms connector.',
+          capBodyNoCredits: 'Meanwhile, you can keep going in Claude or ChatGPT with the dForms connector.',
+          useCredits: 'Continue with my Dapta credits · {balance} left',
+          useCreditsNoBalance: 'Continue with my Dapta credits',
+          consentFailed: 'We could not turn on your credits. Try again.',
+          whatIsDapta: 'What is Dapta?',
+          whatIsDaptaQuestion: 'What is Dapta?',
+          whatIsDaptaUsed: 'You already used the extra messages about Dapta today.',
+          whatIsDaptaFailed: 'Dapti could not answer that right now. Try again.',
+          continueClaude: 'Continue in Claude',
+          continueChatgpt: 'Continue in ChatGPT',
+          paywallUnavailable: 'Dapta credits are not available right now. Try again in a few minutes.',
+          memory: 'Dapti remembers your name, language and your company context, also in Dapta.',
+          memoryLink: 'See what it remembers',
+        },
+        otherPlaceholder: 'Type another answer',
+        choice: {
+          current: 'Current',
+          fontSample: 'Aa Bb Cc 123',
+          logoUse: 'Use this logo',
+          logoOther: 'Another logo',
+          logoOtherMessage: 'I want to use another logo',
+          logoUnavailable: 'Image from {host}',
+        },
+        confirmDefault: 'Confirm',
+        cancelDefault: 'Edit',
+        open: 'Open',
+        phoneLabel: 'Your phone number',
+        phoneCountry: 'Country',
+        phoneNumber: 'Number',
+        phoneInvalid: 'Check the number',
+        panelLoading: 'Working on it',
+        upgradeTitle: 'This task needs more firepower',
+        upgradeBody: 'Dapti Max does it better and faster, but you can try Lite.',
+        upgradeMax: 'Use Max in Dapta',
+        upgradeLite: 'Try Lite anyway',
+        upgradeChosen: 'Going on in Lite',
+        upgradeLiteMessage: 'Go ahead in Lite mode.',
+        handoffTitle: 'This part happens in Dapta',
+        handoffTitleNamed: '{name} lives in Dapta',
+        handoffBody: 'Open the Dapta app to finish this step.',
+        handoffOpen: 'Open Dapta',
+        cards: {
+          fileDownload: 'Download',
+          fileDownloadLabel: 'Download {name}',
+          fileKindCsv: 'CSV',
+          fileKindFile: 'File',
+          fileRows: '{count} rows',
+          fileRowsOne: '1 row',
+          fileColumns: '{count} columns',
+          fileColumnsOne: '1 column',
+          fileFailed: "We couldn't download this file. Ask Dapti to make it again.",
+          artifactLabel: 'Report',
+          artifactBody: 'This report opens in Dapta.',
+          handoffAction: 'Do it with Dapti',
+          handoffOpening: 'Opening Dapta',
+          handoffNoRequest: 'Dapta opened without your request. Copy it from the card and paste it in Dapti.',
+          handoffFailed: "We couldn't open Dapta. Copy your request from the card, or try again in a minute.",
+          handoffCopy: 'Copy request',
+          handoffCopied: 'Copied. Paste it in Dapti to continue.',
+          handoffNotCopied: "Your browser didn't let us copy it. Select the request in the card and copy it.",
+          handoffAgentNamed: 'my agent {name}',
+          handoffAgent: 'my agent',
+          handoffPromptWebCall: 'I want to test {agent} with a web call.',
+          handoffPromptPhoneCall: 'I want {agent} to give me a test call.',
+          handoffPromptSequence: 'Help me finish setting up the call campaign of {agent}.',
+        },
+        confirmCard: {
+          cancel: 'Cancel',
+          done: 'Done',
+          doneWith: 'Done: {label}',
+          cancelled: 'Cancelled',
+          discarded: 'Changes discarded',
+          answered: 'Answered below',
+          kept: 'Kept as a draft',
+          replyConfirm: 'Confirm: {label}',
+          replyCancel: 'Cancel',
+          replyDiscard: 'Discard the changes',
+          replyKeep: 'Keep it as a draft',
+          failed: 'Not finished. The message below says what to do.',
+          failedWith: 'Not finished: {label}. The message below says what to do.',
+          running: 'Working on it',
+          runningWith: 'Working on it: {label}',
+          uncertain: 'This may have run. Check the form before trying again.',
+          uncertainWith: 'May have run: {label}. Check the form before trying again.',
+          preparingConfirm: 'Preparing confirmation',
+          preparingOptions: 'Preparing options',
+          preparing: 'Preparing',
+          discard: 'Discard',
+        },
+        recovery: {
+          checking: 'Connection lost. Checking what happened…',
+          stillWorking: 'Dapti is still working on this',
+          lostDrop: 'We lost the connection. Your request may still have run. Check the form before trying again.',
+          lostReload: 'We lost this answer on reload. Your request may still have run. Check the form before trying again.',
+          checkAgain: 'Check again',
+          droppedMayHaveRun: 'The connection dropped before Dapti answered. Your request may have run: check the form before trying again.',
+          checkingEnded: 'Dapti ended this turn without an answer. Checking whether it saved one…',
+          lostEnded: 'Dapti ended this turn without an answer. Your request may still have run. Check the form before trying again.',
+          endedMayHaveRun: 'Dapti ended this turn before answering. Your request may have run: check the form before trying again.',
+          checkingStalled: 'Dapti stopped responding. Checking whether it saved an answer…',
+          lostStalled: 'Dapti stopped responding and saved no answer. Your request may still have run. Check the form before trying again.',
+          stalledMayHaveRun: 'Dapti stopped responding before answering. Your request may have run: check the form before trying again.',
+          lostHistory: 'Dapti has no saved answer to this message. Check again, or ask it again if it never arrived.',
+          askAgain: 'Ask again',
+        },
+        workspace: {
+          changed: 'This tab is on {tab}. Another tab switched dForms to {current}.',
+          reload: 'Reload in {current}',
+          stay: 'Stay on {tab}',
+          stayFailed: 'We could not switch back to {tab}. Reload the page and try again.',
+          sendAgain: 'Back on {tab}. Your message was not sent: send it again when you are ready.',
+          notSent: 'Not sent: this tab and dForms were on different workspaces.',
+        },
+        renders: {
+          published: 'Published',
+          draft: 'Draft',
+          compareLabel: 'What changes when you publish',
+          thumbnailAlt: '{state}: first screen of the form, "{question}"',
+          thumbnailAltEmpty: '{state}: first screen of the form',
+          designChangesOne: '1 design change',
+          designChangesOther: '{count} design changes',
+          designChangesNone: 'The design stays the same',
+          diffLabel: 'What changes in the design',
+          diffColor: 'Color',
+          diffFont: 'Font',
+          diffLogo: 'Logo',
+          diffTo: 'to',
+          colorPair: '{from} to {to}',
+          colorDefault: 'default',
+          logoAdded: 'Added',
+          logoRemoved: 'Removed',
+          logoFrom: 'Previous logo',
+          logoTo: 'New logo',
+          fontFileChanged: 'New font file',
+          diffMoreOne: 'And 1 more design change',
+          diffMoreOther: 'And {count} more design changes',
+          colorNames: {
+            red: 'red',
+            orange: 'orange',
+            yellow: 'yellow',
+            green: 'green',
+            teal: 'teal',
+            blue: 'blue',
+            purple: 'purple',
+            pink: 'pink',
+            brown: 'brown',
+            black: 'black',
+            white: 'white',
+            gray: 'gray',
+          },
+          metricsLabel: 'Your forms in numbers',
+          rankingLabel: 'Forms by responses',
+          responsesLabel: 'Responses',
+          responsesCount: '{shown} of {total} responses',
+          responsesAll: 'See all in Submissions',
+          responseOpen: 'Open in Submissions',
+          score: 'Score {score}',
+        },
+        polish: {
+          notBilled: 'Dapta team: not billed',
+          includedInPlan: 'Included in your plan',
+          showMore: 'Show more',
+          showLess: 'Show less',
+          charCount: '{count} / {limit}',
+          tooLong: 'Messages can be up to {limit} characters.',
+          linkOpen: 'Open',
+          linkCopy: 'Copy',
+          linkCopied: 'Copied',
+          linkCopyFailed: 'Could not copy',
+          linkCopyLink: 'Copy link',
+          linkNewTab: 'opens in a new tab',
+        },
       },
     },
     announcements: {
@@ -4018,6 +4924,7 @@ export const en: FormsMessages = {
       manageErrorFailed: 'Something went wrong. Please try again.',
       manageErrorMembershipNotActive:
         'Your own membership in this workspace is not active (its owner disabled it, or it is still an invitation), so staff access cannot open it.',
+      manageErrorWorkspaceGone: 'This workspace no longer exists in Dapta, so it cannot be opened.',
       manageErrorUpstream: 'The identity service could not apply this change.',
       manageErrorOwnership: 'Ownership is transferred from the Dapta app.',
     },
@@ -4220,6 +5127,8 @@ export const en: FormsMessages = {
       statusLiveHint: 'What the public sees is the latest version.',
       statusUnpublished: 'Unpublished changes',
       statusUnpublishedHint: 'It has edits the public does not see yet.',
+      statusNotPublished: 'Not published',
+      statusNotPublishedHint: 'Nobody can answer it yet: its link says it is not published. Publish it to share it.',
       noCompletion: 'No data',
     },
     editor: {
@@ -4626,6 +5535,8 @@ export const en: FormsMessages = {
         copyLink: 'Copy link',
         copied: 'Copied',
         openForm: 'Open',
+        notLive: 'Not published',
+        notLiveHint: 'Until you publish, this link only says the form is not published, and nobody can answer it.',
         inert: 'Preview only. Nothing here is submitted.',
         previous: 'Previous screen',
         next: 'Next screen',
@@ -4662,6 +5573,7 @@ export const en: FormsMessages = {
         bgImage: 'Image',
         backgroundImage: 'Image URL',
         backgroundImageHint: 'Paste a link to the image. A dark layer keeps the text readable over it.',
+        backgroundImageHttps: 'Background images load over https only, so this link will be used as {url}.',
         overlay: 'Image dimming',
         contrast: 'Contrast',
         contrastText: 'Text on background',
@@ -5935,6 +6847,7 @@ export const en: FormsMessages = {
           update_brand_kit: { what: 'Change the brand kit.', ask: 'Make my brand color green' },
           apply_brand_kit: { what: 'Apply the brand kit to a form.', ask: 'Apply my brand kit to the survey' },
           revert_brand_kit: { what: 'Take a form back to the design it had before the brand kit.', ask: 'Undo the brand kit on my survey' },
+          get_website_branding: { what: 'Read the logo, colors and typeface of a website, to use them as your brand.', ask: 'Use the branding of acme.com on my brand kit' },
           get_link_page: { what: 'Read one of the workspace’s public pages (the default one unless you name another): its buttons, socials and link.', ask: 'What does my workspace page show?' },
           update_link_page: { what: 'Edit, rename, publish or delete a public page, or make it the default.', ask: 'Add my contact form to the workspace page and publish it' },
           list_link_pages: { what: 'List the workspace’s public pages with their links and whether each is live.', ask: 'Which link pages does my workspace have?' },
@@ -6009,6 +6922,8 @@ export const en: FormsMessages = {
           SLUG_TAKEN: 'Another form already uses that slug. Pick another one.',
           SLUG_INVALID: 'Use lowercase letters, numbers and hyphens only.',
           NAME_TAKEN: 'A folder with that name already exists.',
+          URL_NOT_ALLOWED: 'The address is not a public website: only http and https on ports 80 and 443, with no user name or password, never a private or internal address.',
+          WEBSITE_UNREADABLE: 'The website did not answer with a web page: it is down, too slow, refused the request or serves something else. Check the address, or send the logo URL and colors by hand.',
           RATE_LIMITED: 'Too many requests. Wait the seconds in the `Retry-After` header (also `retryAfterSec` in the body), then continue.',
         },
         issueCodesTitle: 'Codes inside issues[]',
@@ -6089,18 +7004,18 @@ export const en: FormsMessages = {
       },
       endpoints: {
         'GET /v1/forms':
-          'Lists the workspace’s forms, most recently updated first, with their `publicUrl` and `editorUrl`.',
+          'Lists the workspace’s forms, most recently updated first, with their `publicUrl` and `editorUrl`, and `liveStepCount`: how many steps the live version has (`0`: never published, its link shows only a not published notice). With `counts=1`, a `from`/`to` window or `sort=responses`, each form also carries `responses`: `total`, `completed`, `partial`, `lastAt` and `inRange` (the same counts for responses started in the window, `null` without one).',
         'POST /v1/forms':
-          'Creates a form. The config is live at once. It is not idempotent: if a call fails or times out, list the forms before you try again. With an API key, an enabled Google Sheets or Salesforce destination in the config whose provider is not connected answers 400 `INTEGRATION_NOT_CONNECTED`, and `warnings` lists a spreadsheet destination with no sheet yet.',
+          'Creates a form. The config is live at once, unless you send `publish: false`: then it is saved as the draft of an unpublished form (its public link says it is not published yet) until you publish it. It is not idempotent: if a call fails or times out, list the forms before you try again. With an API key, an enabled Google Sheets or Salesforce destination in the config whose provider is not connected answers 400 `INTEGRATION_NOT_CONNECTED`, and `warnings` lists a spreadsheet destination with no sheet yet.',
         'GET /v1/forms/:id':
           'One form: the live `config`, the pending `draftConfig` (or `null`), when it was published and the stamp to send back as `expectedUpdatedAt`.',
         'PUT /v1/forms/:id':
           'Saves a new config as a draft; the public form does not change until you publish. The config replaces the whole draft, so send every step.',
         'POST /v1/forms/:id/publish': 'Makes the draft live. With no draft pending, it answers the form unchanged.',
         'POST /v1/forms/:id/discard-draft':
-          'Throws away the pending draft, so the form goes back to its live config. What the public sees does not change. With no draft pending, it answers the form unchanged.',
+          'Throws away the pending draft, so the form goes back to its live config. What the public sees does not change. With no draft pending, it answers the form unchanged. On a form never published, it leaves the form empty and still unpublished; delete it to remove it.',
         'POST /v1/forms/:id/revert':
-          'Puts the previously published version back live. Calling it again undoes the revert. The pending draft and the destinations stay as they are.',
+          'Puts the previously published version back live. Calling it again undoes the revert. The pending draft and the destinations stay as they are. The first publish of a form created unpublished keeps no previous version, so there is nothing to revert to until it is published again.',
         'PUT /v1/forms/:id/slug':
           'Changes the last part of the public URL. The old slug keeps redirecting to the form.',
         'POST /v1/forms/:id/duplicate': 'Copies a form, with its config, into a new form.',
@@ -6129,6 +7044,10 @@ export const en: FormsMessages = {
           'The funnel: views, starts, completions, completion rate, time to complete, drop-off per step and a point per day.',
         'GET /v1/forms/:id/summary':
           'One card per question: how many picked each option, and the latest written answers. Takes the response filters.',
+        'GET /v1/analytics/forms':
+          'The funnel of several forms in one call: the whole workspace, a folder (`folderId`) or up to 100 forms (`formIds`). One row per form with views, starts, completions, completion rate, time to complete, partials and bookings, most completions first, and `totals` for every form in the scope. A total rate is the summed completions over the summed starts, never an average of rates.',
+        'GET /v1/analytics/forms/summary':
+          'What the responses of several forms answered, scoped like `GET /v1/analytics/forms`: per form its responses (total, completed, partial) and its own choice questions with how many picked each option, most responses first. Questions are never merged across forms.',
         'GET /v1/forms/:id/submissions-facets':
           'How many responses there are, completed and partial, and how many picked each option, before any filter.',
         'GET /v1/forms/:id/summary/:stepKey/answers': 'Searches the answers to one written question, newest first.',
@@ -6137,6 +7056,8 @@ export const en: FormsMessages = {
           'Replaces the brand kit. New forms take it at once; existing forms only when you apply it.',
         'POST /v1/branding/apply': 'Applies the brand kit to the forms you name.',
         'POST /v1/branding/revert': 'Puts back the look the forms had before the brand kit was applied.',
+        'GET /v1/branding/website':
+          'Reads a public website and says what its markup shows of the brand: logo candidates with a confidence, the brand, background and text colors, the typefaces (with the `fontFamily` dForms has, when one matches) and the site name. `suggested` holds only what was found, ready for `PUT /v1/branding` or a form’s `branding`. Saves nothing. Any member: a burst of 10 reads, then one every 6 seconds.',
         'GET /v1/link-page': 'The default page (`page`, null when there is none) with its `id` and `slug`, the workspace’s forms and brand kit, the page’s `publicUrl` and whether it is `live`. A stored WhatsApp number comes back as digits; send it back with a leading `+`.',
         'PUT /v1/link-page': 'Replaces the whole default page: read it first and send it back complete. Colors and type come from the brand kit unless the page sets its own `colors`. `{ "page": null }` deletes the page and its URL answers 404 again, when it is the workspace’s only page.',
         'GET /v1/link-pages': 'Every page of the workspace, the default first: its `id`, `slug`, internal `name`, whether it is the default and `live`, how many `buttons` it holds and its `publicUrl`.',
@@ -6177,6 +7098,8 @@ export const en: FormsMessages = {
         formConfig:
           'The form itself: `version: 1`, the `steps`, and optionally the cover, scoring, outcomes and branding. Only fields the editor can show are accepted.',
         formFolderId: 'The folder to file the new form in.',
+        formPublish:
+          'Default `true`: live at once. `false` creates the form unpublished, with the config as its draft, so someone can review it before `POST /v1/forms/{id}/publish` makes it live.',
         formConfigEdit: 'The whole config, with every step. It replaces the draft; the steps you leave out are deleted.',
         formNameEdit: 'A new name. Applies at once, without publishing.',
         expectedUpdatedAt:
@@ -6202,6 +7125,12 @@ export const en: FormsMessages = {
         deliveryKind: 'Kinds to include, separated by commas, such as `webhook`, `hubspot` or `email`.',
         deliveryLimit: 'How many deliveries to return. 50 by default.',
         tz: 'An IANA time zone (`America/Bogota`) to count days in. The workspace’s by default.',
+        listCounts: '`1` adds `responses` to every form, counted for the whole workspace in one query.',
+        listSort: '`updated` (the default) or `responses`: most responses first, in the `from`/`to` window when one is given.',
+        scopeFormIds: 'Only these forms, 1 to 100 `id`s separated by commas. An `id` that is not a form of this workspace comes back in `missing`. Not with `folderId`.',
+        scopeFolderId: 'Only the forms in this folder, by its `id` from `GET /v1/folders`. Leave out both `formIds` and `folderId` for the whole workspace.',
+        formsLimit: 'Forms per page.',
+        formsOffset: 'How many forms to skip, for the next page. `totals` always covers every form.',
         q: 'Text to look for anywhere in the answer. Leave it out to list them all.',
         answersLimit: 'Answers per page, up to 50.',
         brandLogo: 'The logo, as an https URL. `null` removes it.',
@@ -6213,6 +7142,7 @@ export const en: FormsMessages = {
         brandButtonStyle: 'How buttons are drawn.',
         brandClientLogos: 'Logos of your clients to show on the cover, up to 24.',
         formIds: 'The `id`s of the forms, 1 to 500.',
+        websiteUrl: 'The website, such as `https://example.com`. Without a scheme, https is assumed.',
         linkPage: 'The whole page with `version: 1`, or `null` to delete it.',
         linkPageEnabled: 'Live at the public URL. `false` (the default) answers 404 there.',
         linkPageName: 'The heading, up to 80 characters. Blank or absent shows the workspace name.',
@@ -6226,7 +7156,7 @@ export const en: FormsMessages = {
         linkPageSlug: 'The address after `/p/`: 3 to 30 lowercase letters, numbers or hyphens. Unique in the workspace.',
         linkPageIsDefault: '`true` makes this the page at `/{accountCode}`; the previous default keeps its `/p/` address. Only a published page can be the default (409 `PAGE_NOT_PUBLISHED`).',
         linkPageContent: 'The whole page content, the same shape `PUT /v1/link-page` takes.',
-        linkPageCopyName: 'The copy’s internal name. Absent keeps the original’s.',
+        linkPageCopyName: 'The copy’s internal name. Absent, the original’s followed by “ (copy)”, cut to 80 characters; a blank name stays blank.',
         linkPageCopySlug: 'The copy’s slug. Absent takes the original’s with `-2`, `-3` and so on.',
         notificationEnabled: 'Whether the email is sent.',
         notificationSubject: 'The subject, with `{{token}}` markers such as `{{formName}}`. `null` puts the default back.',
@@ -6423,6 +7353,10 @@ export const en: FormsMessages = {
         helper: 'Start from one of these: every question is yours to change.',
         recommended: 'Recommended for you',
         cta: 'Create my form',
+        chatTitle: 'Tell Dapti what you need',
+        chatDescription: 'Describe your form in your own words and watch it come together beside the chat.',
+        chatCta: 'Build it with Dapti',
+        orTemplate: 'Or start from a template',
         options: {
           'lead-qualifier': {
             name: 'Lead qualifier',
@@ -6527,6 +7461,8 @@ export const es: FormsMessages = {
     notFoundTitle: 'No encontrado',
     notFoundBody: 'Esta página no existe.',
     notFoundHome: 'Ir al inicio',
+    notPublishedTitle: 'Este formulario aún no está publicado',
+    notPublishedBody: 'No se puede responder hasta que se publique. Vuelve a intentarlo más tarde.',
     schedulerUnconfigured: 'Este agendador aún no está configurado.',
     schedulerSkip: 'Omitir por ahora',
     booking: {
@@ -6578,6 +7514,7 @@ export const es: FormsMessages = {
     upload: {
       choose: 'Elige un archivo',
       accepts: '{types}, hasta {max} MB',
+      acceptsAny: 'Hasta {max} MB',
       uploading: 'Subiendo {percent}%',
       remove: 'Quitar',
       failed: 'La subida no terminó.',
@@ -6642,6 +7579,7 @@ export const es: FormsMessages = {
       allFormsAdded: 'Todos los formularios ya están en la página.',
       empty: 'Todavía no hay botones. Agrega un formulario o un enlace.',
       formTag: 'Formulario',
+      formNotPublished: 'Sin publicar: no sale en la página hasta que lo publiques',
       linkTag: 'Enlace',
       linkLabel: 'Texto',
       linkLabelPlaceholder: 'Nuestro sitio web',
@@ -6707,6 +7645,7 @@ export const es: FormsMessages = {
       live: 'Publicada',
       off: 'Sin publicar',
       toggleLabel: 'Publicar {name}',
+      visitorTitle: 'Los visitantes ven: {title}',
       buttons: '{n} botones',
       buttonsOne: '1 botón',
       edited: 'Editada {date}',
@@ -6831,6 +7770,7 @@ export const es: FormsMessages = {
       },
       nav: {
         home: 'Inicio',
+        dapti: 'Dapti',
         forms: 'Formularios',
         submissions: 'Respuestas',
         analytics: 'Analíticas',
@@ -6876,8 +7816,20 @@ export const es: FormsMessages = {
         searchEmpty: 'Ningún workspace coincide.',
         searchClear: 'Limpiar búsqueda',
         staff: 'Staff',
+        current: 'Workspace: {name} (abrir el menú)',
+        currentStaff: 'Staff {name}, un workspace en el que estás como staff (abrir el menú)',
         estate: 'Todos los workspaces',
         hintForm: 'Formulario: {name}',
+        linkCode: 'Código del link: {code}',
+        membersOne: '1 miembro',
+        membersOther: '{count} miembros',
+        switchingTo: 'Cambiando a {name}',
+        switchErrorFailed: 'No se pudo cambiar de workspace. Sigues en el actual; intenta de nuevo.',
+        switchErrorForbidden: 'No puedes abrir ese workspace. Sigues en el actual.',
+        switchErrorMembership:
+          'Tu membresía en ese workspace no está activa (su owner la desactivó, o sigue siendo una invitación), así que el acceso de staff no puede abrirlo.',
+        switchErrorNotFound: 'Este workspace ya no existe en Dapta, así que no se puede abrir. Sigues en el actual.',
+        switchErrorUnsaved: 'Tus cambios en esta página aún no se guardan, así que sigues en este workspace. Intenta de nuevo cuando estén guardados.',
       },
     },
     home: {
@@ -6924,6 +7876,311 @@ export const es: FormsMessages = {
         done: 'Listo. Ya está publicado en dForms.',
         placeholder: 'Pregúntale a {app}…',
         connected: 'dForms conectado',
+      },
+      daptiHome: {
+        tabsLabel: 'Chat y vista previa',
+        tabChat: 'Chat',
+        tabPreview: 'Vista previa',
+        previewLabel: 'Vista previa en vivo',
+        previewEmpty: 'Aquí verás tu form mientras Dapti lo arma.',
+        previewLoading: 'Cargando el form',
+        previewError: 'No se pudo cargar la vista previa. Ábrelo en el builder.',
+        previewGone: 'Este form se eliminó.',
+        openInBuilder: 'Abrir en el builder',
+        choicePreviewing: 'Solo vista previa, sin guardar',
+        draft: 'Borrador',
+        published: 'Publicado',
+        draftPending: 'Borrador sin publicar',
+        notPublished: 'Sin publicar',
+        closePreview: 'Cerrar vista previa',
+        previewUpdated: 'Vista previa actualizada',
+        previewMore: 'Más acciones de la vista previa',
+        formsTouched: 'Forms de este chat',
+        history: 'Conversaciones',
+        historyTitle: 'Tus conversaciones en dForms',
+        historyEmpty: 'Aún no tienes conversaciones.',
+        historyError: 'No se pudieron cargar las conversaciones.',
+        historyLoading: 'Cargando conversaciones',
+        untitled: 'Conversación sin título',
+        newChat: 'Nueva conversación',
+        resumeError: 'No se pudo abrir esta conversación.',
+        current: 'Abierta',
+        waiting: {
+          dot: 'Dapti espera tu respuesta',
+          bar: 'Dapti te está preguntando algo',
+          goToChat: 'Ir al chat',
+        },
+        rows: {
+          yesterday: 'Ayer, {time}',
+          close: 'Cerrar conversaciones',
+        },
+        aside: {
+          show: 'Ver el form',
+        },
+      },
+      daptiStart: {
+        greetingNamed: 'Hola, {name}, ¿qué armamos hoy?',
+        cardsLabel: 'Saca más de dForms',
+        dismiss: 'Cerrar: {title}',
+        recentTitle: 'Conversaciones recientes',
+        viewAll: 'Ver todas',
+        agentCompact: {
+          title: '¿Ya tienes un agente? Úsalo con dForms',
+          body: 'Conecta Claude, ChatGPT o Cursor y maneja tus formularios desde ahí.',
+          cta: 'Conectar mi agente',
+        },
+      },
+      dapti: {
+        label: 'Chat con Dapti',
+        title: '¿Qué armamos hoy?',
+        subtitle: 'Dapti crea, edita, publica y analiza tus formularios por ti. Solo pídeselo.',
+        suggestions: [
+          'Crea un form de leads para mi negocio',
+          'Arma una encuesta de satisfacción',
+          'Hazme un quiz que califique leads',
+          '¿Cómo me fue con mis forms esta semana?',
+        ],
+        placeholder: 'Escríbele a Dapti',
+        send: 'Enviar',
+        stop: 'Detener',
+        you: 'Tú',
+        thinking: 'Pensando',
+        toolRunning: 'Usando {tool}',
+        toolDone: 'Listo: {tool}',
+        toolFailed: 'Falló: {tool}',
+        toolUnknown: 'Sin confirmar: {tool}',
+        steps: {
+          label: 'Pasos',
+          groups: {
+            readForms: { running: 'Revisando tus formularios', done: 'Revisé tus formularios' },
+            createForm: { running: 'Creando el formulario', done: 'Creé el formulario' },
+            updateForm: { running: 'Editando el formulario', done: 'Edité el formulario' },
+            publishForm: { running: 'Publicando el formulario', done: 'Publiqué el formulario' },
+            revertForm: { running: 'Deshaciendo los cambios', done: 'Deshice los cambios' },
+            duplicateForm: { running: 'Duplicando el formulario', done: 'Dupliqué el formulario' },
+            deleteForm: { running: 'Borrando el formulario', done: 'Borré el formulario' },
+            readResponses: { running: 'Leyendo las respuestas', done: 'Leí las respuestas' },
+            readAnalytics: { running: 'Revisando las estadísticas', done: 'Revisé las estadísticas' },
+            deleteResponses: { running: 'Borrando respuestas', done: 'Borré respuestas' },
+            exportResponses: { running: 'Exportando las respuestas', done: 'Exporté las respuestas' },
+            readFolders: { running: 'Revisando tus carpetas', done: 'Revisé tus carpetas' },
+            changeFolders: { running: 'Ordenando tus carpetas', done: 'Ordené tus carpetas' },
+            readBrandKit: { running: 'Revisando tu kit de marca', done: 'Revisé tu kit de marca' },
+            readWebsite: { running: 'Leyendo el sitio web', done: 'Leí el sitio web' },
+            changeBrandKit: { running: 'Actualizando tu kit de marca', done: 'Actualicé tu kit de marca' },
+            readNotifications: { running: 'Revisando tus notificaciones', done: 'Revisé tus notificaciones' },
+            changeNotifications: { running: 'Actualizando tus notificaciones', done: 'Actualicé tus notificaciones' },
+            readDestinations: { running: 'Revisando a dónde van las respuestas', done: 'Revisé a dónde van las respuestas' },
+            changeDestinations: { running: 'Configurando a dónde van las respuestas', done: 'Configuré a dónde van las respuestas' },
+            testWebhook: { running: 'Probando el webhook', done: 'Probé el webhook' },
+            readLinkPages: { running: 'Revisando tus páginas de links', done: 'Revisé tus páginas de links' },
+            createLinkPage: { running: 'Creando la página de links', done: 'Creé la página de links' },
+            updateLinkPage: { running: 'Editando la página de links', done: 'Edité la página de links' },
+            deleteLinkPage: { running: 'Borrando la página de links', done: 'Borré la página de links' },
+            readIntegrations: { running: 'Revisando tus integraciones', done: 'Revisé tus integraciones' },
+            readWorkspace: { running: 'Revisando tu workspace', done: 'Revisé tu workspace' },
+            csvFile: { running: 'Preparando el archivo CSV', done: 'Preparé el archivo CSV' },
+            forms: { running: 'Trabajando en dForms', done: 'Trabajé en dForms' },
+          },
+          count: '×{count}',
+          moreOne: '+1 paso',
+          moreOther: '+{count} pasos',
+          fewer: 'Menos pasos',
+          writing: 'Escribiendo la respuesta',
+          elapsed: '{seconds} s',
+          slow: 'Los formularios grandes tardan hasta un minuto',
+          quiet: 'Está tardando más de lo normal',
+        },
+        restoring: 'Abriendo tu conversación',
+        unavailable: 'Dapti no está disponible, sigue en el builder.',
+        unavailableWorkspace: 'Dapti no está disponible en este workspace, sigue en el builder.',
+        builderLink: 'Ir al builder',
+        error: 'Dapti tuvo un problema con esta respuesta.',
+        interrupted: 'La respuesta se cortó.',
+        retry: 'Reintentar',
+        limit: 'Usaste tus mensajes gratis de hoy.',
+        limitCredits: 'Dapti no pudo usar tus créditos de Dapta para este mensaje. Intenta de nuevo en unos minutos.',
+        usage: {
+          free: 'Estás usando tus mensajes gratis: {used} de {limit} hoy',
+          credits: 'Estás usando créditos de Dapta: quedan {balance}',
+          creditsNoBalance: 'Estás usando créditos de Dapta',
+          creditsInfo: 'Estos créditos se comparten con Dapta y también sirven para agentes de IA.',
+          creditsInfoLabel: 'Sobre los créditos de Dapta',
+          capTitle: 'Usaste tus {limit} mensajes de hoy. Vuelven mañana.',
+          capTitleNoCredits: 'Usaste tus {limit} mensajes de hoy. Vuelve mañana.',
+          capBody: 'Puedes seguir con tus créditos de Dapta, o en Claude o ChatGPT con el conector de dForms.',
+          capBodyNoCredits: 'Mientras tanto, puedes seguir en Claude o ChatGPT con el conector de dForms.',
+          useCredits: 'Seguir con mis créditos de Dapta · saldo {balance}',
+          useCreditsNoBalance: 'Seguir con mis créditos de Dapta',
+          consentFailed: 'No pudimos activar tus créditos. Intenta de nuevo.',
+          whatIsDapta: '¿Qué es Dapta?',
+          whatIsDaptaQuestion: '¿Qué es Dapta?',
+          whatIsDaptaUsed: 'Ya usaste hoy los mensajes extra sobre Dapta.',
+          whatIsDaptaFailed: 'Dapti no pudo responder eso ahora. Intenta de nuevo.',
+          continueClaude: 'Seguir en Claude',
+          continueChatgpt: 'Seguir en ChatGPT',
+          paywallUnavailable: 'Los créditos de Dapta no están disponibles ahora. Intenta de nuevo en unos minutos.',
+          memory: 'Dapti recuerda tu nombre, idioma y el contexto de tu empresa, también en Dapta.',
+          memoryLink: 'Ver lo que recuerda',
+        },
+        otherPlaceholder: 'Escribe otra respuesta',
+        choice: {
+          current: 'Actual',
+          fontSample: 'Aa Bb Cc 123',
+          logoUse: 'Usar este logo',
+          logoOther: 'Otro logo',
+          logoOtherMessage: 'Quiero usar otro logo',
+          logoUnavailable: 'Imagen de {host}',
+        },
+        confirmDefault: 'Confirmar',
+        cancelDefault: 'Editar',
+        open: 'Abrir',
+        phoneLabel: 'Tu número de teléfono',
+        phoneCountry: 'País',
+        phoneNumber: 'Número',
+        phoneInvalid: 'Revisa el número',
+        panelLoading: 'Trabajando en ello',
+        upgradeTitle: 'Esta tarea necesita más potencia',
+        upgradeBody: 'Dapti Max lo hace mejor y más rápido, pero puedes probar con Lite.',
+        upgradeMax: 'Usar Max en Dapta',
+        upgradeLite: 'Probar con Lite',
+        upgradeChosen: 'Sigues en Lite',
+        upgradeLiteMessage: 'Sigue en modo Lite.',
+        handoffTitle: 'Esta parte se hace en Dapta',
+        handoffTitleNamed: '{name} vive en Dapta',
+        handoffBody: 'Abre la app de Dapta para terminar este paso.',
+        handoffOpen: 'Abrir Dapta',
+        cards: {
+          fileDownload: 'Descargar',
+          fileDownloadLabel: 'Descargar {name}',
+          fileKindCsv: 'CSV',
+          fileKindFile: 'Archivo',
+          fileRows: '{count} filas',
+          fileRowsOne: '1 fila',
+          fileColumns: '{count} columnas',
+          fileColumnsOne: '1 columna',
+          fileFailed: 'No pudimos descargar este archivo. Pídele a Dapti que lo genere de nuevo.',
+          artifactLabel: 'Reporte',
+          artifactBody: 'Este reporte se abre en Dapta.',
+          handoffAction: 'Hazlo con Dapti',
+          handoffOpening: 'Abriendo Dapta',
+          handoffNoRequest: 'Dapta se abrió sin tu pedido. Cópialo de la tarjeta y pégalo en Dapti.',
+          handoffFailed: 'No pudimos abrir Dapta. Copia tu pedido de la tarjeta o inténtalo de nuevo en un minuto.',
+          handoffCopy: 'Copiar pedido',
+          handoffCopied: 'Copiado. Pégalo en Dapti para seguir.',
+          handoffNotCopied: 'Tu navegador no nos dejó copiarlo. Selecciona el pedido en la tarjeta y cópialo.',
+          handoffAgentNamed: 'mi agente {name}',
+          handoffAgent: 'mi agente',
+          handoffPromptWebCall: 'Quiero probar {agent} con una llamada web.',
+          handoffPromptPhoneCall: 'Quiero que {agent} me haga una llamada de prueba.',
+          handoffPromptSequence: 'Ayúdame a terminar de configurar la campaña de llamadas de {agent}.',
+        },
+        confirmCard: {
+          cancel: 'Cancelar',
+          done: 'Hecho',
+          doneWith: 'Hecho: {label}',
+          cancelled: 'Cancelado',
+          discarded: 'Cambios descartados',
+          answered: 'Respondido abajo',
+          kept: 'Quedó en borrador',
+          replyConfirm: 'Confirmo: {label}',
+          replyCancel: 'Cancelo',
+          replyDiscard: 'Descarto los cambios',
+          replyKeep: 'Lo dejo en borrador',
+          failed: 'No se terminó. El mensaje de abajo dice qué hacer.',
+          failedWith: 'No se terminó: {label}. El mensaje de abajo dice qué hacer.',
+          running: 'En curso',
+          runningWith: 'En curso: {label}',
+          uncertain: 'Pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
+          uncertainWith: 'Pudo haberse ejecutado: {label}. Revisa el form antes de intentarlo de nuevo.',
+          preparingConfirm: 'Preparando la confirmación',
+          preparingOptions: 'Preparando las opciones',
+          preparing: 'Preparando',
+          discard: 'Descartar',
+        },
+        recovery: {
+          checking: 'Se perdió la conexión. Revisando qué pasó…',
+          stillWorking: 'Dapti sigue trabajando en esto',
+          lostDrop: 'Perdimos la conexión. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
+          lostReload: 'Perdimos esta respuesta al recargar. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
+          checkAgain: 'Revisar de nuevo',
+          droppedMayHaveRun: 'La conexión se cayó antes de que Dapti respondiera. Tu pedido pudo haberse ejecutado: revisa el form antes de intentarlo de nuevo.',
+          checkingEnded: 'Dapti terminó este turno sin responder. Revisando si guardó una respuesta…',
+          lostEnded: 'Dapti terminó este turno sin responder. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
+          endedMayHaveRun: 'Dapti terminó este turno antes de responder. Tu pedido pudo haberse ejecutado: revisa el form antes de intentarlo de nuevo.',
+          checkingStalled: 'Dapti dejó de responder. Revisando si guardó una respuesta…',
+          lostStalled: 'Dapti dejó de responder y no guardó una respuesta. Tu pedido pudo haberse ejecutado. Revisa el form antes de intentarlo de nuevo.',
+          stalledMayHaveRun: 'Dapti dejó de responder antes de contestar. Tu pedido pudo haberse ejecutado: revisa el form antes de intentarlo de nuevo.',
+          lostHistory: 'Dapti no tiene una respuesta guardada para este mensaje. Revisa de nuevo, o vuelve a preguntarlo si nunca llegó.',
+          askAgain: 'Preguntar de nuevo',
+        },
+        workspace: {
+          changed: 'Esta pestaña está en {tab}. Otra pestaña cambió dForms a {current}.',
+          reload: 'Recargar en {current}',
+          stay: 'Seguir en {tab}',
+          stayFailed: 'No pudimos volver a {tab}. Recarga la página e inténtalo de nuevo.',
+          sendAgain: 'De vuelta en {tab}. Tu mensaje no se envió: envíalo de nuevo cuando quieras.',
+          notSent: 'No se envió: esta pestaña y dForms estaban en espacios de trabajo distintos.',
+        },
+        renders: {
+          published: 'Publicado',
+          draft: 'Borrador',
+          compareLabel: 'Qué cambia al publicar',
+          thumbnailAlt: '{state}: primera pantalla del form, "{question}"',
+          thumbnailAltEmpty: '{state}: primera pantalla del form',
+          designChangesOne: '1 cambio en el diseño',
+          designChangesOther: '{count} cambios en el diseño',
+          designChangesNone: 'El diseño no cambia',
+          diffLabel: 'Qué cambia en el diseño',
+          diffColor: 'Color',
+          diffFont: 'Fuente',
+          diffLogo: 'Logo',
+          diffTo: 'a',
+          colorPair: 'De {from} a {to}',
+          colorDefault: 'predeterminado',
+          logoAdded: 'Agregado',
+          logoRemoved: 'Quitado',
+          logoFrom: 'Logo anterior',
+          logoTo: 'Logo nuevo',
+          fontFileChanged: 'Archivo de fuente nuevo',
+          diffMoreOne: 'Y 1 cambio más en el diseño',
+          diffMoreOther: 'Y {count} cambios más en el diseño',
+          colorNames: {
+            red: 'rojo',
+            orange: 'naranja',
+            yellow: 'amarillo',
+            green: 'verde',
+            teal: 'turquesa',
+            blue: 'azul',
+            purple: 'morado',
+            pink: 'rosado',
+            brown: 'café',
+            black: 'negro',
+            white: 'blanco',
+            gray: 'gris',
+          },
+          metricsLabel: 'Tus forms en cifras',
+          rankingLabel: 'Forms por respuestas',
+          responsesLabel: 'Respuestas',
+          responsesCount: '{shown} de {total} respuestas',
+          responsesAll: 'Ver todas en Respuestas',
+          responseOpen: 'Abrir en Respuestas',
+          score: 'Puntaje {score}',
+        },
+        polish: {
+          notBilled: 'Equipo Dapta: sin cobro',
+          includedInPlan: 'Incluido en tu plan',
+          showMore: 'Ver más',
+          showLess: 'Ver menos',
+          charCount: '{count} / {limit}',
+          tooLong: 'Los mensajes pueden tener hasta {limit} caracteres.',
+          linkOpen: 'Abrir',
+          linkCopy: 'Copiar',
+          linkCopied: 'Copiado',
+          linkCopyFailed: 'No se pudo copiar',
+          linkCopyLink: 'Copiar link',
+          linkNewTab: 'se abre en una pestaña nueva',
+        },
       },
     },
     announcements: {
@@ -7146,6 +8403,7 @@ export const es: FormsMessages = {
       manageErrorFailed: 'Algo salió mal. Inténtalo de nuevo.',
       manageErrorMembershipNotActive:
         'Tu membresía en este espacio de trabajo no está activa (su propietario la desactivó, o sigue siendo una invitación), así que el acceso de staff no puede abrirlo.',
+      manageErrorWorkspaceGone: 'Este espacio de trabajo ya no existe en Dapta, así que no se puede abrir.',
       manageErrorUpstream: 'El servicio de identidad no pudo aplicar este cambio.',
       manageErrorOwnership: 'La propiedad se transfiere desde la app de Dapta.',
     },
@@ -7350,6 +8608,8 @@ export const es: FormsMessages = {
       statusLiveHint: 'Lo que ve el público es la última versión.',
       statusUnpublished: 'Cambios sin publicar',
       statusUnpublishedHint: 'Tiene cambios que el público aún no ve.',
+      statusNotPublished: 'Sin publicar',
+      statusNotPublishedHint: 'Nadie puede responderlo aún: su enlace dice que no está publicado. Publícalo para compartirlo.',
       noCompletion: 'Sin datos',
     },
     editor: {
@@ -7757,6 +9017,8 @@ export const es: FormsMessages = {
         copyLink: 'Copiar enlace',
         copied: 'Copiado',
         openForm: 'Abrir',
+        notLive: 'Sin publicar',
+        notLiveHint: 'Hasta que lo publiques, este enlace solo dice que el formulario no está publicado y nadie puede responderlo.',
         inert: 'Solo vista previa: nada de esto se envía.',
         previous: 'Pantalla anterior',
         next: 'Pantalla siguiente',
@@ -7793,6 +9055,7 @@ export const es: FormsMessages = {
         bgImage: 'Imagen',
         backgroundImage: 'URL de la imagen',
         backgroundImageHint: 'Pega el enlace de la imagen. Una capa oscura mantiene el texto legible encima.',
+        backgroundImageHttps: 'Las imágenes de fondo solo cargan por https, así que este enlace se usará como {url}.',
         overlay: 'Oscurecer imagen',
         contrast: 'Contraste',
         contrastText: 'Texto sobre fondo',
@@ -9074,6 +10337,7 @@ export const es: FormsMessages = {
           update_brand_kit: { what: 'Cambia el kit de marca.', ask: 'Pon verde el color de mi marca' },
           apply_brand_kit: { what: 'Aplica el kit de marca a un formulario.', ask: 'Aplica mi kit de marca a la encuesta' },
           revert_brand_kit: { what: 'Devuelve un formulario al diseño que tenía antes del kit de marca.', ask: 'Quita el kit de marca de mi encuesta' },
+          get_website_branding: { what: 'Lee el logo, los colores y la tipografía de un sitio web, para usarlos como tu marca.', ask: 'Usa el branding de acme.com en mi kit de marca' },
           get_link_page: { what: 'Lee una de las páginas públicas del workspace (la principal, si no nombras otra): sus botones, redes y su enlace.', ask: '¿Qué muestra la página de mi workspace?' },
           update_link_page: { what: 'Edita, renombra, publica o borra una página pública, o la vuelve la principal.', ask: 'Agrega mi formulario de contacto a la página del workspace y publícala' },
           list_link_pages: { what: 'Lista las páginas públicas del workspace con sus enlaces y si cada una está publicada.', ask: '¿Qué páginas tiene mi workspace?' },
@@ -9148,6 +10412,8 @@ export const es: FormsMessages = {
           SLUG_TAKEN: 'Otro form ya usa ese slug. Elige otro.',
           SLUG_INVALID: 'Usa solo minúsculas, números y guiones.',
           NAME_TAKEN: 'Ya hay una carpeta con ese nombre.',
+          URL_NOT_ALLOWED: 'La dirección no es un sitio web público: solo http y https en los puertos 80 y 443, sin usuario ni contraseña, nunca una dirección privada o interna.',
+          WEBSITE_UNREADABLE: 'El sitio no respondió con una página web: está caído, tarda demasiado, rechazó la petición o sirve otra cosa. Revisa la dirección, o manda el logo y los colores a mano.',
           RATE_LIMITED: 'Demasiados requests. Espera los segundos del header `Retry-After` (también `retryAfterSec` en el body) y sigue.',
         },
         issueCodesTitle: 'Códigos dentro de issues[]',
@@ -9228,18 +10494,18 @@ export const es: FormsMessages = {
       },
       endpoints: {
         'GET /v1/forms':
-          'Lista los forms del workspace, el último editado primero, con su `publicUrl` y su `editorUrl`.',
+          'Lista los forms del workspace, el último editado primero, con su `publicUrl` y su `editorUrl`, y `liveStepCount`: cuántos pasos tiene la versión publicada (`0`: nunca se publicó y su enlace solo avisa que no está publicado). Con `counts=1`, una ventana `from`/`to` o `sort=responses`, cada form trae también `responses`: `total`, `completed`, `partial`, `lastAt` e `inRange` (lo mismo para las respuestas iniciadas en la ventana, `null` si no hay ventana).',
         'POST /v1/forms':
-          'Crea un form. La config queda publicada de inmediato. No es idempotente: si una llamada falla o se demora demasiado, lista los forms antes de volver a intentar. Con una API key, un destino activo de Google Sheets o Salesforce en la config cuyo proveedor no está conectado responde 400 `INTEGRATION_NOT_CONNECTED`, y `warnings` lista un destino de hoja que todavía no tiene hoja.',
+          'Crea un form. La config queda publicada de inmediato, salvo que mandes `publish: false`: entonces queda como borrador de un form sin publicar (su link público dice que aún no está publicado) hasta que lo publiques. No es idempotente: si una llamada falla o se demora demasiado, lista los forms antes de volver a intentar. Con una API key, un destino activo de Google Sheets o Salesforce en la config cuyo proveedor no está conectado responde 400 `INTEGRATION_NOT_CONNECTED`, y `warnings` lista un destino de hoja que todavía no tiene hoja.',
         'GET /v1/forms/:id':
           'Un form: la `config` publicada, el borrador pendiente en `draftConfig` (o `null`), cuándo se publicó y el sello que debes mandar como `expectedUpdatedAt`.',
         'PUT /v1/forms/:id':
           'Guarda una config nueva como borrador; el form público no cambia hasta que publiques. La config reemplaza el borrador entero, así que manda todos los pasos.',
         'POST /v1/forms/:id/publish': 'Publica el borrador. Si no hay borrador pendiente, responde el form sin cambios.',
         'POST /v1/forms/:id/discard-draft':
-          'Descarta el borrador pendiente, así el form vuelve a su config publicada. Lo que ve el público no cambia. Si no hay borrador pendiente, responde el form sin cambios.',
+          'Descarta el borrador pendiente, así el form vuelve a su config publicada. Lo que ve el público no cambia. Si no hay borrador pendiente, responde el form sin cambios. En un form que nunca se publicó, lo deja vacío y sin publicar; para quitarlo, bórralo.',
         'POST /v1/forms/:id/revert':
-          'Vuelve a publicar la versión anterior. Si la llamas otra vez, deshaces el cambio. El borrador pendiente y los destinos se quedan como están.',
+          'Vuelve a publicar la versión anterior. Si la llamas otra vez, deshaces el cambio. El borrador pendiente y los destinos se quedan como están. La primera publicación de un form creado sin publicar no guarda versión anterior, así que no hay a qué volver hasta que se publique otra vez.',
         'PUT /v1/forms/:id/slug':
           'Cambia la última parte de la URL pública. El slug anterior sigue redirigiendo al form.',
         'POST /v1/forms/:id/duplicate': 'Copia un form, con su config, en un form nuevo.',
@@ -9268,6 +10534,10 @@ export const es: FormsMessages = {
           'El embudo: vistas, inicios, respuestas completas, tasa de completado, tiempo para completar, abandono por paso y un punto por día.',
         'GET /v1/forms/:id/summary':
           'Una tarjeta por pregunta: cuántos eligieron cada opción y las últimas respuestas escritas. Acepta los filtros de respuestas.',
+        'GET /v1/analytics/forms':
+          'El embudo de varios forms en una sola llamada: todo el workspace, una carpeta (`folderId`) o hasta 100 forms (`formIds`). Una fila por form con vistas, inicios, respuestas completas, tasa de completado, tiempo para completar, parciales y agendamientos, el que más completó primero, y `totals` de todos los forms del alcance. Una tasa total es la suma de completas sobre la suma de inicios, nunca un promedio de tasas.',
+        'GET /v1/analytics/forms/summary':
+          'Qué respondieron las respuestas de varios forms, con el mismo alcance que `GET /v1/analytics/forms`: por form sus respuestas (total, completas, parciales) y sus propias preguntas de opción con cuántos eligieron cada opción, el que más respuestas tiene primero. Nunca se mezclan preguntas de forms distintos.',
         'GET /v1/forms/:id/submissions-facets':
           'Cuántas respuestas hay, completas y parciales, y cuántos eligieron cada opción, antes de cualquier filtro.',
         'GET /v1/forms/:id/summary/:stepKey/answers': 'Busca en las respuestas a una pregunta escrita, la más reciente primero.',
@@ -9276,6 +10546,8 @@ export const es: FormsMessages = {
           'Reemplaza el brand kit. Los forms nuevos lo toman de inmediato; los que ya existen, solo cuando lo aplicas.',
         'POST /v1/branding/apply': 'Aplica el brand kit a los forms que indiques.',
         'POST /v1/branding/revert': 'Devuelve a los forms el estilo que tenían antes de aplicar el brand kit.',
+        'GET /v1/branding/website':
+          'Lee un sitio web público y dice lo que su código muestra de la marca: logos candidatos con su confianza, los colores de marca, fondo y texto, las tipografías (con el `fontFamily` de dForms, cuando hay uno igual) y el nombre del sitio. `suggested` trae solo lo encontrado, listo para `PUT /v1/branding` o el `branding` de un form. No guarda nada. Cualquier miembro: 10 lecturas seguidas, después una cada 6 segundos.',
         'GET /v1/link-page': 'La página principal (`page`, null si no hay) con su `id` y su `slug`, los forms y el brand kit del workspace, el `publicUrl` de la página y si está publicada (`live`). Un número de WhatsApp guardado vuelve como dígitos; envíalo de vuelta con un `+` adelante.',
         'PUT /v1/link-page': 'Reemplaza la página principal completa: léela primero y envíala entera. Los colores y la tipografía vienen del brand kit, salvo que la página tenga sus propios `colors`. `{ "page": null }` borra la página y su URL vuelve a dar 404, si es la única página del workspace.',
         'GET /v1/link-pages': 'Todas las páginas del workspace, la principal primero: su `id`, su `slug`, su nombre interno (`name`), si es la principal y si está publicada (`live`), cuántos botones tiene (`buttons`) y su `publicUrl`.',
@@ -9316,6 +10588,8 @@ export const es: FormsMessages = {
         formConfig:
           'El form en sí: `version: 1`, los `steps` y, si quieres, la portada, el puntaje, los resultados y el estilo. Solo se aceptan campos que el editor puede mostrar.',
         formFolderId: 'La carpeta en la que queda el form nuevo.',
+        formPublish:
+          'Por defecto `true`: queda publicado de inmediato. `false` crea el form sin publicar, con la config como borrador, para que alguien lo revise antes de que `POST /v1/forms/{id}/publish` lo publique.',
         formConfigEdit: 'La config entera, con todos los pasos. Reemplaza el borrador; los pasos que no mandes se borran.',
         formNameEdit: 'Un nombre nuevo. Aplica de inmediato, sin publicar.',
         expectedUpdatedAt:
@@ -9341,6 +10615,12 @@ export const es: FormsMessages = {
         deliveryKind: 'Tipos a incluir, separados por comas, como `webhook`, `hubspot` o `email`.',
         deliveryLimit: 'Cuántos envíos devolver. 50 por defecto.',
         tz: 'Una zona horaria IANA (`America/Bogota`) para contar los días. Por defecto, la del workspace.',
+        listCounts: '`1` agrega `responses` a cada form, contadas para todo el workspace en una sola consulta.',
+        listSort: '`updated` (por defecto) o `responses`: el que más respuestas tiene primero, en la ventana `from`/`to` si la mandas.',
+        scopeFormIds: 'Solo estos forms, de 1 a 100 `id` separados por comas. Un `id` que no es un form de este workspace vuelve en `missing`. No junto con `folderId`.',
+        scopeFolderId: 'Solo los forms de esta carpeta, por su `id` de `GET /v1/folders`. Sin `formIds` ni `folderId` es todo el workspace.',
+        formsLimit: 'Forms por página.',
+        formsOffset: 'Cuántos forms saltar, para la página siguiente. `totals` siempre cubre todos los forms.',
         q: 'Texto a buscar en cualquier parte de la respuesta. Si no lo mandas, lista todas.',
         answersLimit: 'Respuestas por página, hasta 50.',
         brandLogo: 'El logo, como URL https. `null` lo quita.',
@@ -9352,6 +10632,7 @@ export const es: FormsMessages = {
         brandButtonStyle: 'Cómo se dibujan los botones.',
         brandClientLogos: 'Logos de tus clientes para mostrar en la portada, hasta 24.',
         formIds: 'Los `id` de los forms, de 1 a 500.',
+        websiteUrl: 'El sitio web, como `https://example.com`. Sin esquema, se asume https.',
         linkPage: 'La página completa con `version: 1`, o `null` para borrarla.',
         linkPageEnabled: 'Publicada en la URL pública. `false` (por defecto) da 404 ahí.',
         linkPageName: 'El título, hasta 80 caracteres. Vacío o ausente muestra el nombre del workspace.',
@@ -9365,7 +10646,7 @@ export const es: FormsMessages = {
         linkPageSlug: 'La dirección después de `/p/`: de 3 a 30 letras minúsculas, números o guiones. Única en el workspace.',
         linkPageIsDefault: '`true` la vuelve la página de `/{accountCode}`; la principal anterior conserva su dirección con `/p/`. Solo una página publicada puede ser la principal (409 `PAGE_NOT_PUBLISHED`).',
         linkPageContent: 'Todo el contenido de la página, con la misma forma que recibe `PUT /v1/link-page`.',
-        linkPageCopyName: 'El nombre interno de la copia. Si falta, conserva el del original.',
+        linkPageCopyName: 'El nombre interno de la copia. Si falta, es el del original seguido de “ (copy)”, cortado a 80 caracteres; uno en blanco sigue en blanco.',
         linkPageCopySlug: 'El slug de la copia. Si falta, se usa el del original con `-2`, `-3` y así sucesivamente.',
         notificationEnabled: 'Si el correo se manda.',
         notificationSubject: 'El asunto, con marcadores `{{token}}` como `{{formName}}`. `null` vuelve al texto por defecto.',
@@ -9562,6 +10843,10 @@ export const es: FormsMessages = {
         helper: 'Empieza con uno de estos. Cada pregunta es tuya para cambiarla.',
         recommended: 'Recomendado para ti',
         cta: 'Crear mi formulario',
+        chatTitle: 'Cuéntale a Dapti lo que necesitas',
+        chatDescription: 'Describe tu formulario con tus palabras y míralo armarse al lado del chat.',
+        chatCta: 'Armarlo con Dapti',
+        orTemplate: 'O empieza con una plantilla',
         options: {
           'lead-qualifier': {
             name: 'Calificador de leads',

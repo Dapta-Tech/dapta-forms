@@ -1,5 +1,7 @@
 'use client';
 
+import { WorkspaceReady } from '@/components/workspace-switch';
+
 export default function AdminError({ reset }: { error: Error; reset: () => void }) {
   return (
     <div className="mx-auto max-w-md px-8 py-16 text-center">
@@ -14,6 +16,9 @@ export default function AdminError({ reset }: { error: Error; reset: () => void 
       >
         Retry
       </button>
+      {/* A workspace switch that lands on this (the new home failed to load)
+          lets its overlay go now instead of holding the blur to the cap. */}
+      <WorkspaceReady />
     </div>
   );
 }

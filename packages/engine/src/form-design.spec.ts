@@ -144,6 +144,23 @@ describe('resolveDesign — background image cross-validation', () => {
     expect(resolveDesign({ backgroundStyle: 'image', backgroundImage: '   ' }).backgroundStyle).toBe('solid');
   });
 
+  it('shows an http image from a legacy config over https', () => {
+    // Saved before background images were https only: every surface that
+    // resolves the design (public form, preview, og image, Dapti) gets https.
+    const d = resolveDesign({ backgroundStyle: 'image', backgroundImage: 'http://x.test/a.jpg' });
+    expect(d.backgroundStyle).toBe('image');
+    expect(d.backgroundImage).toBe('https://x.test/a.jpg');
+    expect(resolveDesign({ backgroundStyle: 'image', backgroundImage: '  HTTP://x.test/a.jpg ' }).backgroundImage).toBe(
+      'https://x.test/a.jpg',
+    );
+  });
+
+  it('keeps https, data:image and relative background images as they are', () => {
+    for (const url of ['https://x.test/a.jpg', 'data:image/png;base64,iVBORw0KGgo=', '//x.test/a.jpg', '/a.jpg']) {
+      expect(resolveDesign({ backgroundStyle: 'image', backgroundImage: url }).backgroundImage).toBe(url);
+    }
+  });
+
   it('ignores a stored image when the style is not image', () => {
     const d = resolveDesign({ backgroundStyle: 'gradient', backgroundImage: 'https://x.test/a.jpg' });
     expect(d.backgroundStyle).toBe('gradient');

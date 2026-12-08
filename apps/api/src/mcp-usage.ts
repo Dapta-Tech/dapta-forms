@@ -37,8 +37,8 @@ type Properties = Record<string, string | number | boolean | null>;
  *
  * What it sends is fixed here and nowhere else: the tool's name, whether it
  * failed and with which code, how long it took, the protocol version, the
- * client's name, version and user agent, the server, how the caller signed in
- * and whether the call was staff's. Never the arguments (not even their hash),
+ * client's name, version and user agent, the server, how the caller signed in,
+ * where the call came in (`channel`) and whether the call was staff's. Never the arguments (not even their hash),
  * the result, an error message, or a workspace or form name.
  *
  * Who it is about: the member's email, like every other server event, read
@@ -77,6 +77,8 @@ export class McpUsageReporter {
         $mcp_source: 'posthog_mcp_analytics',
         product: 'forms',
         credential_type: event.credentialType,
+        // `mcp` for the MCP endpoint, `dapti` for the in-app assistant's internal tool routes.
+        channel: event.channel ?? 'mcp',
       };
       if (!event.ok && event.errorCode) properties.$mcp_error_type = event.errorCode.toLowerCase();
       if (event.client.name) properties.$mcp_client_name = event.client.name;

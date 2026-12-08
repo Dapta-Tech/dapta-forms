@@ -459,3 +459,112 @@ describe('callAction', () => {
     expect(h.controller.dirty).toBe(false);
   });
 });
+
+describe('AutosaveController: leaving a conflict on purpose', () => {
+  const conflicting = () =>
+    harness({ save: async () => ({ ok: false, conflict: true, message: 'saved elsewhere' }) });
+
+  it('inConflict is set by a refused save and cleared by the next edit', async () => {
+    const h = conflicting();
+    expect(h.controller.inConflict).toBe(false);
+    h.controller.markDirty();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.controller.inConflict).toBe(true);
+    h.controller.markDirty();
+    expect(h.controller.inConflict).toBe(false);
+  });
+
+  it('markClean after a conflict leaves saved, not dirty, and schedules nothing', async () => {
+    let attempts = 0;
+    const h = harness({
+      save: async () => {
+        attempts++;
+        return attempts === 1 ? { ok: false, conflict: true } : { ok: true };
+      },
+    });
+    h.controller.markDirty();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.lastStatus()).toBe('conflict');
+
+    h.controller.markClean();
+    expect(h.lastStatus()).toBe('saved');
+    expect(h.controller.dirty).toBe(false);
+    expect(h.controller.inConflict).toBe(false);
+    // The screen matches the server: no save, no retry, ever, on its own.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(attempts).toBe(1);
+    // onSaved is for writes that landed; a clean mark is not one.
+    expect(h.savedCount()).toBe(0);
+
+    // The next edit saves normally.
+    h.controller.markDirty();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(attempts).toBe(2);
+    expect(h.lastStatus()).toBe('saved');
+    expect(h.controller.dirty).toBe(false);
+  });
+
+  it('markClean drops a pending debounce and a scheduled retry', async () => {
+    let attempts = 0;
+    const h = harness({
+      save: async () => {
+        attempts++;
+        return { ok: false, message: 'boom' };
+      },
+    });
+    h.controller.markDirty();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(attempts).toBe(1);
+    expect(h.lastStatus()).toBe('error');
+    h.controller.markClean();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(attempts).toBe(1);
+
+    h.controller.markDirty();
+    h.controller.markClean();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(attempts).toBe(1);
+    expect(h.lastStatus()).toBe('saved');
+  });
+
+  it('markClean answers a waiting flush: the server already holds what is on screen', async () => {
+    const h = conflicting();
+    h.controller.markDirty();
+    await vi.advanceTimersByTimeAsync(100);
+    const waiting = h.controller.flush();
+    await settle();
+    expect(await waiting).toMatchObject({ ok: false, kind: 'conflict' });
+    h.controller.markClean();
+    expect(await h.controller.flush()).toEqual({ ok: true });
+  });
+
+  it('unloadPlan: no beacon in conflict, beacon when dirty, nothing when clean', async () => {
+    const h = conflicting();
+    expect(h.controller.unloadPlan()).toEqual({ beacon: false, prompt: false });
+    h.controller.markDirty();
+    expect(h.controller.unloadPlan()).toEqual({ beacon: true, prompt: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.lastStatus()).toBe('conflict');
+    // A flush sure to be refused is noise; the dialog still guards the edits.
+    expect(h.controller.unloadPlan()).toEqual({ beacon: false, prompt: true });
+    h.controller.markClean();
+    expect(h.controller.unloadPlan()).toEqual({ beacon: false, prompt: false });
+  });
+
+  it('flush and dispose send nothing while a conflict is open', async () => {
+    let attempts = 0;
+    const h = harness({
+      save: async () => {
+        attempts++;
+        return { ok: false, conflict: true, message: 'saved elsewhere' };
+      },
+    });
+    h.controller.markDirty();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(attempts).toBe(1);
+    expect(await h.controller.flush()).toEqual({ ok: false, kind: 'conflict', message: 'saved elsewhere' });
+    h.controller.dispose();
+    await settle();
+    expect(attempts).toBe(1);
+  });
+});

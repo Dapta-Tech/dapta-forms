@@ -67,7 +67,7 @@ function isTableStart(lines: string[], i: number): boolean {
 }
 
 /** One list from `lines[i]`; returns the list and the index after it. */
-function parseList(lines: string[], start: number): [Block, number] {
+function parseList(lines: string[], start: number, options: MarkdownOptions): [Block, number] {
   const first = ITEM.exec(lines[start]!)!;
   const baseIndent = first[1]!.length;
   const ordered = /\d/.test(first[2]!);
@@ -106,7 +106,7 @@ function parseList(lines: string[], start: number): [Block, number] {
       }
       break;
     }
-    items.push(parseLines(body));
+    items.push(parseLines(body, options));
     // Blank lines between two items of the same list keep the list going.
     let j = i;
     while (j < lines.length && isBlank(lines[j]!)) j += 1;
@@ -117,7 +117,7 @@ function parseList(lines: string[], start: number): [Block, number] {
   return [{ kind: 'list', ordered, start: ordered ? Number.parseInt(first[2]!, 10) || 1 : 1, items }, i];
 }
 
-function parseLines(input: string[]): Block[] {
+function parseLines(input: string[], options: MarkdownOptions): Block[] {
   // A copy: a comment that closes mid-line leaves the rest of that line to read.
   const lines = [...input];
   const out: Block[] = [];
@@ -174,7 +174,7 @@ function parseLines(input: string[]): Block[] {
         inner.push(lines[i]!.replace(QUOTE, ''));
         i += 1;
       }
-      out.push({ kind: 'quote', blocks: parseLines(inner) });
+      out.push({ kind: 'quote', blocks: parseLines(inner, options) });
       continue;
     }
     if (isTableStart(lines, i)) {
@@ -186,7 +186,7 @@ function parseLines(input: string[]): Block[] {
       continue;
     }
     if (ITEM.test(line)) {
-      const [list, next] = parseList(lines, i);
+      const [list, next] = parseList(lines, i, options);
       out.push(list);
       i = next;
       continue;
@@ -196,14 +196,25 @@ function parseLines(input: string[]): Block[] {
       para.push(lines[i]!.trim());
       i += 1;
     }
-    out.push({ kind: 'paragraph', text: para.join(' ') });
+    out.push({ kind: 'paragraph', text: para.join(options.breaks ? '\n' : ' ') });
   }
   return out;
 }
 
+/** What a caller may turn on in `parseMarkdown`. */
+export interface MarkdownOptions {
+  /**
+   * A single line break inside a paragraph stays a line break (`\n` in the
+   * paragraph's text), as chat apps draw it, instead of joining the lines
+   * with a space. Off by default: the playbooks render as they always did;
+   * Dapti's answers turn it on.
+   */
+  breaks?: boolean;
+}
+
 /** The blocks of a markdown text. */
-export function parseMarkdown(markdown: string): Block[] {
-  return parseLines(markdown.replace(/\r\n?/g, '\n').split('\n'));
+export function parseMarkdown(markdown: string, options: MarkdownOptions = {}): Block[] {
+  return parseLines(markdown.replace(/\r\n?/g, '\n').split('\n'), options);
 }
 
 /**
@@ -227,8 +238,40 @@ function closing(text: string, from: number, marker: string): number {
   return j;
 }
 
+/** What a caller may turn on in `parseInline`. */
+export interface InlineOptions {
+  /**
+   * Bare `https://` addresses become links too (through `safeHref`), with
+   * the punctuation that ends a sentence left out. Off by default: the
+   * playbooks render as they always did; Dapti's answers turn it on.
+   */
+  autolink?: boolean;
+}
+
+/** A bare https address, read from `lastIndex` on: up to a space, a quote or an angle bracket. */
+const BARE_URL = /https:\/\/[^\s<>"'`]+/iy;
+
+/**
+ * The bare address that starts at `at` in `text`, without the punctuation
+ * that ends the sentence around it (`.,;:!?`, emphasis marks, and a closing
+ * parenthesis the address did not open), or null.
+ */
+function bareUrlAt(text: string, at: number): string | null {
+  BARE_URL.lastIndex = at;
+  const m = BARE_URL.exec(text);
+  if (!m) return null;
+  let url = m[0];
+  for (;;) {
+    const last = url[url.length - 1]!;
+    if ('.,;:!?*_'.includes(last)) url = url.slice(0, -1);
+    else if (last === ')' && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) url = url.slice(0, -1);
+    else break;
+  }
+  return url.length > 'https://'.length ? url : null;
+}
+
 /** The inline marks of one paragraph, heading or cell. */
-export function parseInline(text: string): Inline[] {
+export function parseInline(text: string, options: InlineOptions = {}): Inline[] {
   const out: Inline[] = [];
   let buf = '';
   const flush = () => {
@@ -264,7 +307,7 @@ export function parseInline(text: string): Inline[] {
       const end = closing(text, i + 2, '**');
       if (end > i + 2) {
         flush();
-        out.push({ kind: 'strong', children: parseInline(text.slice(i + 2, end)) });
+        out.push({ kind: 'strong', children: parseInline(text.slice(i + 2, end), options) });
         i = end + 2;
         continue;
       }
@@ -275,7 +318,7 @@ export function parseInline(text: string): Inline[] {
       const end = opens ? closing(text, i + 1, c) : -1;
       if (end > i + 1 && !/\s/.test(text[end - 1]!) && (c === '*' || !/\w/.test(text[end + 1] ?? ''))) {
         flush();
-        out.push({ kind: 'em', children: parseInline(text.slice(i + 1, end)) });
+        out.push({ kind: 'em', children: parseInline(text.slice(i + 1, end), options) });
         i = end + 1;
         continue;
       }
@@ -299,6 +342,17 @@ export function parseInline(text: string): Inline[] {
         if (href) out.push({ kind: 'link', href, children });
         else out.push(...children);
         i += m[0].length;
+        continue;
+      }
+    }
+    // A bare address, only where a word starts: never the tail of a longer word.
+    if (options.autolink && (c === 'h' || c === 'H') && (i === 0 || !/[\w/:.@-]/.test(text[i - 1]!))) {
+      const url = bareUrlAt(text, i);
+      const href = url ? safeHref(url) : null;
+      if (url && href) {
+        flush();
+        out.push({ kind: 'link', href, children: [{ kind: 'text', text: url }] });
+        i += url.length;
         continue;
       }
     }

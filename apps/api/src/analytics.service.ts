@@ -14,6 +14,7 @@ import {
   type SummaryAnswer,
   type SummaryRow,
   stepQuestionText,
+  stepLabel,
 } from '@quill/engine';
 import type { Db } from '@quill/db';
 import {
@@ -46,11 +47,22 @@ import {
   type SubmissionQuery,
   firstEventAt,
   type DayBucketing,
+  formsInScope,
+  groupedFunnel,
+  groupedSummaryCounts,
+  liveConfigsOf,
+  type FormScope,
+  type GroupedFunnelRow,
+  type ScopeSubmissionFilter,
 } from '@quill/db';
 import type {
   AnalyticsResponse,
   DropoffRow,
   FormConfig,
+  FormFunnelMetrics,
+  FormsAnalyticsResponse,
+  FormsSummaryChoice,
+  FormsSummaryResponse,
   SubmissionAnswers,
   SubmissionsPage,
   TrendPoint,
@@ -181,6 +193,13 @@ function buildTrends(input: {
   return out;
 }
 
+/** The ids a scope named that are not forms of the workspace (another workspace's included). */
+function missingIds(scope: FormScope, found: readonly { id: string }[]): string[] {
+  if (!scope.formIds) return [];
+  const seen = new Set(found.map((f) => f.id));
+  return scope.formIds.filter((id) => !seen.has(id));
+}
+
 /**
  * The admin analytics + submissions read surface. Aggregates are computed from
  * `form_event` (funnel counts) + `submission` (completed/partial + timing) via
@@ -265,11 +284,18 @@ export class AnalyticsService {
       rowViews.push(stepViews.byKey.get(steps[i]!.key) ?? stepViews.byIndex.get(i) ?? 0);
     }
 
+    // Sessions that went on past row r: the largest count of any LATER row or
+    // the completed submissions. Not just the next row: an optional question
+    // most people skip (one page forms) or a step that logic hides for some
+    // people (slides) would otherwise read as everyone who skipped it leaving
+    // at the row before, even when they all completed the form.
+    const continuingPast = (r: number): number => Math.max(submissions, ...rowViews.slice(r + 1));
+
     const dropoff: DropoffRow[] = [];
 
-    // Cover/landing row: drop between the landing and the first step.
+    // Cover/landing row: drop between the landing and the rest of the form.
     const coverViews = rowViews[0] ?? 0;
-    const coverDrop = Math.max(0, coverViews - (rowViews[1] ?? 0));
+    const coverDrop = Math.max(0, coverViews - continuingPast(0));
     dropoff.push({
       stepIndex: -1,
       key: null,
@@ -287,12 +313,11 @@ export class AnalyticsService {
       dropoffPercent: pct1(coverDrop, coverViews),
     });
 
-    // One row per configured step. The "next" for the last step is completed
+    // One row per configured step. For the last step, continuing is completed
     // submissions (the true bottom of the funnel), matching the pilot semantics.
     for (let i = 0; i < steps.length; i++) {
       const viewsAtStep = rowViews[i + 1] ?? 0;
-      const viewsAtNext = i < steps.length - 1 ? (rowViews[i + 2] ?? 0) : submissions;
-      const drop = Math.max(0, viewsAtStep - viewsAtNext);
+      const drop = Math.max(0, viewsAtStep - continuingPast(i + 1));
       dropoff.push({
         stepIndex: i,
         key: steps[i]!.key,
@@ -316,6 +341,139 @@ export class AnalyticsService {
       dropoff,
       trends,
       range: { from: range.from ?? null, to: range.to ?? null, timeZone: zone },
+    };
+  }
+
+  /**
+   * The headline funnel of every form in `scope` (no drop-off, no trend), one
+   * row per form, a page of them, and the totals of the whole scope. Same
+   * definitions and cohort window as `funnel`, read in four grouped queries
+   * whatever the number of forms. A total rate comes from the summed counts;
+   * the total median is the median of every completed response in the scope.
+   * `requested` is the list of ids the caller named, to report the missing.
+   */
+  async formsFunnel(
+    scope: FormScope,
+    range: DateRange,
+    timeZone: string,
+    page: { limit: number; offset: number },
+  ): Promise<FormsAnalyticsResponse> {
+    const [forms, funnel] = await Promise.all([formsInScope(this.db, scope), groupedFunnel(this.db, scope, range)]);
+    const empty: GroupedFunnelRow = { views: 0, starts: 0, partialSubmits: 0, bookings: 0, submissions: 0, durationsMs: [] };
+    const metricsOf = (r: GroupedFunnelRow, durations: number[]): FormFunnelMetrics => ({
+      views: r.views,
+      starts: r.starts,
+      submissions: r.submissions,
+      completionRate: completionPct(r.submissions, r.starts),
+      timeToComplete: medianSeconds(durations),
+      partialSubmits: r.partialSubmits,
+      bookings: r.bookings,
+    });
+    const rows = forms.map((f) => {
+      const r = funnel.get(f.id) ?? empty;
+      return { id: f.id, name: f.name, folderId: f.folderId, ...metricsOf(r, r.durationsMs) };
+    });
+    rows.sort(
+      (a, b) => b.submissions - a.submissions || b.views - a.views || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    );
+    const sum: GroupedFunnelRow = { ...empty, durationsMs: [] };
+    const durations: number[] = [];
+    for (const f of forms) {
+      const r = funnel.get(f.id);
+      if (!r) continue;
+      sum.views += r.views;
+      sum.starts += r.starts;
+      sum.submissions += r.submissions;
+      sum.partialSubmits += r.partialSubmits;
+      sum.bookings += r.bookings;
+      for (const d of r.durationsMs) durations.push(d);
+    }
+    return {
+      forms: rows.slice(page.offset, page.offset + page.limit),
+      totals: { forms: forms.length, ...metricsOf(sum, durations) },
+      missing: missingIds(scope, forms),
+      total: forms.length,
+      limit: page.limit,
+      offset: page.offset,
+      range: { from: range.from ?? null, to: range.to ?? null, timeZone },
+    };
+  }
+
+  /**
+   * What the responses of several forms answered: per form its status counts
+   * under the filter and its choice questions counted in the database (never
+   * merged across forms, which ask different questions), a page of forms
+   * with the most responses first, and the totals of the whole scope. Written,
+   * scale, file and booking questions are only counted (`otherQuestions`):
+   * their cards need every answer, which is the one-form summary's job.
+   */
+  async formsSummary(
+    scope: FormScope,
+    filter: ScopeSubmissionFilter,
+    page: { limit: number; offset: number },
+  ): Promise<FormsSummaryResponse> {
+    const [forms, totals] = await Promise.all([
+      formsInScope(this.db, scope),
+      groupedSummaryCounts(this.db, scope, filter, new Map()),
+    ]);
+    const ordered = forms
+      .map((f) => ({ form: f, counts: totals.get(f.id) }))
+      .sort(
+        (a, b) =>
+          (b.counts?.total ?? 0) - (a.counts?.total ?? 0) || a.form.name.localeCompare(b.form.name) || a.form.id.localeCompare(b.form.id),
+      );
+    const shown = ordered.slice(page.offset, page.offset + page.limit);
+    const configs = await liveConfigsOf(this.db, scope.accountId, shown.map((s) => s.form.id));
+    const stepsOf = (id: string): FormStep[] => ((configs.get(id) as FormConfig | undefined)?.steps ?? []) as FormStep[];
+    const keysByForm = new Map(
+      shown
+        .filter((s) => (s.counts?.total ?? 0) > 0)
+        .map((s) => [s.form.id, stepsOf(s.form.id).filter(isFilterableChoiceStep).map((st) => st.key)] as const),
+    );
+    // Choices only for the page, and only for forms with a response to count.
+    const choices = keysByForm.size
+      ? await groupedSummaryCounts(this.db, { ...scope, formIds: [...keysByForm.keys()], folderId: null }, filter, keysByForm)
+      : new Map();
+    let total = 0;
+    let completed = 0;
+    let partial = 0;
+    for (const c of totals.values()) {
+      total += c.total;
+      completed += c.completed;
+      partial += c.partial;
+    }
+    return {
+      forms: shown.map(({ form, counts }) => {
+        const steps = stepsOf(form.id);
+        const facets = summarizeFacets(steps, choices.get(form.id) ?? { total: 0, completed: 0, partial: 0, choices: {} });
+        const answered = choices.get(form.id)?.choices ?? {};
+        const questions: FormsSummaryChoice[] = steps.filter(isFilterableChoiceStep).map((step) => ({
+          key: step.key,
+          type: step.type,
+          label: stepLabel(step),
+          answered: (Object.hasOwn(answered, step.key) ? answered[step.key]?.answered : undefined) ?? 0,
+          multiple: step.type === 'multiple_choice' && step.selectionMode === 'multiple',
+          // Most chosen first; the sort is stable, so ties keep the form's order (the Summary's rule).
+          options: [...((Object.hasOwn(facets.choices, step.key) ? facets.choices[step.key] : undefined) ?? [])].sort(
+            (a, b) => b.count - a.count,
+          ),
+        }));
+        return {
+          id: form.id,
+          name: form.name,
+          folderId: form.folderId,
+          total: counts?.total ?? 0,
+          completed: counts?.completed ?? 0,
+          partial: counts?.partial ?? 0,
+          questions,
+          otherQuestions: steps.filter((st) => !isInputlessStep(st) && !isFilterableChoiceStep(st)).length,
+        };
+      }),
+      totals: { forms: forms.length, total, completed, partial },
+      missing: missingIds(scope, forms),
+      total: forms.length,
+      limit: page.limit,
+      offset: page.offset,
     };
   }
 

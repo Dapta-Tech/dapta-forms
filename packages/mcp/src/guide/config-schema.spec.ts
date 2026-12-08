@@ -191,6 +191,23 @@ describe('formConfigJsonSchema', () => {
     expect(validate({ ...QUIZ_CONFIG, branding: { ...(QUIZ_CONFIG.branding ?? {}), showHeader: false } })).toBe(true);
   });
 
+  it('describes the background image fields, so a model sees a form can take one', () => {
+    for (const path of ['branding.backgroundStyle', 'branding.backgroundImage', 'branding.backgroundOverlay']) {
+      expect(hasField(schema, path), path).toBe(true);
+      const found = fieldDescriptions(schema, path);
+      expect(found.length, path).toBeGreaterThan(0);
+      for (const d of found) expect(d, path).toBe(FIELD_DESCRIPTIONS[path]);
+    }
+    expect(FIELD_DESCRIPTIONS['branding.backgroundImage']).toMatch(/backgroundStyle "image"/);
+    expect(FIELD_DESCRIPTIONS['branding.backgroundImage']).toMatch(/brand kit has no background image/);
+    expect(FIELD_DESCRIPTIONS['branding.backgroundImage']).toMatch(/https/);
+    const validate = ajv.compile(schema);
+    const branding = { ...(QUIZ_CONFIG.branding ?? {}), backgroundStyle: 'image', backgroundImage: 'https://example.com/bg.jpg', backgroundOverlay: 40 };
+    expect(validate({ ...QUIZ_CONFIG, branding })).toBe(true);
+    expect(formConfigSchema.safeParse({ ...QUIZ_CONFIG, branding }).success).toBe(true);
+    expect(validate({ ...QUIZ_CONFIG, branding: { ...branding, backgroundOverlay: 140 } })).toBe(false);
+  });
+
   it('documents dcal as a scheduler provider and as the default of a new scheduler step', () => {
     const found = fieldDescriptions(schema, 'steps.[].scheduler.provider');
     expect(found.length).toBeGreaterThan(0);

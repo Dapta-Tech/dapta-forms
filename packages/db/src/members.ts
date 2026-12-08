@@ -540,7 +540,13 @@ export async function listPublishedFormsForAccount(
     const key = String(row.form_id);
     retiredByForm.set(key, [...(retiredByForm.get(key) ?? []), String(row.alias)]);
   }
-  return rows.map((r) => {
+  // A form whose live config has no step was never published: its link shows
+  // only a not published notice, so it is not listed (its name would leak).
+  const live = rows.filter((r) => {
+    const steps = parseJsonColumn<{ steps?: unknown }>(r.config, {}).steps;
+    return Array.isArray(steps) && steps.length > 0;
+  });
+  return live.map((r) => {
     const config = parseJsonColumn<{ title?: unknown }>(r.config, {});
     const title = typeof config.title === 'string' && config.title.trim() ? config.title.trim() : null;
     return {

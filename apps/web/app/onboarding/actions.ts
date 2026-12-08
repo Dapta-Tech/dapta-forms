@@ -76,7 +76,12 @@ export async function completeOnboardingAction(
   let target: string;
   try {
     const result = await adminApi.completeOnboarding(input);
-    target = result.formId ? `/admin/forms/${result.formId}/edit?tour=1` : '/admin';
+    target = result.formId
+      ? `/admin/forms/${result.formId}/edit?tour=1`
+      : // The first form is left to the chat with Dapti, which leads the home.
+        input.start === 'chat'
+        ? '/admin?start=chat'
+        : '/admin';
   } catch (e) {
     unstable_rethrow(e);
     return { ok: false };

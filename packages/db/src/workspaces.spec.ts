@@ -558,4 +558,66 @@ describe('searchProjectedAccounts (both dialects)', () => {
     expect(await searchProjectedAccounts(db, `%${tag}%`)).toEqual([]);
     expect(await searchProjectedAccounts(db, '   ')).toEqual([]);
   });
+
+  it('never matches an account whose id is not an upstream workspace: local:, dev: or parked legacy:', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const now = Date.now();
+    for (const prefix of ['local:', 'dev:', 'legacy:', 'legacy:ghost:']) {
+      const id = randomUUID();
+      created.push(id);
+      await db.run(
+        sql`INSERT INTO account (id, code, name, external_id, synced_at, created_at)
+            VALUES (${id}, ${`c${id.slice(0, 8)}`}, ${`Parked ${prefix} ${tag}`}, ${`${prefix}${randomUUID()}`}, ${now}, ${now})`,
+      );
+    }
+    const ws = `ws-${randomUUID()}`;
+    await projectMemberships(db, { externalId: `sub-${tag}`, email: `p-${tag}@example.com`, displayName: 'P' }, [
+      { workspaceId: ws, workspaceName: `Live ${tag}`, iamAccountId: 'acc-l', workspaceUserId: 'wu-l', role: 'owner', active: true },
+    ]);
+    await ids([ws]);
+    expect((await searchProjectedAccounts(db, tag)).map((h) => h.name)).toEqual([`Live ${tag}`]);
+  });
+});
+
+describe('projectMemberships: a workspace gone upstream (both dialects)', () => {
+  it('disables the person’s grant and membership there, only on a confirmed (synced) account', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const staff = { externalId: `sub-${tag}-s`, email: `s-${tag}@example.com`, displayName: 'S' };
+    const wsGone = `ws-${randomUUID()}`;
+    const wsLive = `ws-${randomUUID()}`;
+    await grantStaffAccess(db, staff, { workspaceId: wsGone, workspaceName: 'Gone', iamAccountId: 'acc-g' });
+    await grantStaffAccess(db, staff, { workspaceId: wsLive, workspaceName: 'Live', iamAccountId: 'acc-l' });
+    await ids([wsGone, wsLive]);
+    // An unconfirmed row (never synced: a pre-0015 shape) the same id points at must be left alone.
+    const unsynced = randomUUID();
+    const unsyncedWs = `ws-${randomUUID()}`;
+    created.push(unsynced);
+    await db.run(
+      sql`INSERT INTO account (id, code, name, external_id, created_at)
+          VALUES (${unsynced}, ${`c${unsynced.slice(0, 8)}`}, 'Unsynced', ${unsyncedWs}, ${Date.now()})`,
+    );
+    await db.run(
+      sql`INSERT INTO member (id, account_id, external_id, email, role, status, access_grant, created_at)
+          VALUES (${randomUUID()}, ${unsynced}, ${staff.externalId}, ${staff.email}, 'admin', 'active', 'staff', ${Date.now()})`,
+    );
+
+    const gone = (workspaceId: string) => ({
+      workspaceId, workspaceName: '', iamAccountId: null, workspaceUserId: null, role: 'member' as const, active: false, gone: true,
+    });
+    await projectMemberships(db, staff, [gone(wsGone), gone(unsyncedWs)], { pruneMissing: false });
+
+    const status = async (externalId: string) =>
+      (await db.get<{ status: string }>(
+        sql`SELECT m.status FROM member m JOIN account a ON a.id = m.account_id
+            WHERE a.external_id = ${externalId} AND m.external_id = ${staff.externalId}`,
+      ))?.status;
+    expect(await status(wsGone)).toBe('disabled');
+    expect(await status(wsLive)).toBe('active');
+    expect(await status(unsyncedWs)).toBe('active');
+
+    // Without `gone`, an inactive membership leaves a grant alone (unchanged behavior).
+    await grantStaffAccess(db, staff, { workspaceId: wsGone, workspaceName: 'Gone', iamAccountId: 'acc-g' });
+    await projectMemberships(db, staff, [{ ...gone(wsGone), gone: undefined }], { pruneMissing: false });
+    expect(await status(wsGone)).toBe('active');
+  });
 });

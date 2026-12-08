@@ -325,6 +325,12 @@ export interface Me {
   role: AccountRole;
   status: MemberStatus;
   /**
+   * The identity service's id of this workspace, for server code that reaches
+   * services keyed by it (the Dapti chat route). Null where the workspace has
+   * none (the local provider); optional so an older API still parses.
+   */
+  daptaWorkspaceId?: string | null;
+  /**
    * Whether this person still owes the first-run wizard. Computed by the API —
    * the dashboard deliberately does NOT read the feature flag itself. Two copies
    * of the switch that disagreed would bounce every user into a wizard whose
@@ -430,6 +436,8 @@ export interface OnboardingComplete {
   flow?: 'hub';
   playbook?: string;
   playbookLocale?: 'es' | 'en';
+  /** `chat`: the first form is born in the chat with Dapti, so the completion creates none. */
+  start?: 'template' | 'chat';
 }
 
 export interface FormSummary {
@@ -446,6 +454,12 @@ export interface FormSummary {
    * without it, and the list then shows no status rather than a wrong one.
    */
   hasDraft?: boolean;
+  /**
+   * How many steps the live version has: 0 = never published (its public link
+   * shows only a not published notice). Optional for the same reason as
+   * `hasDraft`.
+   */
+  liveStepCount?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -1209,6 +1223,8 @@ export const adminApi = {
   /** Report what the caller did with an announcement: on screen, card closed, or route reached. */
   recordAnnouncement: (id: string, event: AnnouncementEvent) =>
     req<{ ok: boolean }>('POST', `/v1/me/announcements/${encodeURIComponent(id)}`, { event }),
+  /** Whether the caller was already shown a one-time notice (`notices.controller.ts` in the API). */
+  notice: (id: 'dapti-memory') => req<{ seen: boolean }>('GET', `/v1/me/notices/${encodeURIComponent(id)}`),
   /**
    * The playbooks gallery for the caller (the person, not the workspace).
    * Reading it records nothing. Read once per request: the layout (for the

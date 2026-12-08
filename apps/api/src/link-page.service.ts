@@ -18,6 +18,7 @@ import {
 } from '@quill/db';
 import {
   LINK_PAGE_MAX_PAGES,
+  linkPageCopyName,
   linkPageEventSchema,
   parseStoredLinkPage,
   resolveLinkPage,
@@ -121,6 +122,7 @@ export function summaryOf(row: LinkPageRow): LinkPageSummary {
     id: row.id,
     slug: row.slug,
     name: row.name,
+    title: page?.name?.trim() || null,
     isDefault: row.isDefault,
     live: page?.enabled === true,
     buttons: page?.items?.length ?? 0,
@@ -175,7 +177,8 @@ export class LinkPageService {
     const page = parseStoredLinkPage(found.page.config);
     if (!page?.enabled) return null;
     const [forms, kit, showAttribution] = await Promise.all([
-      listLinkPageForms(this.db, found.accountId),
+      // Never published forms stay off the public page until they go live.
+      listLinkPageForms(this.db, found.accountId, { liveOnly: true }),
       getAccountBranding(this.db, found.accountId),
       this.attribution ? this.attribution.showFor(found.accountId) : true,
     ]);
@@ -303,7 +306,8 @@ export class LinkPageService {
    * Copy a page: same content, switched OFF (a copy is a draft for the next
    * fair, not a second live page), never the default, under a new slug (the
    * original's plus `-2`, `-3`... unless one is given) and, unless one is
-   * given, the same name.
+   * given, named "<original> (copy)" so the list tells the two apart (a blank
+   * name stays blank). The dashboard sends its own localized name.
    */
   async duplicate(accountId: string, id: string, input: { name?: string; slug?: string }): Promise<LinkPageRow | ServiceError> {
     const source = await getLinkPageRow(this.db, accountId, id);
@@ -315,7 +319,7 @@ export class LinkPageService {
     const slug = input.slug ?? (await this.freeSlug(accountId, source.slug));
     const r = await createLinkPage(this.db, {
       accountId,
-      name: input.name ?? source.name,
+      name: input.name ?? linkPageCopyName(source.name),
       slug,
       config: { ...stored, enabled: false },
     });

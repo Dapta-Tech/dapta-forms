@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { BackendError } from './backend';
 import { NOW, analytics, bootHarness, errorText, form, structured, type Harness, type HarnessOptions } from './__tests__/harness';
-import { TOOLS } from './tools';
+import { TOOLS, accessOf } from './tools';
 
 const open: Harness[] = [];
 async function boot(opts: HarnessOptions = {}) {
@@ -127,6 +127,18 @@ describe('list_forms', () => {
     );
     expect(quiz.forms).toEqual([expect.objectContaining({ name: 'Quiz', has_unpublished_draft: true })]);
     expect(quiz.next_offset).toBeNull();
+  });
+});
+
+describe('list_forms, who created each form', () => {
+  it('answers created_by null on every form when the host records no authorship, and "me" then finds none and says why', async () => {
+    const { c } = await client();
+    const all = structured<{ forms: Array<{ created_by: unknown }> }>(await c.callTool({ name: 'list_forms', arguments: {} }));
+    expect(all.forms.length).toBeGreaterThan(0);
+    expect(all.forms.every((f) => f.created_by === null)).toBe(true);
+    const res = await c.callTool({ name: 'list_forms', arguments: { created_by: 'me' } });
+    expect(structured<{ forms: unknown[]; total: number }>(res)).toMatchObject({ forms: [], total: 0 });
+    expect((res as { content: Array<{ text: string }> }).content[0]!.text).toMatch(/2 more forms have no known creator/);
   });
 });
 
@@ -359,6 +371,18 @@ describe('get_form_analytics', () => {
     expect(out.daily[0]!.day).toBe('2026-10-18');
     expect((result.content as Array<{ text: string }>)[0]!.text).toContain('n/a (nobody started)');
   });
+
+  it('defines a drop as leaving: whoever reached a later step or completed kept going, in both modes', async () => {
+    for (const dropoffMode of ['viewed', 'answered'] as const) {
+      const { c } = await client({ backend: { formAnalytics: async () => analytics({ dropoffMode }) } });
+      const out = structured<{ dropoff: { mode: string; definition: string } }>(
+        await c.callTool({ name: 'get_form_analytics', arguments: { form_id: 'form-1' } }),
+      );
+      expect(out.dropoff.mode).toBe(dropoffMode);
+      expect(out.dropoff.definition).toMatch(/any later step or completed the form/);
+      expect(out.dropoff.definition).not.toMatch(/the next step/);
+    }
+  });
 });
 
 describe('get_form_guide', () => {
@@ -379,5 +403,15 @@ describe('get_form_guide, choosing a workspace', () => {
     const { c } = await client();
     const guide = structured<{ workspaces: string[] }>(await c.callTool({ name: 'get_form_guide', arguments: { part: 'rules' } }));
     expect(guide.workspaces.join(' ')).toContain('list_my_workspaces');
+  });
+});
+
+describe('accessOf', () => {
+  it('names owner and admin, says staff through a grant, and reads any other role as member', () => {
+    expect(accessOf('owner', undefined)).toBe('owner');
+    expect(accessOf('admin', 'member')).toBe('admin');
+    expect(accessOf('member', undefined)).toBe('member');
+    expect(accessOf('viewer', undefined)).toBe('member');
+    expect(accessOf('owner', 'staff')).toBe('staff');
   });
 });

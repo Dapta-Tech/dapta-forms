@@ -21,6 +21,7 @@
  * other workspace (`McpConnection.staff`).
  */
 
+import type { FormsAnalyticsResponse } from '@quill/types';
 import type { ApiParityBackend } from './parity-backend';
 
 /** One member in one workspace: who a tool call acts as. */
@@ -54,6 +55,15 @@ export interface McpCaller {
    * as a member. Results and the audit line say so.
    */
   access?: 'member' | 'staff';
+  /**
+   * Another id the same workspace answers to, when the host's caller knows it
+   * by one (forms-api: the identity service's workspace id, set only on the
+   * in-app assistant's member connection). A `workspace_id` naming it reaches
+   * this caller, and the workspace lists are shown under it, so a caller that
+   * only knows that id sees one workspace under one id. Never taken from an
+   * argument. Absent: the workspace is known by `accountId` alone.
+   */
+  workspaceAlias?: string;
   /** Host-defined, opaque to this package: how the backend acts as this caller. */
   context: unknown;
 }
@@ -104,6 +114,12 @@ export interface McpStaffAccess {
    * no live workspace has this id.
    */
   enter(workspaceId: string): Promise<McpCaller | null>;
+  /**
+   * True when this access reaches one workspace only (a host that pins the
+   * connection to it, as the in-app assistant does): results then say the
+   * connection cannot search other workspaces (`can_search: false`).
+   */
+  pinned?: boolean;
 }
 
 /**
@@ -128,6 +144,13 @@ export interface McpConnection {
   workspaces: McpCaller[];
   /** Present only when the person is staff of the deployment on this request. */
   staff?: McpStaffAccess;
+  /**
+   * True when the host judged the person staff of the deployment on this
+   * request but gave the connection no `staff` access (one pinned to a single
+   * workspace, as the in-app assistant's member connection). Reported in
+   * results (`staff: true`) and usage only; it opens nothing.
+   */
+  isStaff?: boolean;
 }
 
 /** Who the door let in: an API key (one workspace) or an MCP connection (a person). */
@@ -198,17 +221,71 @@ export interface FormListItem {
   editorUrl: string | null;
   /**
    * How many steps the LIVE config has (what the public link serves), when the
-   * host knows it. Zero means the form never published a step: its link opens
-   * an empty form. Absent or null: unknown.
+   * host knows it. Zero means the form never published a step: its link shows
+   * only a not published notice. Absent or null: unknown.
    */
   liveStepCount?: number | null;
+  /**
+   * Who created the form, when the host knows it: the member of this
+   * workspace that created it. Null when the host records authorship but not
+   * for this form (older than the record, or the member row is gone). Absent:
+   * the host does not record authorship.
+   */
+  createdBy?: FormCreator | null;
+  /**
+   * The form's responses, when the list was asked for counts
+   * (`ListFormsQuery`). Absent otherwise.
+   */
+  responses?: FormResponseCountsView;
+}
+
+/** How many responses a listed form has, as the Responses table counts them. */
+export interface FormResponseCountsView {
+  total: number;
+  completed: number;
+  partial: number;
+  /** The latest instant a response shows (completed, else partial, else started), epoch ms; null with none. */
+  lastAt: number | null;
+  /** The same counts for responses started inside the window; null without a window. */
+  inRange: { total: number; completed: number; partial: number } | null;
+}
+
+/** What a list of forms may also ask for. Nothing set: the list as it always was. */
+export interface ListFormsQuery {
+  /** Add `responses` to every form. */
+  counts?: boolean;
+  /** Start-time window: epoch ms, `YYYY-MM-DD` (a whole day in `timeZone`) or an ISO date-time. */
+  from?: string;
+  to?: string;
+  /** IANA zone the days are read in; default the workspace's. */
+  timeZone?: string;
+  /** `responses`: most responses first (in the window when one is given). Default: most recently updated first. */
+  sort?: 'updated' | 'responses';
+}
+
+/** Which forms a several-forms read covers: some ids, one folder, or (neither) the whole workspace. */
+export interface FormsScopeQuery {
+  formIds?: string[];
+  folderId?: string;
+  limit: number;
+  offset: number;
+}
+
+/** The member who created a form. */
+export interface FormCreator {
+  memberId: string;
+  name: string | null;
+  email: string | null;
+  /** True when the member is a staff access grant (staff of the deployment, not a member). */
+  staff: boolean;
 }
 
 /** One form in full. Secrets in the config (webhook signing secrets) arrive masked. */
 /**
  * An enabled destination that was saved but delivers nothing yet, as the REST
  * routes that store destinations report it (`warnings`): its provider is not
- * connected, or a spreadsheet entry has no sheet or no headed column.
+ * connected, a spreadsheet entry has no sheet or no headed column, or a
+ * HubSpot entry maps no answer to a contact property.
  */
 export interface DestinationWarning {
   code: 'INTEGRATION_NOT_CONNECTED' | 'DESTINATION_INCOMPLETE';
@@ -238,6 +315,11 @@ export interface CreateFormInput {
   config: unknown;
   slug?: string;
   folderId?: string | null;
+  /**
+   * `false`: created unpublished, the config saved as its draft and nothing
+   * of it at the public link until `publishForm`. Absent or `true`: live at once.
+   */
+  publish?: boolean;
 }
 
 export interface UpdateFormInput {
@@ -347,7 +429,7 @@ export interface FormAnalytics {
  */
 export interface FormsBackend extends ApiParityBackend {
   whoami(caller: McpCaller): Promise<WhoAmI>;
-  listForms(caller: McpCaller): Promise<FormListItem[]>;
+  listForms(caller: McpCaller, query?: ListFormsQuery): Promise<FormListItem[]>;
   getForm(caller: McpCaller, formId: string): Promise<FormDetail>;
   createForm(caller: McpCaller, input: CreateFormInput): Promise<FormDetail>;
   updateForm(caller: McpCaller, formId: string, input: UpdateFormInput): Promise<FormDetail>;
@@ -360,6 +442,12 @@ export interface FormsBackend extends ApiParityBackend {
   discardDraft(caller: McpCaller, formId: string, expectedUpdatedAt?: number): Promise<FormDetail>;
   listResponses(caller: McpCaller, formId: string, query: ResponsesQuery): Promise<ResponsesPage>;
   formAnalytics(caller: McpCaller, formId: string, query: AnalyticsQuery): Promise<FormAnalytics>;
+  /**
+   * The headline funnel of several forms (`GET /v1/analytics/forms`): a page
+   * of rows and the totals of the whole scope. A folder outside the
+   * workspace is a 404; ids outside it come back in `missing`.
+   */
+  formsAnalytics(caller: McpCaller, query: FormsScopeQuery & AnalyticsQuery): Promise<FormsAnalyticsResponse>;
 }
 
 /** The methods of `FormsBackend` declared here, without the rest of the API reference. */

@@ -33,9 +33,16 @@ export function LinkActions({
   formId,
   formName,
   onRenamed,
+  live = true,
   labels,
 }: {
   publicPath: string;
+  /**
+   * False while the form was never published (its live version has no
+   * steps): the link works but shows only a not published notice, so every
+   * way of sharing it says so instead of handing it out as a form.
+   */
+  live?: boolean;
   /** Target of the rename. The slug itself is read off `publicPath`. */
   formId: string;
   /** The form's name — becomes the embed iframe's accessible title. */
@@ -64,6 +71,7 @@ export function LinkActions({
     qrDownloadPng: string;
     qrDownloadSvg: string;
     qrPngFailed: string;
+    notLive: string;
     renameLink: string;
     renameTitle: string;
     renameIntro: string;
@@ -182,14 +190,32 @@ export function LinkActions({
     'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-foreground ' +
     'transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
+  /** A label with the not published notice after it, while the form was never published. */
+  const said = (label: string) => (live ? label : `${label}. ${labels.notLive}`);
+
   return (
-    <div className="flex shrink-0 items-center rounded-full border border-input bg-card p-0.5">
+    <div
+      className={cn(
+        'relative flex shrink-0 items-center rounded-full border bg-card p-0.5',
+        live ? 'border-input' : 'border-warning',
+      )}
+      data-live={live ? undefined : 'false'}
+      data-testid="editor-link-actions"
+    >
+      {live ? null : (
+        // The pill's own mark: an amber dot on its corner, read with the titles below.
+        <span
+          aria-hidden
+          data-testid="editor-not-live"
+          className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-warning"
+        />
+      )}
       <button
         type="button"
         onClick={() => void copy()}
         className={cn(icon, copied && 'bg-signal/20')}
-        aria-label={copied ? labels.copied : labels.copyLink}
-        title={copied ? labels.copied : labels.copyLink}
+        aria-label={copied ? labels.copied : said(labels.copyLink)}
+        title={copied ? labels.copied : said(labels.copyLink)}
         data-testid="editor-copy-link"
       >
         <i aria-hidden className={`pi ${copied ? 'pi-check' : 'pi-link'}`} style={{ fontSize: 13 }} />
@@ -208,8 +234,8 @@ export function LinkActions({
         type="button"
         onClick={() => setEmbedOpen(true)}
         className={icon}
-        aria-label={labels.embed}
-        title={labels.embed}
+        aria-label={said(labels.embed)}
+        title={said(labels.embed)}
         data-testid="editor-embed"
       >
         <i aria-hidden className="pi pi-code" style={{ fontSize: 13 }} />
@@ -218,8 +244,8 @@ export function LinkActions({
         type="button"
         onClick={() => setQrOpen(true)}
         className={icon}
-        aria-label={labels.qr}
-        title={labels.qr}
+        aria-label={said(labels.qr)}
+        title={said(labels.qr)}
         data-testid="editor-qr"
       >
         <i aria-hidden className="pi pi-qrcode" style={{ fontSize: 13 }} />
@@ -229,8 +255,8 @@ export function LinkActions({
         target="_blank"
         rel="noreferrer"
         className={icon}
-        aria-label={labels.openForm}
-        title={labels.openForm}
+        aria-label={said(labels.openForm)}
+        title={said(labels.openForm)}
         data-testid="editor-open-form"
       >
         <i aria-hidden className="pi pi-external-link" style={{ fontSize: 13 }} />
@@ -309,6 +335,11 @@ export function LinkActions({
 
       <Modal open={embedOpen} onClose={() => setEmbedOpen(false)} title={labels.embedTitle} labelId="embed-form-title">
         <div className="flex flex-col gap-4">
+          {live ? null : (
+            <p role="note" className="rounded-md bg-warning/15 px-3 py-2 text-sm text-foreground" data-testid="embed-not-live">
+              {labels.notLive}
+            </p>
+          )}
           <p className="text-sm text-muted-foreground">{labels.embedIntro}</p>
           <pre
             data-testid="embed-snippet"
@@ -331,6 +362,7 @@ export function LinkActions({
           slug={slug}
           copied={copied}
           onCopy={() => void copy()}
+          notice={live ? undefined : labels.notLive}
           labels={{
             qrTitle: labels.qrTitle,
             qrIntro: labels.qrIntro,

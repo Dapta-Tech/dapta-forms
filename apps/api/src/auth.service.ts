@@ -361,7 +361,8 @@ export class AuthService {
       memberId: principal.memberId,
       role: member.role,
       via: 'mcp_connection',
-      channel: 'mcp',
+      // The internal tool routes say so; the MCP endpoint never sets one.
+      channel: principal.channel ?? 'mcp',
       ...(member.accessGrant === 'staff' ? { accessGrant: 'staff' as const } : {}),
     };
   }
