@@ -2,7 +2,14 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { getMessages, t, type FormsMessages, type Locale } from '@quill/shared';
-import { CANCEL_MESSAGE, CONFIRM_PREFIX, type DaptiConfirmReply, type DaptiConfirmState } from '@/lib/dapti/chat-state';
+import {
+  CANCEL_MESSAGE,
+  CONFIRM_PREFIX,
+  confirmNoKind,
+  discardMessageFor,
+  type DaptiConfirmReply,
+  type DaptiConfirmState,
+} from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
 import { resolveChoice } from '@/lib/dapti/choice-preview';
 import { blockLocale } from '@/lib/dapti/block-locale';
@@ -26,7 +33,7 @@ export type DaptiMessages = FormsMessages['admin']['home']['dapti'];
  * the wire (`lib/dapti/chat-state.ts`); the bubble says them in the card's
  * language (`daptiConfirmReplyText`).
  */
-export { CANCEL_MESSAGE, CONFIRM_PREFIX, EDIT_MESSAGE } from '@/lib/dapti/chat-state';
+export { CANCEL_MESSAGE, CONFIRM_PREFIX, DISCARD_MESSAGES, EDIT_MESSAGE } from '@/lib/dapti/chat-state';
 
 /** Dial codes of the countries the phone block may be limited to. */
 const DIAL_CODES: Record<string, string> = {
@@ -389,10 +396,26 @@ function Fields({ fields }: { fields: { label: string; value: string }[] }) {
  */
 const DISCARD_CHANGES = /^(descartar|discard)\b/i;
 
-function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', confirmChoice = null, conversationFormId }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
+function ConfirmBlock({
+  block,
+  m,
+  onSend,
+  disabled,
+  confirmState = 'open',
+  confirmChoice = null,
+  conversationFormId,
+  cardLocale,
+}: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-confirm' }> }) {
   const confirm = block.confirm || m.confirmDefault;
+  // The discard button of a publish card sends an order no model reads as
+  // "do nothing" (issue #261), in the card's language; when the card does not
+  // say, its label does. Any other card's Cancel sends `Cancelo`.
+  const cancelMessage =
+    isPublishCard(block) && confirmNoKind(block) === 'discard'
+      ? discardMessageFor(cardLocale ?? (/^discard\b/i.test(block.cancel.trim()) ? 'en' : 'es'))
+      : CANCEL_MESSAGE;
   // "Descartar cambios" fits beside Publicar on a phone only as "Descartar";
-  // the message it sends is the same Cancel whatever the button reads.
+  // the message it sends is the same whatever the button reads.
   const cancel =
     isPublishCard(block) && DISCARD_CHANGES.test(block.cancel.trim())
       ? m.confirmCard.discard
@@ -425,6 +448,8 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', confi
       <StatusRow claimFocus icon="pi-times">{c.cancelled}</StatusRow>
     ) : confirmState === 'discarded' ? (
       <StatusRow claimFocus icon="pi-trash">{c.discarded}</StatusRow>
+    ) : confirmState === 'answered' ? (
+      <StatusRow claimFocus icon="pi-comment">{c.answered}</StatusRow>
     ) : confirmState === 'kept' ? (
       <StatusRow claimFocus icon="pi-file-edit">{c.kept}</StatusRow>
     ) : confirmState === 'uncertain' ? (
@@ -457,7 +482,7 @@ function ConfirmBlock({ block, m, onSend, disabled, confirmState = 'open', confi
       data-testid="dapti-confirm-cancel"
       onClick={() => {
         markAnswered();
-        onSend(CANCEL_MESSAGE);
+        onSend(cancelMessage);
       }}
       className={daptiButton('secondary')}
     >

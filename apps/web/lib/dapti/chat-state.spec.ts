@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DaptiBlock } from './dcb';
 import {
   CANCEL_MESSAGE,
+  DISCARD_MESSAGES,
   EDIT_MESSAGE,
   answerAfter,
   answeredBlock,
@@ -11,6 +12,7 @@ import {
   daptiConfirmStates,
   confirmNoKind,
   closeOpenTools,
+  discardMessageFor,
   daptiEventMeta,
   settleMessage,
   toolLabel,
@@ -488,18 +490,34 @@ describe('daptiConfirmStates', () => {
 
   const publish = (cancel: string) => '```dcb-confirm\ntitle: Publicar QA-REL contacto\nconfirm: Publicar\ncancel: ' + cancel + '\n```';
 
+  const discardTool = (status: DaptiChatMessage['tools'][number]['status']) => [{ name: 'dforms_discard_draft', label: 'discard', status }];
+
   it('records the no of a publish card as what it did: discarded, or kept as a draft', () => {
-    expect(daptiConfirmStates([dapti(publish('Descartar cambios')), user(CANCEL_MESSAGE), dapti('Descarté el borrador.')])[0]).toEqual(['discarded']);
-    expect(daptiConfirmStates([dapti(publish('Discard changes')), user(CANCEL_MESSAGE), dapti('Draft discarded.')])[0]).toEqual(['discarded']);
+    const discarded = (text: string) => dapti(text, discardTool('done'));
+    expect(daptiConfirmStates([dapti(publish('Descartar cambios')), user(DISCARD_MESSAGES.es), discarded('Descarté el borrador.')])[0]).toEqual(['discarded']);
+    expect(daptiConfirmStates([dapti(publish('Discard changes')), user(DISCARD_MESSAGES.en), discarded('Draft discarded.')])[0]).toEqual(['discarded']);
     expect(daptiConfirmStates([dapti(publish('Dejar en borrador')), user(CANCEL_MESSAGE), dapti('Queda en borrador.')])[0]).toEqual(['kept']);
     expect(daptiConfirmStates([dapti(publish('Keep as draft')), user(CANCEL_MESSAGE), dapti('It stays a draft.')])[0]).toEqual(['kept']);
-    // A legacy click (what Cancel sent before Cancelo) on a publish card is a discard too.
-    expect(daptiConfirmStates([dapti(publish('Descartar cambios')), user(EDIT_MESSAGE), dapti('Descarté el borrador.')])[0]).toEqual(['discarded']);
+    // What the discard button sent before #261 (Cancelo), and before Cancelo (Quiero editar), is a discard too.
+    expect(daptiConfirmStates([dapti(publish('Descartar cambios')), user(CANCEL_MESSAGE), discarded('Descarté el borrador.')])[0]).toEqual(['discarded']);
+    expect(daptiConfirmStates([dapti(publish('Descartar cambios')), user(EDIT_MESSAGE), discarded('Descarté el borrador.')])[0]).toEqual(['discarded']);
+  });
+
+  it('says discarded only when the turn ran discard_draft, else a neutral answered (issue #261)', () => {
+    const after = (reply: DaptiChatMessage, click = DISCARD_MESSAGES.es) => daptiConfirmStates([dapti(publish('Descartar cambios')), user(click), reply])[0];
+    // The haiku bug: the turn finished, ran nothing, and said the draft stays.
+    expect(after(dapti('Los cambios siguen en borrador y no se publicaron.'))).toEqual(['answered']);
+    expect(after(dapti('Los cambios siguen en borrador.'), CANCEL_MESSAGE)).toEqual(['answered']);
+    // The discard ran and failed: failed, never discarded. Another tool alone: answered.
+    expect(after(dapti('No pude descartarlo.', discardTool('failed')))).toEqual(['failed']);
+    expect(after(dapti('Listo.', [{ name: 'dforms_get_form', label: 'get', status: 'done' }]))).toEqual(['answered']);
+    expect(after(dapti('Listo.', [{ name: 'dforms_get_form', label: 'get', status: 'done' }, ...discardTool('done')]))).toEqual(['discarded']);
+    // Stopped after the discard ran: discarded.
+    expect(after({ ...dapti('', discardTool('done')), status: 'interrupted' })).toEqual(['discarded']);
   });
 
   it('says a discard only once the turn that answers it finished, as a yes does', () => {
-    const discard = (reply?: DaptiChatMessage) => daptiConfirmStates([dapti(publish('Descartar cambios')), user(CANCEL_MESSAGE), ...(reply ? [reply] : [])])[0];
-    const discardTool = (status: DaptiChatMessage['tools'][number]['status']) => [{ name: 'dforms_discard_draft', label: 'discard', status }];
+    const discard = (reply?: DaptiChatMessage) => daptiConfirmStates([dapti(publish('Descartar cambios')), user(DISCARD_MESSAGES.es), ...(reply ? [reply] : [])])[0];
     expect(discard()).toEqual(['running']);
     expect(discard({ ...dapti(''), status: 'streaming' })).toEqual(['running']);
     expect(discard(dapti('Descarté el borrador.', discardTool('done')))).toEqual(['discarded']);
@@ -509,6 +527,20 @@ describe('daptiConfirmStates', () => {
     expect(discard({ ...dapti(''), status: 'interrupted', tools: discardTool('unknown') })).toEqual(['uncertain']);
     // Keep as draft runs nothing: settled at the click.
     expect(daptiConfirmStates([dapti(publish('Keep as draft')), user(CANCEL_MESSAGE)])[0]).toEqual(['kept']);
+  });
+
+  it('reads the discard words as an answer only to a card whose no discards', () => {
+    // After a delete card they are a typed message: the card stays open.
+    const typed = [dapti(card('Borrar respuesta')), user(DISCARD_MESSAGES.es), dapti('¿Qué borrador?')];
+    expect(daptiConfirmStates(typed)[0]).toEqual(['open']);
+    expect(daptiConfirmReplies(typed)[1]).toBeNull();
+    // After a Keep as draft card, too.
+    const keep = [dapti(publish('Keep as draft')), user(DISCARD_MESSAGES.en), dapti('Which draft?')];
+    expect(daptiConfirmStates(keep)[0]).toEqual(['open']);
+    // After a publish card they are its discard button, in either language.
+    expect(daptiConfirmReplies([dapti(publish('Discard changes')), user(DISCARD_MESSAGES.en)])[1]).toMatchObject({ kind: 'discard', card: 0 });
+    expect(discardMessageFor('es')).toBe('Descarta los cambios del borrador');
+    expect(discardMessageFor('en')).toBe('Discard the draft changes');
   });
 
   it('names which button answered each card', () => {
@@ -538,7 +570,7 @@ describe('daptiConfirmStates', () => {
       user('Confirmo: Crear form'),
       dapti('Listo.'),
       dapti(publish('Descartar cambios')),
-      user('Cancelo'),
+      user(DISCARD_MESSAGES.es),
       dapti('Descarté el borrador.'),
       user('Cancelo'),
     ];

@@ -160,7 +160,9 @@ const TURNS = {
 
 /**
  * Turns that answer the click of a confirm card (issue #261): a card on the
- * first message, and on the protocol word `Cancelo` what Dapti answers to it.
+ * first message, and on the protocol words (`Cancelo`, or the discard button's
+ * `Descarta los cambios del borrador`) what Dapti answers to it. `publish-es-keep`
+ * answers the discard as haiku did on dev: no tool, the draft stays.
  * `ghost` (issue #260) is a workspace Dapta does not know: one `error` event
  * with `workspace_not_found`, as Dapti's backend sends it.
  */
@@ -188,8 +190,12 @@ const PUBLISH_ES = [
 const CLICK_TURNS = {
   'delete-en': (q) => (q === 'Cancelo' ? { steps: [], text: 'OK, nothing was deleted.', final: {} } : { steps: [{ tool: 'dforms_list_forms' }], text: DELETE_EN, final: {} }),
   'publish-es': (q) =>
-    q === 'Cancelo'
+    q === 'Descarta los cambios del borrador'
       ? { steps: [{ tool: 'dforms_discard_draft' }], text: 'Listo, descarté el borrador. El form publicado no cambió.', final: {} }
+      : { steps: [{ tool: 'dforms_update_form' }], text: PUBLISH_ES, final: {} },
+  'publish-es-keep': (q) =>
+    q === 'Descarta los cambios del borrador'
+      ? { steps: [], text: 'Los cambios siguen en borrador y no se publicaron.', final: {} }
       : { steps: [{ tool: 'dforms_update_form' }], text: PUBLISH_ES, final: {} },
   // A Spanish question answered mostly with names: the steps follow the question.
   names: () => ({ steps: [{ tool: 'dforms_list_integrations' }], text: 'HubSpot, Salesforce, HighLevel, Calendly.', final: {} }),

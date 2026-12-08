@@ -2,7 +2,7 @@ import { splitDaptiSegments, type DaptiBlock } from './dcb';
 import type { DaptiStreamEvent } from './sse';
 import { usageFromJson } from './usage';
 import { isNotInWorkspaceEvent } from './workspace-pin';
-import { isDformsWriteTool } from './write-tools';
+import { bareDformsTool, isDformsWriteTool } from './write-tools';
 
 /**
  * The chat's state, as plain data, and how each stream event changes it. Pure,
@@ -384,7 +384,8 @@ const TYPED_PHONE = /^\+?[\d\s().-]{6,24}$/;
 export function answeredBlock(blocks: readonly DaptiBlock[], reply: string | null, liteMessages: readonly string[]): number | null {
   if (reply === null) return null;
   const v = reply.trim();
-  if (blocks.some((b) => b.type === 'dcb-confirm') && confirmAnswer(v, true)) return null;
+  const confirms = blocks.filter((b) => b.type === 'dcb-confirm');
+  if (confirms.length && confirmAnswer(v, true, confirms.some((b) => confirmNoKind(b) === 'discard'))) return null;
   const own = (b: DaptiBlock): boolean => {
     switch (b.type) {
       case 'dcb-select':
@@ -409,16 +410,39 @@ export function answeredBlock(blocks: readonly DaptiBlock[], reply: string | nul
 /**
  * What the buttons of a `dcb-confirm` send. Dapti's skills key on these exact
  * words in every language (they are part of its block protocol, not copy), so
- * they are never translated on the wire: `Cancelo` right after a publish card
- * is what makes Dapti discard the draft. `Cancelo` is the Cancel of a confirm
+ * they are never translated on the wire. `Cancelo` is the Cancel of a confirm
  * card, sent only by dForms; `Quiero editar` stays for a card that asks for an
  * edit option, and is what Cancel sent before `Cancelo` existed. The person
  * never reads them as sent: the bubble says what the click did, in the card's
  * language (`daptiConfirmReplies`).
+ *
+ * The discard button of a publish card (`Descartar cambios`) sends its own
+ * words instead (`DISCARD_MESSAGES`, issue #261): a bare `Cancelo` there read
+ * to some models as "do nothing", so the draft stayed. Stored conversations
+ * still hold `Cancelo` after a publish card, which still answers it.
  */
 export const CONFIRM_PREFIX = 'Confirmo: ';
 export const CANCEL_MESSAGE = 'Cancelo';
 export const EDIT_MESSAGE = 'Quiero editar';
+
+/**
+ * What the discard button of a publish card sends, in the card's language: an
+ * order no model reads as "cancel". Protocol words too: the dforms-support
+ * skill reads exactly these, right after the publish card, as that button.
+ */
+export const DISCARD_MESSAGES: Readonly<Record<'es' | 'en', string>> = {
+  es: 'Descarta los cambios del borrador',
+  en: 'Discard the draft changes',
+};
+
+/** What a card's discard button sends for a card in `locale`. */
+export function discardMessageFor(locale: 'es' | 'en'): string {
+  return DISCARD_MESSAGES[locale];
+}
+
+function isDiscardMessage(text: string): boolean {
+  return text === DISCARD_MESSAGES.es || text === DISCARD_MESSAGES.en;
+}
 
 /**
  * Where a confirm card stands. `confirmed` and `cancelled`: the person
@@ -431,7 +455,10 @@ export const EDIT_MESSAGE = 'Quiero editar';
  * `uncertain` when it stopped while its change may have run (a write the
  * chat lost track of), `failed` when it stopped and ran no change. A "no" on
  * a publish card is not a plain cancel: `discarded` when its other button
- * threw the draft away (`Descartar cambios` / `Discard changes`), `kept` when
+ * (`Descartar cambios` / `Discard changes`) answered and the turn after it ran
+ * `dforms_discard_draft`; `failed` when the discard ran and failed; `answered`
+ * when that turn finished without running it (the model read the click another way):
+ * the card claims nothing and Dapti's answer says what happened; `kept` when
  * it left a form never published as a draft (`Dejar en borrador` / `Keep as
  * draft`).
  */
@@ -440,6 +467,7 @@ export type DaptiConfirmState =
   | 'confirmed'
   | 'cancelled'
   | 'discarded'
+  | 'answered'
   | 'kept'
   | 'stale'
   | 'running'
@@ -462,17 +490,32 @@ export function confirmNoKind(block: DaptiBlock): DaptiConfirmNo {
   return 'cancel';
 }
 
+/** The turn ran `dforms_discard_draft`, and it worked. */
+function discardedIn(reply: DaptiChatMessage | undefined): boolean {
+  return !!reply && reply.role === 'assistant' && reply.tools.some((tool) => tool.status === 'done' && bareDformsTool(tool.name) === 'discard_draft');
+}
+
+/** The turn ran `dforms_discard_draft` and it failed. */
+function discardFailedIn(reply: DaptiChatMessage | undefined): boolean {
+  return !!reply && reply.role === 'assistant' && reply.tools.some((tool) => tool.status === 'failed' && bareDformsTool(tool.name) === 'discard_draft');
+}
+
 /**
  * What a card says after its "no". Cancel and Keep as draft run nothing, so
  * they are settled at the click. Discard runs `dforms_discard_draft`: like a
  * yes, the turn that answers it decides (`running`, `uncertain`, `failed`),
- * and only a finished one says the changes were discarded.
+ * and only one that ran the discard says the changes were discarded. A turn
+ * that ended without it (issue #261: the model kept the draft) is `answered`:
+ * the card promises nothing it did not see.
  */
 function afterNo(kind: DaptiConfirmNo, reply: DaptiChatMessage | undefined): DaptiConfirmState {
   if (kind === 'cancel') return 'cancelled';
   if (kind === 'keep') return 'kept';
   const state = afterYes(reply);
-  return state === 'confirmed' ? 'discarded' : state;
+  if (state !== 'confirmed') return state;
+  if (discardedIn(reply)) return 'discarded';
+  // The discard ran and failed: say so, as a failed yes does.
+  return discardFailedIn(reply) ? 'failed' : 'answered';
 }
 
 /**
@@ -503,12 +546,14 @@ const UNFINISHED: ReadonlySet<DaptiMessageStatus> = new Set([
 /**
  * What a person's message says to a confirm card, or null when it says
  * nothing to it. The legacy `Quiero editar` counts only right after the card,
- * where the old Cancel put it.
+ * where the old Cancel put it. The discard words answer only a card whose
+ * "no" discards (`discards`); after any other card they are a typed message.
  */
-function confirmAnswer(text: string, first: boolean): 'confirmed' | 'cancelled' | null {
+function confirmAnswer(text: string, first: boolean, discards: boolean): 'confirmed' | 'cancelled' | null {
   const v = text.trim();
   if (v.startsWith(CONFIRM_PREFIX.trim())) return 'confirmed';
   if (v === CANCEL_MESSAGE) return 'cancelled';
+  if (discards && isDiscardMessage(v)) return 'cancelled';
   if (first && v === EDIT_MESSAGE) return 'cancelled';
   return null;
 }
@@ -547,7 +592,8 @@ function confirmAnswers(messages: DaptiChatMessage[]) {
     }
     return count;
   });
-  const answers = cards.map(({ message }, k) => {
+  const answers = cards.map(({ message, block }, k) => {
+    const discards = confirmNoKind(block) === 'discard';
     const next = cards[k + 1];
     const end = next ? next.message : messages.length;
     let first = true;
@@ -555,7 +601,7 @@ function confirmAnswers(messages: DaptiChatMessage[]) {
     for (let j = message + 1; j < end; j++) {
       const msg = messages[j]!;
       if (msg.role === 'user') {
-        const answer = confirmAnswer(msg.text, first);
+        const answer = confirmAnswer(msg.text, first, discards);
         first = false;
         if (answer) return { answer, at: j, wrote, last: !next };
       } else if (ranWrite(msg)) {
