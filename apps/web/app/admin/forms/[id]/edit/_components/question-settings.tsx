@@ -18,7 +18,8 @@ import {
   screensActive,
   stepQuestionText,
 } from '@quill/engine';
-import { COUNTRIES, countryName, getMessages } from '@quill/shared';
+import { COUNTRIES, countryName, getMessages, PHONE_NSN_MAX, phoneNsnRange } from '@quill/shared';
+import { defaultCountryForLocale } from '@/components/public/phone-input';
 import { clientLocale } from '@/lib/client-locale';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -211,6 +212,21 @@ export function QuestionSettings({
     ],
     [locale, em.props.phoneDefaultCountryAuto],
   );
+
+  // The phone floor counts national digits, but owners often count the country
+  // code too ('12' for Colombia). The form holds each country to its own
+  // maximum instead (`phoneMinDigitsFor`); say so when the default country is
+  // one of those, so the number on screen is never a silent lie.
+  const phoneFloorCap = useMemo(() => {
+    if (step.type !== 'phone') return null;
+    const floor = step.phoneMinDigits ?? 7;
+    const picked = step.phoneDefaultCountry
+      ? COUNTRIES.find((c) => c.code === step.phoneDefaultCountry?.toUpperCase())
+      : undefined;
+    const c = picked ?? defaultCountryForLocale(locale);
+    const max = phoneNsnRange(c.code, c.dial)[1];
+    return floor > max ? { country: countryName(c.code, locale), max } : null;
+  }, [step.type, step.phoneMinDigits, step.phoneDefaultCountry, locale]);
 
   function changeType(itemId: string) {
     const item = ALL_ITEMS.find((it) => it.id === itemId);
@@ -743,8 +759,22 @@ export function QuestionSettings({
             <NumberField
               value={step.phoneMinDigits ?? 7}
               min={1}
-              onChange={(e) => onUpdate({ phoneMinDigits: Number(e.target.value) || undefined })}
+              max={PHONE_NSN_MAX}
+              data-testid="step-phone-min-digits"
+              onChange={(e) => {
+                // No country issues more than PHONE_NSN_MAX national digits, so
+                // a floor above it could never be met anywhere.
+                const n = Math.min(Math.trunc(Number(e.target.value)) || 0, PHONE_NSN_MAX);
+                onUpdate({ phoneMinDigits: n > 0 ? n : undefined });
+              }}
             />
+            {phoneFloorCap ? (
+              <p className="text-xs text-muted-foreground" data-testid="step-phone-min-capped">
+                {em.props.phoneMinDigitsCapped
+                  .replaceAll('{country}', phoneFloorCap.country)
+                  .replaceAll('{max}', String(phoneFloorCap.max))}
+              </p>
+            ) : null}
           </Field>
           <Field label={em.props.phoneDefaultCountry}>
             <Select

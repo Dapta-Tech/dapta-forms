@@ -10,6 +10,7 @@ import {
   normalizeUrl,
   canonicalizeAnswer,
   phoneSubscriberDigits,
+  phoneMinDigitsFor,
   computeScore,
   resolveOutcome,
   isPersonalEmail,
@@ -345,6 +346,50 @@ describe('validateAnswer', () => {
     expect(validateAnswer(s, '+525512345678').ok).toBe(true);
     // '+1' + 10 subscriber digits (US) → valid.
     expect(validateAnswer(s, '+15106005675').ok).toBe(true);
+  });
+
+  it('reads separators the same on both validators (the submit gate included)', () => {
+    // The field stores bare E.164, but a prefill, the API or an older client can
+    // send a grouped number. Spaces, dashes, dots and brackets never count.
+    const s = step({ key: 'p', type: 'phone', required: true });
+    for (const ok of [
+      '+573145443322',
+      '+57 314 544 3322',
+      '+57 31 454 433 22',
+      '+1 (555) 123-4567',
+      '+1 555.123.4567',
+      '+52 55-1234-5678',
+      '+34 612 34 56 78',
+    ]) {
+      expect(validateAnswer(s, ok).ok, ok).toBe(true);
+      expect(validateAnswerCode(s, ok).ok, ok).toBe(true);
+    }
+    // Separators do not pad a short number past the floor (7 by default).
+    for (const short of ['+57 314 544', '+1 (555) 12', '+34 61-23-45']) {
+      expect(validateAnswer(s, short).ok, short).toBe(false);
+      expect(validateAnswerCode(s, short), short).toEqual({ ok: false, code: 'phone' });
+    }
+  });
+
+  it('never holds a phone floor above what the country issues', () => {
+    // An owner who counts the +57 sets 12; the field stops a Colombian number
+    // at 10, so without the ceiling no real mobile could pass.
+    const s = step({ key: 'p', type: 'phone', phoneMinDigits: 12, required: true });
+    expect(validateAnswer(s, '+573145443322').ok).toBe(true);
+    expect(validateAnswerCode(s, '+573145443322')).toEqual({ ok: true });
+    expect(validateAnswerCode(s, '+57 314 544 3322')).toEqual({ ok: true });
+    // The ceiling is the country's maximum, so a short number still fails.
+    expect(validateAnswerCode(s, '+57314544332')).toEqual({ ok: false, code: 'phone' });
+    expect(validateAnswer(s, '+57314544332').ok).toBe(false);
+    // Per country: US 10, ES 9, BR 11, a shared dial keeps the smallest (+7 = 10).
+    expect(phoneMinDigitsFor(s, '+15551234567')).toBe(10);
+    expect(phoneMinDigitsFor(s, '+34612345678')).toBe(9);
+    expect(phoneMinDigitsFor(s, '+5511991234567')).toBe(11);
+    expect(phoneMinDigitsFor(s, '+79161234567')).toBe(10);
+    // A floor below the ceiling is untouched, and so is a value with no dial code.
+    expect(phoneMinDigitsFor(step({ key: 'p', type: 'phone', phoneMinDigits: 8 }), '+573145443322')).toBe(8);
+    expect(phoneMinDigitsFor(step({ key: 'p', type: 'phone' }), '+573145443322')).toBe(7);
+    expect(phoneMinDigitsFor(s, '3145443322')).toBe(12);
   });
 
   it('extracts subscriber digits, excluding the E.164 dial code', () => {
