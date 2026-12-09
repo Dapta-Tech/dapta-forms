@@ -13,7 +13,10 @@ import {
   firstFamily,
   fromSrcset,
   hexOf,
+  imageInfo,
+  isHomeHref,
   isNeutral,
+  logoishTokens,
   mapFont,
   readPage,
   readWebsiteBranding,
@@ -29,15 +32,18 @@ interface Fixture {
   truncated?: boolean;
   /** Where the read ends up, when it redirected. */
   finalUrl?: string;
+  /** An HTTP error the site answers with instead of the body. */
+  status?: number;
 }
 
-/** A fetcher over fixtures, recording what was asked. */
+/** A fetcher over fixtures, recording what was asked. A URL with no fixture answers 404. */
 function fixtures(map: Record<string, Fixture>) {
   const asked: Array<{ url: string; maxBytes: number; deadline: number }> = [];
   const fetch: WebsiteFetcher = async (url, opts) => {
     asked.push({ url, maxBytes: opts.maxBytes, deadline: opts.deadline });
     const f = map[url];
-    if (!f) throw new WebsiteFetchError('WEBSITE_UNREADABLE', 'The website answered 404.');
+    if (!f) throw new WebsiteFetchError('WEBSITE_UNREADABLE', 'The website answered 404.', 404);
+    if (f.status) throw new WebsiteFetchError('WEBSITE_UNREADABLE', `The website answered ${f.status}.`, f.status);
     const res: FetchedResource = {
       url: f.finalUrl ?? url,
       status: 200,
@@ -50,6 +56,33 @@ function fixtures(map: Record<string, Fixture>) {
   };
   return { fetch, asked };
 }
+
+/** The first bytes of a PNG of that size: what a logo check reads. */
+function png(width: number, height: number): Buffer {
+  const b = Buffer.alloc(33);
+  b.writeUInt32BE(0x89504e47, 0);
+  b.writeUInt32BE(0x0d0a1a0a, 4);
+  b.writeUInt32BE(13, 8);
+  b.write('IHDR', 12, 'latin1');
+  b.writeUInt32BE(width, 16);
+  b.writeUInt32BE(height, 20);
+  return b;
+}
+
+/** An ICO holding one image of that side (256 is written as 0). */
+function ico(side: number): Buffer {
+  const b = Buffer.alloc(22);
+  b.writeUInt16LE(0, 0);
+  b.writeUInt16LE(1, 2);
+  b.writeUInt16LE(1, 4);
+  b[6] = side >= 256 ? 0 : side;
+  b[7] = side >= 256 ? 0 : side;
+  return b;
+}
+
+const SVG_FILE = '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10z"/></svg>';
+const pngFixture = (w: number, h: number): Fixture => ({ body: png(w, h), type: 'image/png' });
+const svgFixture: Fixture = { body: SVG_FILE, type: 'image/svg+xml' };
 
 const ACME_HTML = `<!doctype html>
 <html><head>
@@ -97,11 +130,19 @@ const ACME_MANIFEST = JSON.stringify({
   ],
 });
 
+const ACME_IMAGES: Record<string, Fixture> = {
+  'https://acme.example/img/acme-logo.svg': svgFixture,
+  'https://acme.example/brand/logo-full.png': pngFixture(600, 200),
+  'https://acme.example/apple-touch-icon.png': pngFixture(180, 180),
+  'https://acme.example/icon-512.png': pngFixture(512, 512),
+};
+
 const acme = () =>
   fixtures({
     'https://acme.example/': { body: ACME_HTML },
     'https://acme.example/css/main.css': { body: ACME_CSS, type: 'text/css' },
     'https://acme.example/site.webmanifest': { body: ACME_MANIFEST, type: 'application/manifest+json' },
+    ...ACME_IMAGES,
   });
 
 describe('readWebsiteBranding over a full site', () => {
@@ -111,10 +152,11 @@ describe('readWebsiteBranding over a full site', () => {
 
     expect(b.url).toBe('https://acme.example/');
     expect(b.siteName).toBe('Acme Rockets');
-    // The two strongest logos are the JSON-LD one and the header one, both high.
+    // The two strongest logos are the header one and the JSON-LD one, both
+    // high: what the header shows comes first.
     expect(b.logos.slice(0, 2).map((l) => [l.url, l.source, l.confidence])).toEqual([
-      ['https://acme.example/brand/logo-full.png', 'json_ld', 'high'],
       ['https://acme.example/img/acme-logo.svg', 'header_img', 'high'],
+      ['https://acme.example/brand/logo-full.png', 'json_ld', 'high'],
     ]);
     const byUrl = new Map(b.logos.map((l) => [l.url, l]));
     expect(byUrl.get('https://acme.example/img/client-logo-globex.png')?.confidence).toBe('low');
@@ -124,6 +166,8 @@ describe('readWebsiteBranding over a full site', () => {
     expect(byUrl.has('https://acme.example/mono.png')).toBe(false);
     // Markup inside a script is not a tag.
     expect(byUrl.has('https://acme.example/fake-logo.png')).toBe(false);
+    // A share card is not a logo.
+    expect(byUrl.has('https://acme.example/og-banner.jpg')).toBe(false);
 
     expect(b.colors.primary).toBe('#ff5500');
     expect(b.colors.candidates[0]).toEqual({ value: '#ff5500', sources: expect.arrayContaining(['theme_color', 'css_brand_variable', 'button', 'link']) });
@@ -137,7 +181,7 @@ describe('readWebsiteBranding over a full site', () => {
     expect(b.fonts.fontFamily).toBe('poppins');
 
     expect(b.suggested).toEqual({
-      logo: 'https://acme.example/brand/logo-full.png',
+      logo: 'https://acme.example/img/acme-logo.svg',
       primaryColor: '#ff5500',
       background: '#ffffff',
       foreground: '#1a1a1c',
@@ -145,10 +189,21 @@ describe('readWebsiteBranding over a full site', () => {
     });
     expect(b.notes).toEqual([]);
 
-    // The print stylesheet and the Google Fonts CSS are never fetched.
+    // The print stylesheet and the Google Fonts CSS are never fetched. The
+    // four likeliest logos are (their first bytes, together); the first loads,
+    // so no other is.
     expect(asked.map((a) => a.url).sort()).toEqual(
-      ['https://acme.example/', 'https://acme.example/css/main.css', 'https://acme.example/site.webmanifest'].sort(),
+      [
+        'https://acme.example/',
+        'https://acme.example/css/main.css',
+        'https://acme.example/site.webmanifest',
+        'https://acme.example/img/acme-logo.svg',
+        'https://acme.example/brand/logo-full.png',
+        'https://acme.example/apple-touch-icon.png',
+        'https://acme.example/icon-512.png',
+      ].sort(),
     );
+    for (const a of asked.filter((x) => /\.(?:svg|png)$/.test(x.url))) expect(a.maxBytes).toBeLessThanOrEqual(32_768);
   });
 
   it('reads the whole site inside one budget', async () => {
@@ -159,10 +214,10 @@ describe('readWebsiteBranding over a full site', () => {
   });
 
   it('keeps going when a stylesheet or the manifest fails', async () => {
-    const { fetch } = fixtures({ 'https://acme.example/': { body: ACME_HTML } });
+    const { fetch } = fixtures({ 'https://acme.example/': { body: ACME_HTML }, ...ACME_IMAGES });
     const b = await readWebsiteBranding(new URL('https://acme.example/'), { fetch });
     expect(b.colors.primary).toBe('#ff5500');
-    expect(b.logos[0]!.source).toBe('json_ld');
+    expect(b.logos[0]!.source).toBe('header_img');
   });
 
   it('resolves relative URLs against the page reached after redirects, and against <base>', async () => {
@@ -171,6 +226,7 @@ describe('readWebsiteBranding over a full site', () => {
         finalUrl: 'https://new.example/en/',
         body: '<head><base href="https://cdn.example/assets/"></head><header><img class="logo" src="logo.png"></header>',
       },
+      'https://cdn.example/assets/logo.png': pngFixture(240, 80),
     });
     const b = await readWebsiteBranding(new URL('https://old.example/'), { fetch });
     expect(b.url).toBe('https://new.example/en/');
@@ -589,5 +645,237 @@ describe('what real sites do', () => {
     expect(page.logos).toHaveLength(1);
     expect(decodeURIComponent(page.logos[0]!.url)).not.toMatch(/Ignore|<title/);
     expect(page.svgTooLarge).toBe(false);
+  });
+});
+
+describe('finding the logo a form can show', () => {
+  /** dapta.ai as it was read in the onboarding test: its JSON-LD logo is a decorative curve, the header shows the real one. */
+  const DAPTA_HTML = `<!doctype html><html><head><title>Dapta AI | AI Voice &amp; Text Agents</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Dapta AI","url":"https://dapta.example","logo":{"@type":"ImageObject","url":"https://dapta.example/wp-content/uploads/2024/12/gradient-curve-line.png","width":512,"height":512}}</script>
+<link rel="icon" href="https://dapta.example/wp-content/uploads/2024/12/cropped-dapta-fav-32x32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="https://dapta.example/wp-content/uploads/2024/12/cropped-dapta-fav-180x180.png">
+<meta property="og:image" content="https://dapta.example/wp-content/uploads/2026/06/home-share.png">
+</head><body><header class="site-header"><div class="header-inner">
+<a href="https://dapta.example/"><img data-no-lazy="1" class="skip-lazy" src="https://dapta.example/wp-content/uploads/2024/12/dapta_logo.png" alt="Dapta" width="84" height="28"></a>
+</div></header><main><img src="https://dapta.example/wp-content/uploads/2026/06/hero.png" alt=""></main></body></html>`;
+
+  it('suggests the header logo of dapta.ai, not the decoration its JSON-LD names', async () => {
+    const { fetch } = fixtures({
+      'https://dapta.example/': { body: DAPTA_HTML },
+      'https://dapta.example/wp-content/uploads/2024/12/dapta_logo.png': pngFixture(865, 288),
+      'https://dapta.example/wp-content/uploads/2024/12/gradient-curve-line.png': pngFixture(420, 354),
+    });
+    const b = await readWebsiteBranding(new URL('https://dapta.example/'), { fetch });
+    expect(b.suggested.logo).toBe('https://dapta.example/wp-content/uploads/2024/12/dapta_logo.png');
+    expect(b.logos[0]).toMatchObject({ source: 'header_img', confidence: 'high' });
+    // The JSON-LD logo is still listed, but nothing vouches for it.
+    expect(b.logos.find((l) => l.source === 'json_ld')).toMatchObject({ confidence: 'medium' });
+    // A share card that does not look like a logo is not a candidate.
+    expect(b.logos.some((l) => l.source === 'og_image')).toBe(false);
+  });
+
+  it('trusts the JSON-LD logo when its path names a logo, its file the site, or the page shows it', () => {
+    const ld = (logo: string, extra = '') =>
+      readPage(`<script type="application/ld+json">{"@type":"Organization","name":"Northwind Traders","logo":"${logo}"}</script>${extra}`, 'https://n.example/').logos.find(
+        (l) => l.source === 'json_ld',
+      )?.confidence;
+    expect(ld('https://n.example/assets/logo-full.png')).toBe('high');
+    expect(ld('https://n.example/uploads/northwind-2024.png')).toBe('high');
+    expect(ld('https://cdn.example/a1b2c3.png', '<main><img class="brand" src="https://cdn.example/a1b2c3.png?w=200"></main>')).toBe('high');
+    expect(ld('https://n.example/uploads/ogimage.png')).toBe('medium');
+  });
+
+  it('reads the image inside the header link home as the logo, named or not, and not a social link', () => {
+    const page = readPage(
+      '<header><a href="/"><img src="/assets/a1b2.svg" alt="Northwind"></a>' +
+        '<a href="https://x.example/northwind"><img src="/icons/x.svg" alt="X"></a>' +
+        '<a href="https://www.n.example/es/"><img src="/assets/es.svg" alt=""></a></header>' +
+        '<main><a href="/"><img src="/assets/hero.png" alt=""></a></main>',
+      'https://n.example/',
+    );
+    expect(page.logos.map((l) => [l.url, l.source, l.confidence])).toEqual([
+      ['https://n.example/assets/a1b2.svg', 'header_img', 'high'],
+      ['https://n.example/assets/es.svg', 'header_img', 'high'],
+    ]);
+  });
+
+  it('keeps an inline SVG in the header link home, with no logo class', () => {
+    const page = readPage('<header><a href="/" aria-label="Home"><svg viewBox="0 0 10 10"><path d="M0 0h10v10z"/></svg></a></header>', 'https://n.example/');
+    expect(page.logos.map((l) => [l.source, l.confidence])).toEqual([['inline_svg', 'medium']]);
+  });
+
+  it('does not take a design system module name for a logo, and does take WordPress site-branding', () => {
+    expect(logoishTokens('Primer_Brand__Image-module__Image___JSzlx EyebrowBanner__image')).toBe(false);
+    expect(logoishTokens('site-branding')).toBe(true);
+    expect(logoishTokens('navbar-brand')).toBe(true);
+    expect(logoishTokens('custom-logo')).toBe(true);
+    expect(logoishTokens('client-logos')).toBe(false);
+    const page = readPage('<header><img class="Primer_Brand__Image-module" src="/hero/ducky.png"></header>', 'https://g.example/');
+    expect(page.logos).toEqual([]);
+  });
+
+  it('says which links lead home', () => {
+    expect(isHomeHref('/', 'https://n.example/about')).toBe(true);
+    expect(isHomeHref('/index.html', 'https://n.example/')).toBe(true);
+    expect(isHomeHref('https://www.n.example/', 'https://n.example/')).toBe(true);
+    expect(isHomeHref('/en-us/', 'https://n.example/')).toBe(true);
+    expect(isHomeHref('https://x.example/', 'https://n.example/')).toBe(false);
+    expect(isHomeHref('/pricing', 'https://n.example/')).toBe(false);
+    expect(isHomeHref('#top', 'https://n.example/')).toBe(false);
+    expect(isHomeHref('/?s=x', 'https://n.example/')).toBe(false);
+  });
+
+  it('finds a logo drawn as a CSS background, resolved against its stylesheet', async () => {
+    const { fetch } = fixtures({
+      'https://css.example/': {
+        body: '<link rel="stylesheet" href="/static/css/site.css"><header class="site-header"><a class="site-logo" href="/"></a></header>',
+      },
+      'https://css.example/static/css/site.css': {
+        type: 'text/css',
+        body:
+          '.site-header .site-logo{display:block;background-image:url("../img/brand.png")}' +
+          '.svg-News-logo_sister{background:url(sister.png)}' +
+          '.client-logos .item{background:url(/img/globex.png)}' +
+          '.logo-sprite{background:url(/img/sprite.png) 0 -40px}',
+      },
+      'https://css.example/static/img/brand.png': pngFixture(300, 90),
+      'https://css.example/static/css/sister.png': pngFixture(120, 120),
+    });
+    const b = await readWebsiteBranding(new URL('https://css.example/'), { fetch });
+    expect(b.logos.map((l) => [l.url, l.source, l.confidence])).toEqual([
+      ['https://css.example/static/img/brand.png', 'css_background', 'high'],
+      ['https://css.example/static/css/sister.png', 'css_background', 'low'],
+    ]);
+    expect(b.suggested.logo).toBe('https://css.example/static/img/brand.png');
+  });
+
+  it('reads a logo set as a background in a style attribute, against the page', () => {
+    const facts = analyzeCss([{ text: 'a.logo{background-image:url(/img/l.png)}', base: 'https://s.example/es/' }]);
+    expect(facts.logos).toEqual([{ url: 'https://s.example/img/l.png', confidence: 'medium' }]);
+  });
+
+  it('keeps og:image only when it looks like a logo: named so, or square', () => {
+    const og = (metas: string) => readPage(metas, 'https://o.example/').logos.map((l) => [l.url, l.confidence]);
+    expect(og('<meta property="og:image" content="https://o.example/share/banner.jpg">')).toEqual([]);
+    expect(og('<meta property="og:image" content="https://o.example/assets/brand/logo.svg">')).toEqual([['https://o.example/assets/brand/logo.svg', 'medium']]);
+    expect(og('<meta property="og:image" content="https://o.example/s.png"><meta property="og:image:alt" content="Acme logo">')).toEqual([
+      ['https://o.example/s.png', 'medium'],
+    ]);
+    expect(
+      og('<meta property="og:image" content="https://o.example/sq.png"><meta property="og:image:width" content="400"><meta property="og:image:height" content="400">'),
+    ).toEqual([['https://o.example/sq.png', 'low']]);
+  });
+
+  it('suggests og:image as a last resort when it is the only logo', async () => {
+    const { fetch } = fixtures({
+      'https://og.example/': { body: '<link rel="apple-touch-icon" href="/favicon.ico"><meta property="og:image" content="https://og.example/assets/brand/logo.svg">' },
+      'https://og.example/favicon.ico': { body: ico(32), type: 'image/x-icon' },
+      'https://og.example/assets/brand/logo.svg': svgFixture,
+    });
+    const b = await readWebsiteBranding(new URL('https://og.example/'), { fetch });
+    expect(b.suggested.logo).toBe('https://og.example/assets/brand/logo.svg');
+  });
+
+  it('leaves out a candidate that does not load as an image, and suggests the next one', async () => {
+    const { fetch } = fixtures({
+      'https://broken.example/': {
+        body:
+          '<link rel="apple-touch-icon" href="/apple-touch-icon.png"><header><img class="logo" src="/gone.png"><img class="logo-alt" src="/soft404.png"><img class="logo-dark" src="/spacer.gif"></header>',
+      },
+      // A missing file, a page served at an image address, a 1 pixel spacer.
+      'https://broken.example/soft404.png': { body: '<!doctype html><title>Not found</title>', type: 'text/html' },
+      'https://broken.example/spacer.gif': { body: Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1'), type: 'image/gif' },
+      'https://broken.example/apple-touch-icon.png': pngFixture(180, 180),
+    });
+    const b = await readWebsiteBranding(new URL('https://broken.example/'), { fetch });
+    expect(b.suggested.logo).toBe('https://broken.example/apple-touch-icon.png');
+    expect(b.logos.map((l) => l.url)).toEqual(['https://broken.example/apple-touch-icon.png']);
+    expect(b.notes.join(' ')).toMatch(/3 logo candidates did not load as an image and were left out/);
+  });
+
+  it('keeps a candidate the site turned the check away from, and still prefers one seen to load', async () => {
+    const { fetch } = fixtures({
+      'https://walled.example/': { body: '<link rel="apple-touch-icon" href="/touch.png"><header><img class="logo" src="/logo.png"></header>' },
+      'https://walled.example/logo.png': { body: '', status: 403 },
+      'https://walled.example/touch.png': pngFixture(180, 180),
+    });
+    const b = await readWebsiteBranding(new URL('https://walled.example/'), { fetch });
+    expect(b.logos.map((l) => l.url)).toEqual(['https://walled.example/logo.png', 'https://walled.example/touch.png']);
+    expect(b.suggested.logo).toBe('https://walled.example/touch.png');
+
+    const alone = fixtures({
+      'https://walled.example/': { body: '<header><img class="logo" src="/logo.png"></header>' },
+      'https://walled.example/logo.png': { body: '', status: 403 },
+    });
+    expect((await readWebsiteBranding(new URL('https://walled.example/'), { fetch: alone.fetch })).suggested.logo).toBe('https://walled.example/logo.png');
+  });
+
+  it('lists a favicon too small for a logo without suggesting it, and says so', async () => {
+    const { fetch } = fixtures({
+      'https://tiny.example/': { body: '<link rel="icon" href="/favicon.ico">' },
+      'https://tiny.example/favicon.ico': { body: ico(32), type: 'image/vnd.microsoft.icon' },
+    });
+    const b = await readWebsiteBranding(new URL('https://tiny.example/'), { fetch });
+    expect(b.logos.map((l) => l.url)).toEqual(['https://tiny.example/favicon.ico']);
+    expect(b.suggested.logo).toBeUndefined();
+    expect(b.notes.join(' ')).toMatch(/Only icons too small for a logo were found/);
+  });
+
+  it('finds the app icon at its conventional address when the page links none that will do', async () => {
+    const { fetch, asked } = fixtures({
+      'https://conv.example/': { body: '<link rel="icon" href="/favicon.ico">' },
+      'https://conv.example/favicon.ico': { body: ico(16), type: 'image/x-icon' },
+      'https://conv.example/apple-touch-icon.png': pngFixture(180, 180),
+    });
+    const b = await readWebsiteBranding(new URL('https://conv.example/'), { fetch });
+    expect(b.suggested.logo).toBe('https://conv.example/apple-touch-icon.png');
+    expect(b.logos.find((l) => l.url.endsWith('apple-touch-icon.png'))?.source).toBe('apple_touch_icon');
+    expect(asked.map((a) => a.url)).toContain('https://conv.example/apple-touch-icon.png');
+  });
+
+  it('suggests the likeliest candidate unchecked when the read has no time left to check it', async () => {
+    let t = 1_000_000;
+    const { fetch: inner, asked } = fixtures({ 'https://slow.example/': { body: '<header><img class="logo" src="/logo.png"></header>' } });
+    const fetch: WebsiteFetcher = async (url, opts) => {
+      const r = await inner(url, opts);
+      t += WEBSITE_READ_BUDGET_MS; // the page alone spent the whole budget
+      return r;
+    };
+    const b = await readWebsiteBranding(new URL('https://slow.example/'), { fetch, now: () => t });
+    expect(b.suggested.logo).toBe('https://slow.example/logo.png');
+    expect(asked.map((a) => a.url)).toEqual(['https://slow.example/']);
+  });
+
+  it('checks no more than eight candidates', async () => {
+    const imgs = Array.from({ length: 12 }, (_, i) => `<img class="logo" src="/l${i}.png">`).join('');
+    const { fetch, asked } = fixtures({ 'https://many.example/': { body: `<header>${imgs}</header>` } });
+    await readWebsiteBranding(new URL('https://many.example/'), { fetch });
+    expect(asked.filter((a) => /\/l\d+\.png$/.test(a.url)).length).toBeLessThanOrEqual(8);
+  });
+});
+
+describe('imageInfo', () => {
+  it('reads the size of PNG, GIF, JPEG, WebP and ICO from their first bytes', () => {
+    expect(imageInfo(png(865, 288), 'image/png')).toEqual({ width: 865, height: 288 });
+    expect(imageInfo(Buffer.from('GIF89a\x2c\x01\x64\x00', 'latin1'), 'image/gif')).toEqual({ width: 300, height: 100 });
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x64, 0x01, 0x2c, 0x03]);
+    expect(imageInfo(jpeg, 'image/jpeg')).toEqual({ width: 300, height: 100 });
+    const webp = Buffer.alloc(30);
+    webp.write('RIFF', 0, 'latin1');
+    webp.write('WEBPVP8X', 8, 'latin1');
+    webp.writeUIntLE(299, 24, 3);
+    webp.writeUIntLE(99, 27, 3);
+    expect(imageInfo(webp, 'image/webp')).toEqual({ width: 300, height: 100 });
+    expect(imageInfo(ico(256), 'image/x-icon')).toEqual({ width: 256, height: 256 });
+    // Raster bytes are sniffed whatever the content type, as browsers do.
+    expect(imageInfo(png(10, 10), 'application/octet-stream')).toEqual({ width: 10, height: 10 });
+  });
+
+  it('accepts an SVG only served as one, and refuses a page', () => {
+    expect(imageInfo(Buffer.from(SVG_FILE), 'image/svg+xml')).toEqual({ width: null, height: null });
+    expect(imageInfo(Buffer.from('<!-- logo --><svg viewBox="0 0 1 1"></svg>'), 'image/svg+xml')).toEqual({ width: null, height: null });
+    expect(imageInfo(Buffer.from(SVG_FILE), 'text/html')).toBeNull();
+    expect(imageInfo(Buffer.from('<!doctype html><html></html>'), 'image/png')).toBeNull();
+    expect(imageInfo(Buffer.alloc(0), 'image/png')).toBeNull();
   });
 });

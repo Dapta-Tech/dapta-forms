@@ -4,7 +4,7 @@ import { unstable_rethrow } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { brandKitSchema, type BrandKit } from '@quill/types';
 import { adminApi } from '@/lib/admin-api';
-import { normalizeOnboardingWebsite } from '@/lib/dapti/onboarding-website';
+import { brandLogoUrl, normalizeOnboardingWebsite } from '@/lib/dapti/onboarding-website';
 import type { DaptiScriptBrand } from '@/lib/dapti/script';
 
 /**
@@ -14,16 +14,6 @@ import type { DaptiScriptBrand } from '@/lib/dapti/script';
  * goes on without a brand, silently.
  */
 export type OnboardingBrandResult = { ok: true; brand: DaptiScriptBrand; applied: boolean } | { ok: false };
-
-/** A logo the brand kit can keep and every form page can draw: https only. */
-function httpsImage(url: string | undefined): string | undefined {
-  if (!url) return undefined;
-  try {
-    return new URL(url).protocol === 'https:' ? url : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * Read the brand of the person's website (the same read Dapti's
@@ -46,7 +36,7 @@ export async function readOnboardingBrandAction(website: string, workspace: stri
   try {
     const read = await adminApi.websiteBranding(site.url, opts);
     const s = read.suggested ?? {};
-    const logo = httpsImage(s.logo);
+    const logo = brandLogoUrl(s.logo);
     brand = {
       ...(read.siteName ? { siteName: read.siteName.slice(0, 120) } : {}),
       ...(logo ? { logo } : {}),

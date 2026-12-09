@@ -30,7 +30,7 @@ import { DEFAULT_POLICY, normalizeWebsiteUrl, safeFetch, WebsiteFetchError, type
 const formIdsSchema = z.object({ formIds: z.array(z.string().min(1)).min(1).max(500) });
 const websiteQuerySchema = z.object({ url: z.string().trim().min(1, 'Send the address of a website in `url`.').max(2048) });
 
-/** Website reads per member and per API pod: a burst of 10, then one every 6 seconds. Each one makes up to six outbound requests. */
+/** Website reads per member and per API pod: a burst of 10, then one every 6 seconds. Each one makes up to 15 outbound requests (the page, 4 stylesheets, the manifest, up to 9 logo checks), all inside one 8 second budget. */
 export const WEBSITE_READS_BURST = 10;
 export const WEBSITE_READS_PER_MINUTE = 10;
 
