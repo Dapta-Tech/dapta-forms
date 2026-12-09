@@ -682,14 +682,14 @@ export function DaptiChat({
     const last = list[list.length - 1];
     if (lookedForHistory.current || !id || last?.role !== 'assistant' || last.lostBy !== 'history') return;
     const target = recoveries.current.get(last.id);
-    if (!target || (last.status !== 'still_working' && last.status !== 'lost')) return;
+    if (!target || (last.status !== 'still_working' && last.status !== 'lost' && last.status !== 'recovering')) return;
     lookedForHistory.current = true;
     const asking = new AbortController();
     /** Dapti answered whether the turn still runs (a recent question needs no answer). */
     let decided = false;
     let polling: AbortController | null = null;
     const wait = () => {
-      patch(last.id, (msg) => (msg.status === 'lost' ? { ...msg, status: 'still_working' } : msg));
+      patch(last.id, (msg) => (msg.status === 'lost' || msg.status === 'recovering' ? { ...msg, status: 'still_working' } : msg));
       void recover(target, DAPTI_RECOVERY_TIMING.reloadWindowMs);
       polling = recoveryAbort.current;
     };
@@ -697,10 +697,14 @@ export function DaptiChat({
       decided = true;
       wait();
     } else {
+      // Not "no saved answer" while Dapti is asked: Ask again there would send
+      // the question a second time while the first turn may still be running.
+      patch(last.id, (msg) => (msg.status === 'lost' ? { ...msg, status: 'recovering' } : msg));
       void turnStillRunning(id, asking.signal).then((running) => {
         if (asking.signal.aborted) return;
         decided = true;
         if (running) wait();
+        else patch(last.id, (msg) => (msg.status === 'recovering' ? { ...msg, status: 'lost' } : msg));
       });
     }
     return () => {

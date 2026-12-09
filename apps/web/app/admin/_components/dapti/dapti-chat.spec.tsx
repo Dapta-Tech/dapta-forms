@@ -2716,6 +2716,29 @@ describe('DaptiChat, a stored question with no answer that may still be running'
     expect(reads()).toBe(0);
   });
 
+  it('offers no Ask again on an old one while Dapti is still being asked whether it runs', async () => {
+    const askedAt = Date.now() - 20 * 60_000;
+    let answer: (running: boolean) => void = () => undefined;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/dapti/conversations/conv-5/status') {
+        const running = await new Promise<boolean>((r) => (answer = r));
+        return json({ conversationId: 'conv-5', streaming: running, status: running ? 'completing' : null });
+      }
+      return json({ error: 'NOT_FOUND' }, 404);
+    });
+    await open(askedAt);
+    await waitFor(() => statusReads() > 0);
+    // Asking: no "no saved answer", so Ask again cannot send it a second time.
+    expect(q('[data-testid="dapti-lost"]')).toBeNull();
+    expect(q('[data-testid="dapti-ask-again"]')).toBeNull();
+    expect(status()).toBe('recovering');
+    await act(async () => answer(false));
+    await settle();
+    expect(status()).toBe('lost');
+    expect(q('[data-testid="dapti-ask-again"]')).not.toBeNull();
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream')).toHaveLength(0);
+  });
+
   it('waits for an old one when Dapti says the turn is still running', async () => {
     const askedAt = Date.now() - 20 * 60_000;
     serve(askedAt, { looksBeforeReply: 1, streaming: true });
