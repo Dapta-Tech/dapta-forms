@@ -1018,6 +1018,13 @@ function ProductHuntNavEntry({
 export interface ShellAnnouncement {
   id: string;
   cta: string;
+  /**
+   * Whether reaching `cta` some other way than the pop-up's button completes
+   * it. False for the home (`/admin`), where everyone lands: there the pop-up
+   * shows like anywhere else and only its button or its close ends it.
+   * Absent means true.
+   */
+  completesOnVisit?: boolean;
   railBadge: AnnouncementRailItem | null;
   /** Whether the badge shows (false for an announcement without one, or once its page was opened). */
   badge: boolean;
@@ -1181,7 +1188,10 @@ export function AdminShell({
   // announcement-client.ts, keyed by id.
   const annId = announcement?.id ?? null;
   const annCta = announcement?.cta ?? null;
-  const onAnnouncementRoute = annCta !== null && isNavItemActive(pathname, annCta);
+  // An announcement whose route everyone lands on (the home) is not "on its
+  // route" anywhere: a visit there neither completes it nor hides the pop-up.
+  const onAnnouncementRoute =
+    annCta !== null && announcement?.completesOnVisit !== false && isNavItemActive(pathname, annCta);
   const followedThisLoad = useSyncExternalStore(
     subscribeAnnouncements,
     () => (annId ? isAnnouncementFollowed(annId) : false),
@@ -1769,6 +1779,7 @@ export function AdminShell({
           id={announcement.id}
           copy={announcement.copy}
           cta={announcement.cta}
+          completesOnVisit={announcement.completesOnVisit !== false}
           visual={announcement.visual}
           closeLabel={announcement.closeLabel}
           theme={themePref}

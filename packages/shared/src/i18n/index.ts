@@ -1233,6 +1233,7 @@ export interface FormsMessages {
       close: string;
       items: {
         'integrations-2026-11': AnnouncementCopy;
+        'dapti-2026-12': AnnouncementCopy;
       };
     };
     /**
@@ -4713,6 +4714,11 @@ export const en: FormsMessages = {
           body: 'Every response goes straight to the tool you already use. Plus dCal: leads book a meeting inside your form.',
           cta: 'See integrations',
         },
+        'dapti-2026-12': {
+          title: 'Meet Dapti: build your forms by chatting',
+          body: 'Tell Dapti what you need and it builds the form, applies your brand and publishes it. It also sums up your responses for you.',
+          cta: 'Chat with Dapti',
+        },
       },
     },
     playbooks: {
@@ -8190,6 +8196,11 @@ export const es: FormsMessages = {
           title: 'Manda tus respuestas a HighLevel, Salesforce y Google Sheets',
           body: 'Cada respuesta llega directo a la herramienta que ya usas. Y con dCal, tus leads agendan dentro del form.',
           cta: 'Ver integraciones',
+        },
+        'dapti-2026-12': {
+          title: 'Conoce a Dapti: arma tus forms conversando',
+          body: 'Dile qué necesitas y Dapti crea el form, le pone tu marca y lo publica. También te resume tus respuestas.',
+          cta: 'Hablar con Dapti',
         },
       },
     },

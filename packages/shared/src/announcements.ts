@@ -49,6 +49,22 @@ export interface AnnouncementVideo {
   src: string;
   width: number;
   height: number;
+  /**
+   * The animation has words in it, rendered once per language: the files are
+   * `{src}-{locale}-{light|dark}...`. The web app picks the reader's language
+   * with `localizedAnnouncementVideo` before it builds the paths.
+   */
+  localized?: boolean;
+}
+
+/**
+ * The video to load for a reader: for a localized animation, `src` gains the
+ * locale (`/announcements/announce-dapti` becomes `.../announce-dapti-es`), so
+ * the theme suffix the pop-up adds lands after it. Anything else is unchanged.
+ */
+export function localizedAnnouncementVideo(visual: AnnouncementVideo, locale: string): AnnouncementVideo {
+  if (!visual.localized) return visual;
+  return { kind: visual.kind, src: `${visual.src}-${locale}`, width: visual.width, height: visual.height };
 }
 
 export interface Announcement {
@@ -59,8 +75,18 @@ export interface Announcement {
   /** Epoch ms, exclusive. After it the announcement is gone for everyone. */
   endsAt: number;
   copy: AnnouncementCopyKey;
-  /** An internal route. Reaching it, by the button or on one's own, completes the announcement. */
+  /**
+   * An internal route. Reaching it, by the button or on one's own, completes
+   * the announcement, unless `completesOnVisit` is false.
+   */
   cta: string;
+  /**
+   * Whether reaching `cta` some other way than the pop-up's button completes
+   * the announcement. Default true. False for a route everyone lands on
+   * anyway (the home, `/admin`): there a visit says nothing, the pop-up shows
+   * on that route too, and only its button (or closing it) ends it.
+   */
+  completesOnVisit?: boolean;
   visual: AnnouncementVideo;
   /** The rail item that carries "New" until its page is opened, or null for none. */
   railBadge: AnnouncementRailItem | null;
@@ -80,14 +106,31 @@ export const ANNOUNCEMENTS: readonly Announcement[] = [
   {
     id: 'integrations-2026-11',
     startsAt: Date.parse('2026-11-19T00:00:00-05:00'),
-    // Through December 19 included.
-    endsAt: Date.parse('2026-12-20T00:00:00-05:00'),
+    // Through December 9 included (cut short from December 19 to make room for Dapti).
+    endsAt: Date.parse('2026-12-10T00:00:00-05:00'),
     copy: 'integrations-2026-11',
     cta: '/admin/integrations',
     visual: { kind: 'video', src: '/announcements/announce-integrations', width: 1280, height: 720 },
     railBadge: 'integrations',
     banner: { logos: ['gohighlevel', 'salesforce', 'google-sheets', 'hubspot', 'calendly', 'dcal'] },
     // It names dCal, a Dapta product.
+    daptaOnly: true,
+  },
+  {
+    id: 'dapti-2026-12',
+    startsAt: Date.parse('2026-12-10T00:00:00-05:00'),
+    // Through January 10 included.
+    endsAt: Date.parse('2027-01-11T00:00:00-05:00'),
+    copy: 'dapti-2026-12',
+    // Dapti is the home: everyone lands there, so a visit completes nothing.
+    cta: '/admin',
+    completesOnVisit: false,
+    // The prompt and the form are real words: one animation per language.
+    visual: { kind: 'video', src: '/announcements/announce-dapti', width: 1280, height: 720, localized: true },
+    // The home is the rail's first item and the page everyone opens: no "New" on it, no banner over the chat.
+    railBadge: null,
+    banner: null,
+    // Dapti is Dapta's assistant, and only Dapta's deployments have the chat.
     daptaOnly: true,
   },
 ];

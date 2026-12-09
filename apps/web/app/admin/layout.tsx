@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { getMessages } from '@quill/shared';
+import { getMessages, localizedAnnouncementVideo } from '@quill/shared';
 import { adminApi, ApiError, isAdminRole } from '@/lib/admin-api';
 import { WorkspaceTimeZoneProvider } from '@/components/workspace-timezone';
 import { WorkspaceAttributionProvider } from '@/components/workspace-attribution';
@@ -48,7 +48,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   // Server-read the collapse pref so the sidebar renders at the right width on
   // first paint (no rail FOUC).
   const initialCollapsed = jar.get('forms.nav.collapsed')?.value === '1';
-  const messages = getMessages(await getLocale());
+  const locale = await getLocale();
+  const messages = getMessages(locale);
   const adminMessages = messages.admin;
   const chrome = adminMessages.chrome;
 
@@ -149,6 +150,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
             ? {
                 id: announcement.id,
                 cta: announcement.cta,
+                completesOnVisit: announcement.completesOnVisit !== false,
                 railBadge: announcement.railBadge,
                 badge: announcement.badge,
                 modal: announcement.modal,
@@ -157,7 +159,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
                 // app) opens no pop-up rather than an empty one.
                 copy: adminMessages.announcements.items[announcement.copy] ?? null,
                 closeLabel: adminMessages.announcements.close,
-                visual: announcement.visual,
+                // An animation with words in it comes in the reader's language.
+                visual: localizedAnnouncementVideo(announcement.visual, locale),
               }
             : null
         }
