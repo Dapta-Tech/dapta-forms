@@ -822,7 +822,8 @@ export function DaptiHome({
   );
 
   // A stored answer stands in for a turn whose stream was lost: what the
-  // stream would have done when it ended. The forms it created that the page
+  // stream would have done when it ended, whether the chat found it
+  // (`onRecovery`) or the page's mount did. The forms it created that the page
   // did not report yet are reported, and a phone shows the form it touched.
   // The stored trace keeps no tool output: the form id is the answer's one
   // form when it has exactly one, and null otherwise.
@@ -831,6 +832,8 @@ export function DaptiHome({
       const created = reply.tools.filter((t) => t.status === 'done' && bareDformsTool(t.name) === 'create_form').length;
       const formId = reply.formIds.length === 1 ? reply.formIds[0]! : null;
       for (let i = reported; i < created; i++) captureEvent('form_created_in_chat', { ...props(), form_id: formId, recovered: true });
+      // The script's first turn ends here too, found late or on a reload: its next steps show.
+      scriptRef.current?.onTurnEnd(true, reply.formIds);
       changedThisTurn.current = false;
       // What the live stream would have done at its end: the page's figures
       // follow a write, and the open history reads again.
@@ -861,7 +864,6 @@ export function DaptiHome({
       }
       if (found.conversationId !== conversationRef.current) keepConversation(found.conversationId);
       found.reply.formIds.forEach(showForm);
-      scriptRef.current?.onTurnEnd(true, found.reply.formIds);
       if (found.reply.previewAside && !found.reply.formIds.length) setPreviewAside(true);
       endRecoveredTurn(found.reply, reported);
     },

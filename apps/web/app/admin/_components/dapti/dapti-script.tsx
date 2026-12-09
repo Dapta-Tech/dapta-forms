@@ -457,6 +457,15 @@ export interface DaptiScriptHandle {
   leave: () => void;
 }
 
+/** The workspace's kept script, closed (and stored so) when it ran too long. */
+function keptScript(workspace: string): DaptiScriptState | null {
+  const kept = readScript(workspace);
+  if (kept?.status !== 'running' || Date.now() - kept.startedAt <= SCRIPT_MAX_AGE_MS) return kept;
+  const s = endScript(kept, 'expired');
+  storeScript(workspace, s);
+  return s;
+}
+
 /**
  * Runs a script beside the Dapti chat. `arrival` is the wizard's answer when
  * the person just came from it choosing Dapti: a workspace that never had a
@@ -523,18 +532,35 @@ export function useDaptiScript({
     [workspace, capture],
   );
 
+  /**
+   * The state the turn's callbacks act on. The chat is a child of the home, so
+   * its effects run before this hook's mount effect: a turn the person left
+   * running replays what it missed (the form it created, its end) in the
+   * chat's own mount, when the state is still the first render's (null with
+   * no arrival). Read from the tab then, as the mount effect will, so none of
+   * it is lost. Never while rendering: the server's render has no storage.
+   */
+  const mounted = useRef(false);
+  const current = useCallback((): DaptiScriptState | null => {
+    if (!mounted.current && stateRef.current === null) {
+      const kept = keptScript(workspace);
+      if (kept) {
+        stateRef.current = kept;
+        setState(kept);
+      }
+    }
+    return stateRef.current;
+  }, [workspace]);
+
   // On mount: the kept script wins over an arrival (a script never starts
   // twice); a script that ran too long is closed; a running one whose first
   // turn started a conversation this tab does not keep reopens it (the home's
   // own mount reads it right after).
   useEffect(() => {
-    const kept = readScript(workspace);
+    mounted.current = true;
+    const kept = keptScript(workspace);
     if (kept) {
-      let s = kept;
-      if (s.status === 'running' && Date.now() - s.startedAt > SCRIPT_MAX_AGE_MS) {
-        s = endScript(s, 'expired');
-        storeScript(workspace, s);
-      }
+      const s = kept;
       if (s.status === 'running' && s.conversationId && !readStoredConversation(workspace) && !readInflight(workspace)) {
         storeConversation(workspace, s.conversationId);
       }
@@ -652,32 +678,32 @@ export function useDaptiScript({
 
   const onFormCreated = useCallback(
     (formId: string) => {
-      const s = stateRef.current;
+      const s = current();
       if (!s || s.status !== 'running' || s.step !== 'build' || s.data.formId) return;
       capture('onboarding_script_form_created', { form_id: formId });
       commit(patchScript(s, { formId }));
     },
-    [commit, capture],
+    [current, commit, capture],
   );
 
   const onConversation = useCallback(
     (id: string) => {
-      const s = stateRef.current;
+      const s = current();
       if (!s || s.conversationId || !s.firstTurnAt) return;
       commit(nameScriptConversation(s, id));
     },
-    [commit],
+    [current, commit],
   );
 
   const onTurnEnd = useCallback(
     (finished: boolean, formIds: readonly string[] = []) => {
-      const s = stateRef.current;
+      const s = current();
       if (!s || s.status !== 'running' || s.step !== 'build' || !s.firstTurnAt || !finished) return;
       const formId = s.data.formId ?? formIds[0] ?? null;
       if (formId && !s.data.formId) capture('onboarding_script_form_created', { form_id: formId, recovered: true });
       commit(formId ? advanceScript(def, s, 'build', { formId }) : endScript(s, 'no_form'));
     },
-    [def, commit, capture],
+    [def, current, commit, capture],
   );
 
   const leave = useCallback(() => {

@@ -6,7 +6,7 @@
  * without Dapti (no stream, so no free message spent), and a message of the
  * person's own cuts it.
  */
-import { act, useRef } from 'react';
+import { act, useEffect, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
@@ -42,14 +42,22 @@ let handle: DaptiScriptHandle;
 let sent: { text: string; onboarding: DaptiOnboardingTurn | null }[] = [];
 const fetchSpy = vi.fn();
 
+/** A child whose mount runs before the hook's own (as `DaptiChat` replaying a turn left running). */
+function ChildMount({ run }: { run: (h: DaptiScriptHandle) => void }) {
+  useEffect(() => run(handle), [run]);
+  return null;
+}
+
 function Harness({
   arrival,
   conversationId = null,
   chatStarted = false,
+  childMount,
 }: {
   arrival: OnboardingUseCase | null;
   conversationId?: string | null;
   chatStarted?: boolean;
+  childMount?: (h: DaptiScriptHandle) => void;
 }) {
   const sendRef = useRef<((text: string) => void) | null>(null);
   const h = useDaptiScript({
@@ -76,6 +84,7 @@ function Harness({
     <div>
       {h.before}
       {h.after}
+      {childMount ? <ChildMount run={childMount} /> : null}
     </div>
   );
 }
@@ -349,6 +358,22 @@ describe('the first turn', () => {
     expect(readScript(WS)).toMatchObject({ step: 'next', data: { formId: 'f1' } });
     expect(q('dapti-script-next')).not.toBeNull();
     expect(handle.scriptedAnswer?.hideClosingSelect).toBe(true);
+  });
+
+  it('a turn replayed before the hook mounted (the person came back to the home) keeps its form and its end', async () => {
+    const built = advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: null });
+    storeScript(WS, markFirstTurn(built));
+    await mount({
+      arrival: null,
+      chatStarted: true,
+      childMount: (h) => {
+        h.onConversation('c1');
+        h.onFormCreated('f1');
+        h.onTurnEnd(true);
+      },
+    });
+    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'next', conversationId: 'c1', data: { formId: 'f1' } });
+    expect(events()).toContain('onboarding_script_form_created');
   });
 
   it('a turn that made no form ends the script; the chat goes on freely', async () => {

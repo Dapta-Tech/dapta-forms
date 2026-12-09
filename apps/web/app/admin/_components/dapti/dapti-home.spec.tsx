@@ -26,6 +26,8 @@ import { DaptiHome, type DaptiAnalyticsContext } from './dapti-home';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 import { resetHomeSnapshotsForTests } from '@/lib/dapti/home-snapshot';
 import { resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
+import { GENERAL_SCRIPT } from '@/lib/dapti/script-general';
+import { advanceScript, markFirstTurn, nameScriptConversation, readScript, scriptKey, startScript, storeScript } from '@/lib/dapti/script';
 import { railAutoCollapsed, resetRailAutoCollapseForTests } from '@/lib/rail-auto-collapse';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1657,6 +1659,57 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     expect(sessionStorage.getItem('dapti:inflight:acme')).toBeNull();
     expect(sessionStorage.getItem('dapti:conv:acme')).toBe('c-fly');
     expect(flightReads()).toBe(0);
+  });
+
+  describe("the onboarding script's first turn", () => {
+    const atBuild = () => advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: null });
+    beforeEach(() => localStorage.removeItem(scriptKey('acme')));
+    afterEach(() => localStorage.removeItem(scriptKey('acme')));
+
+    it('shows the next steps when its answer landed before a reload', async () => {
+      storeScript('acme', nameScriptConversation(markFirstTurn(atBuild()), 'c-fly'));
+      sessionStorage.setItem('dapti:conv:acme', 'c-fly');
+      inflight('c-fly');
+      serveFlight(0);
+      await mountIn();
+      expect(lastAnswer()!.getAttribute('data-status')).toBe('done');
+      expect(readScript('acme')).toMatchObject({ status: 'running', step: 'next', data: { formId: 'frm_1' } });
+      expect(q('[data-testid="dapti-script-next"]')).not.toBeNull();
+      expect(streamPosts()).toHaveLength(0);
+    });
+
+    it('keeps the form and the end of a turn that ended while the person was on another page', async () => {
+      const stream = heldStream();
+      storeScript('acme', atBuild());
+      await mountIn();
+      // The script sent its own first turn.
+      expect(streamPosts()).toHaveLength(1);
+      expect(userTexts()).toEqual([messages.home.dapti.script.firstTurn.leads]);
+      await act(async () => stream.push([USAGE_FREE]));
+      await settle();
+
+      // Away: the turn names its conversation, creates the form and ends.
+      await act(async () => root!.unmount());
+      host?.remove();
+      await act(async () => {
+        stream.push([
+          { data: { type: 'conversation_id', conversation_id: 'c-fly' } },
+          { data: { type: 'tool_started', conversation_id: 'c-fly', data: { tool: 'dforms_create_form' } } },
+          { data: { type: 'tool_result', data: { tool: 'dforms_create_form', success: true, output: 'Created "Leads Q1" (frm_1).' } } },
+          { data: { type: 'final_response', conversation_id: 'c-fly', content: 'Listo, creé Leads Q1.' } },
+          { data: { type: 'done' } },
+        ]);
+        stream.close();
+      });
+      await settle();
+
+      // Back: the chat replays it before the script's own mount, and none of it is lost.
+      await mountIn();
+      expect(lastAnswer()!.getAttribute('data-status')).toBe('done');
+      expect(readScript('acme')).toMatchObject({ status: 'running', step: 'next', conversationId: 'c-fly', data: { formId: 'frm_1' } });
+      expect(q('[data-testid="dapti-script-next"]')).not.toBeNull();
+      expect(streamPosts()).toHaveLength(1);
+    });
   });
 
   it('stops a turn picked up on the way back with Stop', async () => {
