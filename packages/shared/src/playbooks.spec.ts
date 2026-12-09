@@ -94,6 +94,7 @@ describe('parsePlaybook', () => {
       category: 'ventas',
       title: 'Demo: a title with a colon',
       summary: 'A summary',
+      highlights: [],
       publishedAt: Date.parse('2026-12-01T00:00:00-05:00'),
       promisedBy: ['ig_homerovende', 'ig_burrovende'],
       template: "Calificador de leads (plantilla `lead`), it's fine",
@@ -159,6 +160,7 @@ const playbook = (over: Partial<Playbook>): Playbook => ({
   category: 'ventas',
   title: 'A',
   summary: 'A',
+  highlights: [],
   publishedAt: 1000,
   promisedBy: [],
   template: 'T',
@@ -168,6 +170,30 @@ const playbook = (over: Partial<Playbook>): Playbook => ({
   preview: 'P',
   rest: 'R',
   ...over,
+});
+
+describe('parsePlaybook: the three highlights', () => {
+  const H = ['highlight1: 7 preguntas que califican, listas para copiar', 'highlight2: "El puntaje: cuánto vale cada respuesta"', "highlight3: 'Los finales AGENDA, NUTRE y DESCARTA'"];
+
+  it('reads all three, in order, commas and quotes included', () => {
+    expect(parse(file([FRONT, ...H].join('\n'))).highlights).toEqual([
+      '7 preguntas que califican, listas para copiar',
+      'El puntaje: cuánto vale cada respuesta',
+      'Los finales AGENDA, NUTRE y DESCARTA',
+    ]);
+  });
+
+  it('none set is an empty list', () => {
+    expect(parse(file(FRONT)).highlights).toEqual([]);
+  });
+
+  it('refuses one or two of them, a blank one, a long one and a dash used as punctuation', () => {
+    expect(() => parse(file([FRONT, H[0]].join('\n')))).toThrow(/set all of highlight1, highlight2, highlight3 or none/);
+    expect(() => parse(file([FRONT, H[0], H[1]].join('\n')))).toThrow(/or none of them/);
+    expect(() => parse(file([FRONT, H[0], H[1], 'highlight3: ""'].join('\n')))).toThrow(/highlight3 is empty/);
+    expect(() => parse(file([FRONT, H[0], H[1], `highlight3: ${'a'.repeat(121)}`].join('\n')))).toThrow(/highlight3 is 121 characters, the most is 120/);
+    expect(() => parse(file([FRONT, H[0], H[1], 'highlight3: El puntaje \u2014 cuánto vale'].join('\n')))).toThrow(/dash as punctuation/);
+  });
 });
 
 describe('helpers', () => {
@@ -262,6 +288,11 @@ describe('readCatalog: parity between languages', () => {
     ['publishedAt', (t: string) => t.replace('2026-12-01', '2026-12-02'), /publishedAt must be the same/],
     ['promisedBy', (t: string) => t.replace('promisedBy: []', 'promisedBy: [ig_a]'), /promisedBy must be the same/],
     ['a thumbnail only one language has', (t: string) => t.replace(/thumbnailVideo: .*\n/, ''), /thumbnailVideo must be set in both languages or in neither/],
+    [
+      'highlights only one language has',
+      (t: string) => t.replace('slug: demo\n', 'slug: demo\nhighlight1: One\nhighlight2: Two\nhighlight3: Three\n'),
+      /highlights must be set in both languages or in neither \(content\/playbooks\/es\/demo\.md has none\)/,
+    ],
   ])('refuses a translation with another %s', (_label, change, message) => {
     expect(catalog(en(change))).toThrow(message);
   });

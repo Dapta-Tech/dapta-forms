@@ -19,3 +19,4 @@ export * from './trim';
 export * from './announcements';
 export * from './referral';
 export * from './playbook-media';
+export * from './persona';

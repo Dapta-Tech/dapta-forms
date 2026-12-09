@@ -32,6 +32,7 @@ export * from './referrals';
 export * from './referral-browsers';
 export * from './referral-banner';
 export * from './referral-nudge';
+export * from './persona-context';
 export { migrate } from './migrate';
 export { seed, type SeedResult } from './seed';
 export { sqliteSchema } from './schema.sqlite';

@@ -28,6 +28,7 @@ const playbook = (over: Partial<Playbook>): Playbook => ({
   category: 'ventas',
   title: 'Manual',
   summary: 'Summary',
+  highlights: [],
   publishedAt: T0,
   promisedBy: [],
   template: 'Calificador de leads',
@@ -44,6 +45,7 @@ const HOOK = playbook({
   slug: 'hook',
   category: 'ads',
   rest: 'HOOK REST, never public',
+  highlights: ['Uno', 'Dos', 'Tres'],
   thumbnailVideo: '/playbooks/hook.webm',
   thumbnailPoster: '/playbooks/hook.png',
 });
@@ -58,6 +60,7 @@ const HOOK_EN = playbook({
   template: 'Lead qualifier',
   preview: 'ENGLISH PREVIEW',
   rest: 'ENGLISH HOOK REST, never public',
+  highlights: ['One', 'Two', 'Three'],
   thumbnailVideo: '/playbooks/en/hook.webm',
   thumbnailPoster: '/playbooks/en/hook.png',
 });
@@ -138,6 +141,7 @@ describe('GET /v1/me/playbooks', () => {
       category: 'ads',
       title: 'Manual',
       summary: 'Summary',
+      highlights: ['Uno', 'Dos', 'Tres'],
       publishedAt: T0,
       promisedBy: [],
       template: 'Calificador de leads',
@@ -325,6 +329,7 @@ describe('GET /v1/public/playbooks', () => {
           category: 'ventas',
           title: 'Manual',
           summary: 'Summary',
+          highlights: [],
           publishedAt: '2026-12-01',
           promisedBy: ['ig_homerovende'],
           readingMinutes: 1,
@@ -339,6 +344,7 @@ describe('GET /v1/public/playbooks', () => {
           category: 'ads',
           title: 'Manual',
           summary: 'Summary',
+          highlights: ['Uno', 'Dos', 'Tres'],
           publishedAt: '2026-12-01',
           promisedBy: [],
           readingMinutes: 1,
@@ -349,6 +355,12 @@ describe('GET /v1/public/playbooks', () => {
         },
       ],
     });
+  });
+
+  it('sends the highlights in the language asked for, and an empty list where none are written', () => {
+    const en = publicList(LIST, 'en').playbooks;
+    expect(en.find((p) => p.slug === 'hook')?.highlights).toEqual(['One', 'Two', 'Three']);
+    expect(en.find((p) => p.slug === 'manual')?.highlights).toEqual([]);
   });
 
   it('leaves the optional fields out instead of sending null', () => {

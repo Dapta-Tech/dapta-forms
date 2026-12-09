@@ -1733,6 +1733,15 @@ export const attributionSchema = z.object({
    */
   referralCode: z.string().max(32).nullable().optional(),
   /**
+   * The id of the form response (a `submission.id`, a UUID) the person sent
+   * just before signing up (`?resp=`), when the resource hub's register link
+   * carries it. A HINT, never a credential: whoever reads it must check that
+   * the response's email is the signed-in person's own before using a word of
+   * it. Anything not shaped like a UUID is dropped by `parseAttribution`, and
+   * it never leaves as an event property (`attributionEventProps`).
+   */
+  responseId: z.string().max(64).nullable().optional(),
+  /**
    * RESERVED — epoch-ms of that first visit, as the CLIENT clock reported it.
    * Structurally unwritable today: `ATTRIBUTION_QUERY_MAP` only carries the
    * string-valued fields, so nothing can populate a number. Kept because the
@@ -2595,7 +2604,11 @@ const ATTRIBUTION_QUERY_MAP = [
   ['referrer', 'referrer', 512],
   ['landing_path', 'landingPath', 512],
   ['ref', 'referralCode', 32],
+  ['resp', 'responseId', 64],
 ] as const satisfies ReadonlyArray<readonly [string, AttributionStringKey, number]>;
+
+/** A `submission.id`: a UUID, in any case (stored lowercase). */
+const RESPONSE_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The query parameters this product reads. Everything else is ignored. */
 export const ATTRIBUTION_QUERY_KEYS: ReadonlyArray<string> = ATTRIBUTION_QUERY_MAP.map(([q]) => q);
@@ -2625,6 +2638,12 @@ export function parseAttribution(
     if (!trimmed) continue;
     out[field] = trimmed.slice(0, cap);
   }
+  // A response id is a lookup key, not a tag: one that is not a UUID can
+  // only be a typo or a probe, and it must not spend the write-once claim.
+  if (out.responseId !== undefined) {
+    if (RESPONSE_ID_SHAPE.test(out.responseId)) out.responseId = out.responseId.toLowerCase();
+    else delete out.responseId;
+  }
   if (Object.keys(out).length === 0) return null;
   const parsed = attributionSchema.safeParse(out);
   return parsed.success ? parsed.data : null;
@@ -2642,6 +2661,9 @@ export function parseAttribution(
 export function attributionEventProps(attribution: Attribution): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [queryKey, field] of ATTRIBUTION_QUERY_MAP) {
+    // The response id points at a row of answers: it stays in this product and
+    // never rides an analytics event or a tag manager's data layer.
+    if (field === 'responseId') continue;
     const value = attribution[field];
     if (typeof value === 'string' && value) out[queryKey] = value;
   }

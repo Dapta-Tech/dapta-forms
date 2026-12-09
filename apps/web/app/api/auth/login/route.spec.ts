@@ -481,6 +481,20 @@ describe('GET /api/auth/login parks ref in the attribution cookie', () => {
     expect(parked()?.value).toEqual({ referralCode: 'k7m2p9qx', utmSource: 'whatsapp' });
   });
 
+  it('parks the campaign response id (resp) of a resource hub link with the tags', async () => {
+    const resp = '3f2b8c1e-9a4d-4c2b-8e7f-0a1b2c3d4e5f';
+    await GET(req(`/api/auth/login?utm_source=recursos&resp=${resp}&screen=sign-up`));
+    expect(parked()).toEqual({
+      value: { utmSource: 'recursos', responseId: resp },
+      options: expect.objectContaining({ httpOnly: true, maxAge: 600 }),
+    });
+  });
+
+  it('parks no resp that is not a response id', async () => {
+    await GET(req('/api/auth/login?utm_source=recursos&resp=whatever'));
+    expect(parked()?.value).toEqual({ utmSource: 'recursos' });
+  });
+
   it('an attempt already parked keeps its own: the first link wins', async () => {
     cookieJar.get.mockImplementation((name: string) =>
       name === 'quill_attribution' ? { value: JSON.stringify({ referralCode: 'first111' }) } : undefined,

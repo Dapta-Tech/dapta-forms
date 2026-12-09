@@ -76,6 +76,8 @@ export interface PlaybookCardView extends PlaybookLanguageView {
   category: PlaybookCategory;
   title: string;
   summary: string;
+  /** What the playbook brings, three short lines, or none (an empty list) until they are written. */
+  highlights: readonly string[];
   /** Epoch ms. */
   publishedAt: number;
   promisedBy: readonly string[];
@@ -112,6 +114,12 @@ export interface PublicPlaybookView extends PlaybookLanguageView {
   category: PlaybookCategory;
   title: string;
   summary: string;
+  /**
+   * What the playbook brings, three short lines in this language, for a
+   * screen that sells it before it is opened. Always sent: an empty list
+   * until they are written.
+   */
+  highlights: readonly string[];
   /** The publication day in Bogota, `YYYY-MM-DD`. */
   publishedAt: string;
   promisedBy: readonly string[];
@@ -227,6 +235,7 @@ export class PlaybooksController {
       category: p.category,
       title: p.title,
       summary: p.summary,
+      highlights: p.highlights,
       publishedAt: p.publishedAt,
       promisedBy: p.promisedBy,
       template: p.template,
@@ -358,6 +367,7 @@ export function publicPlaybookView(p: Playbook, fallback = false): PublicPlayboo
     category: p.category,
     title: p.title,
     summary: p.summary,
+    highlights: p.highlights,
     publishedAt: playbookPublishedDate(p),
     promisedBy: p.promisedBy,
     readingMinutes: playbookReadingMinutes(p),

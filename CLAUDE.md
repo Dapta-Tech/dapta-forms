@@ -440,7 +440,9 @@ languages), with the front matter `slug`, `category` (`ventas`, `marketing`,
 `ads` or `agentes`), `title`, `summary`, `publishedAt` (a date in Bogota time,
 or an ISO date-time with its offset), `template`, and optionally `promisedBy`
 (`[ig_handle, ...]`), `thumbnailVideo`, `thumbnailPoster` and
-`thumbnailMotif`; split the body with one line holding only `<!-- muro -->`
+`thumbnailMotif`, and `highlight1`, `highlight2` and `highlight3` (what the
+playbook brings, three short lines of at most 120 characters, all three or
+none, and in both languages or in neither; served as `highlights`); split the body with one line holding only `<!-- muro -->`
 (above it, the public preview). `category`, `publishedAt` and `promisedBy`
 must be identical in both files; title, summary, template, body and alts are
 translated. A thumbnail lives in its language's folder,

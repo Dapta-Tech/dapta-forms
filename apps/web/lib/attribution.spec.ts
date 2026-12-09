@@ -9,7 +9,7 @@
  * closest real consumer.
  */
 import { describe, it, expect } from 'vitest';
-import { parseAttribution, attributionSchema, ATTRIBUTION_QUERY_KEYS } from '@quill/types';
+import { parseAttribution, attributionEventProps, attributionSchema, ATTRIBUTION_QUERY_KEYS } from '@quill/types';
 import {
   attributionHandoffQuery,
   crossOriginReferer,
@@ -231,6 +231,35 @@ describe('ref: the referral code rides the same hops as the UTMs', () => {
   it('keeps the first of a repeated ref and caps a hostile one', () => {
     expect(receive(attributionHandoffQuery({ ref: ['first', 'second'] }, null, null))).toEqual({ referralCode: 'first' });
     expect(parseAttribution({ ref: 'r'.repeat(500) })!.referralCode).toHaveLength(32);
+  });
+});
+
+describe('resp: the id of the campaign response rides the same hops, and stops there', () => {
+  const RESP = '3f2b8c1e-9a4d-4c2b-8e7f-0a1b2c3d4e5f';
+  const receive = (query: string) => {
+    const sp = new URLSearchParams(query);
+    return parseAttribution(Object.fromEntries([...new Set(sp.keys())].map((k) => [k, sp.getAll(k)])));
+  };
+
+  it('is on the allowlist, stored lowercase as responseId beside the tags', () => {
+    expect(ATTRIBUTION_QUERY_KEYS).toContain('resp');
+    expect(parseAttribution({ resp: RESP.toUpperCase(), utm_source: 'recursos' })).toEqual({ responseId: RESP, utmSource: 'recursos' });
+  });
+
+  it('survives the root page hop and the login route', () => {
+    const query = attributionHandoffQuery({ resp: RESP, utm_source: 'recursos', next: '/admin/playbooks/x' }, null, null);
+    expect(new URLSearchParams(query).get('resp')).toBe(RESP);
+    expect(receive(query)).toEqual({ responseId: RESP, utmSource: 'recursos' });
+  });
+
+  it('drops anything that is not a response id, and a junk one alone spends nothing', () => {
+    expect(parseAttribution({ resp: 'not-an-id', utm_source: 'recursos' })).toEqual({ utmSource: 'recursos' });
+    expect(parseAttribution({ resp: `${RESP}x` })).toBeNull();
+    expect(parseAttribution({ resp: "1' OR '1'='1" })).toBeNull();
+  });
+
+  it('never rides an analytics event or the data layer', () => {
+    expect(attributionEventProps({ responseId: RESP, utmSource: 'recursos' })).toEqual({ utm_source: 'recursos' });
   });
 });
 

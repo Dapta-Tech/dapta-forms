@@ -86,7 +86,15 @@ const FIELDS = {
   thumbnailVideo: { required: false, kind: 'string' },
   thumbnailPoster: { required: false, kind: 'string' },
   thumbnailMotif: { required: false, kind: 'string' },
+  highlight1: { required: false, kind: 'string' },
+  highlight2: { required: false, kind: 'string' },
+  highlight3: { required: false, kind: 'string' },
 };
+
+/** The three "what this playbook brings" lines, one key each (a list item cannot hold a comma). */
+export const HIGHLIGHT_KEYS = ['highlight1', 'highlight2', 'highlight3'];
+/** The longest highlight line: a short bullet, never a paragraph. */
+export const HIGHLIGHT_MAX = 120;
 
 class PlaybookError extends Error {}
 
@@ -278,6 +286,16 @@ export function readPlaybookFile(file, text, locale = BASE_LOCALE) {
       fail(file, 0, `${key} must be this language's file, ${own}.<ext> or ${own}-<name>.<ext>, got ${meta[key]}`);
     }
   }
+  const givenHighlights = HIGHLIGHT_KEYS.filter((key) => key in meta);
+  if (givenHighlights.length !== 0 && givenHighlights.length !== HIGHLIGHT_KEYS.length) {
+    fail(file, 0, `set all of ${HIGHLIGHT_KEYS.join(', ')} or none of them`);
+  }
+  const highlights = givenHighlights.length ? HIGHLIGHT_KEYS.map((key) => meta[key].trim()) : [];
+  for (const [i, line] of highlights.entries()) {
+    if (line === '') fail(file, 0, `${HIGHLIGHT_KEYS[i]} is empty`);
+    if (line.length > HIGHLIGHT_MAX) fail(file, 0, `${HIGHLIGHT_KEYS[i]} is ${line.length} characters, the most is ${HIGHLIGHT_MAX}`);
+    if (/[\u2014\u2015]/.test(line) || /\s\u2013\s/.test(line)) fail(file, 0, `${HIGHLIGHT_KEYS[i]} uses a dash as punctuation`);
+  }
   if (meta.thumbnailVideo !== undefined && !/\.(?:webm|mp4)(?:\?\S*)?$/.test(meta.thumbnailVideo)) {
     fail(file, 0, 'thumbnailVideo must be a .webm or .mp4 file');
   }
@@ -301,6 +319,7 @@ export function readPlaybookFile(file, text, locale = BASE_LOCALE) {
     category: meta.category,
     title: meta.title,
     summary: meta.summary,
+    highlights,
     publishedAt: readDate(meta.publishedAt, file, 0),
     promisedBy,
     template: meta.template,
@@ -361,6 +380,9 @@ function checkParity(byLocale) {
         if (t.entry[key] !== b.entry[key]) fail(file, 0, `${key} must be the same as in ${baseFile}`);
       }
       if (!sameList(t.entry.promisedBy, b.entry.promisedBy)) fail(file, 0, `promisedBy must be the same as in ${baseFile}`);
+      if ((t.entry.highlights.length === 0) !== (b.entry.highlights.length === 0)) {
+        fail(file, 0, `highlights must be set in both languages or in neither (${baseFile} ${b.entry.highlights.length ? 'has them' : 'has none'})`);
+      }
       for (const key of ['thumbnailVideo', 'thumbnailPoster']) {
         if ((t.entry[key] === null) !== (b.entry[key] === null)) {
           fail(file, 0, `${key} must be set in both languages or in neither (${baseFile} ${b.entry[key] === null ? 'has none' : 'has one'})`);

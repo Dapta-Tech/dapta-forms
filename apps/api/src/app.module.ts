@@ -56,6 +56,7 @@ import { UploadService } from './upload.service';
 import { resolveEntitlementsProvider } from './entitlements.provider';
 import { resolveDaptiToolGateway } from './dapti-tools';
 import { DaptiToolsController } from './dapti-tools.controller';
+import { PersonaContextController } from './persona-context.controller';
 import { createAuthProvider, type NewPersonObserver, type SignupObserver } from './auth.provider';
 import { WorkspaceProjection } from './workspace-projection';
 import { IamWorkspacesClient } from './iam-workspaces';
@@ -154,6 +155,11 @@ function newPersonObserver(referrals: ReferralService): NewPersonObserver | unde
     // tools for an in-app assistant, server to server. 404 unless
     // DAPTI_SERVICE_KEY is set (see dapti-tools.ts).
     DaptiToolsController,
+    // GET /internal/onboarding/persona-context: what the signed-in person told
+    // one of the deployment's campaign forms before signing up, server to
+    // server. 404 unless PERSONA_CONTEXT_SERVICE_KEY and PERSONA_CONTEXT_FORM_IDS
+    // are set (see persona-context.ts).
+    PersonaContextController,
     // GET /.well-known/openai-apps-challenge: OpenAI's domain-verification
     // token for the ChatGPT app. 404 unless OPENAI_APPS_CHALLENGE_TOKEN is set.
     OpenAiAppsChallengeController,

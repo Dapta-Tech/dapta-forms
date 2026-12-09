@@ -347,6 +347,38 @@ export const serverEnvSchema = z.object({
       .optional(),
   ),
 
+  // The onboarding's persona context (`GET /internal/onboarding/persona-context`):
+  // what a person answered to one of the deployment's own campaign forms (the
+  // guides and their communities) before signing up, read back for their
+  // onboarding. A deliberate cross-tenant read, so it is fenced:
+  //   PERSONA_CONTEXT_SERVICE_KEY   the shared secret the server-side caller
+  //                                 sends as `x-dapta-service-token`, at least
+  //                                 32 characters. Server-only.
+  //   PERSONA_CONTEXT_FORM_IDS      the campaign forms, by `form.id`,
+  //                                 comma-separated. Never a whole workspace.
+  //   PERSONA_CONTEXT_ACCOUNT_CODE  optional: the listed forms must also belong
+  //                                 to the account with this `account.code`.
+  // The key or the form list unset (the default, and every fork): the route
+  // answers 404 as if it did not exist.
+  PERSONA_CONTEXT_SERVICE_KEY: blankAsUnset(
+    z
+      .string()
+      .refine((v) => v.trim().length >= 32, {
+        message: 'PERSONA_CONTEXT_SERVICE_KEY must be at least 32 characters (openssl rand -base64 32).',
+      })
+      .optional(),
+  ),
+  PERSONA_CONTEXT_FORM_IDS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  PERSONA_CONTEXT_ACCOUNT_CODE: blankAsUnset(z.string().trim().optional()),
+
   // How long after the identity service last vouched for a member at a
   // verified web login (the issue time of that login's token, stamped on the
   // member) an MCP sign-in may still act as that member. dForms is not told

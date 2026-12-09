@@ -46,6 +46,13 @@ export interface PlaybookSource {
   category: PlaybookCategory;
   title: string;
   summary: string;
+  /**
+   * What the playbook brings, in three short lines (front matter `highlight1`
+   * to `highlight3`), for the screens that sell it before it is opened. Empty
+   * when the file sets none; when set, there are exactly three, in every
+   * language of the playbook.
+   */
+  highlights: readonly string[];
   /** Epoch ms. Hidden everywhere before it; "New" for whoever last opened the gallery before it. */
   publishedAt: number;
   /**

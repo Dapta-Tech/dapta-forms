@@ -115,6 +115,18 @@ describe('GET /api/auth/callback with a referral code parked', () => {
  * API calls, so the claim can refuse a referral from a browser the referrer
  * was seen in. It never deletes it.
  */
+describe('GET /api/auth/callback with a campaign response id parked', () => {
+  it('hands it to the attribution record with the tags, and claims no referral', async () => {
+    const resp = '3f2b8c1e-9a4d-4c2b-8e7f-0a1b2c3d4e5f';
+    park({ utmSource: 'recursos', responseId: resp });
+    await callback();
+    const [record] = callsTo('/v1/account/attribution');
+    expect(JSON.parse(String(record?.[1]?.body))).toEqual({ utmSource: 'recursos', responseId: resp });
+    expect(callsTo('/v1/me/referral/claim')).toHaveLength(0);
+    expect(store.has('quill_attribution')).toBe(false);
+  });
+});
+
 describe('GET /api/auth/callback, the browser id', () => {
   const BID = 'Q2hyb21lQ2hyb21lQ2hyb21lQ2hyb21lQ2hyb21lQ2g';
 
