@@ -118,7 +118,7 @@ export const ANNOUNCEMENTS: readonly Announcement[] = [
   },
   {
     id: 'dapti-2026-12',
-    startsAt: Date.parse('2026-12-10T00:00:00-05:00'),
+    startsAt: Date.parse('2026-12-09T00:00:00-05:00'), // DEV PREVIEW ONLY, never merge
     // Through January 10 included.
     endsAt: Date.parse('2027-01-11T00:00:00-05:00'),
     copy: 'dapti-2026-12',
