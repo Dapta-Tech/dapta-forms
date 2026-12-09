@@ -51,10 +51,8 @@ import { DAPTI_COLUMN } from './dapti-layout';
 import { rearmRailAutoCollapse, setRailAutoCollapse } from '@/lib/rail-auto-collapse';
 import { useWorkspaceSwitch } from '@/components/workspace-switch';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
-import type { OnboardingUseCase } from '@quill/types';
-import { GENERAL_SCRIPT } from '@/lib/dapti/script-general';
 import { hasRunningScript } from '@/lib/dapti/script';
-import { useDaptiScript, type DaptiScriptHandle } from './dapti-script';
+import { useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle } from './dapti-script';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
@@ -71,6 +69,10 @@ function dropOnboardingParam(): void {
     if (!url.searchParams.has('start') && !url.searchParams.has('use_case')) return;
     url.searchParams.delete('start');
     url.searchParams.delete('use_case');
+    // The resource hub's arrival (`flow=recursos&guide=`): read once, by the server.
+    url.searchParams.delete('flow');
+    url.searchParams.delete('guide');
+    url.searchParams.delete('pdf');
     window.history.replaceState(null, '', url);
   } catch {
     // The address stays as it was: the one-time claim still holds.
@@ -461,16 +463,16 @@ export function DaptiHome({
   start,
   greeting,
   startCards,
-  onboardingUseCase = null,
+  onboardingArrival = null,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
   /**
-   * What the wizard's person wants the form for, when they finished it
-   * choosing Dapti (`?start=chat&use_case=`): with `fromOnboarding`, it starts
-   * the general onboarding script (`dapti-script.tsx`), once per workspace.
+   * The person just finished the wizard choosing Dapti (`?start=chat&use_case=`),
+   * or signed up on their way to a playbook (`&flow=recursos&guide=`): it starts
+   * that onboarding script (`dapti-script.tsx`), once per workspace.
    */
-  onboardingUseCase?: OnboardingUseCase | null;
+  onboardingArrival?: DaptiScriptArrival | null;
   /**
    * The home that is only the chat: the recent conversations under the empty
    * chat are drawn with this copy. Absent, they are not drawn.
@@ -906,11 +908,10 @@ export function DaptiHome({
     [router],
   );
   const script = useDaptiScript({
-    def: GENERAL_SCRIPT,
     workspace,
     accountCode,
     m,
-    arrival: analytics.fromOnboarding && onboardingUseCase ? { useCase: onboardingUseCase } : null,
+    arrival: analytics.fromOnboarding ? onboardingArrival : null,
     conversationId,
     chatStarted: started || restoring,
     sendRef,

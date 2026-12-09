@@ -22,7 +22,7 @@ const NO_CAMPAIGN: Record<string, string> = {};
  * session that ran out the route answers a redirect to the sign-in, which the
  * browser has to follow instead of saving it as the file.
  */
-function startDownload(href: string): void {
+export function startDownload(href: string): void {
   const link = document.createElement('a');
   link.href = href;
   document.body.append(link);

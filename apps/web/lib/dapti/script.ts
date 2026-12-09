@@ -1,4 +1,5 @@
 import type { DaptiOnboardingFlow, DaptiOnboardingStart, DaptiOnboardingTurn } from './onboarding-context';
+import type { RecursosContext } from './script-recursos';
 
 /**
  * The scripted onboarding of the Dapti home: fixed steps the page draws by
@@ -41,9 +42,21 @@ export interface DaptiScriptData {
   panel?: 'layout' | 'design' | null;
   /** The form's public link, once published from the next steps. */
   published?: { formId: string; url: string };
-  /** `recursos` only. */
+  /** `recursos` only: the guide the person came for (`guide=` of the context line). */
   guide?: string;
   adSpend?: string;
+  /** `recursos` only: what the page shows of the guide, the recommendations and the offer, read once on arrival. */
+  recursos?: RecursosContext;
+  /** `recursos` only: the answer to "do you want me to recommend some?"; null when there was nothing to recommend. */
+  recsWanted?: boolean | null;
+  /** `recursos` only: the person took the form the offer proposed. */
+  offerAccepted?: boolean;
+  /**
+   * `recursos` only: the PDF asked for on the landing. `pending` until the
+   * page starts its download, `started` from then on (stored first, so a
+   * reload never downloads it again). Absent when nobody asked for it.
+   */
+  pdf?: 'pending' | 'started';
 }
 
 /** What the scan shows of a brand: only what was found. */

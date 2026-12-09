@@ -17,15 +17,16 @@ import {
   type DaptiScriptDefinition,
 } from './script';
 import { DAPTI_SCRIPTS, GENERAL_SCRIPT } from './script-general';
+import { RECURSOS_SCRIPT } from './script-recursos';
 
 afterEach(() => window.localStorage.clear());
 
 const start = () => startScript(GENERAL_SCRIPT, { start: 'leads' }, 1000);
 
 describe('the general script', () => {
-  it('is the only script the home runs for now', () => {
+  it('is one of the two scripts the home runs', () => {
     expect(DAPTI_SCRIPTS.general).toBe(GENERAL_SCRIPT);
-    expect(DAPTI_SCRIPTS.recursos).toBeNull();
+    expect(DAPTI_SCRIPTS.recursos).toBe(RECURSOS_SCRIPT);
   });
 
   it('starts at the website step', () => {

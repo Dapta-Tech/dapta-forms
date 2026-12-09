@@ -6,6 +6,7 @@ import { cookies } from 'next/headers';
 import { adminApi, type OnboardingComplete, type OnboardingProgress } from '@/lib/admin-api';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from '@/lib/locale';
 import { NEXT_COOKIE, safeNextPath } from '@/lib/return-path';
+import { hubEntry, recursosHomePath } from '@/lib/hub-entry';
 
 /**
  * Persist one screen's worth of answers.
@@ -109,7 +110,12 @@ export async function completeOnboardingAction(
   const next = safeNextPath(jar.get(NEXT_COOKIE)?.value);
   if (next) {
     jar.delete(NEXT_COOKIE);
-    target = next;
+    // On its way to a playbook and chose Dapti: the Dapti home walks them
+    // through the guide (it links to it) instead of opening it. Only for the
+    // playbook the wizard's hub flow named, and a published one. A PDF asked
+    // for on the landing (`?pdf=1`) goes with them: the script downloads it.
+    const hub = input.flow === 'hub' && input.start === 'chat' ? hubEntry(next) : null;
+    target = hub && hub.playbook === input.playbook ? recursosHomePath(hub.playbook, input.useCase, { pdf: hub.pdf }) : next;
   }
 
   revalidatePath('/admin', 'layout');

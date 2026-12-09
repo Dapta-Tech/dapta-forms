@@ -105,8 +105,12 @@ export function OnboardingWizard({
    * so it has to be known before the first paint.
    */
   cohort: OnboardingCohort;
-  /** Set when they signed up on their way to a playbook (lib/hub-entry.ts). */
-  hub?: HubEntry | null;
+  /**
+   * Set when they signed up on their way to a playbook (lib/hub-entry.ts). The
+   * PDF they may have asked for is the completion's business (actions.ts reads
+   * it off the parked path), so the wizard does not need it.
+   */
+  hub?: Pick<HubEntry, 'playbook' | 'playbookLocale'> | null;
   /**
    * The home leads with the chat with Dapti: the last screen offers to build
    * the first form there, and the templates stay as the other way.
@@ -302,6 +306,16 @@ export function OnboardingWizard({
     [questions, save, syncStepUrl, flowProps],
   );
 
+  /** `finish`, for the answer that ends the hub's wizard (declared below it). */
+  const finishRef = useRef<((id: string, start: 'template' | 'chat', given?: Record<string, string>) => void) | null>(null);
+  /**
+   * A signup on its way to a playbook, where the home leads with Dapti: the
+   * last of the two questions finishes the wizard on the chat path, with no
+   * template screen. The home's resource hub script walks them through the
+   * guide and offers the first form (`lib/dapti/script-recursos.ts`).
+   */
+  const hubToChat = Boolean(hub) && chat;
+
   /** Answer the current question and advance. Choosing IS continuing — one tap. */
   const answer = useCallback(
     (value: string) => {
@@ -329,9 +343,14 @@ export function OnboardingWizard({
       // action swallows its failures by design — is repaired by the next advance
       // instead of leaving a permanent hole in the column, and the merge ignores
       // fields it already has, so re-sending them costs nothing.
+      if (hubToChat && index === questions.length - 1) {
+        save({ ...next, lastStep: 'template', ...flowProps });
+        finishRef.current?.('blank', 'chat', next);
+        return;
+      }
       advanceTo(index, next);
     },
-    [advanceTo, answers, cohort, current, index, flowProps],
+    [advanceTo, answers, cohort, current, index, flowProps, hubToChat, questions.length, save],
   );
 
   const back = useCallback(() => {
@@ -343,13 +362,16 @@ export function OnboardingWizard({
   }, [index, syncStepUrl]);
 
   const finish = useCallback(
-    (id: string, start: 'template' | 'chat' = 'template') => {
+    (id: string, start: 'template' | 'chat' = 'template', given?: Record<string, string>) => {
+      // The answer that finishes the wizard is not in `answers` yet (its
+      // state update lands after this call): the caller hands them all.
+      const picked = given ?? answers;
       captureEvent('onboarding_template_picked', {
         // The chat path picks no template: it says so rather than naming the
         // `blank` it records.
         template: start === 'chat' ? 'chat' : id,
         recommended: start === 'template' && id === recommended,
-        use_case: answers.useCase ?? null,
+        use_case: picked.useCase ?? null,
         cohort,
         ...flowProps,
       });
@@ -369,13 +391,13 @@ export function OnboardingWizard({
           () =>
             completeOnboardingAction({
               template: id,
-              role: answers.role ?? null,
-              industry: answers.industry ?? null,
-              useCase: answers.useCase ?? null,
-              crm: answers.crm ?? null,
-              leadVolume: answers.leadVolume ?? null,
-              leadSource: answers.leadSource ?? null,
-              phone: answers.phone ?? null,
+              role: picked.role ?? null,
+              industry: picked.industry ?? null,
+              useCase: picked.useCase ?? null,
+              crm: picked.crm ?? null,
+              leadVolume: picked.leadVolume ?? null,
+              leadSource: picked.leadSource ?? null,
+              phone: picked.phone ?? null,
               // The cohort travels too, so the server can record WHY the questions
               // this person never saw are empty. Without it a Dapta account's null
               // industry is indistinguishable from a gap in our own data.
@@ -405,6 +427,8 @@ export function OnboardingWizard({
     },
     [answers, cohort, locale, recommended, hub, flowProps],
   );
+
+  finishRef.current = finish;
 
   const stage = onTemplates ? TEMPLATE_STAGE : QUESTION_STAGE;
 
