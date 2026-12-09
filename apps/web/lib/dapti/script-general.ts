@@ -1,5 +1,6 @@
 import type { DaptiOnboardingFlow } from './onboarding-context';
 import type { DaptiScriptDefinition } from './script';
+import { RECURSOS_SCRIPT } from './script-recursos';
 
 /**
  * The general onboarding script: for the person who finished the wizard
@@ -25,11 +26,8 @@ export const GENERAL_SCRIPT: DaptiScriptDefinition = {
   ],
 };
 
-/**
- * Every script the home knows, by flow. `recursos` (the resource hub's) is
- * added by its own change: until then the home never starts it.
- */
-export const DAPTI_SCRIPTS: Readonly<Record<DaptiOnboardingFlow, DaptiScriptDefinition | null>> = {
+/** Every script the home knows, by flow (`recursos`: the resource hub's, `script-recursos.ts`). */
+export const DAPTI_SCRIPTS: Readonly<Record<DaptiOnboardingFlow, DaptiScriptDefinition>> = {
   general: GENERAL_SCRIPT,
-  recursos: null,
+  recursos: RECURSOS_SCRIPT,
 };

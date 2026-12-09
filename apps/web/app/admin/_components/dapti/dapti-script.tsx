@@ -31,16 +31,18 @@ import {
   storeScript,
   type DaptiScriptBrand,
   type DaptiScriptData,
-  type DaptiScriptDefinition,
   type DaptiScriptEnd,
   type DaptiScriptState,
 } from '@/lib/dapti/script';
+import { DAPTI_SCRIPTS, GENERAL_SCRIPT } from '@/lib/dapti/script-general';
+import { recursosData, recursosOfferAccepted, startRecursosScript, type RecursosArrival } from '@/lib/dapti/script-recursos';
 import { daptiProgressLine, daptiSteps, type DaptiStep } from '@/lib/dapti/tool-labels';
-import { DaptiAvatar } from '@/components/brand/dapti-avatar';
 import { publishFormAction } from '../../actions';
 import { readOnboardingBrandAction } from '../../dapti-onboarding-actions';
 import { DaptiBlockView, type DaptiMessages } from './dapti-blocks';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
+import { ScriptAnswer, ScriptCard, ScriptMessage } from './dapti-script-parts';
+import { RecursosGuideView, RecursosOfferView } from './dapti-script-recursos';
 
 /**
  * The scripted onboarding on the Dapti home (`lib/dapti/script.ts`): the views
@@ -53,39 +55,6 @@ import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 type ScriptMessages = DaptiMessages['script'];
 
 // --- Views -------------------------------------------------------------------------
-
-/** A message of Dapti that the page writes (the same face as an answer). */
-function ScriptMessage({ children, step }: { children: ReactNode; step: string }) {
-  return (
-    <div className="flex w-full min-w-0 flex-col items-start gap-2.5" data-testid="dapti-script-message" data-script-step={step}>
-      <span className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
-        <DaptiAvatar size={24} className="shrink-0" />
-        Dapti
-      </span>
-      <div className="w-full min-w-0">{children}</div>
-    </div>
-  );
-}
-
-/** What the person answered a step, as their bubble. */
-function ScriptAnswer({ text }: { text: string }) {
-  return (
-    <div className="flex justify-end" data-testid="dapti-script-answer">
-      <p className="max-w-[85%] whitespace-pre-wrap rounded-[18px] bg-muted px-4 py-2.5 text-base leading-[1.6] text-foreground [overflow-wrap:anywhere] md:max-w-[75%]">
-        {text}
-      </p>
-    </div>
-  );
-}
-
-/** The card under a scripted message. */
-function ScriptCard({ children, block, className }: { children: ReactNode; block: string; className?: string }) {
-  return (
-    <div data-testid="dapti-block" data-script-block={block} className={cn('mt-3 rounded-2xl border border-border bg-card p-4 first:mt-0', className)}>
-      {children}
-    </div>
-  );
-}
 
 /** "Pega tu web", with "No tengo web". */
 export function UrlInputBlock({
@@ -457,6 +426,28 @@ export interface DaptiScriptHandle {
   leave: () => void;
 }
 
+/**
+ * How the person arrived from the wizard: the general script for its use
+ * case, or the resource hub's with what the server read on arrival
+ * (`lib/dapti/recursos-server.ts`).
+ */
+export type DaptiScriptArrival =
+  | { flow: 'general'; useCase: OnboardingUseCase }
+  | { flow: 'recursos'; useCase: OnboardingUseCase; recursos: RecursosArrival };
+
+/** The script an arrival starts. */
+export function arrivalScript(arrival: DaptiScriptArrival, now: number = Date.now()): DaptiScriptState {
+  const start = onboardingStartFor(arrival.useCase);
+  if (arrival.flow === 'recursos') return startRecursosScript(recursosData(start, arrival.recursos), now);
+  return startScript(GENERAL_SCRIPT, { start }, now);
+}
+
+/** The PostHog event of a `recursos` step shown for the first time (the general ones only have `onboarding_script_step_shown`). */
+const RECURSOS_STEP_EVENTS: Readonly<Record<string, string>> = {
+  guide: 'onb_recursos_guide_shown',
+  offer: 'onb_recursos_offer_shown',
+};
+
 /** The workspace's kept script, closed (and stored so) when it ran too long. */
 function keptScript(workspace: string): DaptiScriptState | null {
   const kept = readScript(workspace);
@@ -473,7 +464,6 @@ function keptScript(workspace: string): DaptiScriptState | null {
  * another, it picks up where the kept one is.
  */
 export function useDaptiScript({
-  def,
   workspace,
   accountCode,
   m,
@@ -486,12 +476,11 @@ export function useDaptiScript({
   eventProps,
   onPublished,
 }: {
-  def: DaptiScriptDefinition;
   /** The workspace's account id: the script is kept under it. */
   workspace: string;
   accountCode: string;
   m: DaptiMessages;
-  arrival: { useCase: OnboardingUseCase } | null;
+  arrival: DaptiScriptArrival | null;
   conversationId: string | null;
   /** The chat has messages (a question went out or a conversation came back). */
   chatStarted: boolean;
@@ -504,14 +493,14 @@ export function useDaptiScript({
   onPublished: (formId: string) => void;
 }): DaptiScriptHandle {
   // An arrival is drawn at once (the server's render too): no empty start page first.
-  const [state, setState] = useState<DaptiScriptState | null>(() =>
-    arrival ? startScript(def, { start: onboardingStartFor(arrival.useCase) }, 0) : null,
-  );
+  const [state, setState] = useState<DaptiScriptState | null>(() => (arrival ? arrivalScript(arrival, 0) : null));
   const stateRef = useRef(state);
   stateRef.current = state;
   const props = useRef(eventProps);
   props.current = eventProps;
-  const flow = def.flow;
+  // The kept script names its flow: a reload draws the resource hub's steps with no arrival.
+  const flow = state?.flow ?? arrival?.flow ?? 'general';
+  const def = DAPTI_SCRIPTS[flow];
   const capture = useCallback(
     (event: string, extra: Record<string, unknown> = {}) => captureEvent(event, { ...props.current(), flow, ...extra }),
     [flow],
@@ -526,7 +515,19 @@ export function useDaptiScript({
       if (!next || next === prev) return;
       storeScript(workspace, next);
       const shown = prev && prev.startedAt === next.startedAt ? prev.trail.length : 0;
-      for (const step of next.trail.slice(shown)) capture('onboarding_script_step_shown', { step });
+      for (const step of next.trail.slice(shown)) {
+        capture('onboarding_script_step_shown', { step });
+        const recursos = next.flow === 'recursos' ? RECURSOS_STEP_EVENTS[step] : undefined;
+        if (recursos) {
+          const ctx = next.data.recursos;
+          captureEvent(recursos, {
+            ...props.current(),
+            guide: next.data.guide ?? null,
+            ...(step === 'guide' ? { recs: ctx?.recs.length ?? 0, highlights: Boolean(ctx?.guide.highlights.length), persona: Boolean(ctx?.handle) } : {}),
+            ...(step === 'offer' ? { offer: ctx?.offer ?? null, ad_spend: next.data.adSpend ?? null } : {}),
+          });
+        }
+      }
       if (prev?.status === 'running' && next.status === 'done') capture('onboarding_script_ended', { step: next.step, ended_by: next.endedBy });
     },
     [workspace, capture],
@@ -573,7 +574,7 @@ export function useDaptiScript({
       setState(null);
       return;
     }
-    commit({ ...startScript(def, { start: onboardingStartFor(arrival.useCase) }) });
+    commit(arrivalScript(arrival));
     // Once per mount: the home is keyed by workspace.
   }, []);
 
@@ -606,6 +607,40 @@ export function useDaptiScript({
     capture('onboarding_script_website_skipped', { reason: 'skipped' });
     commit(advanceScript(def, s, 'website', { website: null, noWebsite: 'skipped' }));
   }, [def, commit, capture]);
+
+  // --- The resource hub's steps (`script-recursos.ts`) ---
+
+  const recursosEvent = useCallback(
+    (event: string, extra: Record<string, unknown> = {}) =>
+      captureEvent(event, { ...props.current(), guide: stateRef.current?.data.guide ?? null, ...extra }),
+    [],
+  );
+  const answerRecs = useCallback(
+    (yes: boolean) => {
+      const s = stateRef.current;
+      if (!s || s.status !== 'running' || s.flow !== 'recursos' || s.step !== 'guide') return;
+      recursosEvent('onb_recursos_recs_answered', { answer: yes ? 'yes' : 'no', recs: s.data.recursos?.recs.length ?? 0 });
+      commit(advanceScript(def, s, 'guide', { recsWanted: yes }));
+    },
+    [def, commit, recursosEvent],
+  );
+  const pdfDownloaded = useCallback(() => recursosEvent('onb_recursos_pdf_downloaded'), [recursosEvent]);
+  const acceptOffer = useCallback(() => {
+    const s = stateRef.current;
+    if (!s || s.status !== 'running' || s.flow !== 'recursos' || s.step !== 'offer') return;
+    const next = recursosOfferAccepted(s);
+    if (next === s) return;
+    recursosEvent('onb_recursos_offer_accepted', { offer: s.data.recursos?.offer ?? null, website: Boolean(s.data.website) });
+    commit(next);
+  }, [commit, recursosEvent]);
+  const voiceClicked = useCallback(() => {
+    const s = stateRef.current;
+    if (!s || s.status !== 'running' || s.flow !== 'recursos' || s.step !== 'offer') return;
+    // Every click counts as a click to Dapta; the offer counts as taken once.
+    if (!s.data.voiceClicked) recursosEvent('onb_recursos_offer_accepted', { offer: 'voice' });
+    recursosEvent('dapta_voice_clicked', { ad_spend: s.data.adSpend ?? null });
+    commit(patchScript(s, { voiceClicked: true }));
+  }, [commit, recursosEvent]);
 
   // The brand step reads the web once per visit to it; a reload in the middle reads it again.
   const reading = useRef(false);
@@ -784,12 +819,16 @@ export function useDaptiScript({
     for (const id of state.trail) {
       if (placeOf(def, id) !== 'before') continue;
       const current = running && state.step === id;
-      if (id === 'website') {
+      if (id === 'guide') {
+        views.push(<RecursosGuideView key="guide" m={m.script.recursos} data={state.data} current={current} onRecs={answerRecs} onPdf={pdfDownloaded} />);
+      } else if (id === 'offer') {
+        views.push(<RecursosOfferView key="offer" m={m.script.recursos} data={state.data} current={current} onAccept={acceptOffer} onVoice={voiceClicked} />);
+      } else if (id === 'website') {
         const d = state.data;
         const answered = d.website !== undefined;
         views.push(
           <ScriptMessage key="website" step="website">
-            <p className="text-base leading-[1.6] text-foreground">{m.script.websiteAsk}</p>
+            <p className="text-base leading-[1.6] text-foreground">{state.flow === 'recursos' ? m.script.recursos.websiteAsk : m.script.websiteAsk}</p>
             {current ? <UrlInputBlock m={m.script} onSubmit={submitWebsite} onNone={noWebsite} /> : null}
           </ScriptMessage>,
         );
@@ -820,7 +859,7 @@ export function useDaptiScript({
       );
     }
     return views.length ? <div className="flex flex-col gap-6" data-testid="dapti-script-before">{views}</div> : null;
-  }, [state, owns, running, def, m, submitWebsite, noWebsite, unsent, chatStarted, sendFirstTurn]);
+  }, [state, owns, running, def, m, submitWebsite, noWebsite, unsent, chatStarted, sendFirstTurn, answerRecs, pdfDownloaded, acceptOffer, voiceClicked]);
 
   const after =
     state && owns && running && state.step === 'next' ? (

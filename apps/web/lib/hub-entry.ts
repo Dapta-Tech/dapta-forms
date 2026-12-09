@@ -37,3 +37,15 @@ export function hubEntry(next: string | null | undefined, now: number = Date.now
   const lang = new URLSearchParams(match[2] ?? '').get('lang');
   return { playbook: playbook.slug, playbookLocale: lang === 'es' || lang === 'en' ? lang : null };
 }
+
+/**
+ * Where a signup from the resource hub that chose Dapti lands: the Dapti home
+ * with the resource hub's onboarding script (`lib/dapti/script-recursos.ts`)
+ * for that playbook, instead of the playbook itself. The playbook is still
+ * emailed (the completion carries it) and the script links to it.
+ */
+export function recursosHomePath(playbook: string, useCase: string | null | undefined): string {
+  const params = new URLSearchParams({ start: 'chat', flow: 'recursos', guide: playbook });
+  if (useCase) params.set('use_case', useCase);
+  return `/admin?${params.toString()}`;
+}

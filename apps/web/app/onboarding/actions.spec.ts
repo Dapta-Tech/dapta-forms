@@ -59,6 +59,42 @@ describe('completeOnboardingAction, the parked destination', () => {
     );
   });
 
+  describe('a signup from the resource hub (the hub flow)', () => {
+    beforeEach(() => completeOnboarding.mockResolvedValue({ completed: true, formId: null }));
+
+    it('that chose Dapti lands on the Dapti home with the resource hub script, not on the playbook', async () => {
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor?lang=en');
+      await expect(
+        completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin?start=chat&flow=recursos&guide=hook-de-dolor&use_case=leads');
+      // Spent: the playbook is still emailed (the completion names it) and the script links to it.
+      expect(cookieJar.delete).toHaveBeenCalledWith('quill_next');
+      expect(completeOnboarding).toHaveBeenCalledWith(expect.objectContaining({ flow: 'hub', playbook: 'hook-de-dolor' }));
+    });
+
+    it('without a use case still gets the script', async () => {
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor');
+      await expect(
+        completeOnboardingAction({ template: 'blank', start: 'chat', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin?start=chat&flow=recursos&guide=hook-de-dolor');
+    });
+
+    it('that picked a template still lands on the playbook, as before', async () => {
+      completeOnboarding.mockResolvedValue({ formId: 'f1' });
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor');
+      await expect(
+        completeOnboardingAction({ template: 'lead-qualifier', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin/playbooks/hook-de-dolor');
+    });
+
+    it('naming another playbook than the parked one keeps the parked destination', async () => {
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor');
+      await expect(
+        completeOnboardingAction({ template: 'blank', start: 'chat', flow: 'hub', playbook: 'otra-guia' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin/playbooks/hook-de-dolor');
+    });
+  });
+
   it('ends on a playbook with the reader language, query kept, and spends the cookie', async () => {
     store.set('quill_next', '/admin/playbooks/guia-de-calificacion?lang=en');
 

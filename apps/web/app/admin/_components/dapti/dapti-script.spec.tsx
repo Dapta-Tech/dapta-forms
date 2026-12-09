@@ -29,7 +29,8 @@ vi.mock('@/lib/product-analytics', () => ({
   captureEvent: (event: string, props: Record<string, unknown>) => captured.push({ event, props }),
 }));
 
-import { useDaptiScript, type DaptiScriptHandle } from './dapti-script';
+import { useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle } from './dapti-script';
+import { RECURSOS_SCRIPT, recursosData, startRecursosScript, type RecursosArrival, type RecursosContext } from '@/lib/dapti/script-recursos';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -54,18 +55,17 @@ function Harness({
   chatStarted = false,
   childMount,
 }: {
-  arrival: OnboardingUseCase | null;
+  arrival: OnboardingUseCase | DaptiScriptArrival | null;
   conversationId?: string | null;
   chatStarted?: boolean;
   childMount?: (h: DaptiScriptHandle) => void;
 }) {
   const sendRef = useRef<((text: string) => void) | null>(null);
   const h = useDaptiScript({
-    def: GENERAL_SCRIPT,
     workspace: WS,
     accountCode: 'acme',
     m: es,
-    arrival: arrival ? { useCase: arrival } : null,
+    arrival: typeof arrival === 'string' ? { flow: 'general', useCase: arrival } : arrival,
     conversationId,
     chatStarted,
     sendRef,
@@ -435,5 +435,187 @@ describe('the next steps', () => {
     await click('dapti-script-design');
     const kinds = [...host!.querySelectorAll<HTMLElement>('[data-testid="dapti-choice-motion"]')].map((t) => `${t.dataset.kind}:${t.dataset.variant}`);
     expect(kinds).toEqual(['background:solid', 'background:photo', 'background:gradient', 'cover:with', 'cover:without']);
+  });
+});
+
+describe('the resource hub script (recursos)', () => {
+  const r = es.script.recursos;
+  const ctx = (over: Partial<RecursosContext> = {}): RecursosContext => ({
+    guide: {
+      slug: 'hook-de-dolor',
+      title: 'El hook de dolor',
+      summary: 'Cómo abrir un anuncio con el dolor de tu cliente.',
+      highlights: ['Uno', 'Dos', 'Tres'],
+      category: 'ads',
+      locale: 'es',
+    },
+    recs: [
+      { slug: 'meta-ads-leads-calificados', title: 'Meta Ads con leads calificados', summary: 'a' },
+      { slug: 'manual-del-vendedor', title: 'Manual del vendedor', summary: 'b' },
+      { slug: 'calificador-claude', title: 'Calificador con Claude', summary: 'c' },
+    ],
+    handle: 'homerovende',
+    name: 'Ana',
+    offer: 'leads',
+    voiceUrl: null,
+    ...over,
+  });
+  const recursos = (over: Partial<RecursosArrival> = {}, context: Partial<RecursosContext> = {}): DaptiScriptArrival => ({
+    flow: 'recursos',
+    useCase: over.useCase ?? 'leads',
+    recursos: { guide: 'hook-de-dolor', useCase: 'leads', website: null, adSpend: null, context: ctx(context), ...over },
+  });
+  const ofKind = (event: string) => captured.filter((c) => c.event === event);
+
+  it('greets with the name and the guide account, and shows the guide with its highlights', async () => {
+    await mount({ arrival: recursos() });
+    expect(q('dapti-recursos-greeting')!.textContent).toBe('Hola Ana, vi que llegaste por la guía de @homerovende.');
+    expect(q('dapti-recursos-guide-title')!.textContent).toBe('El hook de dolor');
+    expect(host!.querySelectorAll('[data-testid="dapti-recursos-highlights"] li')).toHaveLength(3);
+    expect(q('dapti-recursos-open-guide')!.getAttribute('href')).toBe('/admin/playbooks/hook-de-dolor');
+    expect(q('dapti-recursos-pdf')!.getAttribute('href')).toBe('/api/playbooks/hook-de-dolor/pdf?lang=es');
+    expect(q('dapti-recursos-recs-ask')!.textContent).toBe(
+      'También tengo guías sobre «Meta Ads con leads calificados», «Manual del vendedor» y «Calificador con Claude». ¿Quieres que te recomiende algunas?',
+    );
+    expect(ofKind('onb_recursos_guide_shown')).toHaveLength(1);
+    expect(ofKind('onb_recursos_guide_shown')[0]!.props).toMatchObject({ guide: 'hook-de-dolor', recs: 3, persona: true });
+  });
+
+  it('without the guide account or highlights: the greeting leaves it out and the summary stands alone', async () => {
+    await mount({ arrival: recursos({}, { handle: null, guide: { ...ctx().guide, highlights: [] } }) });
+    expect(q('dapti-recursos-greeting')!.textContent).toBe('Hola Ana, vi que llegaste por esta guía.');
+    expect(q('dapti-recursos-highlights')).toBeNull();
+    expect(q('dapti-recursos-guide-summary')).not.toBeNull();
+  });
+
+  it('the PDF button records its download and does not move the script', async () => {
+    await mount({ arrival: recursos() });
+    await act(async () => {
+      q('dapti-recursos-pdf')!.addEventListener('click', (e) => e.preventDefault(), { once: true });
+      q('dapti-recursos-pdf')!.click();
+    });
+    expect(ofKind('onb_recursos_pdf_downloaded')).toHaveLength(1);
+    expect(readScript(WS)!.step).toBe('guide');
+  });
+
+  it('Yes: two guide cards and every playbook, then the offer', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-yes');
+    expect(host!.querySelectorAll('[data-testid="dapti-recursos-rec"]')).toHaveLength(2);
+    expect(q('dapti-recursos-all-playbooks')!.getAttribute('href')).toBe('/admin/playbooks');
+    expect(q('dapti-recursos-offer')!.dataset.offer).toBe('leads');
+    expect(q('dapti-recursos-offer')!.textContent).toBe(r.offerLeads);
+    expect(ofKind('onb_recursos_recs_answered')[0]!.props).toMatchObject({ answer: 'yes' });
+    expect(ofKind('onb_recursos_offer_shown')[0]!.props).toMatchObject({ offer: 'leads' });
+  });
+
+  it('No: straight to the offer, no cards', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-no');
+    expect(q('dapti-recursos-recs')).toBeNull();
+    expect(q('dapti-recursos-offer')).not.toBeNull();
+    expect(ofKind('onb_recursos_recs_answered')[0]!.props).toMatchObject({ answer: 'no' });
+  });
+
+  it('nothing to recommend: no question, the offer at once', async () => {
+    await mount({ arrival: recursos({}, { recs: [] }) });
+    expect(q('dapti-recursos-recs-ask')).toBeNull();
+    expect(q('dapti-recursos-offer')).not.toBeNull();
+  });
+
+  it('a form taken without a valid website asks "¿Tienes web?", then builds with the recursos context', async () => {
+    await mount({ arrival: recursos({ adSpend: '501_1500' }) });
+    await click('dapti-recursos-recs-no');
+    await click('dapti-recursos-accept');
+    expect(ofKind('onb_recursos_offer_accepted')[0]!.props).toMatchObject({ offer: 'leads', website: false });
+    expect(host!.textContent).toContain(r.websiteAsk);
+    await click('dapti-script-no-website');
+    expect(sent).toEqual([
+      {
+        text: es.script.firstTurn.leads,
+        onboarding: { flow: 'recursos', start: 'leads', guide: 'hook-de-dolor', adSpend: '501_1500' },
+      },
+    ]);
+    expect(daptiContextFor({ kind: 'home' }, [], null, sent[0]!.onboarding)).toContain(
+      '- Onboarding: onboarding_start=leads onboarding_flow=recursos guide=hook-de-dolor ad_spend=501_1500',
+    );
+  });
+
+  it('a form taken with the campaign form website skips the question and reads its brand', async () => {
+    brandAction.mockResolvedValue({ ok: true, brand: { primaryColor: '#123456' }, applied: true });
+    await mount({ arrival: recursos({ website: 'https://acme.co' }) });
+    await click('dapti-recursos-recs-no');
+    await click('dapti-recursos-accept');
+    expect(q('dapti-script-website')).toBeNull();
+    await flush();
+    expect(brandAction).toHaveBeenCalledWith('https://acme.co', WS);
+    expect(sent[0]!.onboarding).toEqual({ flow: 'recursos', start: 'leads', website: 'https://acme.co', brand: 'applied', guide: 'hook-de-dolor' });
+  });
+
+  it('the feedback offer builds a feedback form', async () => {
+    await mount({ arrival: recursos({ useCase: 'feedback' }, { offer: 'feedback' }) });
+    await click('dapti-recursos-recs-no');
+    expect(q('dapti-recursos-offer')!.textContent).toBe(r.offerFeedback);
+    await click('dapti-recursos-accept');
+    await click('dapti-script-no-website');
+    expect(sent[0]).toMatchObject({ text: es.script.firstTurn.feedback, onboarding: { start: 'feedback', flow: 'recursos' } });
+  });
+
+  it('the voice offer opens Dapta in another tab and keeps the offer; nothing goes to Dapti', async () => {
+    const voiceUrl = 'https://app.example.com/agents-studio/voice-agents?utm_source=forms';
+    await mount({ arrival: recursos({ adSpend: 'over_6000' }, { offer: 'voice', voiceUrl }) });
+    await click('dapti-recursos-recs-no');
+    const link = q('dapti-recursos-voice') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe(voiceUrl);
+    expect(link.target).toBe('_blank');
+    expect(q('dapti-recursos-accept')).toBeNull();
+    await act(async () => {
+      link.addEventListener('click', (e) => e.preventDefault(), { once: true });
+      link.click();
+    });
+    expect(ofKind('onb_recursos_offer_accepted')[0]!.props).toMatchObject({ offer: 'voice' });
+    expect(ofKind('dapta_voice_clicked')[0]!.props).toMatchObject({ ad_spend: 'over_6000', guide: 'hook-de-dolor' });
+    expect(q('dapti-recursos-voice-opened')).not.toBeNull();
+    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'offer', data: { voiceClicked: true } });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('its steps call no stream, so they spend no free message', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-yes');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('a reload in the middle comes back on the same step, with the guide', async () => {
+    storeScript(WS, advanceScript(RECURSOS_SCRIPT, startRecursosScript(recursosData('leads', (recursos() as { recursos: RecursosArrival }).recursos)), 'guide', { recsWanted: true }));
+    await mount({ arrival: null });
+    expect(q('dapti-recursos-guide-title')).not.toBeNull();
+    expect(host!.querySelectorAll('[data-testid="dapti-recursos-rec"]')).toHaveLength(2);
+    expect(q('dapti-recursos-accept')).not.toBeNull();
+    // Shown before: no second "shown" event on the way back.
+    expect(ofKind('onb_recursos_guide_shown')).toHaveLength(0);
+  });
+
+  it('a kept script wins over a new arrival: it never starts twice', async () => {
+    await mount({ arrival: 'leads' });
+    await mount({ arrival: recursos() });
+    expect(readScript(WS)!.flow).toBe('general');
+    expect(q('dapti-recursos-greeting')).toBeNull();
+  });
+
+  it('no arrival (an account that already existed) starts no script', async () => {
+    await mount({ arrival: null });
+    expect(handle.active).toBe(false);
+    expect(readScript(WS)).toBeNull();
+  });
+
+  it('free text cuts it and goes with guide, website, ad spend and use case', async () => {
+    await mount({ arrival: recursos({ useCase: 'event', website: 'https://acme.co', adSpend: 'under_500' }) });
+    let turn: DaptiOnboardingTurn | null = null;
+    act(() => void (turn = handle.onboardingFor('¿Qué guía me sirve para Meta?')));
+    expect(turn).toEqual({ flow: 'recursos', useCase: 'event', website: 'https://acme.co', guide: 'hook-de-dolor', adSpend: 'under_500' });
+    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'cut' });
+    expect(q('dapti-recursos-recs-yes')).toBeNull();
   });
 });

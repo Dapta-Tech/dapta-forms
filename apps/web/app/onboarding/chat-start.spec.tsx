@@ -41,12 +41,12 @@ const m = getMessages('es').admin.onboarding;
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 
-async function mount(chat: boolean) {
+async function mount(chat: boolean, hub: { playbook: string; playbookLocale: 'es' | 'en' | null } | null = null) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
-    root!.render(<OnboardingWizard messages={m} locale="es" cohort="dapta" chat={chat} />);
+    root!.render(<OnboardingWizard messages={m} locale="es" cohort="dapta" chat={chat} hub={hub} />);
   });
 }
 
@@ -115,5 +115,36 @@ describe('the wizard and the chat with Dapti', () => {
     daptaWorkspaceId = 'ws-iam-1';
     vi.stubEnv('DAPTI_CHAT_ENABLED', 'false');
     expect(await wizardChatProp()).toBe(false);
+  });
+});
+
+describe('a signup from the resource hub', () => {
+  const hub = { playbook: 'hook-de-dolor', playbookLocale: null };
+
+  /** Answer the two questions with their first card. */
+  async function answerBoth() {
+    for (let i = 0; i < 2; i++) {
+      const option = host!.querySelector('.pf__fields button') as HTMLButtonElement;
+      await act(async () => option.click());
+    }
+  }
+
+  it('where the home leads with Dapti, finishes on the chat path after the two questions, with no template screen', async () => {
+    await mount(true, hub);
+    await answerBoth();
+    expect(completeOnboardingAction).toHaveBeenCalledTimes(1);
+    const input = completeOnboardingAction.mock.calls[0]![0];
+    expect(input).toMatchObject({ template: 'blank', start: 'chat', flow: 'hub', playbook: 'hook-de-dolor' });
+    // Both answers ride along, the last one included.
+    expect(input.leadSource).toBeTruthy();
+    expect(input.useCase).toBeTruthy();
+    expect(host!.querySelector('.ob__templates')).toBeNull();
+  });
+
+  it('without the chat, keeps the template screen (and lands on the playbook, as before)', async () => {
+    await mount(false, hub);
+    await answerBoth();
+    expect(completeOnboardingAction).not.toHaveBeenCalled();
+    expect(host!.querySelector('.ob__templates')).not.toBeNull();
   });
 });

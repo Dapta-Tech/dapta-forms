@@ -1026,6 +1026,41 @@ export interface FormsMessages {
           backgroundGradientMessage: string;
           coverWithMessage: string;
           coverWithoutMessage: string;
+          /**
+           * The resource hub's script (`onboarding_flow=recursos`): a signup on
+           * its way to a playbook lands on the home with its guide, guides to
+           * recommend, and one offer.
+           */
+          recursos: {
+            /** The greeting, by what is known: `{name}` the first name, `{handle}` the guide's account without `@`. */
+            greetingNameHandle: string; // {name} {handle}
+            greetingName: string; // {name}
+            greetingHandle: string; // {handle}
+            greeting: string;
+            /** Above the guide's highlights. */
+            guideBrings: string;
+            openGuide: string;
+            downloadPdf: string;
+            /** `{titles}`: up to three guide titles, joined with `listSeparator` and `listLast`. */
+            recsAsk: string; // {titles}
+            listSeparator: string;
+            listLast: string;
+            yes: string;
+            no: string;
+            recsTitle: string;
+            openRec: string;
+            allPlaybooks: string;
+            offerLeads: string;
+            offerLeadsCta: string;
+            offerFeedback: string;
+            offerFeedbackCta: string;
+            offerVoice: string;
+            offerVoiceCta: string;
+            /** Under the voice offer once Dapta opened in another tab. */
+            offerVoiceOpened: string;
+            /** The website question, asked only when the campaign form gave no valid one. */
+            websiteAsk: string;
+          };
         };
         confirmDefault: string;
         cancelDefault: string;
@@ -4699,6 +4734,34 @@ export const en: FormsMessages = {
           backgroundGradientMessage: 'Use a gradient background',
           coverWithMessage: 'Add a cover with a banner',
           coverWithoutMessage: 'Remove the cover',
+          recursos: {
+            greetingNameHandle: 'Hi {name}, I see you came for the guide by @{handle}.',
+            greetingName: 'Hi {name}, I see you came for this guide.',
+            greetingHandle: 'Hi, I see you came for the guide by @{handle}.',
+            greeting: 'Hi, I see you came for this guide.',
+            guideBrings: 'What you will find in it:',
+            openGuide: 'Open the guide',
+            downloadPdf: 'Download the PDF',
+            recsAsk: 'I also have guides on {titles}. Do you want me to recommend some?',
+            listSeparator: ', ',
+            listLast: ' and ',
+            yes: 'Yes',
+            no: 'No',
+            recsTitle: 'These are the ones I recommend:',
+            openRec: 'Open',
+            allPlaybooks: 'See all playbooks',
+            offerLeads:
+              'A good next step is a form that qualifies your leads: it tells you who is ready to buy and who is not. Shall I build it with your brand?',
+            offerLeadsCta: 'Build my lead qualification form',
+            offerFeedback:
+              'A good next step is a feedback form: it tells you what your customers think and who would recommend you. Shall I build it with your brand?',
+            offerFeedbackCta: 'Build my feedback form',
+            offerVoice:
+              'When you invest in ads, every lead nobody calls back in time is money lost. A Dapta voice agent calls each lead within seconds, qualifies them and books the meeting.',
+            offerVoiceCta: 'Build my voice agent in Dapta',
+            offerVoiceOpened: 'Dapta opened in another tab. If you would rather keep going here, write to me.',
+            websiteAsk: 'Do you have a website? Paste it and I will read your logo, colors and font for the form.',
+          },
         },
         confirmDefault: 'Confirm',
         cancelDefault: 'Edit',
@@ -8246,6 +8309,34 @@ export const es: FormsMessages = {
           backgroundGradientMessage: 'Pon un fondo degradado',
           coverWithMessage: 'Ponle una portada con banner',
           coverWithoutMessage: 'Quítale la portada',
+          recursos: {
+            greetingNameHandle: 'Hola {name}, vi que llegaste por la guía de @{handle}.',
+            greetingName: 'Hola {name}, vi que llegaste por esta guía.',
+            greetingHandle: 'Hola, vi que llegaste por la guía de @{handle}.',
+            greeting: 'Hola, vi que llegaste por esta guía.',
+            guideBrings: 'Esto vas a encontrar:',
+            openGuide: 'Abrir guía',
+            downloadPdf: 'Descargar PDF',
+            recsAsk: 'También tengo guías sobre {titles}. ¿Quieres que te recomiende algunas?',
+            listSeparator: ', ',
+            listLast: ' y ',
+            yes: 'Sí',
+            no: 'No',
+            recsTitle: 'Estas son las que te recomiendo:',
+            openRec: 'Abrir',
+            allPlaybooks: 'Ver todos los playbooks',
+            offerLeads:
+              'Un buen siguiente paso es un form que califique a tus leads: te dice quién está listo para comprar y quién no. ¿Te lo armo con tu marca?',
+            offerLeadsCta: 'Crear mi form para calificar leads',
+            offerFeedback:
+              'Un buen siguiente paso es un form de feedback: te dice qué piensan tus clientes y quién te recomendaría. ¿Te lo armo con tu marca?',
+            offerFeedbackCta: 'Crear mi form de feedback',
+            offerVoice:
+              'Si inviertes en anuncios, cada lead que nadie llama a tiempo es dinero perdido. Un agente de voz de Dapta llama a cada lead en segundos, lo califica y agenda la reunión.',
+            offerVoiceCta: 'Crear mi agente de voz en Dapta',
+            offerVoiceOpened: 'Dapta se abrió en otra pestaña. Si prefieres seguir aquí, escríbeme.',
+            websiteAsk: '¿Tienes web? Pégala y leo tu logo, tus colores y tu fuente para el form.',
+          },
         },
         confirmDefault: 'Confirmar',
         cancelDefault: 'Editar',

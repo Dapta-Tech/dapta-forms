@@ -20,6 +20,8 @@ import { HOME_EYEBROW } from './_components/home-eyebrow';
 import { switchWorkspaceAction } from './workspace-actions';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { onboardingUseCase } from '@/lib/dapti/onboarding-context';
+import { loadRecursosArrival } from '@/lib/dapti/recursos-server';
+import { PLATFORM_URL } from '@/lib/suite';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 import { WorkspaceReady } from '@/components/workspace-switch';
@@ -42,7 +44,12 @@ export const viewport: Viewport = {
 export default async function AdminHome({
   searchParams,
 }: {
-  searchParams?: Promise<{ start?: string | string[]; use_case?: string | string[] }>;
+  searchParams?: Promise<{
+    start?: string | string[];
+    use_case?: string | string[];
+    flow?: string | string[];
+    guide?: string | string[];
+  }>;
 }) {
   const locale = await getLocale();
   const messages = getMessages(locale).admin;
@@ -77,6 +84,29 @@ export default async function AdminHome({
     // when Dapti answers, so a slow or down Dapti never delays the home.
     const daptiAllowance = loadDaptiUsageSetup({ workspaceId: me.daptaWorkspaceId, locale }).catch(() => null);
     const start = h.daptiStart;
+    const params = (await searchParams) ?? {};
+    const fromOnboarding = params.start === 'chat';
+    // The wizard's answer starts Dapti's onboarding script: the general one,
+    // or the resource hub's (`flow=recursos`, a signup on its way to a
+    // playbook), which reads the guide and the campaign form here, once.
+    const useCase = onboardingUseCase(params.use_case);
+    const recursos =
+      fromOnboarding && params.flow === 'recursos' && typeof params.guide === 'string'
+        ? await loadRecursosArrival({
+            guide: params.guide,
+            // The hub's wizard asks the use case; a completion without one still gets the script.
+            useCase: useCase ?? 'other',
+            locale,
+            utmSource: me.attribution?.utmSource,
+            name: firstName,
+            platformUrl: PLATFORM_URL || null,
+          })
+        : null;
+    const arrival = recursos
+      ? ({ flow: 'recursos', useCase: recursos.useCase, recursos } as const)
+      : fromOnboarding && useCase
+        ? ({ flow: 'general', useCase } as const)
+        : null;
     return (
       // From `md` up the home is one screen that never scrolls as a document
       // (`data-dapti-home`, read by the shell in admin-shell.tsx): this box
@@ -131,11 +161,11 @@ export default async function AdminHome({
             signupCohort: signupCohort(me.onboardingCompletedAt),
             firstForm: forms.length === 0,
             // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
-            fromOnboarding: (await searchParams)?.start === 'chat',
+            fromOnboarding,
           }}
           // What the wizard's person wants the form for: it starts Dapti's
           // onboarding script. Anything not in the enum starts nothing.
-          onboardingUseCase={onboardingUseCase((await searchParams)?.use_case)}
+          onboardingArrival={arrival}
           allowance={daptiAllowance}
         />
         {/* The docked composer's height, kept free at the end of the page so the
