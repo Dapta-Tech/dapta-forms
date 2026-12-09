@@ -12,6 +12,8 @@ import {
   SCRIPT_QUIET_CLASS,
   scriptKey,
   scriptOwns,
+  scriptArrival,
+  scriptOnScreen,
   scriptProbeScript,
   scriptRunning,
   subscribeScripts,
@@ -187,27 +189,56 @@ describe('a script in progress, for the shell', () => {
     expect(calls).toBe(2);
   });
 
-  it('puts the class on html while it runs and takes it off when it ends', () => {
+  it('is on screen on the home only: on an arrival from the wizard, or while it runs', () => {
+    expect(scriptArrival('?start=chat&use_case=leads')).toBe(true);
+    expect(scriptArrival('start=chat&flow=recursos&guide=x')).toBe(true);
+    expect(scriptArrival('?start=other')).toBe(false);
+    expect(scriptArrival('')).toBe(false);
+    expect(scriptOnScreen('acc1', '/admin', '?start=chat')).toBe(true);
+    expect(scriptOnScreen('acc1', '/admin', '')).toBe(false);
     storeScript('acc1', startScript(GENERAL_SCRIPT, { start: 'leads' }));
-    expect(quiet()).toBe(true);
-    storeScript('acc1', endScript(startScript(GENERAL_SCRIPT, { start: 'leads' }), 'cut'));
+    expect(scriptOnScreen('acc1', '/admin', '')).toBe(true);
+    // Another page does not draw the script, even while it runs.
+    expect(scriptOnScreen('acc1', '/admin/forms', '')).toBe(false);
+    expect(scriptOnScreen('acc1', '/admin/forms', '?start=chat')).toBe(false);
+    expect(scriptOnScreen('acc2', '/admin', '')).toBe(false);
+  });
+
+  it('storing a script leaves the class to the shell', () => {
+    storeScript('acc1', startScript(GENERAL_SCRIPT, { start: 'leads' }));
     expect(quiet()).toBe(false);
   });
 
-  it('the probe of a reload puts the class on for a running script only', () => {
+  it('the probe of a load of the home puts the class on for an arrival or a running script only', () => {
     const probe = (ws: string) => new Function(scriptProbeScript(ws))();
-    window.localStorage.setItem(scriptKey('acc1'), JSON.stringify(startScript(GENERAL_SCRIPT, { start: 'leads' })));
-    probe('acc2');
-    expect(quiet()).toBe(false);
-    probe('acc1');
-    expect(quiet()).toBe(true);
-    document.documentElement.classList.remove(SCRIPT_QUIET_CLASS);
-    window.localStorage.setItem(scriptKey('acc1'), JSON.stringify(start()));
-    probe('acc1');
-    expect(quiet()).toBe(false);
-    window.localStorage.setItem(scriptKey('acc1'), 'nope');
-    probe('acc1');
-    expect(quiet()).toBe(false);
+    const at = (url: string) => window.history.replaceState(null, '', url);
+    try {
+      at('/admin');
+      window.localStorage.setItem(scriptKey('acc1'), JSON.stringify(startScript(GENERAL_SCRIPT, { start: 'leads' })));
+      probe('acc2');
+      expect(quiet()).toBe(false);
+      probe('acc1');
+      expect(quiet()).toBe(true);
+      document.documentElement.classList.remove(SCRIPT_QUIET_CLASS);
+      // Another page: the script is not on screen there.
+      at('/admin/forms');
+      probe('acc1');
+      expect(quiet()).toBe(false);
+      at('/admin');
+      window.localStorage.setItem(scriptKey('acc1'), JSON.stringify(start()));
+      probe('acc1');
+      expect(quiet()).toBe(false);
+      window.localStorage.setItem(scriptKey('acc1'), 'nope');
+      probe('acc1');
+      expect(quiet()).toBe(false);
+      // An arrival from the wizard, nothing stored yet.
+      window.localStorage.clear();
+      at('/admin?start=chat&use_case=leads');
+      probe('acc1');
+      expect(quiet()).toBe(true);
+    } finally {
+      at('/');
+    }
   });
 
   it('the probe escapes the workspace id', () => {

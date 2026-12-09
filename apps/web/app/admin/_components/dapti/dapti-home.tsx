@@ -1205,7 +1205,7 @@ export function DaptiHome({
       data-dapti-start-view={startPage || undefined}
       // The onboarding script in progress, from the first paint of an arrival
       // from the wizard: globals.css hides the shell's referral strip before
-      // the script is stored and the shell reads it (`scriptRunning`).
+      // the script is stored and the shell reads it (`scriptOnScreen`).
       data-dapti-script-running={script.running || undefined}
       data-loading={loadingConversation || undefined}
       className={cn(

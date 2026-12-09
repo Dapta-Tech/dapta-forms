@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 /**
  * The workspace's zone seeded from the first admin's browser says so with a
- * toast, unless Dapti's onboarding script is running in that workspace: then
- * the zone is kept silently (the shell holds the same kind of interruption).
+ * toast, unless the shell is holding its interruptions back for Dapti's
+ * onboarding script when the claim answers (`shellQuiet`, the class the shell
+ * keeps on <html>: an arrival from the wizard or a script in progress on the
+ * home). Then the zone is kept silently.
  */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const calls = vi.hoisted(() => ({ refreshed: 0, claimed: [] as string[] }));
+const calls = vi.hoisted(() => ({ refreshed: 0, claimed: [] as string[], gate: null as Promise<void> | null }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     refresh: () => {
@@ -19,14 +21,15 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/app/admin/workspace-actions', () => ({
   claimWorkspaceTimezoneAction: async (zone: string) => {
     calls.claimed.push(zone);
+    // A test holds the answer back to change the page meanwhile.
+    if (calls.gate) await calls.gate;
     return { applied: true };
   },
 }));
 vi.mock('@/lib/timezones', () => ({ browserTimezone: () => 'America/Bogota' }));
 
 import { ToastProvider } from '@/components/toast';
-import { endScript, startScript, storeScript } from '@/lib/dapti/script';
-import { GENERAL_SCRIPT } from '@/lib/dapti/script-general';
+import { markQuiet } from '@/lib/dapti/script';
 import { WorkspaceTimezoneBootstrap } from './workspace-timezone-bootstrap';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,8 +57,10 @@ const toasts = () => [...document.querySelectorAll('[role="status"]')].map((el) 
 beforeEach(() => {
   calls.refreshed = 0;
   calls.claimed = [];
+  calls.gate = null;
   window.sessionStorage.clear();
   window.localStorage.clear();
+  markQuiet(false);
 });
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
@@ -70,17 +75,24 @@ describe('WorkspaceTimezoneBootstrap', () => {
     expect(toasts().some((t) => t?.includes('Time zone set to America/Bogota'))).toBe(true);
   });
 
-  it('keeps the zone silently while the onboarding script runs', async () => {
-    storeScript(WS, startScript(GENERAL_SCRIPT, { start: 'leads' }));
+  it('keeps the zone silently while the shell is quiet for the onboarding script', async () => {
+    markQuiet(true);
     await mount();
     expect(calls.claimed).toEqual(['America/Bogota']);
     expect(calls.refreshed).toBe(1);
     expect(toasts()).toEqual([]);
   });
 
-  it('says so again once the script has ended', async () => {
-    storeScript(WS, endScript(startScript(GENERAL_SCRIPT, { start: 'leads' }), 'finished'));
+  it('reads the shell when the claim answers, not when it was sent', async () => {
+    let answer!: () => void;
+    calls.gate = new Promise((r) => (answer = r));
+    markQuiet(true);
     await mount();
+    expect(calls.claimed).toEqual(['America/Bogota']);
+    // The arrival let go (no script started) before the API answered.
+    markQuiet(false);
+    await act(async () => answer());
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(toasts().some((t) => t?.includes('Time zone set to America/Bogota'))).toBe(true);
   });
 });

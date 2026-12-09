@@ -691,12 +691,13 @@ html.dapti-restoring [data-dapti-start-view] {
   visibility: hidden;
 }
 
-/* Dapti's onboarding script in progress: the referral strip is not painted.
-   The shell leaves it out once it reads the kept script (`scriptRunning`);
-   these two cover the paints before that. The class is a reload in the middle
-   of the script (lib/dapti/script.ts, `SCRIPT_QUIET_CLASS`), the attribute an
-   arrival from the wizard, whose script the home draws on its first render
-   and stores right after (dapti-home.tsx). */
+/* Dapti's onboarding script on screen: the referral strip is not painted.
+   The shell leaves it out once it reads the address and the kept script
+   (`scriptOnScreen`); these two cover the paints before that. The class is a
+   load of the home on an arrival or in the middle of the script, put on
+   before the first paint and then kept in step by the shell
+   (lib/dapti/script.ts, `SCRIPT_QUIET_CLASS`); the attribute is the home
+   drawing a script in progress (dapti-home.tsx). */
 html.dapti-script-running [data-quiet-while-script],
 html:has([data-dapti-script-running]) [data-quiet-while-script] {
   display: none;

@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { cn } from '@/lib/cn';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   declineRailAutoCollapse,
   railAutoCollapsed,
@@ -61,7 +61,7 @@ import { ReferralMoments } from '@/components/referral/referral-moments';
 import type { ReferralSurface } from '@/components/referral/use-referral-copy';
 import type { Workspace } from '@/lib/admin-api';
 import { captureEvent } from '@/lib/product-analytics';
-import { markQuiet, scriptRunning, subscribeScripts } from '@/lib/dapti/script';
+import { markQuiet, SCRIPT_HOME_PATH, scriptArrival, scriptOnScreen, subscribeScripts } from '@/lib/dapti/script';
 import { IS_DAPTA_BRAND } from '@/lib/product-name';
 import { PLATFORM_URL, suiteHref } from '@/lib/suite';
 import type { ThemePref } from '@/lib/theme';
@@ -1236,27 +1236,35 @@ export function AdminShell({
   // outside /admin (see app/admin/layout.tsx).
   const [modalOpen, setModalOpen] = useState(false);
   const modalHandled = useRef<string | null>(null);
-  // Dapti's onboarding script in progress in this workspace (the first form
-  // being made, right after the wizard; `lib/dapti/script.ts`). Read from the
-  // browser, so the server's render (and the hydration) says no: a reload in
-  // the middle of it hides the referral strip by CSS until then
-  // (`scriptProbeScript`).
+  // Dapti's onboarding script on screen in this workspace (the first form
+  // being made, right after the wizard; `scriptOnScreen` in
+  // `lib/dapti/script.ts`): the home, on an arrival from the wizard or while
+  // the kept script runs. The arrival is read from the address, from this
+  // shell's first render (the server's too): the page under it may still be
+  // loading (app/admin/loading.tsx) and stores the script only once it
+  // mounts. The kept script is read from the browser, so the server's render
+  // (and the hydration) does not know it: a reload in the middle of it hides
+  // the referral strip by CSS until then (`scriptProbeScript`).
+  const search = useSearchParams()?.toString() ?? '';
   const onboardingScript = useSyncExternalStore(
     subscribeScripts,
-    () => (currentAccountId ? scriptRunning(currentAccountId) : false),
-    () => false,
+    () => dapti && !!currentAccountId && scriptOnScreen(currentAccountId, pathname, search),
+    () => dapti && pathname === SCRIPT_HOME_PATH && scriptArrival(search),
   );
-  // The class a reload put on for another workspace, or for a script that
-  // ended in another tab, goes. Read from the store, not from the render: the
-  // hydration's render says no while the script runs.
+  // The class on <html> (`SCRIPT_QUIET_CLASS`) follows: on for the arrival,
+  // off for another page, another workspace or a script that ended (here or
+  // in another tab). Read from the store, not from the render: the
+  // hydration's render does not know the kept script, and the class a reload
+  // put on for it must stay.
   useEffect(() => {
-    if (!currentAccountId || !scriptRunning(currentAccountId)) markQuiet(false);
-  }, [currentAccountId, onboardingScript]);
+    markQuiet(dapti && !!currentAccountId && scriptOnScreen(currentAccountId, pathname, search));
+  }, [dapti, currentAccountId, pathname, search, onboardingScript]);
   // Nothing may interrupt the work: editors take the whole screen for it (the
   // form builder and the link page editor), and the onboarding script is the
   // person's first form being made. While either is on screen the pop-up
   // waits; the script also holds the referral strip and the toasts nobody
-  // asked for (the referral moments), which come back when it ends.
+  // asked for (the referral moments), which come back when it ends or once
+  // the person leaves the home.
   const editor = studio || /^\/admin\/account\/public-page\/[^/]+/.test(pathname);
   const quiet = editor || onboardingScript;
   const modalDue =

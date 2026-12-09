@@ -7,7 +7,7 @@ import { useToast } from '@/components/toast';
 import { browserTimezone } from '@/lib/timezones';
 import { callAction } from '@/lib/call-action';
 import { claimWorkspaceTimezoneAction } from '@/app/admin/workspace-actions';
-import { scriptRunning } from '@/lib/dapti/script';
+import { shellQuiet } from '@/lib/dapti/script';
 
 /** One attempt per tab session AND workspace, so a refused or slow claim is not retried on every page. */
 const claimKey = (accountId: string) => `forms.timezone.claimed:${accountId}`;
@@ -20,10 +20,12 @@ const claimKey = (accountId: string) => `forms.timezone.claimed:${accountId}`;
  * (naming where to change it) only when THIS browser's zone was the one kept.
  *
  * That toast is news nobody asked for, and it usually lands on the first
- * dashboard load, right after the wizard: while Dapti's onboarding script is
- * running there (`scriptRunning`, the shell holds back the same kind of
- * interruption) the zone is still kept, silently. It is not shown later
- * either: out of its moment it would read as coming from nowhere.
+ * dashboard load, right after the wizard: while the shell holds back its own
+ * interruptions for Dapti's onboarding script (`shellQuiet`: the home on an
+ * arrival from the wizard, read from the address before the page has even
+ * loaded, or with the script in progress) the zone is still kept, silently.
+ * It is not shown later either: out of its moment it would read as coming
+ * from nowhere.
  */
 export function WorkspaceTimezoneBootstrap({
   accountId,
@@ -52,7 +54,7 @@ export function WorkspaceTimezoneBootstrap({
     let cancelled = false;
     void callAction(() => claimWorkspaceTimezoneAction(zone)).then((res) => {
       if (cancelled || !res || !('applied' in res) || !res.applied) return;
-      if (!scriptRunning(accountId)) toast.success(t(message, { zone }));
+      if (!shellQuiet()) toast.success(t(message, { zone }));
       router.refresh();
     });
     return () => {

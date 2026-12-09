@@ -410,7 +410,7 @@ export interface DaptiScriptHandle {
   active: boolean;
   /**
    * The script is in progress (from the first render of an arrival): the
-   * shell holds back its interruptions meanwhile (`scriptRunning`).
+   * shell holds back its interruptions meanwhile (`scriptOnScreen`).
    */
   running: boolean;
   /** Above the conversation: the steps before the first turn. */
