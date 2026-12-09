@@ -52,6 +52,13 @@ describe('completeOnboardingAction, the parked destination', () => {
     expect(completeOnboarding).toHaveBeenCalledWith({ template: 'blank', start: 'chat' });
   });
 
+  it('carries the use case to the home, where it starts Dapti onboarding script', async () => {
+    completeOnboarding.mockResolvedValue({ completed: true, formId: null });
+    await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'application' })).rejects.toThrow(
+      'NEXT_REDIRECT:/admin?start=chat&use_case=application',
+    );
+  });
+
   it('ends on a playbook with the reader language, query kept, and spends the cookie', async () => {
     store.set('quill_next', '/admin/playbooks/guia-de-calificacion?lang=en');
 

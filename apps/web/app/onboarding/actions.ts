@@ -79,8 +79,10 @@ export async function completeOnboardingAction(
     target = result.formId
       ? `/admin/forms/${result.formId}/edit?tour=1`
       : // The first form is left to the chat with Dapti, which leads the home.
+        // The wizard's answer rides along: it starts Dapti's onboarding script
+        // (app/admin/_components/dapti/dapti-script.tsx) for that use case.
         input.start === 'chat'
-        ? '/admin?start=chat'
+        ? `/admin?start=chat${input.useCase ? `&use_case=${encodeURIComponent(input.useCase)}` : ''}`
         : '/admin';
   } catch (e) {
     unstable_rethrow(e);

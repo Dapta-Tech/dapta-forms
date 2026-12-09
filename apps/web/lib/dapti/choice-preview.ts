@@ -13,7 +13,25 @@ import type { DaptiBlock, DcbOption } from './dcb';
  * that carries a hex. Anything else is the plain list it always was.
  */
 
-export type ChoiceKind = 'font' | 'color' | 'logo';
+export type ChoiceKind = 'font' | 'color' | 'logo' | MotionKind;
+
+/**
+ * The kinds drawn as a small animated picture of the form (`dapti-choice.tsx`):
+ * its format, its background, its cover. Only a card Dapti names one of them
+ * (`kind: layout`) is drawn so; a label alone never makes one.
+ */
+export type MotionKind = 'layout' | 'background' | 'cover';
+export const MOTION_KINDS: readonly MotionKind[] = ['layout', 'background', 'cover'];
+
+/** What each motion kind's options can set. */
+export type LayoutVariant = 'slides' | 'vertical';
+export type BackgroundVariant = 'solid' | 'photo' | 'gradient';
+export type CoverVariant = 'with' | 'without';
+export type MotionVariant = LayoutVariant | BackgroundVariant | CoverVariant;
+
+export function isMotionKind(kind: ChoiceKind | undefined): kind is MotionKind {
+  return (MOTION_KINDS as readonly string[]).includes(kind ?? '');
+}
 
 /** An image a logo option shows: drawn from `src`, or only named by `host` when it cannot be drawn here. */
 export type ChoiceImage = { src: string } | { host: string };
@@ -32,6 +50,8 @@ export interface ChoiceOption extends DcbOption {
   /** The color the option sets, as `#RRGGBB`. */
   previewColor: string | null;
   previewImage: ChoiceImage | null;
+  /** For a motion kind: the variant the option sets, drawn as its picture; null when it says none. */
+  previewVariant: MotionVariant | null;
 }
 
 export interface ResolvedChoice {
@@ -248,6 +268,7 @@ function withPreviews(options: DcbOption[], kind: ChoiceKind, explicit: boolean)
       previewFont,
       previewColor,
       previewImage: kind === 'logo' ? choiceImage(o.image) : null,
+      previewVariant: isMotionKind(kind) ? motionVariant(kind, o) : null,
     };
     // One option is the value in use: the first one marked.
     if (option.current) {
@@ -258,9 +279,54 @@ function withPreviews(options: DcbOption[], kind: ChoiceKind, explicit: boolean)
   });
 }
 
-const KINDS: readonly ChoiceKind[] = ['font', 'color', 'logo'];
-/** How else a kind may be written: a plural, or the British spelling. */
-const KIND_ALIASES: Record<string, ChoiceKind> = { fonts: 'font', colors: 'color', colour: 'color', colours: 'color', logos: 'logo' };
+const KINDS: readonly ChoiceKind[] = ['font', 'color', 'logo', ...MOTION_KINDS];
+/** How else a kind may be written: a plural, the British spelling, a synonym. */
+const KIND_ALIASES: Record<string, ChoiceKind> = {
+  fonts: 'font',
+  colors: 'color',
+  colour: 'color',
+  colours: 'color',
+  logos: 'logo',
+  layouts: 'layout',
+  format: 'layout',
+  formats: 'layout',
+  backgrounds: 'background',
+  covers: 'cover',
+};
+
+/** The words that say a variant, in either language, when the option names none. */
+const VARIANT_WORDS: Record<MotionKind, [MotionVariant, RegExp][]> = {
+  layout: [
+    ['slides', /diapositiva|slide|una pregunta por pantalla|one question (?:per|at a)|pregunta a pregunta|paso a paso|step by step/i],
+    ['vertical', /una (?:sola )?p[aá]gina|one[- ]page|single page|vertical|scroll|todas las preguntas|every question|all (?:the )?questions/i],
+  ],
+  background: [
+    ['photo', /foto|photo|imagen|image|picture/i],
+    ['gradient', /degradad|gradient|gradiente/i],
+    ['solid', /liso|s[oó]lido|solid|plano|flat|un (?:solo )?color|one colou?r|plain/i],
+  ],
+  cover: [
+    ['without', /sin portada|no cover|without (?:a )?cover|quitar (?:la )?portada|remove (?:the )?cover|directo|straight/i],
+    ['with', /portada|cover|banner|bienvenida|welcome/i],
+  ],
+};
+
+/** The values a variant field may carry, by kind (and the aliases Dapti may write). */
+const VARIANT_VALUES: Record<MotionKind, Record<string, MotionVariant>> = {
+  layout: { slides: 'slides', slide: 'slides', steps: 'slides', vertical: 'vertical', page: 'vertical', onepage: 'vertical', scroll: 'vertical' },
+  background: { solid: 'solid', color: 'solid', photo: 'photo', image: 'photo', gradient: 'gradient', glow: 'gradient' },
+  cover: { with: 'with', on: 'with', true: 'with', yes: 'with', without: 'without', off: 'without', false: 'without', no: 'without', none: 'without' },
+};
+
+/** The variant a motion option sets: its field when it has one, else what its label (then its description) says. */
+export function motionVariant(kind: MotionKind, o: DcbOption): MotionVariant | null {
+  const field = (o[kind] ?? '').toLowerCase().replace(/[\s_-]+/g, '');
+  if (field) return VARIANT_VALUES[kind][field] ?? null;
+  for (const text of [o.label, o.description]) {
+    for (const [variant, re] of VARIANT_WORDS[kind]) if (re.test(text ?? '')) return variant;
+  }
+  return null;
+}
 
 /**
  * The preview a select card gets, or null for the plain list. A named kind
@@ -274,6 +340,11 @@ export function resolveChoice(block: Extract<DaptiBlock, { type: 'dcb-select' }>
     const any = options.some((o) => o.previewFont || o.previewColor || o.previewImage);
     return any ? options : null;
   };
+  if (named && isMotionKind(named)) {
+    // A picture of the form for each option: drawable when at least one says its variant.
+    const options = withPreviews(block.options, named, true);
+    return options.some((o) => o.previewVariant) ? { kind: named, explicit: true, options } : null;
+  }
   if (named) {
     const options = drawable(named, true);
     if (options) return { kind: named, explicit: true, options };

@@ -51,6 +51,10 @@ import { DAPTI_COLUMN } from './dapti-layout';
 import { rearmRailAutoCollapse, setRailAutoCollapse } from '@/lib/rail-auto-collapse';
 import { useWorkspaceSwitch } from '@/components/workspace-switch';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
+import type { OnboardingUseCase } from '@quill/types';
+import { GENERAL_SCRIPT } from '@/lib/dapti/script-general';
+import { hasRunningScript } from '@/lib/dapti/script';
+import { useDaptiScript, type DaptiScriptHandle } from './dapti-script';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
@@ -64,8 +68,9 @@ type StartMessages = FormsMessages['admin']['home']['daptiStart'];
 function dropOnboardingParam(): void {
   try {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has('start')) return;
+    if (!url.searchParams.has('start') && !url.searchParams.has('use_case')) return;
     url.searchParams.delete('start');
+    url.searchParams.delete('use_case');
     window.history.replaceState(null, '', url);
   } catch {
     // The address stays as it was: the one-time claim still holds.
@@ -456,9 +461,16 @@ export function DaptiHome({
   start,
   greeting,
   startCards,
+  onboardingUseCase = null,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
+  /**
+   * What the wizard's person wants the form for, when they finished it
+   * choosing Dapti (`?start=chat&use_case=`): with `fromOnboarding`, it starts
+   * the general onboarding script (`dapti-script.tsx`), once per workspace.
+   */
+  onboardingUseCase?: OnboardingUseCase | null;
   /**
    * The home that is only the chat: the recent conversations under the empty
    * chat are drawn with this copy. Absent, they are not drawn.
@@ -604,6 +616,8 @@ export function DaptiHome({
   const workspace = accountId;
   /** The open conversation, for the in-flight marker written as a message goes out. */
   const conversationRef = useRef<string | null>(first?.conversationId ?? null);
+  /** The script's handle, for the callbacks defined before it (`useDaptiScript`). */
+  const scriptRef = useRef<DaptiScriptHandle | null>(null);
   /** A turn of this conversation changed a form: Preview takes over on a phone when it ends. */
   const changedThisTurn = useRef(false);
   const narrowRef = useRef(narrow);
@@ -634,6 +648,8 @@ export function DaptiHome({
     () => !analytics.fromOnboarding && hasConversationToRestore(workspace),
     () => false,
   );
+  /** A script this workspace keeps running with no conversation yet (`hasRunningScript`). */
+  const scriptHint = useSyncExternalStore(subscribeNever, () => hasRunningScript(workspace), () => false);
   /**
    * The counter and the memory note outlive "New chat" and a resumed
    * conversation (each mounts a fresh chat); a new allowance from the server
@@ -679,6 +695,7 @@ export function DaptiHome({
       conversationRef.current = id;
       setConversationId(id);
       storeConversation(workspace, id);
+      if (id) scriptRef.current?.onConversation(id);
       if (firstName && closedRef.current.length) storeClosedForms(id, closedRef.current);
     },
     [workspace],
@@ -686,6 +703,7 @@ export function DaptiHome({
 
   const onQuestion = useCallback((question: string) => {
     acted.current = true;
+    scriptRef.current?.onQuestion(question);
     // Until the turn ends, a reload knows a turn was running and what it asked.
     storeInflight(workspace, { conversationId: conversationRef.current, question, sentAt: Date.now() });
     startedRef.current = true;
@@ -723,6 +741,7 @@ export function DaptiHome({
       const change = previewChangeFor(event);
       if (change?.kind === 'form') {
         if (!change.created) setEditedFormId(change.formId);
+        else scriptRef.current?.onFormCreated(change.formId);
         // A write to a form the person closed changes nothing in sight.
         if (showForm(change.formId)) {
           changedThisTurn.current = true;
@@ -775,6 +794,7 @@ export function DaptiHome({
     (outcome: DaptiTurnOutcome, turn: DaptiTurnEnd) => {
       if (outcome === 'dropped' || outcome === 'detached') return;
       storeInflight(workspace, null);
+      scriptRef.current?.onTurnEnd(outcome === 'finished');
       // The page's figures follow what Dapti wrote; the open history lists
       // the conversation it may have just started.
       if (wroteThisTurn.current) router.refresh();
@@ -841,6 +861,7 @@ export function DaptiHome({
       }
       if (found.conversationId !== conversationRef.current) keepConversation(found.conversationId);
       found.reply.formIds.forEach(showForm);
+      scriptRef.current?.onTurnEnd(true, found.reply.formIds);
       if (found.reply.previewAside && !found.reply.formIds.length) setPreviewAside(true);
       endRecoveredTurn(found.reply, reported);
     },
@@ -870,6 +891,33 @@ export function DaptiHome({
     setTouched((list) => list.filter((f) => f.id !== id));
     setActiveFormId((current) => (current === id ? null : current));
   }, []);
+
+  // The scripted onboarding (`dapti-script.tsx`). Called before the mount
+  // effect below: its own mount may hand that one the script's conversation.
+  const sendRef = useRef<((text: string) => void) | null>(null);
+  const onScriptPublished = useCallback(
+    (formId: string) => {
+      if (activeFormRef.current === formId) setVersion((n) => n + 1);
+      router.refresh();
+      announceFormWrite(formId);
+    },
+    [router],
+  );
+  const script = useDaptiScript({
+    def: GENERAL_SCRIPT,
+    workspace,
+    accountCode,
+    m,
+    arrival: analytics.fromOnboarding && onboardingUseCase ? { useCase: onboardingUseCase } : null,
+    conversationId,
+    chatStarted: started || restoring,
+    sendRef,
+    previewForm: loadedForm,
+    activeFormId,
+    eventProps: props,
+    onPublished: onScriptPublished,
+  });
+  scriptRef.current = script;
 
   const reset = (next: Resumed | null) => {
     // Another conversation (or none): a turn still running in the one going
@@ -924,6 +972,8 @@ export function DaptiHome({
     try {
       const res = await daptiFetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
+      // Another conversation: a running script ends here.
+      scriptRef.current?.leave();
       reset(resumedFrom((await res.json()) as DaptiResumedConversation));
       // Another conversation over the one on screen: the rail rests collapsed
       // again even if the person opened it during the last one.
@@ -1021,7 +1071,7 @@ export function DaptiHome({
   // conversation (its bar, its composer, the messages loading), never as the
   // empty start page that the stored messages would replace a moment later.
   const loadingConversation = restoring && restoreHint && !resumed && !started;
-  const tall = started || hasPreview || loadingConversation;
+  const tall = started || hasPreview || loadingConversation || script.active;
   // A tablet or a desktop in a conversation: the chat is the whole screen
   // and the rail rests collapsed (`lib/rail-auto-collapse.ts`), without
   // touching the person's saved choice; an empty chat ("New conversation")
@@ -1056,6 +1106,8 @@ export function DaptiHome({
     const html = document.documentElement;
     if (!html.classList.contains(RESTORING_CLASS)) return;
     if (startPage && restoring && hasConversationToRestore(workspace)) return;
+    // A script kept running before its first turn: its steps replace the start page once read.
+    if (startPage && scriptHint && !script.active) return;
     html.classList.remove(RESTORING_CLASS);
   });
 
@@ -1228,10 +1280,13 @@ export function DaptiHome({
             />
           ) : null}
         </div>
-        {started || resumed || loadingConversation ? (
+        {started || resumed || loadingConversation || script.active ? (
           <button
             type="button"
-            onClick={() => reset(null)}
+            onClick={() => {
+              script.leave();
+              reset(null);
+            }}
             data-testid="dapti-new-chat"
             className={ACTION_BUTTON}
           >
@@ -1366,6 +1421,11 @@ export function DaptiHome({
             workspace={tabWorkspace}
             onStayInWorkspace={switchWorkspace ? stayInWorkspace : undefined}
             onReloadWorkspace={reloadInWorkspace}
+            scriptBefore={script.before}
+            scriptAfter={script.after}
+            sendRef={sendRef}
+            onboardingFor={script.onboardingFor}
+            scriptedAnswer={script.scriptedAnswer}
           />
         </div>
         {hasPreview ? (
@@ -1452,7 +1512,7 @@ export function DaptiHome({
           does not jump up when the cards arrive. The phone is left out by CSS
           too, so the server's first paint (which cannot measure the screen)
           never shows them there. */}
-      {!started && !resumed && !(restoring && restoreHint) && !narrow && (startCards || start) ? (
+      {!started && !resumed && !(restoring && restoreHint) && !script.active && !narrow && (startCards || start) ? (
         <div className={cn('flex flex-col gap-8 max-md:hidden', startPage && 'md:mb-auto')} data-testid="dapti-start">
           {/* The banners and the conversations share the chat's column. */}
           {startCards}
