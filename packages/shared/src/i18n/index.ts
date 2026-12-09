@@ -1037,8 +1037,6 @@ export interface FormsMessages {
             greetingName: string; // {name}
             greetingHandle: string; // {handle}
             greeting: string;
-            /** Above the guide's highlights. */
-            guideBrings: string;
             openGuide: string;
             downloadPdf: string;
             /**
@@ -1061,12 +1059,6 @@ export interface FormsMessages {
             offerLeadsCta: string;
             offerFeedback: string;
             offerFeedbackCta: string;
-            offerVoice: string;
-            offerVoiceCta: string;
-            /** Under the voice offer once Dapta opened in another tab. */
-            offerVoiceOpened: string;
-            /** The website question, asked only when the campaign form gave no valid one. */
-            websiteAsk: string;
           };
         };
         confirmDefault: string;
@@ -4746,7 +4738,6 @@ export const en: FormsMessages = {
             greetingName: 'Hi {name}, I see you came for this guide.',
             greetingHandle: 'Hi, I see you came for the guide by @{handle}.',
             greeting: 'Hi, I see you came for this guide.',
-            guideBrings: 'What you will find in it:',
             openGuide: 'Open the guide',
             downloadPdf: 'Download the PDF',
             pdfNoticeTitle: 'Your PDF is downloading',
@@ -4766,11 +4757,6 @@ export const en: FormsMessages = {
             offerFeedback:
               'A good next step is a feedback form: it tells you what your customers think and who would recommend you. Shall I build it with your brand?',
             offerFeedbackCta: 'Build my feedback form',
-            offerVoice:
-              'When you invest in ads, every lead nobody calls back in time is money lost. A Dapta voice agent calls each lead within seconds, qualifies them and books the meeting.',
-            offerVoiceCta: 'Build my voice agent in Dapta',
-            offerVoiceOpened: 'Dapta opened in another tab. If you would rather keep going here, write to me.',
-            websiteAsk: 'Do you have a website? Paste it and I will read your logo, colors and font for the form.',
           },
         },
         confirmDefault: 'Confirm',
@@ -8324,7 +8310,6 @@ export const es: FormsMessages = {
             greetingName: 'Hola {name}, vi que llegaste por esta guía.',
             greetingHandle: 'Hola, vi que llegaste por la guía de @{handle}.',
             greeting: 'Hola, vi que llegaste por esta guía.',
-            guideBrings: 'Esto vas a encontrar:',
             openGuide: 'Abrir guía',
             downloadPdf: 'Descargar PDF',
             pdfNoticeTitle: 'Tu PDF se está descargando',
@@ -8344,11 +8329,6 @@ export const es: FormsMessages = {
             offerFeedback:
               'Un buen siguiente paso es un form de feedback: te dice qué piensan tus clientes y quién te recomendaría. ¿Te lo armo con tu marca?',
             offerFeedbackCta: 'Crear mi form de feedback',
-            offerVoice:
-              'Si inviertes en anuncios, cada lead que nadie llama a tiempo es dinero perdido. Un agente de voz de Dapta llama a cada lead en segundos, lo califica y agenda la reunión.',
-            offerVoiceCta: 'Crear mi agente de voz en Dapta',
-            offerVoiceOpened: 'Dapta se abrió en otra pestaña. Si prefieres seguir aquí, escríbeme.',
-            websiteAsk: '¿Tienes web? Pégala y leo tu logo, tus colores y tu fuente para el form.',
           },
         },
         confirmDefault: 'Confirmar',

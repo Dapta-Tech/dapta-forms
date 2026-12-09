@@ -21,7 +21,6 @@ import { switchWorkspaceAction } from './workspace-actions';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { onboardingUseCase } from '@/lib/dapti/onboarding-context';
 import { loadRecursosArrival } from '@/lib/dapti/recursos-server';
-import { PLATFORM_URL } from '@/lib/suite';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 import { WorkspaceReady } from '@/components/workspace-switch';
@@ -89,7 +88,7 @@ export default async function AdminHome({
     const fromOnboarding = params.start === 'chat';
     // The wizard's answer starts Dapti's onboarding script: the general one,
     // or the resource hub's (`flow=recursos`, a signup on its way to a
-    // playbook), which reads the guide and the campaign form here, once.
+    // playbook), which reads the guide and the person's playbooks here, once.
     const useCase = onboardingUseCase(params.use_case);
     const recursos =
       fromOnboarding && params.flow === 'recursos' && typeof params.guide === 'string'
@@ -100,7 +99,6 @@ export default async function AdminHome({
             locale,
             utmSource: me.attribution?.utmSource,
             name: firstName,
-            platformUrl: PLATFORM_URL || null,
             // Asked for on the landing (`?pdf=1`, lib/hub-entry.ts): the script downloads it once.
             pdf: params.pdf === '1',
           })

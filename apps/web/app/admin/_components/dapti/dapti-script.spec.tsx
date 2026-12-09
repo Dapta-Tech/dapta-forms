@@ -448,7 +448,6 @@ describe('the resource hub script (recursos)', () => {
       slug: 'hook-de-dolor',
       title: 'El hook de dolor',
       summary: 'Cómo abrir un anuncio con el dolor de tu cliente.',
-      highlights: ['Uno', 'Dos', 'Tres'],
       category: 'ads',
       locale: 'es',
     },
@@ -460,21 +459,20 @@ describe('the resource hub script (recursos)', () => {
     handle: 'homerovende',
     name: 'Ana',
     offer: 'leads',
-    voiceUrl: null,
     ...over,
   });
   const recursos = (over: Partial<RecursosArrival> = {}, context: Partial<RecursosContext> = {}): DaptiScriptArrival => ({
     flow: 'recursos',
     useCase: over.useCase ?? 'leads',
-    recursos: { guide: 'hook-de-dolor', useCase: 'leads', website: null, adSpend: null, pdf: false, context: ctx(context), ...over },
+    recursos: { guide: 'hook-de-dolor', useCase: 'leads', pdf: false, context: ctx(context), ...over },
   });
   const ofKind = (event: string) => captured.filter((c) => c.event === event);
 
-  it('greets with the name and the guide account, and shows the guide with its highlights', async () => {
+  it('greets with the name and the guide account, and shows the guide with its summary', async () => {
     await mount({ arrival: recursos() });
     expect(q('dapti-recursos-greeting')!.textContent).toBe('Hola Ana, vi que llegaste por la guía de @homerovende.');
     expect(q('dapti-recursos-guide-title')!.textContent).toBe('El hook de dolor');
-    expect(host!.querySelectorAll('[data-testid="dapti-recursos-highlights"] li')).toHaveLength(3);
+    expect(q('dapti-recursos-guide-summary')!.textContent).toBe('Cómo abrir un anuncio con el dolor de tu cliente.');
     expect(q('dapti-recursos-open-guide')!.getAttribute('href')).toBe('/admin/playbooks/hook-de-dolor');
     expect(q('dapti-recursos-pdf')!.getAttribute('href')).toBe('/api/playbooks/hook-de-dolor/pdf?lang=es');
     expect(q('dapti-recursos-recs-ask')!.textContent).toBe(
@@ -484,11 +482,11 @@ describe('the resource hub script (recursos)', () => {
     expect(ofKind('onb_recursos_guide_shown')[0]!.props).toMatchObject({ guide: 'hook-de-dolor', recs: 3, persona: true });
   });
 
-  it('without the guide account or highlights: the greeting leaves it out and the summary stands alone', async () => {
-    await mount({ arrival: recursos({}, { handle: null, guide: { ...ctx().guide, highlights: [] } }) });
+  it('without the guide account: the greeting leaves it out', async () => {
+    await mount({ arrival: recursos({}, { handle: null }) });
     expect(q('dapti-recursos-greeting')!.textContent).toBe('Hola Ana, vi que llegaste por esta guía.');
-    expect(q('dapti-recursos-highlights')).toBeNull();
     expect(q('dapti-recursos-guide-summary')).not.toBeNull();
+    expect(ofKind('onb_recursos_guide_shown')[0]!.props).toMatchObject({ persona: false });
   });
 
   it('the PDF button records its download and does not move the script', async () => {
@@ -567,30 +565,31 @@ describe('the resource hub script (recursos)', () => {
     expect(q('dapti-recursos-offer')).not.toBeNull();
   });
 
-  it('a form taken without a valid website asks "¿Tienes web?", then builds with the recursos context', async () => {
-    await mount({ arrival: recursos({ adSpend: '501_1500' }) });
+  it('a form taken asks for the website as the general script does, then builds with guide and no ad spend', async () => {
+    await mount({ arrival: recursos() });
     await click('dapti-recursos-recs-no');
     await click('dapti-recursos-accept');
-    expect(ofKind('onb_recursos_offer_accepted')[0]!.props).toMatchObject({ offer: 'leads', website: false });
-    expect(host!.textContent).toContain(r.websiteAsk);
+    expect(ofKind('onb_recursos_offer_accepted')).toHaveLength(1);
+    expect(ofKind('onb_recursos_offer_accepted')[0]!.props).toMatchObject({ offer: 'leads', guide: 'hook-de-dolor' });
+    expect(host!.textContent).toContain(es.script.websiteAsk);
     await click('dapti-script-no-website');
     expect(sent).toEqual([
       {
         text: es.script.firstTurn.leads,
-        onboarding: { flow: 'recursos', start: 'leads', guide: 'hook-de-dolor', adSpend: '501_1500' },
+        onboarding: { flow: 'recursos', start: 'leads', guide: 'hook-de-dolor' },
       },
     ]);
-    expect(daptiContextFor({ kind: 'home' }, [], null, sent[0]!.onboarding)).toContain(
-      '- Onboarding: onboarding_start=leads onboarding_flow=recursos guide=hook-de-dolor ad_spend=501_1500',
-    );
+    const line = daptiContextFor({ kind: 'home' }, [], null, sent[0]!.onboarding);
+    expect(line).toContain('- Onboarding: onboarding_start=leads onboarding_flow=recursos guide=hook-de-dolor');
+    expect(line).not.toContain('ad_spend');
   });
 
-  it('a form taken with the campaign form website skips the question and reads its brand', async () => {
+  it('a website typed in the url-input reads its brand and rides the first turn', async () => {
     brandAction.mockResolvedValue({ ok: true, brand: { primaryColor: '#123456' }, applied: true });
-    await mount({ arrival: recursos({ website: 'https://acme.co' }) });
+    await mount({ arrival: recursos() });
     await click('dapti-recursos-recs-no');
     await click('dapti-recursos-accept');
-    expect(q('dapti-script-website')).toBeNull();
+    await typeWebsite('acme.co');
     await flush();
     expect(brandAction).toHaveBeenCalledWith('https://acme.co', WS);
     expect(sent[0]!.onboarding).toEqual({ flow: 'recursos', start: 'leads', website: 'https://acme.co', brand: 'applied', guide: 'hook-de-dolor' });
@@ -603,25 +602,6 @@ describe('the resource hub script (recursos)', () => {
     await click('dapti-recursos-accept');
     await click('dapti-script-no-website');
     expect(sent[0]).toMatchObject({ text: es.script.firstTurn.feedback, onboarding: { start: 'feedback', flow: 'recursos' } });
-  });
-
-  it('the voice offer opens Dapta in another tab and keeps the offer; nothing goes to Dapti', async () => {
-    const voiceUrl = 'https://app.example.com/agents-studio/voice-agents?utm_source=forms';
-    await mount({ arrival: recursos({ adSpend: 'over_6000' }, { offer: 'voice', voiceUrl }) });
-    await click('dapti-recursos-recs-no');
-    const link = q('dapti-recursos-voice') as HTMLAnchorElement;
-    expect(link.getAttribute('href')).toBe(voiceUrl);
-    expect(link.target).toBe('_blank');
-    expect(q('dapti-recursos-accept')).toBeNull();
-    await act(async () => {
-      link.addEventListener('click', (e) => e.preventDefault(), { once: true });
-      link.click();
-    });
-    expect(ofKind('onb_recursos_offer_accepted')[0]!.props).toMatchObject({ offer: 'voice' });
-    expect(ofKind('dapta_voice_clicked')[0]!.props).toMatchObject({ ad_spend: 'over_6000', guide: 'hook-de-dolor' });
-    expect(q('dapti-recursos-voice-opened')).not.toBeNull();
-    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'offer', data: { voiceClicked: true } });
-    expect(sent).toHaveLength(0);
   });
 
   it('its steps call no stream, so they spend no free message', async () => {
@@ -654,11 +634,11 @@ describe('the resource hub script (recursos)', () => {
     expect(readScript(WS)).toBeNull();
   });
 
-  it('free text cuts it and goes with guide, website, ad spend and use case', async () => {
-    await mount({ arrival: recursos({ useCase: 'event', website: 'https://acme.co', adSpend: 'under_500' }) });
+  it('free text cuts it and goes with guide and use case', async () => {
+    await mount({ arrival: recursos({ useCase: 'event' }) });
     let turn: DaptiOnboardingTurn | null = null;
     act(() => void (turn = handle.onboardingFor('¿Qué guía me sirve para Meta?')));
-    expect(turn).toEqual({ flow: 'recursos', useCase: 'event', website: 'https://acme.co', guide: 'hook-de-dolor', adSpend: 'under_500' });
+    expect(turn).toEqual({ flow: 'recursos', useCase: 'event', guide: 'hook-de-dolor' });
     expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'cut' });
     expect(q('dapti-recursos-recs-yes')).toBeNull();
   });

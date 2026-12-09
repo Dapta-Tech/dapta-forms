@@ -251,8 +251,6 @@ export interface PlaybookCard {
   category: string;
   title: string;
   summary: string;
-  /** Three short lines of what it brings, or none; absent from an API older than the field. */
-  highlights?: readonly string[];
   publishedAt: number;
   promisedBy: readonly string[];
   template: string;

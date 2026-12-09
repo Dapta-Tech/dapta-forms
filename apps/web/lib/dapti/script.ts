@@ -44,7 +44,6 @@ export interface DaptiScriptData {
   published?: { formId: string; url: string };
   /** `recursos` only: the guide the person came for (`guide=` of the context line). */
   guide?: string;
-  /** `recursos` only: their monthly ad spend bucket (`ad_spend=`). */
   adSpend?: string;
   /** `recursos` only: what the page shows of the guide, the recommendations and the offer, read once on arrival. */
   recursos?: RecursosContext;
@@ -52,8 +51,6 @@ export interface DaptiScriptData {
   recsWanted?: boolean | null;
   /** `recursos` only: the person took the form the offer proposed. */
   offerAccepted?: boolean;
-  /** `recursos` only: the person opened Dapta from the voice agent offer. */
-  voiceClicked?: boolean;
   /**
    * `recursos` only: the PDF asked for on the landing. `pending` until the
    * page starts its download, `started` from then on (stored first, so a

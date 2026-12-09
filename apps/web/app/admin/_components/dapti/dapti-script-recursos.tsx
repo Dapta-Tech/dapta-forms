@@ -36,8 +36,8 @@ export function recursosGreeting(ctx: Pick<RecursosContext, 'name' | 'handle'>, 
 }
 
 /**
- * Step `guide`: the greeting, the guide (its summary and, when it has them,
- * its three highlights) with "Open the guide" and "Download the PDF", then
+ * Step `guide`: the greeting, the guide (its summary) with "Open the guide"
+ * and "Download the PDF", then
  * the question about the other guides; with Yes, two of them and "See all
  * playbooks". Opening and downloading never move the script.
  */
@@ -88,19 +88,6 @@ export function RecursosGuideView({
           <p className="mt-1 text-sm leading-[1.6] text-muted-foreground" data-testid="dapti-recursos-guide-summary">
             {guide.summary}
           </p>
-          {guide.highlights.length ? (
-            <>
-              <p className="mt-3 text-sm font-medium text-foreground">{m.guideBrings}</p>
-              <ul className="mt-1.5 flex flex-col gap-1.5" data-testid="dapti-recursos-highlights">
-                {guide.highlights.map((line) => (
-                  <li key={line} className="flex items-start gap-2 text-sm leading-[1.5] text-foreground">
-                    <i aria-hidden className="pi pi-check mt-1 shrink-0 text-signal" style={{ fontSize: 11 }} />
-                    <span className="min-w-0">{line}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
           {/* Always in the card, so a screen reader hears the notice arrive. */}
           <div role="status">
             {autoPdf ? (
@@ -175,26 +162,19 @@ export function RecursosGuideView({
 const OFFER_COPY: Record<RecursosOffer, { text: keyof RecursosMessages; cta: keyof RecursosMessages }> = {
   leads: { text: 'offerLeads', cta: 'offerLeadsCta' },
   feedback: { text: 'offerFeedback', cta: 'offerFeedbackCta' },
-  voice: { text: 'offerVoice', cta: 'offerVoiceCta' },
 };
 
-/**
- * Step `offer`: one offer. A form offer is a button that goes on with the
- * general script; the voice agent is a link to Dapta in another tab, and the
- * offer stays (the person may come back and write).
- */
+/** Step `offer`: one form offer, a button that goes on with the general script. */
 export function RecursosOfferView({
   m,
   data,
   current,
   onAccept,
-  onVoice,
 }: {
   m: RecursosMessages;
   data: DaptiScriptData;
   current: boolean;
   onAccept: () => void;
-  onVoice: () => void;
 }) {
   const ctx = data.recursos;
   if (!ctx) return null;
@@ -206,29 +186,7 @@ export function RecursosOfferView({
         <p className="text-base leading-[1.6] text-foreground" data-testid="dapti-recursos-offer" data-offer={ctx.offer}>
           {m[copy.text]}
         </p>
-        {ctx.offer === 'voice' && ctx.voiceUrl ? (
-          <>
-            <div className={DAPTI_ACTIONS}>
-              <a
-                href={ctx.voiceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={onVoice}
-                className={daptiButton('primary')}
-                data-testid="dapti-recursos-voice"
-              >
-                <i aria-hidden className="pi pi-phone" style={{ fontSize: 12 }} />
-                {cta}
-                <i aria-hidden className="pi pi-external-link" style={{ fontSize: 10 }} />
-              </a>
-            </div>
-            {data.voiceClicked ? (
-              <p role="status" className="mt-2 text-sm text-muted-foreground" data-testid="dapti-recursos-voice-opened">
-                {m.offerVoiceOpened}
-              </p>
-            ) : null}
-          </>
-        ) : current && !data.offerAccepted ? (
+        {current && !data.offerAccepted ? (
           <div className={DAPTI_ACTIONS}>
             <button type="button" onClick={onAccept} className={daptiButton('primary')} data-testid="dapti-recursos-accept">
               <i aria-hidden className="pi pi-sparkles" style={{ fontSize: 12 }} />

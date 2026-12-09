@@ -525,8 +525,8 @@ export function useDaptiScript({
           captureEvent(recursos, {
             ...props.current(),
             guide: next.data.guide ?? null,
-            ...(step === 'guide' ? { recs: ctx?.recs.length ?? 0, highlights: Boolean(ctx?.guide.highlights.length), persona: Boolean(ctx?.handle) } : {}),
-            ...(step === 'offer' ? { offer: ctx?.offer ?? null, ad_spend: next.data.adSpend ?? null } : {}),
+            ...(step === 'guide' ? { recs: ctx?.recs.length ?? 0, persona: Boolean(ctx?.handle) } : {}),
+            ...(step === 'offer' ? { offer: ctx?.offer ?? null } : {}),
           });
         }
       }
@@ -647,16 +647,8 @@ export function useDaptiScript({
     if (!s || s.status !== 'running' || s.flow !== 'recursos' || s.step !== 'offer') return;
     const next = recursosOfferAccepted(s);
     if (next === s) return;
-    recursosEvent('onb_recursos_offer_accepted', { offer: s.data.recursos?.offer ?? null, website: Boolean(s.data.website) });
+    recursosEvent('onb_recursos_offer_accepted', { offer: s.data.recursos?.offer ?? null });
     commit(next);
-  }, [commit, recursosEvent]);
-  const voiceClicked = useCallback(() => {
-    const s = stateRef.current;
-    if (!s || s.status !== 'running' || s.flow !== 'recursos' || s.step !== 'offer') return;
-    // Every click counts as a click to Dapta; the offer counts as taken once.
-    if (!s.data.voiceClicked) recursosEvent('onb_recursos_offer_accepted', { offer: 'voice' });
-    recursosEvent('dapta_voice_clicked', { ad_spend: s.data.adSpend ?? null });
-    commit(patchScript(s, { voiceClicked: true }));
   }, [commit, recursosEvent]);
 
   // The brand step reads the web once per visit to it; a reload in the middle reads it again.
@@ -839,13 +831,13 @@ export function useDaptiScript({
       if (id === 'guide') {
         views.push(<RecursosGuideView key="guide" m={m.script.recursos} data={state.data} current={current} onRecs={answerRecs} onPdf={pdfDownloaded} />);
       } else if (id === 'offer') {
-        views.push(<RecursosOfferView key="offer" m={m.script.recursos} data={state.data} current={current} onAccept={acceptOffer} onVoice={voiceClicked} />);
+        views.push(<RecursosOfferView key="offer" m={m.script.recursos} data={state.data} current={current} onAccept={acceptOffer} />);
       } else if (id === 'website') {
         const d = state.data;
         const answered = d.website !== undefined;
         views.push(
           <ScriptMessage key="website" step="website">
-            <p className="text-base leading-[1.6] text-foreground">{state.flow === 'recursos' ? m.script.recursos.websiteAsk : m.script.websiteAsk}</p>
+            <p className="text-base leading-[1.6] text-foreground">{m.script.websiteAsk}</p>
             {current ? <UrlInputBlock m={m.script} onSubmit={submitWebsite} onNone={noWebsite} /> : null}
           </ScriptMessage>,
         );
@@ -876,7 +868,7 @@ export function useDaptiScript({
       );
     }
     return views.length ? <div className="flex flex-col gap-6" data-testid="dapti-script-before">{views}</div> : null;
-  }, [state, owns, running, def, m, submitWebsite, noWebsite, unsent, chatStarted, sendFirstTurn, answerRecs, pdfDownloaded, acceptOffer, voiceClicked]);
+  }, [state, owns, running, def, m, submitWebsite, noWebsite, unsent, chatStarted, sendFirstTurn, answerRecs, pdfDownloaded, acceptOffer]);
 
   const after =
     state && owns && running && state.step === 'next' ? (
