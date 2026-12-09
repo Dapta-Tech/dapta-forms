@@ -71,6 +71,14 @@ export interface CompleteOnboardingFailure {
  * that beat it), so the gate lets them through to an empty dashboard where "New
  * form" is the obvious next click.
  */
+/** The Dapti home the chat path lands on, with the use case and the demo when there are. */
+function chatHomePath(useCase: string | null | undefined, demoFormId: string | null | undefined): string {
+  const params = ['start=chat'];
+  if (useCase) params.push(`use_case=${encodeURIComponent(useCase)}`);
+  if (demoFormId) params.push(`demo=${encodeURIComponent(demoFormId)}`);
+  return `/admin?${params.join('&')}`;
+}
+
 export async function completeOnboardingAction(
   input: OnboardingComplete,
 ): Promise<CompleteOnboardingFailure> {
@@ -82,8 +90,10 @@ export async function completeOnboardingAction(
       : // The first form is left to the chat with Dapti, which leads the home.
         // The wizard's answer rides along: it starts Dapti's onboarding script
         // (app/admin/_components/dapti/dapti-script.tsx) for that use case.
+        // So does the demo draft the API built for it (`demo=<form id>`), which
+        // the home shows; an API that made none sends no id and none is added.
         input.start === 'chat'
-        ? `/admin?start=chat${input.useCase ? `&use_case=${encodeURIComponent(input.useCase)}` : ''}`
+        ? chatHomePath(input.useCase, result.demoFormId)
         : '/admin';
   } catch (e) {
     unstable_rethrow(e);
