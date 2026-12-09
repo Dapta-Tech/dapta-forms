@@ -8,6 +8,7 @@
  */
 
 import { onboardingContextLine, type DaptiOnboardingTurn } from './onboarding-context';
+import { suggestionContextLine, type DaptiSuggestionTurn } from './suggestions';
 
 /** Where the person is when they send a message. */
 export type DaptiPage =
@@ -69,16 +70,22 @@ export function safeTimeZone(zone: unknown): string | null {
  *
  * `onboarding`: a turn of the scripted onboarding adds one line of
  * `key=value` pairs (`onboardingContextLine`), before the page line.
+ *
+ * `suggestion`: a turn sent from a chip of the empty chat adds the full
+ * request the chip stands for (`suggestionContextLine`), before the page line.
  */
 export function daptiContextFor(
   page: DaptiPage,
   extraRules: string[] = [],
   workspaceTimeZone: string | null = null,
   onboarding: DaptiOnboardingTurn | null = null,
+  suggestion: DaptiSuggestionTurn | null = null,
 ): string {
   const zone = safeTimeZone(workspaceTimeZone) ?? 'UTC';
   const lines = [DFORMS_CONTEXT_TAG, ...RULES, ...extraRules, `- Workspace time zone: ${zone}. Show times in it and name it once.`];
   if (onboarding) lines.push(onboardingContextLine(onboarding));
+  const asked = suggestion ? suggestionContextLine(suggestion) : null;
+  if (asked) lines.push(asked);
   if (page.kind === 'form' && safeId(page.id)) {
     const id = safeId(page.id);
     lines.push(`- If the user says "this form" or names no other form, use form_id=${id}.`);

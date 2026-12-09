@@ -169,6 +169,22 @@ describe('answeredBlock', () => {
     expect(answeredBlock([select, { ...select }], 'Verde', LITE)).toBe(1);
   });
 
+  it('gives a card that takes several the labels its confirm button joined, and the plain card only its own label', () => {
+    const extras = {
+      type: 'dcb-select',
+      question: 'Extras',
+      options: [{ label: 'Portada', description: '' }, { label: 'Logo', description: '' }, { label: 'Ninguno', description: '' }],
+      allowOther: false,
+      multiple: true,
+    } as DaptiBlock;
+    // The joined labels belong to the multiple card, even before a later select that would take a typed reply.
+    expect(answeredBlock([extras, select], 'Portada, Logo', LITE)).toBe(0);
+    expect(answeredBlock([extras, select], 'Ninguno', LITE)).toBe(0);
+    // Without the flag, a joined reply is typed text: the last select takes it, as before.
+    const single = { ...extras, multiple: undefined } as DaptiBlock;
+    expect(answeredBlock([single, select], 'Portada, Logo', LITE)).toBe(1);
+  });
+
   it('gives a typed reply to the last block that takes one, never to the upgrade card', () => {
     expect(answeredBlock([select, template, upgrade], 'Un azul oscuro', LITE)).toBe(1);
     expect(answeredBlock([select, phone, upgrade], 'Un azul oscuro', LITE)).toBe(0);

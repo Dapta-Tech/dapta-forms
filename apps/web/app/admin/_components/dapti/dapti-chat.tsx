@@ -77,6 +77,8 @@ import { DaptiSteps } from './dapti-steps';
 import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter, formatCount } from './dapti-usage';
 import { DaptiWorkspaceChanged } from './dapti-workspace';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
+import { suggestionTurnFor, type DaptiSuggestionTurn } from '@/lib/dapti/suggestions';
+import { isEmptyAnswer, noteTurnEvent, NO_TURN_FACTS, type DaptiEmptyTurn, type DaptiTurnFacts } from '@/lib/dapti/empty-turn';
 
 /**
  * The side padding around the column, the same for the log and every row of
@@ -105,6 +107,8 @@ export const DAPTI_CURRENT_WORKSPACE_PATH = '/api/workspace/current';
 
 interface SendOptions {
   liteUpgradeAck?: boolean;
+  /** A chip of the empty chat: the server adds the full request it stands for (`lib/dapti/suggestions.ts`). */
+  suggestion?: DaptiSuggestionTurn | null;
 }
 
 /** Where the limit screen sends people when the home handed no links. */
@@ -171,6 +175,12 @@ export interface DaptiTurnEnd {
    * that did not finish.
    */
   waiting: boolean;
+  /**
+   * Dapti finished the turn with no text for the person (`isEmptyAnswer`),
+   * with what the stream said about it; null for every other turn. The home
+   * reports it (`forms_dapti_turn_empty`).
+   */
+  empty: DaptiEmptyTurn | null;
 }
 
 /** The person asked the system for less motion: scrolls jump instead of gliding. */
@@ -211,6 +221,8 @@ interface ChatTurnEnd {
   waiting: boolean;
   /** The turn to look for in the stored conversation, if it was lost. */
   lost: Recovery | null;
+  /** The turn finished with no text (`DaptiTurnEnd.empty`). */
+  empty: DaptiEmptyTurn | null;
 }
 
 /**
@@ -786,7 +798,7 @@ export function DaptiChat({
     quiet: (id, on) => setQuietId((current) => (on ? id : current === id ? null : current)),
     moved: setMoved,
     giveBack: (question) => setDraft((d) => (d.trim() ? d : question)),
-    end: ({ turn, assistantId, outcome, waiting, lost }) => {
+    end: ({ turn, assistantId, outcome, waiting, lost, empty }) => {
       releaseLiveTurn(turn);
       if (turnRef.current === turn) turnRef.current = null;
       setQuietId((id) => (id === assistantId ? null : id));
@@ -795,7 +807,7 @@ export function DaptiChat({
       if (waiting) setWaitingScroll((n) => n + 1);
       // The one place a turn ends: the home clears or keeps its marker, and
       // decides the phone's tab, here.
-      onTurnEnd?.(outcome, { waiting });
+      onTurnEnd?.(outcome, { waiting, empty });
       // The turn spent a message (or credits): the counter catches up with
       // the server, which also knows what other tabs spent meanwhile.
       if (outcome === 'finished' || outcome === 'cut' || outcome === 'stopped') void refreshUsage();
@@ -811,6 +823,7 @@ export function DaptiChat({
       if (!question || isTooLong(question.length) || abort.current || recoveryAbort.current || movedRef.current) return;
       setBackOnTab(null);
       if (opts.liteUpgradeAck) liteAck.current = true;
+      const suggestion = opts.suggestion ?? null;
       // Read before `onQuestion`: the home moves the script when the person asks.
       const onboarding = onboardingForRef.current?.(question) ?? null;
       onQuestion?.(question);
@@ -822,7 +835,7 @@ export function DaptiChat({
       const assistantId = newId();
       setMessages((list) => [
         ...list,
-        { id: newId(), role: 'user', text: question, tools: [], status: 'done' },
+        { id: newId(), role: 'user', text: question, tools: [], status: 'done', ...(suggestion ? { suggestion } : {}) },
         { id: assistantId, role: 'assistant', text: '', tools: [], status: 'streaming' },
       ]);
       setDraft('');
@@ -842,6 +855,8 @@ export function DaptiChat({
       let lost: Recovery | null = null;
       // The answer as the stream folds it, to read how the turn ended.
       let answer: DaptiChatMessage = { id: assistantId, role: 'assistant', text: '', tools: [], status: 'streaming' };
+      // What the stream said about the turn besides its text (the last tool, the agent), for an empty answer's report.
+      let facts: DaptiTurnFacts = NO_TURN_FACTS;
       /**
        * The turn ended with no answer: the connection dropped (`drop`) or
        * Dapti's side closed the stream without its last event (`server`).
@@ -921,6 +936,7 @@ export function DaptiChat({
             ...(whatIsDapta ? { whatIsDapta } : {}),
             ...(workspace ? { workspaceId: workspace.accountId } : {}),
             ...(onboarding ? { onboarding } : {}),
+            ...(suggestion ? { suggestion } : {}),
           }),
           signal: controller.signal,
         });
@@ -964,6 +980,7 @@ export function DaptiChat({
           heardEvents += 1;
           heard();
           answer = applyDaptiEvent(answer, event).message;
+          facts = noteTurnEvent(facts, event);
           turn.patch(assistantId, (msg) => applyDaptiEvent(msg, event).message);
           turn.run((v) => v.onStreamEvent(event));
           const meta = daptiEventMeta(event);
@@ -1018,11 +1035,21 @@ export function DaptiChat({
         }
       } finally {
         clearInterval(watchdog);
-        const waiting = outcome === 'finished' && settleMessage(answer, true).status === 'done' && waitingBlock(answer.text) !== null;
+        const settled = settleMessage(answer, true);
+        const waiting = outcome === 'finished' && settled.status === 'done' && waitingBlock(answer.text) !== null;
+        // Finished, and nothing to read: reported by the home, once.
+        const empty: DaptiEmptyTurn | null =
+          outcome === 'finished' && isEmptyAnswer(settled)
+            ? {
+                ...facts,
+                conversationId: turn.conversationId ?? conversationId.current ?? null,
+                hasFiles: Boolean(settled.documents?.length || settled.artifacts?.length),
+              }
+            : null;
         // The chat on screen ends the turn now; with none, the next chat on
         // the home does when it picks the turn up (`ChatTurnView.end`).
         turn.ended = true;
-        const end: ChatTurnEnd = { turn, assistantId, outcome, waiting, lost };
+        const end: ChatTurnEnd = { turn, assistantId, outcome, waiting, lost, empty };
         turn.run((v) => v.end(end));
       }
     },
@@ -1129,7 +1156,7 @@ export function DaptiChat({
     const question = messages[assistantIndex - 1];
     if (question?.role !== 'user' || streaming) return;
     setMessages((list) => list.slice(0, assistantIndex - 1));
-    void send(question.text);
+    void send(question.text, question.suggestion ? { suggestion: question.suggestion } : {});
   };
 
   /** Yes to Dapta credits (stored once per person), then the message that hit the limit runs again. */
@@ -1311,12 +1338,14 @@ export function DaptiChat({
     >
       {m.suggestions.map((s) => (
         <button
-          key={s}
+          key={s.id}
           type="button"
-          onClick={() => void send(s)}
+          data-suggestion={s.id}
+          // The bubble reads the short line; the full request rides with it.
+          onClick={() => void send(s.label, { suggestion: suggestionTurnFor(s.id, s.label) })}
           className="min-h-11 rounded-full border border-border bg-background px-4 py-2 text-left text-sm font-medium text-foreground transition-colors hover:border-signal-edge hover:bg-signal/10 md:min-h-10"
         >
-          {s}
+          {s.label}
         </button>
       ))}
     </div>

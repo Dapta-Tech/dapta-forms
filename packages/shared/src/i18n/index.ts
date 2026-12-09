@@ -809,8 +809,14 @@ export interface FormsMessages {
         label: string;
         title: string;
         subtitle: string;
-        /** Messages the empty chat offers; tapping one sends it. */
-        suggestions: string[];
+        /**
+         * What the empty chat offers. A tap sends `label` as the person's
+         * message (their bubble, and the stored conversation, read it); the
+         * server adds `prompt`, looked up here by `id` in the language the
+         * chip was shown in, to the turn's context, so Dapti builds a complete
+         * form instead of answering the short line (`lib/dapti/suggestions.ts`).
+         */
+        suggestions: { id: 'leads' | 'feedback' | 'quiz' | 'insights'; label: string; prompt: string }[];
         placeholder: string;
         send: string;
         stop: string;
@@ -955,6 +961,12 @@ export interface FormsMessages {
           /** The tiles of a cover card (`kind: cover`). */
           coverWith: string;
           coverWithout: string;
+          /** Under the question of a card that takes several options (`multiple: true`). */
+          multiHint: string;
+          /** Sends the options ticked on a card that takes several, as one message. */
+          multiConfirm: string;
+          /** The same button once some are ticked: `{count}` is how many. */
+          multiConfirmCount: string; // {count}
         };
         /**
          * The scripted onboarding (`lib/dapti/script.ts`): the steps the page
@@ -4575,10 +4587,30 @@ export const en: FormsMessages = {
         title: 'What are we building today?',
         subtitle: 'Dapti creates, edits, publishes and analyzes your forms for you. Just ask.',
         suggestions: [
-          'Create a lead form for my business',
-          'Build a customer satisfaction survey',
-          'Make me a quiz that scores leads',
-          'How did my forms do this week?',
+          {
+            id: 'leads',
+            label: 'Create a lead form',
+            prompt:
+              'Create a lead capture form for my business as a draft right now, without asking me anything first. Make it look great: a cover with a headline that invites people to leave their details and one line with the benefit; my logo and brand colors if I have them saved; a background that matches; few questions: name, email, phone, company and one or two qualifying questions with options as cards with an emoji each (for example company size and what they need); and an ending screen that says what happens next. Then show it to me and tell me in two lines what I can adjust.',
+          },
+          {
+            id: 'feedback',
+            label: 'Create a feedback form',
+            prompt:
+              'Create a customer feedback form as a draft right now, without asking me anything first. Make it look great: a cover with a clear headline and one line on why answering helps; my logo and brand colors if I have them saved; a background that matches; 5 to 7 short questions; a 0 to 10 slider for how likely they are to recommend us; options as cards with an emoji each; one optional open question at the end; and an ending screen that thanks them. Then show it to me and tell me in two lines what I can adjust.',
+          },
+          {
+            id: 'quiz',
+            label: 'Build a quiz that scores leads',
+            prompt:
+              'Create a quiz that scores leads as a draft right now, without asking me anything first. Make it look great: a cover with a headline that sparks curiosity; my logo and brand colors if I have them saved; a background that matches; 5 or 6 questions with options as cards with an emoji or an image and points on each option; a slider where it fits (for example budget or urgency); name and email before the result; a reveal before the result; and different endings by score. Then show it to me and explain in two lines how the score works.',
+          },
+          {
+            id: 'insights',
+            label: 'How did my forms do this week?',
+            prompt:
+              'Review how my forms did this week: visits, responses, completion rate and the step where people drop off. Tell me which one is doing best and which one worst, with numbers, and give me one or two concrete actions to improve. If I have no forms with responses yet, say so in one line and offer to create one.',
+          },
         ],
         placeholder: 'Message Dapti',
         send: 'Send',
@@ -4678,6 +4710,9 @@ export const en: FormsMessages = {
           backgroundGradient: 'Gradient',
           coverWith: 'Cover and banner',
           coverWithout: 'No cover',
+          multiHint: 'Pick one or more',
+          multiConfirm: 'Confirm',
+          multiConfirmCount: 'Confirm ({count})',
         },
         script: {
           websiteAsk: 'Let us build your first form with your brand. Paste your website and I will read your logo, colors and font.',
@@ -8147,10 +8182,30 @@ export const es: FormsMessages = {
         title: '¿Qué armamos hoy?',
         subtitle: 'Dapti crea, edita, publica y analiza tus formularios por ti. Solo pídeselo.',
         suggestions: [
-          'Crea un form de leads para mi negocio',
-          'Arma una encuesta de satisfacción',
-          'Hazme un quiz que califique leads',
-          '¿Cómo me fue con mis forms esta semana?',
+          {
+            id: 'leads',
+            label: 'Crea un form de leads',
+            prompt:
+              'Crea ya en borrador un form para captar leads de mi negocio, sin preguntarme nada antes. Hazlo de calidad: una portada con un título que invite a dejar los datos y una línea con el beneficio; mi logo y los colores de mi marca si los tengo guardados; un fondo que combine; pocas preguntas: nombre, email, teléfono, empresa y una o dos preguntas para calificar con opciones en tarjetas con un emoji cada una (por ejemplo tamaño de la empresa y qué necesita); y una pantalla final que diga qué pasa después. Luego muéstramelo y dime en dos líneas qué puedo ajustar.',
+          },
+          {
+            id: 'feedback',
+            label: 'Crea un form de feedback',
+            prompt:
+              'Crea ya en borrador un form de feedback de clientes, sin preguntarme nada antes. Hazlo de calidad: una portada con un título claro y una línea sobre por qué vale la pena responder; mi logo y los colores de mi marca si los tengo guardados; un fondo que combine; de 5 a 7 preguntas cortas; un slider de 0 a 10 sobre qué tan probable es que nos recomienden; opciones en tarjetas con un emoji cada una; una pregunta abierta opcional al final; y una pantalla final que agradezca. Luego muéstramelo y dime en dos líneas qué puedo ajustar.',
+          },
+          {
+            id: 'quiz',
+            label: 'Arma un quiz que califique leads',
+            prompt:
+              'Crea ya en borrador un quiz que califique leads, sin preguntarme nada antes. Hazlo de calidad: una portada con un título que despierte curiosidad; mi logo y los colores de mi marca si los tengo guardados; un fondo que combine; 5 o 6 preguntas con opciones en tarjetas con un emoji o una imagen y puntos en cada opción; un slider donde aplique (por ejemplo presupuesto o urgencia); nombre y email antes del resultado; un reveal antes del resultado; y finales distintos según el puntaje. Luego muéstramelo y explícame en dos líneas cómo se calcula el puntaje.',
+          },
+          {
+            id: 'insights',
+            label: '¿Cómo me fue con mis forms esta semana?',
+            prompt:
+              'Revisa cómo les fue a mis forms esta semana: visitas, respuestas, tasa de finalización y el paso donde la gente abandona. Dime cuál va mejor y cuál peor, con cifras, y dame una o dos acciones concretas para mejorar. Si todavía no tengo forms con respuestas, dímelo en una línea y ofréceme crear uno.',
+          },
         ],
         placeholder: 'Escríbele a Dapti',
         send: 'Enviar',
@@ -8250,6 +8305,9 @@ export const es: FormsMessages = {
           backgroundGradient: 'Degradado',
           coverWith: 'Portada y banner',
           coverWithout: 'Sin portada',
+          multiHint: 'Elige una o varias',
+          multiConfirm: 'Confirmar',
+          multiConfirmCount: 'Confirmar ({count})',
         },
         script: {
           websiteAsk: 'Armemos tu primer form con tu marca. Pega tu web y leo tu logo, tus colores y tu fuente.',

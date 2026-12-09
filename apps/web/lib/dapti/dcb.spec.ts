@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inAppPath, parseDcbYaml, splitDaptiSegments, toDaptiBlock, waitingBlock, WAITING_BLOCK_TYPES } from './dcb';
+import { DCB_MULTI_SEPARATOR, inAppPath, isNoneOption, multiSelectLabels, parseDcbYaml, splitDaptiSegments, toDaptiBlock, waitingBlock, WAITING_BLOCK_TYPES } from './dcb';
 import { DAPTA_HANDOFF_DCB_TYPES, SUPPORTED_DCB_TYPES, isSupportedDcbType } from './dcb-types';
 import { CREATE_FORM_ANSWER } from './fixtures';
 
@@ -297,5 +297,44 @@ describe('waitingBlock', () => {
   it('never waits on a block still streaming in', () => {
     expect(waitingBlock('Listo.\n\n```dcb-confirm\ntitle: Crear')).toBeNull();
     expect(waitingBlock(`${SELECT}\n\n\`\`\`dcb-card\ntitle: Le`)).toBeNull();
+  });
+});
+
+describe('dcb-select with multiple: true', () => {
+  const card = (extra: string) =>
+    splitDaptiSegments(
+      `\`\`\`dcb-select\nquestion: ¿Qué extras agregamos?\n${extra}options:\n  - label: Portada\n  - label: Logo\n  - label: "Fondo, con foto"\n  - label: Ninguno\n\`\`\``,
+    )[0];
+
+  it('reads the flag, quoted or not', () => {
+    for (const flagLine of ['multiple: true\n', 'multiple: "true"\n']) {
+      const seg = card(flagLine);
+      expect(seg?.kind === 'block' && seg.block.type === 'dcb-select' && seg.block.multiple).toBe(true);
+    }
+  });
+
+  it('leaves a card without it exactly as before', () => {
+    for (const flagLine of ['', 'multiple: false\n', 'multiple: maybe\n']) {
+      const seg = card(flagLine);
+      expect(seg?.kind).toBe('block');
+      if (seg?.kind === 'block') expect(seg.block).not.toHaveProperty('multiple');
+    }
+  });
+
+  it('tells a "none" option from the others, in both languages', () => {
+    for (const label of ['Ninguno', 'Ninguna 🙅', 'No extras', 'Sin extras', 'Nada', 'None', 'None of the above', 'No, gracias', 'No, thanks']) {
+      expect(isNoneOption(label)).toBe(true);
+    }
+    for (const label of ['Notificaciones', 'Nadar', 'Logo', 'Nonetheless', 'No-code', 'Noticias']) expect(isNoneOption(label)).toBe(false);
+  });
+
+  it('reads a reply as the labels it names, in the card order, a label with a comma included', () => {
+    const options = [{ label: 'Portada' }, { label: 'Logo' }, { label: 'Fondo, con foto' }, { label: 'Ninguno' }].map((o) => ({ ...o, description: '' }));
+    expect(multiSelectLabels(options, 'Logo, Portada')).toEqual(['Portada', 'Logo']);
+    expect(multiSelectLabels(options, 'Fondo, con foto, Logo')).toEqual(['Logo', 'Fondo, con foto']);
+    expect(multiSelectLabels(options, 'Ninguno')).toEqual(['Ninguno']);
+    expect(multiSelectLabels(options, 'Logo, algo que escribí')).toBeNull();
+    expect(multiSelectLabels(options, '')).toBeNull();
+    expect(DCB_MULTI_SEPARATOR).toBe(', ');
   });
 });
