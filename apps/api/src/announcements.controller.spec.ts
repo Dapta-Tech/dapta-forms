@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { ForbiddenException } from '@nestjs/common';
 import { createDb, migrate, seed, sql, type Db } from '@quill/db';
-import { ANNOUNCEMENTS, type Announcement } from '@quill/shared';
+import { ANNOUNCEMENTS, localizedAnnouncementVideo, type Announcement } from '@quill/shared';
 import { AnnouncementsController, isDaptaDeployment, type AnnouncementsOptions } from './announcements.controller';
 import { AuthService } from './auth.service';
 import { LocalAuthProvider, type ReqLike } from './auth.provider';
@@ -269,6 +269,15 @@ describe('the shipped list', () => {
     expect(a.cta).toBe('/admin');
     expect(a.completesOnVisit).toBe(false);
     expect(a.daptaOnly).toBe(true);
+    // Its animation has words: one per language.
+    expect(a.visual.localized).toBe(true);
+    expect(localizedAnnouncementVideo(a.visual, 'es').src).toBe('/announcements/announce-dapti-es');
+    expect(localizedAnnouncementVideo(a.visual, 'en').src).toBe('/announcements/announce-dapti-en');
+  });
+
+  it('leaves an animation without words alone', () => {
+    const a = ANNOUNCEMENTS.find((x) => x.id === 'integrations-2026-11')!;
+    expect(localizedAnnouncementVideo(a.visual, 'es')).toBe(a.visual);
   });
 
   it('a Dapti view says a visit to the home completes nothing', async () => {

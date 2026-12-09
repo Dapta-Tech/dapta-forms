@@ -49,6 +49,22 @@ export interface AnnouncementVideo {
   src: string;
   width: number;
   height: number;
+  /**
+   * The animation has words in it, rendered once per language: the files are
+   * `{src}-{locale}-{light|dark}...`. The web app picks the reader's language
+   * with `localizedAnnouncementVideo` before it builds the paths.
+   */
+  localized?: boolean;
+}
+
+/**
+ * The video to load for a reader: for a localized animation, `src` gains the
+ * locale (`/announcements/announce-dapti` becomes `.../announce-dapti-es`), so
+ * the theme suffix the pop-up adds lands after it. Anything else is unchanged.
+ */
+export function localizedAnnouncementVideo(visual: AnnouncementVideo, locale: string): AnnouncementVideo {
+  if (!visual.localized) return visual;
+  return { kind: visual.kind, src: `${visual.src}-${locale}`, width: visual.width, height: visual.height };
 }
 
 export interface Announcement {
@@ -109,7 +125,8 @@ export const ANNOUNCEMENTS: readonly Announcement[] = [
     // Dapti is the home: everyone lands there, so a visit completes nothing.
     cta: '/admin',
     completesOnVisit: false,
-    visual: { kind: 'video', src: '/announcements/announce-dapti', width: 1280, height: 720 },
+    // The prompt and the form are real words: one animation per language.
+    visual: { kind: 'video', src: '/announcements/announce-dapti', width: 1280, height: 720, localized: true },
     // The home is the rail's first item and the page everyone opens: no "New" on it, no banner over the chat.
     railBadge: null,
     banner: null,
