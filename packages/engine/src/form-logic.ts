@@ -1466,6 +1466,49 @@ export function phoneSubscriberDigits(value: string): string {
 }
 
 /**
+ * The most national digits any country on a dial code issues, where that is
+ * not the generic ceiling (`min(12, 15 - code length)`). Mirrors
+ * `phoneNsnRange` in `@quill/shared` (a parity test in apps/web keeps the two
+ * in step). A dial shared by several countries ('+7', '+44') keeps the
+ * SMALLEST of their maximums, so the ceiling never sits above what one of
+ * them can type.
+ */
+const PHONE_NSN_MAX_BY_DIAL: Readonly<Record<string, number>> = {
+  '1': 10, '7': 10, '27': 9, '31': 9, '33': 9, '34': 9, '39': 11, '41': 9, '44': 10,
+  '45': 8, '46': 10, '47': 8, '48': 9, '49': 11, '51': 9, '52': 10, '53': 8, '54': 10,
+  '55': 11, '56': 9, '57': 10, '58': 10, '61': 9, '63': 10, '64': 10, '65': 8, '81': 10,
+  '82': 10, '86': 11, '90': 10, '91': 10, '351': 9, '353': 9, '380': 9, '502': 8,
+  '503': 8, '504': 8, '505': 8, '506': 8, '507': 8, '591': 8, '593': 9, '595': 9,
+  '598': 9, '972': 9,
+};
+
+/** The dial code (without '+') an E.164 value starts with, '' when none. */
+function phoneDialCode(value: string): string {
+  if (!value.trimStart().startsWith('+')) return '';
+  const digits = value.replace(/\D/g, '');
+  for (let len = Math.min(3, digits.length); len >= 1; len -= 1) {
+    if (E164_DIAL_CODES.has(digits.slice(0, len))) return digits.slice(0, len);
+  }
+  return '';
+}
+
+/**
+ * The subscriber-digit floor a phone answer is held to: the step's
+ * `phoneMinDigits` (7 when absent), but never above what the answer's country
+ * issues. The public field stops input at that country's maximum, so a floor
+ * set higher ('12' for Colombia, counting the +57) would otherwise reject
+ * every real number in that country. A value without a known dial code keeps
+ * the configured floor.
+ */
+export function phoneMinDigitsFor(step: Pick<FormStep, 'phoneMinDigits'>, value: string): number {
+  const configured = step.phoneMinDigits ?? 7;
+  const dial = phoneDialCode(value);
+  if (!dial) return configured;
+  const max = PHONE_NSN_MAX_BY_DIAL[dial] ?? Math.min(12, 15 - dial.length);
+  return Math.min(configured, max);
+}
+
+/**
  * Steps that collect nothing — they are shown, then the flow moves on. `message`
  * waits for a click; `reveal` (V5-B3) advances itself after its duration. Both
  * are excluded from validation, scoring and the recall-token list, since there
@@ -1523,8 +1566,7 @@ export function validateAnswer(step: FormStep, value: AnswerValue): ValidationRe
       // Count SUBSCRIBER digits (dial code excluded) so a country prefix on an
       // E.164 value ('+525512345678') never pads the length past the minimum.
       const digits = phoneSubscriberDigits(String(value));
-      const min = step.phoneMinDigits ?? 7;
-      if (digits.length < min) return { ok: false, error: 'Enter a valid phone number.' };
+      if (digits.length < phoneMinDigitsFor(step, String(value))) return { ok: false, error: 'Enter a valid phone number.' };
       return { ok: true };
     }
     case 'slider': {
@@ -2148,7 +2190,7 @@ export function validateAnswerCode(
     }
     case 'phone': {
       const digits = phoneSubscriberDigits(String(value));
-      if (digits.length < (step.phoneMinDigits ?? 7)) return { ok: false, code: 'phone' };
+      if (digits.length < phoneMinDigitsFor(step, String(value))) return { ok: false, code: 'phone' };
       return { ok: true };
     }
     case 'slider': {

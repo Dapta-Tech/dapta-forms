@@ -31,7 +31,7 @@ import {
 const US = COUNTRIES.find((c) => c.code === 'US')!;
 
 /** ISO alpha-2 the selector starts on, from the form locale (es → MX, else US). */
-function defaultCountryForLocale(locale: string): Country {
+export function defaultCountryForLocale(locale: string): Country {
   if (locale.toLowerCase().startsWith('es')) {
     return COUNTRIES.find((c) => c.code === 'MX') ?? US;
   }
@@ -111,6 +111,7 @@ export function PhoneInput({
   // under min. The stored value stays bare E.164 regardless of the display.
   const [minLen] = phoneNsnRange(country.code, country.dial);
   const tooShort = digits.length > 0 && digits.length < minLen;
+  const shown = dialDraft ?? formatPhoneDigits(country.dial, digits);
 
   // Localized names once per locale; the list sorts by them so respondents scan
   // alphabetically in their own language, not by ISO code.
@@ -218,13 +219,15 @@ export function PhoneInput({
           type="tel"
           inputMode="tel"
           autoComplete="tel-national"
-          value={dialDraft ?? formatPhoneDigits(country.dial, digits)}
+          value={shown}
           onChange={(e) => {
             // Separators never count, and an entry that carries its own
             // country code ('+57 314 544 3322', pasted or autofilled) is split
-            // at the code, never read as national digits. Capped at what the
-            // country issues; the grouped display is visual-only.
-            const entry = parsePhoneEntry(e.target.value, country);
+            // at the code, never read as national digits. What was on screen
+            // goes along so a keystroke on a full number is never mistaken for
+            // a code. Capped at what the country issues; the grouped display
+            // is visual-only.
+            const entry = parsePhoneEntry(e.target.value, country, shown);
             if (entry.partialDial) {
               setDialDraft(e.target.value.trim());
               onChange('');

@@ -1875,6 +1875,8 @@ export interface FormsMessages {
         phoneDefaultCountryAuto: string;
         /** Explains what the minimum-digit floor is for (V5-B5). */
         phoneMinDigitsHelp: string;
+        /** Shown when the floor is above what the default country issues: {country}, {max}. */
+        phoneMinDigitsCapped: string;
         /** Long text: the shortest answer accepted, in characters (GF-32). */
         minChars: string;
         /** Long text: the longest answer accepted, in characters (GF-32). */
@@ -5258,6 +5260,8 @@ export const en: FormsMessages = {
         phoneMinDigits: 'Minimum digits',
         phoneMinDigitsHelp:
           'The shortest number accepted, not counting the country code. Phone lengths vary by country, so this is the floor that catches an obviously incomplete number.',
+        phoneMinDigitsCapped:
+          'Numbers in {country} have up to {max} digits, so respondents there need {max}. Each country is held to its own length.',
         charLimits: 'Answer length',
         charLimitsHelp:
           'Respondents see a live counter and cannot continue until the minimum is met. Leave a box empty to drop that end.',
@@ -8744,6 +8748,8 @@ export const es: FormsMessages = {
         phoneMinDigits: 'Dígitos mínimos',
         phoneMinDigitsHelp:
           'El número más corto que se acepta, sin contar el código de país. La longitud varía según el país, así que este es el piso que atrapa un número claramente incompleto.',
+        phoneMinDigitsCapped:
+          'Los números de {country} tienen hasta {max} dígitos, así que ahí se piden {max}. Cada país se mide con su propia longitud.',
         charLimits: 'Longitud de la respuesta',
         charLimitsHelp:
           'Quien responde ve un contador en vivo y no puede continuar hasta llegar al mínimo. Deja una casilla vacía para quitar ese extremo.',

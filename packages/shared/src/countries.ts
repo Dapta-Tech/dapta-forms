@@ -123,6 +123,13 @@ export function phoneNsnRange(iso2: string, dial: string): readonly [number, num
 }
 
 /**
+ * The most national digits any country issues (the generic ceiling): the
+ * builder's "minimum digits" control stops here, since a floor above it would
+ * reject every number everywhere.
+ */
+export const PHONE_NSN_MAX = 12;
+
+/**
  * Display grouping for a national number while typing — visual only, the
  * stored/webhook value stays bare E.164 (`+15106005675`). NANP gets the
  * familiar (XXX) XXX-XXXX; everything else groups in readable chunks.
@@ -207,12 +214,21 @@ export interface PhoneEntry {
  *  - a leading '+' or '00' names the dial code, which may switch the country;
  *  - without one, a run of digits LONGER than the country issues that starts
  *    with the selected dial code ('57 314 544 3322' on Colombia) drops the code,
- *    but only when what is left fits the country's range.
+ *    but only when what is left fits the country's range, and only when the
+ *    edit put a whole new number in the box (typed into an empty box, pasted
+ *    or autofilled over what was there). An edit that only INSERTS text into
+ *    what the box already showed (`previousText`), such as a stray keystroke on
+ *    a full Brazilian number whose area code is 55, is never read as a code:
+ *    the caller's cap drops the extra digit, as it always did.
  *
  * Nothing here makes a number valid: the caller still caps the digits at the
  * country's maximum, and the field and the engine still enforce the minimum.
  */
-export function parsePhoneEntry(raw: string, country: Pick<Country, 'code' | 'dial'>): PhoneEntry {
+export function parsePhoneEntry(
+  raw: string,
+  country: Pick<Country, 'code' | 'dial'>,
+  previousText = '',
+): PhoneEntry {
   const text = raw.trim();
   const all = text.replace(/\D/g, '');
   const international = text.startsWith('+') || text.startsWith('00');
@@ -226,11 +242,34 @@ export function parsePhoneEntry(raw: string, country: Pick<Country, 'code' | 'di
   }
   const code = country.dial.replace(/\D/g, '');
   const [min, max] = phoneNsnRange(country.code, country.dial);
-  if (all.length > max && all.startsWith(code)) {
+  // NANP numbers never start with 1 (area codes begin 2 to 9), so under +1 a
+  // leading 1 is always the code, even typed one key at a time.
+  const wholeNumber = country.dial === '+1' || !isInsertion(previousText, raw);
+  if (all.length > max && all.startsWith(code) && wholeNumber) {
     const national = all.slice(code.length);
     if (national.length >= min && national.length <= max) {
       return { dial: country.dial, digits: national, partialDial: false };
     }
   }
   return { dial: country.dial, digits: all, partialDial: false };
+}
+
+/**
+ * True when `after` is `before` with text inserted at one point (a keystroke,
+ * or a paste with nothing selected): what `before` held still sits, unchanged,
+ * on both sides of the insertion. A select-all paste or an autofill replaces
+ * the text, so it is not an insertion. An empty `before` never is either.
+ */
+function isInsertion(before: string, after: string): boolean {
+  if (!before || after.length <= before.length) return false;
+  let head = 0;
+  while (head < before.length && before[head] === after[head]) head += 1;
+  let tail = 0;
+  while (
+    tail < before.length - head &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  ) {
+    tail += 1;
+  }
+  return head + tail === before.length;
 }

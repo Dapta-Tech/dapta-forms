@@ -116,6 +116,21 @@ describe('PhoneInput: separators and country codes', () => {
     expect(field.stored()).toBe('+573145443322');
   });
 
+  it('never reads a stray keystroke on a full number as a dial code', () => {
+    // Brazil, area code 55: the number itself starts with the country's code.
+    const br = mount('BR');
+    br.paste('55 99123 4567');
+    expect(br.stored()).toBe('+5555991234567');
+    br.type('8');
+    expect(br.stored()).toBe('+5555991234567');
+    // Germany, area prefix 491.
+    const de = mount('DE');
+    de.paste('49112345678');
+    expect(de.stored()).toBe('+4949112345678');
+    de.type('9');
+    expect(de.stored()).toBe('+4949112345678');
+  });
+
   it('switches the country when a pasted number names another one', () => {
     const field = mount('CO');
     field.paste('+34 612 34 56 78');
