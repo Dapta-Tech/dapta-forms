@@ -7,6 +7,8 @@
  * first line is exactly `[dForms]`: Dapti's dForms skill keys on it.
  */
 
+import { onboardingContextLine, type DaptiOnboardingTurn } from './onboarding-context';
+
 /** Where the person is when they send a message. */
 export type DaptiPage =
   | { kind: 'home' }
@@ -64,10 +66,19 @@ export function safeTimeZone(zone: unknown): string | null {
  * `workspaceTimeZone`: the zone the admin pages show times in. Without one
  * they show UTC, so the block says UTC too and Dapti's times match the
  * Submissions table, not the browser's clock.
+ *
+ * `onboarding`: a turn of the scripted onboarding adds one line of
+ * `key=value` pairs (`onboardingContextLine`), before the page line.
  */
-export function daptiContextFor(page: DaptiPage, extraRules: string[] = [], workspaceTimeZone: string | null = null): string {
+export function daptiContextFor(
+  page: DaptiPage,
+  extraRules: string[] = [],
+  workspaceTimeZone: string | null = null,
+  onboarding: DaptiOnboardingTurn | null = null,
+): string {
   const zone = safeTimeZone(workspaceTimeZone) ?? 'UTC';
   const lines = [DFORMS_CONTEXT_TAG, ...RULES, ...extraRules, `- Workspace time zone: ${zone}. Show times in it and name it once.`];
+  if (onboarding) lines.push(onboardingContextLine(onboarding));
   if (page.kind === 'form' && safeId(page.id)) {
     const id = safeId(page.id);
     lines.push(`- If the user says "this form" or names no other form, use form_id=${id}.`);

@@ -945,6 +945,87 @@ export interface FormsMessages {
           logoOtherMessage: string;
           /** A logo that cannot be drawn here: `{host}` is the site it comes from. */
           logoUnavailable: string; // {host}
+          /** The tiles of a format card (`kind: layout`), when Dapti names no option. */
+          layoutSlides: string;
+          layoutVertical: string;
+          /** The tiles of a background card (`kind: background`). */
+          backgroundSolid: string;
+          backgroundPhoto: string;
+          backgroundGradient: string;
+          /** The tiles of a cover card (`kind: cover`). */
+          coverWith: string;
+          coverWithout: string;
+        };
+        /**
+         * The scripted onboarding (`lib/dapti/script.ts`): the steps the page
+         * draws by itself, as messages of Dapti, before and after the first
+         * turn Dapti answers.
+         */
+        script: {
+          /** Dapti's question of the first step. */
+          websiteAsk: string;
+          websiteLabel: string;
+          websitePlaceholder: string;
+          websiteSubmit: string;
+          /** The way out of the web step; also what the person's bubble says. */
+          websiteNone: string;
+          /** Something that is not a web address at all. */
+          websiteInvalid: string;
+          /** While the brand is read: `{site}` is the web's host. */
+          brandReading: string; // {site}
+          /** The brand read, saved as the workspace brand kit. */
+          brandApplied: string;
+          /** The brand read, not saved (the workspace already has a kit, or the person cannot change it). */
+          brandFound: string;
+          brandLogo: string;
+          brandColor: string;
+          brandFont: string;
+          /** Above the steps of the first turn while Dapti builds the form. */
+          buildTitle: string;
+          buildDone: string;
+          buildStarting: string;
+          /** The first turn could not go out on its own: the person sends it. */
+          buildSend: string;
+          /**
+           * The first turn's visible message, by `onboarding_start`: short, the
+           * recipe lives in Dapti's skill.
+           */
+          firstTurn: { leads: string; feedback: string; event: string; applications: string; other: string };
+          nextTitle: string;
+          publish: string;
+          publishing: string;
+          /** Published, with the link copied. */
+          published: string;
+          /** Published, but the browser refused the copy: the link is there to copy by hand. */
+          publishedCopyFailed: string;
+          publishFailed: string;
+          copyLink: string;
+          copied: string;
+          openLink: string;
+          changeQuestions: string;
+          /** What "Change the questions" sends, as the person. */
+          changeQuestionsMessage: string;
+          otherFormat: string;
+          design: string;
+          layoutQuestion: string;
+          backgroundQuestion: string;
+          coverQuestion: string;
+          /** The second line of each tile of the scripted cards. */
+          layoutSlidesHint: string;
+          layoutVerticalHint: string;
+          backgroundSolidHint: string;
+          backgroundPhotoHint: string;
+          backgroundGradientHint: string;
+          coverWithHint: string;
+          coverWithoutHint: string;
+          /** What a tile of the scripted cards sends, as the person. */
+          layoutSlidesMessage: string;
+          layoutVerticalMessage: string;
+          backgroundSolidMessage: string;
+          backgroundPhotoMessage: string;
+          backgroundGradientMessage: string;
+          coverWithMessage: string;
+          coverWithoutMessage: string;
         };
         confirmDefault: string;
         cancelDefault: string;
@@ -4556,6 +4637,68 @@ export const en: FormsMessages = {
           logoOther: 'Another logo',
           logoOtherMessage: 'I want to use another logo',
           logoUnavailable: 'Image from {host}',
+          layoutSlides: 'Slides',
+          layoutVertical: 'One page',
+          backgroundSolid: 'Solid color',
+          backgroundPhoto: 'Photo with overlay',
+          backgroundGradient: 'Gradient',
+          coverWith: 'Cover and banner',
+          coverWithout: 'No cover',
+        },
+        script: {
+          websiteAsk: 'Let us build your first form with your brand. Paste your website and I will read your logo, colors and font.',
+          websiteLabel: 'Your website',
+          websitePlaceholder: 'yourbusiness.com',
+          websiteSubmit: 'Continue',
+          websiteNone: "I don't have a website",
+          websiteInvalid: 'That does not look like a web address. Check it, or go on without one.',
+          brandReading: 'Reading the brand of {site}',
+          brandApplied: 'This is your brand. Your form will use it, and it is saved in Brand kit.',
+          brandFound: 'This is what I found on your website.',
+          brandLogo: 'Logo',
+          brandColor: 'Color',
+          brandFont: 'Font',
+          buildTitle: 'Building your form',
+          buildDone: 'Your form is ready',
+          buildStarting: 'Getting started',
+          buildSend: 'Build my form',
+          firstTurn: {
+            leads: 'Build a form to capture leads for my business with everything dForms can do',
+            feedback: 'Build a form to collect feedback from my customers with everything dForms can do',
+            event: 'Build a registration form for my event with everything dForms can do',
+            applications: 'Build a form to receive applications with everything dForms can do',
+            other: 'Build a form for my business with everything dForms can do',
+          },
+          nextTitle: 'What do you want to do now?',
+          publish: 'Publish and copy the link',
+          publishing: 'Publishing',
+          published: 'Your form is live. The link is copied.',
+          publishedCopyFailed: 'Your form is live. Copy the link:',
+          publishFailed: 'Could not publish it. Try again.',
+          copyLink: 'Copy link',
+          copied: 'Copied',
+          openLink: 'Open',
+          changeQuestions: 'Change the questions',
+          changeQuestionsMessage: 'I want to change the questions',
+          otherFormat: 'Use another format',
+          design: 'Change the design',
+          layoutQuestion: 'Which format do you prefer?',
+          backgroundQuestion: 'Which background?',
+          coverQuestion: 'With or without a cover?',
+          layoutSlidesHint: 'One question per screen',
+          layoutVerticalHint: 'Every question on one page',
+          backgroundSolidHint: 'Your brand color',
+          backgroundPhotoHint: 'An image with your color over it',
+          backgroundGradientHint: 'Your color fading',
+          coverWithHint: 'A welcome screen with your banner',
+          coverWithoutHint: 'Straight to the first question',
+          layoutSlidesMessage: 'Use the slides format, one question per screen',
+          layoutVerticalMessage: 'Use the one page format, with every question on it',
+          backgroundSolidMessage: 'Use a solid color background',
+          backgroundPhotoMessage: 'Use a photo background with a color overlay',
+          backgroundGradientMessage: 'Use a gradient background',
+          coverWithMessage: 'Add a cover with a banner',
+          coverWithoutMessage: 'Remove the cover',
         },
         confirmDefault: 'Confirm',
         cancelDefault: 'Edit',
@@ -8041,6 +8184,68 @@ export const es: FormsMessages = {
           logoOther: 'Otro logo',
           logoOtherMessage: 'Quiero usar otro logo',
           logoUnavailable: 'Imagen de {host}',
+          layoutSlides: 'Diapositivas',
+          layoutVertical: 'Una página',
+          backgroundSolid: 'Color liso',
+          backgroundPhoto: 'Foto con capa de color',
+          backgroundGradient: 'Degradado',
+          coverWith: 'Portada y banner',
+          coverWithout: 'Sin portada',
+        },
+        script: {
+          websiteAsk: 'Armemos tu primer form con tu marca. Pega tu web y leo tu logo, tus colores y tu fuente.',
+          websiteLabel: 'Tu web',
+          websitePlaceholder: 'tunegocio.com',
+          websiteSubmit: 'Continuar',
+          websiteNone: 'No tengo web',
+          websiteInvalid: 'Eso no parece una dirección web. Revísala o sigue sin web.',
+          brandReading: 'Leyendo la marca de {site}',
+          brandApplied: 'Esta es tu marca. Tu form la va a usar y quedó guardada en Kit de marca.',
+          brandFound: 'Esto encontré en tu web.',
+          brandLogo: 'Logo',
+          brandColor: 'Color',
+          brandFont: 'Fuente',
+          buildTitle: 'Armando tu form',
+          buildDone: 'Tu form está listo',
+          buildStarting: 'Empezando',
+          buildSend: 'Armar mi form',
+          firstTurn: {
+            leads: 'Arma un form para captar leads de mi negocio con todo lo que dForms puede hacer',
+            feedback: 'Arma un form para recoger la opinión de mis clientes con todo lo que dForms puede hacer',
+            event: 'Arma un form de registro para mi evento con todo lo que dForms puede hacer',
+            applications: 'Arma un form para recibir postulaciones con todo lo que dForms puede hacer',
+            other: 'Arma un form para mi negocio con todo lo que dForms puede hacer',
+          },
+          nextTitle: '¿Qué quieres hacer ahora?',
+          publish: 'Publicar y copiar el link',
+          publishing: 'Publicando',
+          published: 'Tu form ya está publicado. El link quedó copiado.',
+          publishedCopyFailed: 'Tu form ya está publicado. Copia el link:',
+          publishFailed: 'No se pudo publicar. Intenta de nuevo.',
+          copyLink: 'Copiar link',
+          copied: 'Copiado',
+          openLink: 'Abrir',
+          changeQuestions: 'Cambiar las preguntas',
+          changeQuestionsMessage: 'Quiero cambiar las preguntas',
+          otherFormat: 'Usar otro formato',
+          design: 'Cambiar el diseño',
+          layoutQuestion: '¿Qué formato prefieres?',
+          backgroundQuestion: '¿Qué fondo le pones?',
+          coverQuestion: '¿Con portada o sin portada?',
+          layoutSlidesHint: 'Una pregunta por pantalla',
+          layoutVerticalHint: 'Todas las preguntas en una página',
+          backgroundSolidHint: 'El color de tu marca',
+          backgroundPhotoHint: 'Una imagen con tu color encima',
+          backgroundGradientHint: 'Tu color en degradado',
+          coverWithHint: 'Una pantalla de bienvenida con tu banner',
+          coverWithoutHint: 'Directo a la primera pregunta',
+          layoutSlidesMessage: 'Usa el formato de diapositivas, una pregunta por pantalla',
+          layoutVerticalMessage: 'Usa el formato de una sola página, con todas las preguntas',
+          backgroundSolidMessage: 'Pon un fondo de color liso',
+          backgroundPhotoMessage: 'Pon de fondo una foto con una capa de color',
+          backgroundGradientMessage: 'Pon un fondo degradado',
+          coverWithMessage: 'Ponle una portada con banner',
+          coverWithoutMessage: 'Quítale la portada',
         },
         confirmDefault: 'Confirmar',
         cancelDefault: 'Editar',

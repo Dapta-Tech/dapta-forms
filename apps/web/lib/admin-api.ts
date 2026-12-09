@@ -508,6 +508,20 @@ export interface BrandingResponse {
 }
 export type { BrandKit };
 
+/** The part of `GET /v1/branding/website` the web app reads (apps/api/src/website-branding.ts). */
+export interface WebsiteBrandingView {
+  url: string;
+  siteName: string | null;
+  fonts: { detected: string[]; fontFamily: string | null };
+  suggested: {
+    logo?: string;
+    primaryColor?: string;
+    background?: string;
+    foreground?: string;
+    fontFamily?: string;
+  };
+}
+
 export interface FormDetail {
   id: string;
   accountId: string;
@@ -1106,11 +1120,18 @@ export const adminApi = {
     req<{ id: string; folderId: string | null }>('PATCH', `/v1/forms/${id}/folder`, { folderId }),
 
   // Workspace brand kit (reads open to members; writes + apply/revert admin/owner)
-  getBranding: () => req<BrandingResponse>('GET', '/v1/branding'),
+  getBranding: (opts?: ReqOptions) => req<BrandingResponse>('GET', '/v1/branding', undefined, opts),
   attributionStatus: () => req<AttributionStatus>('GET', '/v1/account/attribution-badge'),
   setAttribution: (hideAttribution: boolean) =>
     req<AttributionStatus>('PUT', '/v1/account/attribution-badge', { hideAttribution }),
-  saveBranding: (config: BrandKit) => req<BrandingResponse>('PUT', '/v1/branding', config),
+  saveBranding: (config: BrandKit, opts?: ReqOptions) => req<BrandingResponse>('PUT', '/v1/branding', config, opts),
+  /**
+   * What a website's own markup says about its brand (`GET /v1/branding/website`):
+   * logo candidates, colours, typeface. Reads nothing of the workspace and
+   * stores nothing; any member may ask.
+   */
+  websiteBranding: (url: string, opts?: ReqOptions) =>
+    req<WebsiteBrandingView>('GET', `/v1/branding/website?url=${encodeURIComponent(url)}`, undefined, opts),
   /** Snapshot-apply the kit to the given forms (live config + pending draft). */
   applyBranding: (formIds: string[]) =>
     req<{ applied: string[] }>('POST', '/v1/branding/apply', { formIds }),

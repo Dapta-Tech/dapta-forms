@@ -2,7 +2,18 @@
 
 import Link from 'next/link';
 import { getMessages, t, type Locale } from '@quill/shared';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react';
 import {
   answerAfter,
   answeredBlock,
@@ -30,6 +41,7 @@ import {
 } from '@/lib/dapti/recovery';
 import { DaptiLiveTurn, keepLiveTurn, releaseLiveTurn, type DaptiTurnView } from '@/lib/dapti/live-turn';
 import { resumedChatMessages } from '@/lib/dapti/resume';
+import type { DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
 import { nameInflight } from '@/lib/dapti/conversation-store';
 import { readSseStream, type DaptiStreamEvent } from '@/lib/dapti/sse';
 import {
@@ -271,6 +283,11 @@ export function DaptiChat({
   onStayInWorkspace,
   onReloadWorkspace,
   greeting,
+  scriptBefore = null,
+  scriptAfter = null,
+  sendRef,
+  onboardingFor,
+  scriptedAnswer = null,
 }: {
   m: DaptiMessages;
   /**
@@ -360,6 +377,23 @@ export function DaptiChat({
   onStayInWorkspace?: () => Promise<boolean>;
   /** "Reload in <the other workspace>", given that workspace; a page reload unless told otherwise. */
   onReloadWorkspace?: (current: DaptiWorkspace) => void;
+  /**
+   * The scripted onboarding's steps the page draws by itself
+   * (`lib/dapti/script.ts`): `scriptBefore` above the conversation (the chat
+   * is not empty while it is there), `scriptAfter` under it.
+   */
+  scriptBefore?: ReactNode;
+  scriptAfter?: ReactNode;
+  /** Where the chat leaves its `send`, for the script's first turn (sent as if typed). */
+  sendRef?: MutableRefObject<((text: string) => void) | null>;
+  /** What a turn going out tells Dapti about the script (`DaptiOnboardingTurn`), read as it is sent. */
+  onboardingFor?: (question: string) => DaptiOnboardingTurn | null;
+  /**
+   * The script's first answer: its steps are drawn by `steps` (the
+   * build-progress), and with `hideClosingSelect` its closing choice card is
+   * left out, since the script's next steps stand in for it.
+   */
+  scriptedAnswer?: { steps: (message: DaptiChatMessage) => ReactNode; hideClosingSelect: boolean } | null;
 }) {
   const [messages, setMessagesState] = useState<DaptiChatMessage[]>(() => liveTurn?.messages ?? initialMessages ?? []);
   /**
@@ -422,6 +456,8 @@ export function DaptiChat({
   usageRef.current = usage;
   const usageStamp = useRef(0);
   const usageReading = useRef(false);
+  const onboardingForRef = useRef(onboardingFor);
+  onboardingForRef.current = onboardingFor;
 
   useEffect(() => setOrigin(window.location.origin), []);
 
@@ -775,6 +811,8 @@ export function DaptiChat({
       if (!question || isTooLong(question.length) || abort.current || recoveryAbort.current || movedRef.current) return;
       setBackOnTab(null);
       if (opts.liteUpgradeAck) liteAck.current = true;
+      // Read before `onQuestion`: the home moves the script when the person asks.
+      const onboarding = onboardingForRef.current?.(question) ?? null;
       onQuestion?.(question);
       setGate(null);
       setWhatIsDaptaNote(null);
@@ -882,6 +920,7 @@ export function DaptiChat({
             liteUpgradeAck: liteAck.current,
             ...(whatIsDapta ? { whatIsDapta } : {}),
             ...(workspace ? { workspaceId: workspace.accountId } : {}),
+            ...(onboarding ? { onboarding } : {}),
           }),
           signal: controller.signal,
         });
@@ -989,6 +1028,16 @@ export function DaptiChat({
     },
     [formId, setMessages, onQuestion, view, workspace],
   );
+
+  // The script's first turn goes out through the same `send` as a typed message.
+  // A layout effect: it is in place before any effect of the home runs.
+  useLayoutEffect(() => {
+    if (!sendRef) return;
+    sendRef.current = (text: string) => void send(text);
+    return () => {
+      sendRef.current = null;
+    };
+  }, [sendRef, send]);
 
   // A turn an earlier chat left running: shown here from where it is. And
   // going away leaves the turn this chat shows to the next chat on the home
@@ -1180,8 +1229,9 @@ export function DaptiChat({
   }, []);
 
   // A conversation still loading is drawn as one (its placeholders), not as the empty chat.
-  const restoringView = loading && messages.length === 0;
-  const empty = messages.length === 0 && !loading;
+  const restoringView = loading && messages.length === 0 && !scriptBefore;
+  const empty = messages.length === 0 && !loading && !scriptBefore;
+  const firstAnswer = scriptedAnswer ? messages.findIndex((msg) => msg.role === 'assistant') : -1;
   // The composer counts like the server (trimmed): a counter from 2,000
   // characters, and past the limit Send is off with a line that says why.
   const draftLength = questionLength(draft);
@@ -1453,7 +1503,9 @@ export function DaptiChat({
               {chipsBelow ? null : suggestions}
             </div>
           ) : (
-            messages.map((msg, i) =>
+            <>
+            {scriptBefore}
+            {messages.map((msg, i) =>
               msg.role === 'user' ? (
                 // The label sits outside the row that pushes the bubble right:
                 // an `sr-only` box placed at the end of a flex row stuck out
@@ -1494,9 +1546,12 @@ export function DaptiChat({
                   workspaceNote={
                     i === lastIndex && backOnTab !== null && workspace ? t(m.workspace.sendAgain, { tab: workspace.name }) : null
                   }
+                  scripted={i === firstAnswer ? scriptedAnswer : null}
                 />
               ),
-            )
+            )}
+            {scriptAfter}
+            </>
           )}
         </div>
       </div>
@@ -1595,6 +1650,7 @@ function AssistantMessage({
   last = false,
   workspaceCard = null,
   workspaceNote = null,
+  scripted = null,
 }: {
   message: DaptiChatMessage;
   m: DaptiMessages;
@@ -1634,8 +1690,16 @@ function AssistantMessage({
   workspaceCard?: ReactNode;
   /** What a refused turn says once the person stayed on this tab's workspace. */
   workspaceNote?: string | null;
+  /** The script's first answer (`DaptiChat`'s `scriptedAnswer`). */
+  scripted?: { steps: (message: DaptiChatMessage) => ReactNode; hideClosingSelect: boolean } | null;
 }) {
-  const segments = splitDaptiSegments(message.text);
+  const all = splitDaptiSegments(message.text);
+  // The closing choice card of the script's first answer: the next steps under it stand in for it.
+  const closing = scripted?.hideClosingSelect && message.status === 'done' ? lastFenceIndex(all) : -1;
+  const segments =
+    closing >= 0 && closing === all.length - 1 && all[closing]!.kind === 'block' && (all[closing] as { block: { type: string } }).block.type === 'dcb-select'
+      ? all.slice(0, closing)
+      : all;
   // The language Dapti answered in, read from its text: the cards and files
   // that carry no words of their own (figures, rows, a CSV) speak it too.
   const answerLocale = answerWordsLocale(message.text);
@@ -1665,7 +1729,7 @@ function AssistantMessage({
         <DaptiAvatar size={24} className="shrink-0" />
         Dapti
       </span>
-      <DaptiSteps message={message} m={m} quiet={quiet} />
+      {scripted ? scripted.steps(message) : <DaptiSteps message={message} m={m} quiet={quiet} />}
       {segments.length ? (
         // The cards beside the text draw this app's public links as the text does.
         <DaptiLinksProvider value={linkChips}>

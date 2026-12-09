@@ -120,7 +120,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     accessToken: session?.provider === 'workos' ? session.accessToken : null,
     workspaceId,
     input: { ...input, timezone: workspaceZone ?? input.timezone },
-    context: daptiContextFor(page, input.whatIsDapta ? whatIsDaptaRules(input.whatIsDapta) : [], workspaceZone),
+    context: daptiContextFor(page, input.whatIsDapta ? whatIsDaptaRules(input.whatIsDapta) : [], workspaceZone, input.onboarding ?? null),
   });
 
   // The browser leaving cancels the turn upstream; a Dapti that never starts

@@ -28,6 +28,15 @@ export interface DcbOption {
   image?: string;
   hint?: string;
   current?: boolean;
+  /**
+   * The variant a format, background or cover option sets (`kind: layout |
+   * background | cover`), as Dapti wrote it: `slides` or `vertical`; `solid`,
+   * `photo` or `gradient`; `with` or `without`. Read by
+   * `lib/dapti/choice-preview.ts`, which also accepts the label alone.
+   */
+  layout?: string;
+  background?: string;
+  cover?: string;
 }
 
 export interface DcbField {
@@ -41,7 +50,7 @@ export type DaptiBlock =
       question: string;
       options: DcbOption[];
       allowOther: boolean;
-      /** What the options are (`font`, `color`, `logo`), as Dapti wrote it; absent when not written. */
+      /** What the options are (`font`, `color`, `logo`, `layout`, `background`, `cover`), as Dapti wrote it; absent when not written. */
       kind?: string;
     }
   | { type: 'dcb-template-select'; question: string; options: DcbOption[] }
@@ -525,7 +534,7 @@ function records(value: DcbValue | undefined): Record<string, string>[] {
 }
 
 /** The preview hints an option may carry; each is kept only when it has a value. */
-const OPTION_HINTS = ['font', 'color', 'image', 'hint'] as const;
+const OPTION_HINTS = ['font', 'color', 'image', 'hint', 'layout', 'background', 'cover'] as const;
 
 function options(value: DcbValue | undefined): DcbOption[] {
   return records(value)

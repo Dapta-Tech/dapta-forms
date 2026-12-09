@@ -440,6 +440,125 @@ html.has-save-pill {
   }
 }
 
+/* The mini previews of Dapti's format, background and cover cards
+   (dapti-choice.tsx, `MotionPreview`): a small picture of the form in its own
+   colors (--mini-primary, --mini-bg, --mini-fg), looping in 2 to 3 seconds.
+   CSS only, no video and no image. With reduced motion (or `data-motion=still`,
+   set by the component from the same query) every picture is one still frame. */
+.dapti-mini-slides-track {
+  animation: dapti-mini-slides 3s ease-in-out infinite;
+}
+@keyframes dapti-mini-slides {
+  0%,
+  26% {
+    transform: translateX(0);
+  }
+  33%,
+  59% {
+    transform: translateX(-33.3333%);
+  }
+  66%,
+  92% {
+    transform: translateX(-66.6667%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+.dapti-mini-scroll {
+  animation: dapti-mini-scroll 3s ease-in-out infinite alternate;
+}
+@keyframes dapti-mini-scroll {
+  0%,
+  12% {
+    transform: translateY(0);
+  }
+  88%,
+  100% {
+    transform: translateY(-45%);
+  }
+}
+.dapti-mini-pan {
+  animation: dapti-mini-pan 3s ease-in-out infinite alternate;
+}
+@keyframes dapti-mini-pan {
+  from {
+    transform: scale(1.15) translateX(-6%);
+  }
+  to {
+    transform: scale(1.15) translateX(6%);
+  }
+}
+.dapti-mini-flow {
+  background-size: 220% 220%;
+  animation: dapti-mini-flow 3s ease-in-out infinite alternate;
+}
+@keyframes dapti-mini-flow {
+  from {
+    background-position: 0% 0%;
+  }
+  to {
+    background-position: 100% 100%;
+  }
+}
+.dapti-mini-breathe {
+  animation: dapti-mini-breathe 2.4s ease-in-out infinite;
+}
+@keyframes dapti-mini-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+.dapti-mini-marquee {
+  animation: dapti-mini-marquee 2.5s linear infinite;
+}
+@keyframes dapti-mini-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.dapti-mini-pick {
+  animation: dapti-mini-pick 2.5s ease-in-out infinite;
+}
+@keyframes dapti-mini-pick {
+  0%,
+  35%,
+  100% {
+    opacity: 0.35;
+  }
+  50%,
+  85% {
+    opacity: 1;
+  }
+}
+[data-motion='still'] .dapti-mini-slides-track,
+[data-motion='still'] .dapti-mini-scroll,
+[data-motion='still'] .dapti-mini-pan,
+[data-motion='still'] .dapti-mini-flow,
+[data-motion='still'] .dapti-mini-breathe,
+[data-motion='still'] .dapti-mini-marquee,
+[data-motion='still'] .dapti-mini-pick {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dapti-mini-slides-track,
+  .dapti-mini-scroll,
+  .dapti-mini-pan,
+  .dapti-mini-flow,
+  .dapti-mini-breathe,
+  .dapti-mini-marquee,
+  .dapti-mini-pick {
+    animation: none;
+  }
+}
+
 /* ---------------------------------------------------------------------------
  * Public-page branding classes (R25). The .branded-surface wrapper carries
  * brandingClassOf() output + the --bp-* custom properties (widgetStyleVars).

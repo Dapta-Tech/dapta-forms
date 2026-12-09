@@ -85,3 +85,21 @@ describe('isTooLongQuestion', () => {
     expect(isTooLongQuestion({ question: 42 })).toBe(false);
   });
 });
+
+describe('parseDaptiChatInput, the onboarding script', () => {
+  it('keeps a validated onboarding', () => {
+    expect(parseDaptiChatInput({ question: 'Arma un form', onboarding: { flow: 'general', start: 'leads', website: 'acme.co' } })?.onboarding).toEqual({
+      flow: 'general',
+      start: 'leads',
+      website: 'https://acme.co',
+    });
+  });
+
+  it('has none on a normal turn', () => {
+    expect(parseDaptiChatInput({ question: 'hola' })).not.toHaveProperty('onboarding');
+  });
+
+  it('refuses the turn when the onboarding is malformed', () => {
+    expect(parseDaptiChatInput({ question: 'hola', onboarding: { flow: 'general', start: 'nope' } })).toBeNull();
+  });
+});

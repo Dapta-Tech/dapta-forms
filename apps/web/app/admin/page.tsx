@@ -19,6 +19,7 @@ import { DAPTI_COLUMN } from './_components/dapti/dapti-layout';
 import { HOME_EYEBROW } from './_components/home-eyebrow';
 import { switchWorkspaceAction } from './workspace-actions';
 import { daptiChatEnabled } from '@/lib/dapti/config';
+import { onboardingUseCase } from '@/lib/dapti/onboarding-context';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 import { WorkspaceReady } from '@/components/workspace-switch';
@@ -41,7 +42,7 @@ export const viewport: Viewport = {
 export default async function AdminHome({
   searchParams,
 }: {
-  searchParams?: Promise<{ start?: string | string[] }>;
+  searchParams?: Promise<{ start?: string | string[]; use_case?: string | string[] }>;
 }) {
   const locale = await getLocale();
   const messages = getMessages(locale).admin;
@@ -132,6 +133,9 @@ export default async function AdminHome({
             // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
             fromOnboarding: (await searchParams)?.start === 'chat',
           }}
+          // What the wizard's person wants the form for: it starts Dapti's
+          // onboarding script. Anything not in the enum starts nothing.
+          onboardingUseCase={onboardingUseCase((await searchParams)?.use_case)}
           allowance={daptiAllowance}
         />
         {/* The docked composer's height, kept free at the end of the page so the

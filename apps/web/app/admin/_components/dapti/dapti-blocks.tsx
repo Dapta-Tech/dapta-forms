@@ -11,7 +11,7 @@ import {
   type DaptiConfirmState,
 } from '@/lib/dapti/chat-state';
 import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
-import { resolveChoice } from '@/lib/dapti/choice-preview';
+import { isMotionKind, resolveChoice } from '@/lib/dapti/choice-preview';
 import { blockLocale } from '@/lib/dapti/block-locale';
 import { publicLinkOf } from '@/lib/dapti/public-link';
 import type { DcbType } from '@/lib/dapti/dcb-types';
@@ -22,7 +22,7 @@ import { useToast } from '@/components/toast';
 import { isPublishCard, publishCardFormId } from '@/lib/dapti/publish-preview';
 import { MetricsBody, ResponsesBody } from './dapti-data-blocks';
 import { PublishPreview } from './dapti-publish-preview';
-import { ChoiceGrid, LogoChoice } from './dapti-choice';
+import { ChoiceGrid, LogoChoice, MotionChoiceGrid } from './dapti-choice';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 import { DaptiInlineLink, LINK_LEAD, LINK_TRAIL, useDaptiLinks } from './dapti-public-link';
 
@@ -147,10 +147,14 @@ function SelectBlock({ block, m, onSend, answer, disabled, cardLocale }: BlockPr
       </Frame>
     );
   }
+  // A format, background or cover card: each option a small moving picture of the form.
+  const motion = choice && isMotionKind(choice.kind) ? { ...choice, kind: choice.kind } : null;
   return (
     <Frame type={block.type}>
       {block.question ? <p className="mb-3 font-semibold text-foreground">{block.question}</p> : null}
-      {choice ? (
+      {motion ? (
+        <MotionChoiceGrid choice={motion} question={block.question} m={m} onSend={onSend} answer={answer} disabled={disabled} />
+      ) : choice && (choice.kind === 'font' || choice.kind === 'color') ? (
         <ChoiceGrid
           choice={{ ...choice, kind: choice.kind }}
           question={block.question}
