@@ -151,6 +151,23 @@ async function lookOnce(target: DaptiRecoveryTarget, signal?: AbortSignal): Prom
   return found.kind === 'reply' ? { conversationId: id, conversation: body, reply: found.reply } : null;
 }
 
+/** The chat's own route for whether Dapti is running a turn of a conversation right now. */
+export const daptiStatusPath = (conversationId: string) => `/api/dapti/conversations/${encodeURIComponent(conversationId)}/status`;
+
+/**
+ * Whether Dapti says it is still running (or finishing) a turn of this
+ * conversation. False when it says no, and when it could not be asked: the
+ * chat then goes by the question's age alone.
+ */
+export async function turnStillRunning(conversationId: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const body = (await readJson(daptiStatusPath(conversationId), signal)) as { streaming?: unknown; status?: unknown } | null;
+    return body?.streaming === true || body?.status === 'streaming' || body?.status === 'completing';
+  } catch {
+    return false;
+  }
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(done, ms);

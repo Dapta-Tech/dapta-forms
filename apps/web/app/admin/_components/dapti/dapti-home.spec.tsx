@@ -25,6 +25,7 @@ import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { DaptiHome, type DaptiAnalyticsContext } from './dapti-home';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 import { resetHomeSnapshotsForTests } from '@/lib/dapti/home-snapshot';
+import { resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
 import { railAutoCollapsed, resetRailAutoCollapseForTests } from '@/lib/rail-auto-collapse';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -167,6 +168,7 @@ beforeEach(() => {
   // The chat keeps its conversation in the tab: every case starts with a clean one.
   sessionStorage.clear();
   resetHomeSnapshotsForTests();
+  resetLiveTurnsForTests();
   resetRailAutoCollapseForTests();
   document.documentElement.className = '';
   streams = [];
@@ -207,6 +209,8 @@ afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   host?.remove();
   root = undefined;
+  // The page goes too: a turn the chat left running ends with it.
+  resetLiveTurnsForTests();
   delete (window as unknown as { posthog?: unknown }).posthog;
   vi.unstubAllGlobals();
 });
@@ -1085,6 +1089,7 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     host?.remove();
     // A reload starts a new page: nothing of the last one is in memory.
     resetHomeSnapshotsForTests();
+    resetLiveTurnsForTests();
     await mountIn(accountId, context);
   }
 
@@ -1559,6 +1564,129 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     expect(userTexts()).toEqual([]);
     expect(q('[role="alert"]')).toBeNull();
     expect(sessionStorage.getItem('dapti:conv:acme')).toBeNull();
+  });
+
+  /** A stream the test feeds by hand, that errors when the request is aborted, as a real fetch does. */
+  function heldStream() {
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        ctrl = c;
+      },
+    });
+    streams.push(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    const signal = () => (streamPosts()[0]![1] as RequestInit).signal!;
+    let armed = false;
+    return {
+      push: (frames: SseFrame[]) => {
+        // Sent by now: an abort of the request errors the body, as a real fetch does.
+        if (!armed) {
+          armed = true;
+          signal().addEventListener('abort', () => ctrl.error(new DOMException('aborted', 'AbortError')));
+        }
+        ctrl.enqueue(encoder.encode(sseText(frames)));
+      },
+      close: () => ctrl.close(),
+      signal,
+    };
+  }
+  const flightReads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/conversations/c-fly').length;
+
+  it('keeps the turn running through a visit to another page, and shows it live on the way back', async () => {
+    const stream = heldStream();
+    await mountIn();
+    await ask(QUESTION);
+    await act(async () =>
+      stream.push([USAGE_FREE, { data: { type: 'conversation_id', conversation_id: 'c-fly' } }, { data: { type: 'llm_token', data: { token: 'Creando el form' } } }]),
+    );
+    await settle();
+
+    await navigateBack();
+    // The request was never aborted: Dapti's answer still comes in.
+    expect(stream.signal().aborted).toBe(false);
+    expect(userTexts()).toEqual([QUESTION]);
+    expect(lastAnswer()!.getAttribute('data-status')).toBe('streaming');
+    expect(lastAnswer()!.textContent).toContain('Creando el form');
+    expect(q(`button[aria-label="${messages.home.dapti.stop}"]`)).not.toBeNull();
+
+    await act(async () => {
+      stream.push([{ data: { type: 'final_response', conversation_id: 'c-fly', content: 'Listo, creé el form.' } }, { data: { type: 'done' } }]);
+      stream.close();
+    });
+    await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'done');
+    expect(lastAnswer()!.textContent).toContain('Listo, creé el form.');
+    // The turn ended on screen: no marker left, nothing looked for, nothing sent twice.
+    expect(sessionStorage.getItem('dapti:inflight:acme')).toBeNull();
+    expect(sessionStorage.getItem('dapti:conv:acme')).toBe('c-fly');
+    expect(flightReads()).toBe(0);
+    expect(streamPosts()).toHaveLength(1);
+  });
+
+  it('shows the answer of a turn that ended while the person was on another page', async () => {
+    const stream = heldStream();
+    await mountIn();
+    await ask(QUESTION);
+    await act(async () => stream.push([USAGE_FREE]));
+    await settle();
+
+    // Away: the turn names its conversation, writes a form and ends.
+    await act(async () => root!.unmount());
+    host?.remove();
+    await act(async () => {
+      stream.push([
+        { data: { type: 'conversation_id', conversation_id: 'c-fly' } },
+        { data: { type: 'tool_started', conversation_id: 'c-fly', data: { tool: 'dforms_create_form' } } },
+        { data: { type: 'tool_result', data: { tool: 'dforms_create_form', success: true, output: 'Created "Leads Q1" (frm_1).' } } },
+        { data: { type: 'final_response', conversation_id: 'c-fly', content: 'Listo, creé Leads Q1.' } },
+        { data: { type: 'done' } },
+      ]);
+      stream.close();
+    });
+    await settle();
+    // A reload now would find it: the marker learned the conversation.
+    expect(JSON.parse(sessionStorage.getItem('dapti:inflight:acme')!)).toMatchObject({ conversationId: 'c-fly', question: QUESTION });
+
+    await mountIn();
+    expect(lastAnswer()!.getAttribute('data-status')).toBe('done');
+    expect(lastAnswer()!.textContent).toContain('Listo, creé Leads Q1.');
+    // What the page missed is done now, once: the form shows, the marker goes.
+    await waitFor(() => q('[data-testid="dapti-preview"]')?.getAttribute('data-form-id') === 'frm_1');
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
+    expect(createdEvents()).toHaveLength(1);
+    expect(sessionStorage.getItem('dapti:inflight:acme')).toBeNull();
+    expect(sessionStorage.getItem('dapti:conv:acme')).toBe('c-fly');
+    expect(flightReads()).toBe(0);
+  });
+
+  it('stops a turn picked up on the way back with Stop', async () => {
+    const stream = heldStream();
+    await mountIn();
+    await ask(QUESTION);
+    await act(async () => stream.push([USAGE_FREE, { data: { type: 'conversation_id', conversation_id: 'c-fly' } }]));
+    await settle();
+    await navigateBack();
+    await act(async () => (q(`button[aria-label="${messages.home.dapti.stop}"]`) as HTMLButtonElement).click());
+    await settle();
+    expect(stream.signal().aborted).toBe(true);
+    expect(sessionStorage.getItem('dapti:inflight:acme')).toBeNull();
+    expect(q(`button[aria-label="${messages.home.dapti.stop}"]`)).toBeNull();
+  });
+
+  it('drops a turn left running when the person starts a new conversation', async () => {
+    const stream = heldStream();
+    await mountIn();
+    await ask(QUESTION);
+    await act(async () => stream.push([USAGE_FREE, { data: { type: 'conversation_id', conversation_id: 'c-fly' } }]));
+    await settle();
+    await navigateBack();
+    await act(async () => (q('[data-testid="dapti-new-chat"]') as HTMLButtonElement).click());
+    await settle();
+    expect(stream.signal().aborted).toBe(true);
+    expect(userTexts()).toEqual([]);
+    // Nothing of it comes back on the next visit.
+    await navigateBack();
+    expect(userTexts()).toEqual([]);
   });
 });
 

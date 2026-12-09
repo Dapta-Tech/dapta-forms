@@ -6,6 +6,7 @@ import {
   forgetConversation,
   forgetOtherWorkspaces,
   hasConversationToRestore,
+  nameInflight,
   readClosedForms,
   readInflight,
   RESTORING_CLASS,
@@ -36,6 +37,16 @@ describe('the forms closed in a conversation', () => {
 });
 
 describe('the chat kept in the tab', () => {
+  it('names the conversation of a first turn on its marker, and never renames one', () => {
+    storeInflight('acme', { conversationId: null, question: 'Hola', sentAt: Date.now() });
+    nameInflight('acme', 'conv-9');
+    expect(readInflight('acme')?.conversationId).toBe('conv-9');
+    nameInflight('acme', 'conv-10');
+    expect(readInflight('acme')?.conversationId).toBe('conv-9');
+    nameInflight('otra', 'conv-1');
+    expect(readInflight('otra')).toBeNull();
+  });
+
   it('keeps the open conversation per workspace', () => {
     storeConversation('acme', 'conv-1');
     expect(readStoredConversation('acme')).toBe('conv-1');

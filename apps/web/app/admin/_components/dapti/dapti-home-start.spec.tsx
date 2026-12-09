@@ -19,6 +19,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
 import { getMessages } from '@quill/shared';
 import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
 import { DaptiHome } from './dapti-home';
@@ -133,6 +134,7 @@ beforeEach(() => {
   resetRailAutoCollapseForTests();
   document.documentElement.className = '';
   sessionStorage.clear();
+  resetLiveTurnsForTests();
   localStorage.clear();
   narrow = false;
   conversations = { conversations: ROWS };
@@ -165,6 +167,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
+  // The page goes too: a turn the chat left running ends with it.
+  resetLiveTurnsForTests();
   host?.remove();
   root = undefined;
   vi.unstubAllGlobals();

@@ -20,6 +20,8 @@ import { daptiButton } from './dapti-buttons';
 import { DaptiMarkdown } from './dapti-markdown';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 import { resumedChatMessages } from '@/lib/dapti/resume';
+import { liveTurnFor, resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
+import type { DaptiChatTurn } from './dapti-chat';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -67,6 +69,8 @@ afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   host?.remove();
   root = undefined;
+  // The page goes too: a turn the chat left running ends with it.
+  resetLiveTurnsForTests();
   vi.unstubAllGlobals();
 });
 
@@ -2526,6 +2530,210 @@ describe('DaptiChat, a stored question with no answer', () => {
     expect(q('[data-testid="dapti-lost"]')).toBeNull();
     expect(qa('[data-testid="dapti-user-message"]')).toHaveLength(2);
     expect(qa('[data-testid="dapti-assistant-message"]')).toHaveLength(1);
+  });
+});
+
+describe('DaptiChat, a turn the person leaves', () => {
+  const WORKSPACE = { accountId: 'acme', name: 'Acme' };
+  const streamPosts = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream');
+  const status = () => q('[data-testid="dapti-assistant-message"]')?.getAttribute('data-status');
+
+  beforeEach(() => resetLiveTurnsForTests());
+
+  /** A stream the test feeds by hand, that errors when the request is aborted, as a real fetch does. */
+  function heldStream() {
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        ctrl = c;
+      },
+    });
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      init.signal?.addEventListener('abort', () => ctrl.error(new DOMException('aborted', 'AbortError')));
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    });
+    return {
+      push: (frames: Parameters<typeof sseText>[0]) => ctrl.enqueue(encoder.encode(sseText(frames))),
+      close: () => ctrl.close(),
+      signal: () => (streamPosts()[0]![1] as RequestInit).signal!,
+    };
+  }
+
+  async function mountChat(props: Partial<Parameters<typeof DaptiChat>[0]> = {}) {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} workspace={WORKSPACE} {...props} />);
+    });
+  }
+
+  async function leave() {
+    await act(async () => root!.unmount());
+    host?.remove();
+    root = undefined;
+  }
+
+  it('does not abort the turn when the chat goes away without Stop, and the next chat shows it to its end', async () => {
+    const stream = heldStream();
+    const firstEnd = vi.fn();
+    await mountChat({ onTurnEnd: firstEnd });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await act(async () => stream.push([USAGE_FREE, { data: { type: 'conversation_id', conversation_id: 'conv-7' } }]));
+    await settle();
+
+    await leave();
+    expect(stream.signal().aborted).toBe(false);
+    // Out of sight, the answer keeps coming in.
+    await act(async () => stream.push([{ data: { type: 'llm_token', data: { token: 'Va ' } } }]));
+    await settle();
+    const turn = liveTurnFor('acme') as DaptiChatTurn | null;
+    expect(turn?.conversationId).toBe('conv-7');
+    expect(turn?.messages.at(-1)?.text).toBe('Va ');
+
+    const onTurnEnd = vi.fn();
+    const onStreamEvent = vi.fn();
+    await mountChat({ liveTurn: turn, onTurnEnd, onStreamEvent, initialMessages: turn!.messages });
+    expect(status()).toBe('streaming');
+    expect(q('[data-testid="dapti-assistant-message"]')!.textContent).toContain('Va');
+    // What the turn said while no chat showed it reaches this chat's home.
+    expect(onStreamEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'llm_token' }));
+
+    await act(async () => {
+      stream.push([{ data: { type: 'final_response', content: 'Va listo.' } }, { data: { type: 'done' } }]);
+      stream.close();
+    });
+    await settle();
+    expect(status()).toBe('done');
+    expect(q('[data-testid="dapti-assistant-message"]')!.textContent).toContain('Va listo.');
+    expect(onTurnEnd).toHaveBeenCalledWith('finished', { waiting: false });
+    expect(firstEnd).not.toHaveBeenCalled();
+    expect(streamPosts()).toHaveLength(1);
+    // Seen to its end: nothing is left to pick up.
+    expect(liveTurnFor('acme')).toBeNull();
+  });
+
+  it('aborts the turn on Stop, also from the chat that picked it up', async () => {
+    const stream = heldStream();
+    await mountChat();
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await act(async () => stream.push([USAGE_FREE]));
+    await settle();
+    await leave();
+    expect(stream.signal().aborted).toBe(false);
+
+    const onTurnEnd = vi.fn();
+    const turn = liveTurnFor('acme') as DaptiChatTurn | null;
+    await mountChat({ liveTurn: turn, onTurnEnd, initialMessages: turn!.messages });
+    await act(async () => (q(`button[aria-label="${es.stop}"]`) as HTMLButtonElement).click());
+    await settle();
+    expect(stream.signal().aborted).toBe(true);
+    expect(onTurnEnd).toHaveBeenCalledWith('stopped', expect.anything());
+    expect(q(`button[aria-label="${es.stop}"]`)).toBeNull();
+  });
+
+  it('aborts the turn on Stop in the chat that sent it', async () => {
+    const stream = heldStream();
+    const onTurnEnd = vi.fn();
+    await mountChat({ onTurnEnd });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await act(async () => stream.push([USAGE_FREE]));
+    await settle();
+    await act(async () => (q(`button[aria-label="${es.stop}"]`) as HTMLButtonElement).click());
+    await settle();
+    expect(stream.signal().aborted).toBe(true);
+    expect(onTurnEnd).toHaveBeenCalledWith('stopped', expect.anything());
+    expect(liveTurnFor('acme')).toBeNull();
+  });
+});
+
+describe('DaptiChat, a stored question with no answer that may still be running', () => {
+  const timing = { ...DAPTI_RECOVERY_TIMING };
+  const QUESTION = 'Crea un form de leads';
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const reply = { role: 'assistant', text: 'Aquí está tu form.', createdAt: Date.now(), tools: [], formIds: [], documents: [], artifacts: [] };
+  const status = () => q('[data-testid="dapti-assistant-message"]')?.getAttribute('data-status');
+  const reads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/conversations/conv-5').length;
+  const statusReads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/conversations/conv-5/status').length;
+
+  beforeEach(() => Object.assign(DAPTI_RECOVERY_TIMING, { pollMs: 5, reloadWindowMs: 400 }));
+  afterEach(() => Object.assign(DAPTI_RECOVERY_TIMING, timing));
+
+  /** The stored conversation answers the question after `looksBeforeReply` looks; the status route says `streaming`. */
+  function serve(askedAt: number, { looksBeforeReply, streaming }: { looksBeforeReply: number; streaming: boolean }) {
+    let looks = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/dapti/conversations/conv-5/status') return json({ conversationId: 'conv-5', streaming, status: streaming ? 'completing' : null });
+      if (url === '/api/dapti/conversations/conv-5') {
+        const answered = ++looks > looksBeforeReply;
+        return json({ conversationId: 'conv-5', messages: [{ role: 'user', text: QUESTION, createdAt: askedAt }, ...(answered ? [reply] : [])] });
+      }
+      return json({ error: 'NOT_FOUND' }, 404);
+    });
+  }
+
+  async function open(askedAt: number) {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const initial = resumedChatMessages([{ role: 'user', text: QUESTION, createdAt: askedAt }]);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} initialConversationId="conv-5" initialMessages={initial} />);
+    });
+  }
+
+  async function waitFor(check: () => boolean) {
+    for (let i = 0; i < 80 && !check(); i++) await act(async () => new Promise((r) => setTimeout(r, 5)));
+  }
+
+  it('waits for a recent one, saying Dapti is still working, and shows the reply once it is stored', async () => {
+    const askedAt = Date.now() - 60_000;
+    serve(askedAt, { looksBeforeReply: 2, streaming: false });
+    await open(askedAt);
+    // Never "no saved answer" first: Dapti may still be on it.
+    expect(q('[data-testid="dapti-lost"]')).toBeNull();
+    expect(q('[data-testid="dapti-still-working"]')!.textContent).toContain(es.recovery.stillWorking);
+    await waitFor(() => status() === 'done');
+    expect(host!.textContent).toContain('Aquí está tu form.');
+    expect(q('[data-testid="dapti-lost"]')).toBeNull();
+    expect(reads()).toBeGreaterThanOrEqual(3);
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream')).toHaveLength(0);
+  });
+
+  it('says no answer was saved for an old one Dapti is not running, without waiting', async () => {
+    const askedAt = Date.now() - 20 * 60_000;
+    serve(askedAt, { looksBeforeReply: Number.POSITIVE_INFINITY, streaming: false });
+    await open(askedAt);
+    await waitFor(() => statusReads() > 0);
+    await settle();
+    expect(status()).toBe('lost');
+    expect(q('[data-testid="dapti-lost"]')!.getAttribute('data-lost-by')).toBe('history');
+    expect(q('[data-testid="dapti-lost"]')!.textContent).toContain(es.recovery.lostHistory);
+    // Asked once whether it runs; the stored conversation is not polled.
+    expect(statusReads()).toBe(1);
+    expect(reads()).toBe(0);
+  });
+
+  it('waits for an old one when Dapti says the turn is still running', async () => {
+    const askedAt = Date.now() - 20 * 60_000;
+    serve(askedAt, { looksBeforeReply: 1, streaming: true });
+    await open(askedAt);
+    await waitFor(() => status() === 'still_working' || status() === 'done');
+    expect(q('[data-testid="dapti-lost"]')).toBeNull();
+    await waitFor(() => status() === 'done');
+    expect(host!.textContent).toContain('Aquí está tu form.');
+  });
+
+  it('says no answer was saved for a recent one once the wait is over with nothing stored', async () => {
+    Object.assign(DAPTI_RECOVERY_TIMING, { reloadWindowMs: 30 });
+    const askedAt = Date.now() - 30_000;
+    serve(askedAt, { looksBeforeReply: Number.POSITIVE_INFINITY, streaming: false });
+    await open(askedAt);
+    expect(status()).toBe('still_working');
+    await waitFor(() => status() === 'lost');
+    expect(q('[data-testid="dapti-lost"]')!.getAttribute('data-lost-by')).toBe('history');
   });
 });
 

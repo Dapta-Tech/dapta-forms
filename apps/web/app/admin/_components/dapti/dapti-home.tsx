@@ -22,6 +22,7 @@ import {
   storeInflight,
 } from '@/lib/dapti/conversation-store';
 import { keepHomeSnapshot, readHomeSnapshot } from '@/lib/dapti/home-snapshot';
+import { dropLiveTurn, dropOtherLiveTurns, liveTurnFor } from '@/lib/dapti/live-turn';
 import { isDformsWriteResult, replyWroteDforms } from '@/lib/dapti/home-refresh';
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { formReadBy, previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
@@ -40,7 +41,7 @@ import { daptiFetch, pinDaptiWorkspace } from '@/lib/dapti/workspace-pin';
 import { announceFormWrite } from '@/lib/form-write-signal';
 import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
-import { DaptiChat, type DaptiChatCarry, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
+import { DaptiChat, type DaptiChatCarry, type DaptiChatTurn, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
@@ -510,28 +511,53 @@ export function DaptiHome({
   const reloadInWorkspace = useCallback((current: { accountId: string; name: string }) => land(current), [land]);
   const narrow = useNarrow();
   /**
+   * Coming back to the home while the turn the person left is still running,
+   * or over with no chat on screen to see it end (`lib/dapti/live-turn.ts`):
+   * the conversation is drawn from that turn at once, and the chat picks it
+   * up. Like the snapshot, never on the server nor on a reload.
+   */
+  const [leftTurn] = useState(() => (typeof window === 'undefined' ? null : (liveTurnFor(accountId) as DaptiChatTurn | null)));
+  /**
    * Coming back to the home in the same page life (a client navigation): what
    * it showed of the open conversation, drawn at once (`home-snapshot.ts`).
    * Never on the server nor on a reload (the map starts empty), so the
    * hydration render agrees with the server's.
    */
   const [snapshot] = useState(() =>
-    typeof window === 'undefined' || analytics.fromOnboarding || readInflight(accountId)
+    typeof window === 'undefined' || leftTurn || analytics.fromOnboarding || readInflight(accountId)
       ? null
       : readHomeSnapshot(accountId, readStoredConversation(accountId)),
   );
+  /**
+   * What the home draws at once: the live turn's conversation, else the
+   * snapshot. With a live turn, the conversation is the one this tab stored:
+   * a turn that named its conversation while the person was away names it to
+   * this home too, when the chat hands it the events it missed.
+   */
+  const [first] = useState(() =>
+    leftTurn
+      ? {
+          conversationId: readStoredConversation(accountId),
+          messages: leftTurn.messages,
+          formIds: leftTurn.preview?.formIds ?? [],
+          previewAside: leftTurn.preview?.previewAside ?? false,
+        }
+      : snapshot,
+  );
   const [chatKey, setChatKey] = useState(0);
   const [resumed, setResumed] = useState<Resumed | null>(() =>
-    snapshot
-      ? { conversationId: snapshot.conversationId, messages: snapshot.messages, formIds: snapshot.formIds, previewAside: snapshot.previewAside }
-      : null,
+    leftTurn
+      ? { conversationId: leftTurn.conversationId, messages: leftTurn.messages, formIds: first!.formIds, previewAside: first!.previewAside }
+      : snapshot
+        ? { conversationId: snapshot.conversationId, messages: snapshot.messages, formIds: snapshot.formIds, previewAside: snapshot.previewAside }
+        : null,
   );
-  const [conversationId, setConversationId] = useState<string | null>(snapshot?.conversationId ?? null);
-  const [started, setStarted] = useState(Boolean(snapshot));
+  const [conversationId, setConversationId] = useState<string | null>(first?.conversationId ?? null);
+  const [started, setStarted] = useState(Boolean(first));
   const startedRef = useRef(started);
   startedRef.current = started;
-  const [touched, setTouched] = useState<TouchedForm[]>(() => (snapshot?.formIds ?? []).map((id) => ({ id, name: null })));
-  const [activeFormId, setActiveFormId] = useState<string | null>(snapshot?.formIds[snapshot.formIds.length - 1] ?? null);
+  const [touched, setTouched] = useState<TouchedForm[]>(() => (first?.formIds ?? []).map((id) => ({ id, name: null })));
+  const [activeFormId, setActiveFormId] = useState<string | null>(first?.formIds[first.formIds.length - 1] ?? null);
   /** The form Dapti edited (not created) in the running turn: its first read opens on what the draft changed. */
   const [editedFormId, setEditedFormId] = useState<string | null>(null);
   const activeFormRef = useRef(activeFormId);
@@ -543,7 +569,7 @@ export function DaptiHome({
    * steps aside (its forms stay in the switcher) until a form write or the
    * person brings it back.
    */
-  const [previewAside, setPreviewAside] = useState(Boolean(snapshot?.previewAside));
+  const [previewAside, setPreviewAside] = useState(Boolean(first?.previewAside));
   const previewAsideRef = useRef(previewAside);
   previewAsideRef.current = previewAside;
   /** A write of this turn showed or refreshed a form: a folder write later in it keeps the preview. */
@@ -553,7 +579,7 @@ export function DaptiHome({
    * Dapti writing to one, or the conversation turning to it again, never
    * opens it on its own. "Show preview" brings it back.
    */
-  const [closedForms, setClosedForms] = useState<string[]>(() => readClosedForms(snapshot?.conversationId ?? null));
+  const [closedForms, setClosedForms] = useState<string[]>(() => readClosedForms(first?.conversationId ?? null));
   const closedRef = useRef(closedForms);
   closedRef.current = closedForms;
   /** The forms the running turn read, one by one (`formReadBy`): exactly one means it was about that form. */
@@ -571,31 +597,31 @@ export function DaptiHome({
   const wroteThisTurn = useRef(false);
   const [resumeError, setResumeError] = useState(false);
   /** Dapti ended its last turn on a question and the person has not answered yet. */
-  const [waiting, setWaiting] = useState(() => endsWaiting(snapshot?.messages));
+  const [waiting, setWaiting] = useState(() => endsWaiting(first?.messages));
   const [dockH, onDockResize] = useDockSpace(narrow);
   const sectionRef = useRef<HTMLElement | null>(null);
   /** The tab's key for this workspace's chat (`conversation-store.ts`). */
   const workspace = accountId;
   /** The open conversation, for the in-flight marker written as a message goes out. */
-  const conversationRef = useRef<string | null>(snapshot?.conversationId ?? null);
+  const conversationRef = useRef<string | null>(first?.conversationId ?? null);
   /** A turn of this conversation changed a form: Preview takes over on a phone when it ends. */
   const changedThisTurn = useRef(false);
   const narrowRef = useRef(narrow);
   narrowRef.current = narrow;
   /** `chat_started` goes once per new conversation, not per message nor per resumed one. */
-  const announced = useRef(Boolean(snapshot));
+  const announced = useRef(Boolean(first));
   /**
    * The person already sent a message, opened a conversation or started a new
    * one: what the page restores on mount, if it answers later, must not
    * replace it (and abort a turn they are waiting for).
    */
-  const acted = useRef(false);
+  const acted = useRef(Boolean(leftTurn));
   /**
    * The mount is still looking for the conversation this tab had open: the
    * cards and the recent conversations under the empty chat wait, so they do
    * not flash before a restored conversation fills the chat.
    */
-  const [restoring, setRestoring] = useState(!snapshot);
+  const [restoring, setRestoring] = useState(!first);
   /**
    * This tab keeps a conversation the mount will look for: until the read
    * answers, the home draws it as a conversation that is loading, never the
@@ -846,6 +872,9 @@ export function DaptiHome({
   }, []);
 
   const reset = (next: Resumed | null) => {
+    // Another conversation (or none): a turn still running in the one going
+    // away ends here, as it did when the chat went away with it.
+    dropLiveTurn(workspace);
     // Only "New chat" resets to nothing; what the mount restores always has a conversation.
     if (!next) {
       acted.current = true;
@@ -916,6 +945,9 @@ export function DaptiHome({
   endRecoveredRef.current = endRecoveredTurn;
   useEffect(() => {
     forgetOtherWorkspaces(workspace);
+    dropOtherLiveTurns(workspace);
+    // The turn the person left is drawn already, and the chat picks it up.
+    if (leftTurn) return;
     // Drawn at once from what the home showed before the person left it, then
     // read again behind it: the conversation may have gone on meanwhile (in
     // another tab, an answer stored late). Only a different conversation
@@ -1028,11 +1060,15 @@ export function DaptiHome({
   });
 
   // What the home shows, kept for a client navigation back to it (`home-snapshot.ts`).
-  const chatMessages = useRef<DaptiChatMessage[]>(snapshot?.messages ?? []);
+  const chatMessages = useRef<DaptiChatMessage[]>(first?.messages ?? []);
   const saveSnapshot = useCallback(() => {
     const id = conversationRef.current;
     const forms = touchedRef.current.map((f) => f.id).filter((fid) => fid !== activeFormRef.current);
     if (activeFormRef.current) forms.push(activeFormRef.current);
+    // A turn still running keeps what the preview shows beside it, for the
+    // way back while it runs (the snapshot keeps only finished turns).
+    const turn = liveTurnFor(workspace);
+    if (turn) turn.preview = { formIds: forms, previewAside: previewAsideRef.current };
     keepHomeSnapshot(
       workspace,
       id ? { conversationId: id, messages: chatMessages.current, formIds: forms, previewAside: previewAsideRef.current } : null,
@@ -1312,6 +1348,9 @@ export function DaptiHome({
             initialConversationId={resumed?.conversationId ?? null}
             initialMessages={resumed?.messages}
             initialRecovery={resumed?.recovery ?? null}
+            // Only the chat the home first draws: "New conversation" or
+            // another one dropped the turn (`reset`).
+            liveTurn={chatKey === 0 ? leftTurn : null}
             onQuestion={onQuestion}
             onStreamEvent={onStreamEvent}
             onTurnEnd={onTurnEnd}

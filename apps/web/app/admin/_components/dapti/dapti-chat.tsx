@@ -20,8 +20,17 @@ import {
 } from '@/lib/dapti/chat-state';
 import { splitDaptiSegments, waitingBlock } from '@/lib/dapti/dcb';
 import { DAPTI_MAX_QUESTION_CHARS, foldsUserMessage, isTooLong, questionLength, showsCharCount } from '@/lib/dapti/long-message';
-import { DAPTI_RECOVERY_TIMING, DAPTI_STALL_TIMING, pollStoredReply, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
+import {
+  DAPTI_RECOVERY_TIMING,
+  DAPTI_STALL_TIMING,
+  pollStoredReply,
+  turnStillRunning,
+  type DaptiRecovered,
+  type DaptiRecoveryTarget,
+} from '@/lib/dapti/recovery';
+import { DaptiLiveTurn, keepLiveTurn, releaseLiveTurn, type DaptiTurnView } from '@/lib/dapti/live-turn';
 import { resumedChatMessages } from '@/lib/dapti/resume';
+import { nameInflight } from '@/lib/dapti/conversation-store';
 import { readSseStream, type DaptiStreamEvent } from '@/lib/dapti/sse';
 import {
   canAskWhatIsDapta,
@@ -135,8 +144,10 @@ function browserTimezone(): string | null {
  * `refused` (the route answered with an error, or sent the person to sign
  * in), `dropped` (the connection dropped, or Dapti's side ended the stream
  * without its last event, and the chat looks for the stored reply;
- * `onRecovery` says how that ended) and `detached` (the chat went away
- * mid answer: a reload, a link followed, another conversation opened).
+ * `onRecovery` says how that ended) and `detached` (the turn was dropped
+ * mid answer: "New conversation" or another conversation opened). Leaving
+ * the home for another page of the dashboard ends nothing: the turn goes on
+ * and the next chat on the home picks it up (`lib/dapti/live-turn.ts`).
  */
 export type DaptiTurnOutcome = 'finished' | 'cut' | 'stopped' | 'refused' | 'dropped' | 'detached';
 
@@ -180,6 +191,36 @@ interface Recovery extends DaptiRecoveryTarget {
   old?: boolean;
 }
 
+/** How a turn ended, for the chat that shows its end (`ChatTurnView.end`). */
+interface ChatTurnEnd {
+  turn: ChatTurn;
+  assistantId: string;
+  outcome: DaptiTurnOutcome;
+  waiting: boolean;
+  /** The turn to look for in the stored conversation, if it was lost. */
+  lost: Recovery | null;
+}
+
+/**
+ * What a turn tells the chat that shows it, besides its messages: the chat
+ * on screen when it happens, or the next one on the home when the person
+ * left it meanwhile (`lib/dapti/live-turn.ts`).
+ */
+interface ChatTurnView extends DaptiTurnView {
+  onStreamEvent(event: DaptiStreamEvent): void;
+  nameConversation(id: string): void;
+  takeUsage(usage: DaptiUsage): void;
+  setGate(gate: DaptiGate): void;
+  quiet(assistantId: string, on: boolean): void;
+  moved(move: WorkspaceMove): void;
+  giveBack(question: string): void;
+  end(end: ChatTurnEnd): void;
+}
+
+/** A turn of this chat, kept for the page's life (`DaptiLiveTurn`). */
+export type DaptiChatTurn = DaptiLiveTurn<ChatTurnView>;
+type ChatTurn = DaptiChatTurn;
+
 /**
  * What the chat leaves behind for the next one in the same page load: "New
  * chat" and a resumed conversation mount a fresh chat, and the counter and the
@@ -213,6 +254,7 @@ export function DaptiChat({
   initialConversationId = null,
   initialMessages,
   initialRecovery = null,
+  liveTurn = null,
   onQuestion,
   onStreamEvent,
   onTurnEnd,
@@ -262,6 +304,12 @@ export function DaptiChat({
    * `still_working` answer, and the chat looks for the stored reply.
    */
   initialRecovery?: DaptiRecoveryTarget | null;
+  /**
+   * A turn an earlier chat on the home left running when the person went to
+   * another page (`lib/dapti/live-turn.ts`): this chat shows it from where it
+   * is, still streaming or already over, and Stop still works on it.
+   */
+  liveTurn?: DaptiChatTurn | null;
   /** Each message the person sends, before it goes out. */
   onQuestion?: (question: string) => void;
   /** Each event of Dapti's stream, as it arrives (the live preview reads the tool results). */
@@ -313,8 +361,18 @@ export function DaptiChat({
   /** "Reload in <the other workspace>", given that workspace; a page reload unless told otherwise. */
   onReloadWorkspace?: (current: DaptiWorkspace) => void;
 }) {
-  const [messages, setMessages] = useState<DaptiChatMessage[]>(() => initialMessages ?? []);
-  const [streaming, setStreaming] = useState(false);
+  const [messages, setMessagesState] = useState<DaptiChatMessage[]>(() => liveTurn?.messages ?? initialMessages ?? []);
+  /**
+   * The messages with every change applied as it is made, not at the next
+   * render: a turn the person leaves mid answer takes them with it, and a
+   * change made just before the chat went away is never lost.
+   */
+  const messagesNow = useRef(messages);
+  const setMessages = useCallback((update: DaptiChatMessage[] | ((list: DaptiChatMessage[]) => DaptiChatMessage[])) => {
+    messagesNow.current = typeof update === 'function' ? update(messagesNow.current) : update;
+    setMessagesState(messagesNow.current);
+  }, []);
+  const [streaming, setStreaming] = useState(() => liveTurn !== null);
   const [draft, setDraft] = useState('');
   const [setup, setSetup] = useState<DaptiUsageSetup | null>(() => (isPendingAllowance(allowance) ? null : (allowance ?? null)));
   const [usage, setUsage] = useState<DaptiUsage | null>(
@@ -333,8 +391,11 @@ export function DaptiChat({
   const conversationId = useRef<string | null>(initialConversationId);
   const liteAck = useRef(false);
   const abort = useRef<AbortController | null>(null);
-  /** The person pressed Stop: an abort is theirs, not the chat going away. */
-  const stopped = useRef(false);
+  /**
+   * The turn this chat shows, sent here or picked up from an earlier chat
+   * (`liveTurn`). Going away does not end it: it waits for the next chat.
+   */
+  const turnRef = useRef<ChatTurn | null>(liveTurn);
   /** The lost turns, by the id of their answer, to look for them again ("Check again"). */
   const recoveries = useRef(new Map<string, Recovery>());
   const recoveryAbort = useRef<AbortController | null>(null);
@@ -420,9 +481,11 @@ export function DaptiChat({
       live = false;
     };
   }, [allowance]);
+  // Going away stops the looks for a stored reply (the next chat looks
+  // again), never the turn itself: that one is left for the next chat on the
+  // home (the effect after `send`).
   useEffect(
     () => () => {
-      abort.current?.abort();
       recoveryAbort.current?.abort();
     },
     [],
@@ -549,7 +612,7 @@ export function DaptiChat({
 
   const patch = useCallback((id: string, change: (msg: DaptiChatMessage) => DaptiChatMessage) => {
     setMessages((list) => list.map((msg) => (msg.id === id ? change(msg) : msg)));
-  }, []);
+  }, [setMessages]);
 
   /**
    * Look for the stored reply of a lost turn, for `windowMs` (0: once). Found,
@@ -605,12 +668,99 @@ export function DaptiChat({
     };
   }, [initialRecovery, initialMessages, recover]);
 
+  // A stored question with no answer, at the end of a conversation opened
+  // from the history (or reopened by the home): Dapti may still be running
+  // it (it finishes a turn the browser left), so it is not given up on at
+  // once. A recent one (`still_working`, `resumedChatMessages`) is looked
+  // for right away; an older one only when Dapti says the turn still runs.
+  // Nothing found in the window leaves it `lost`, as before. Once per mount,
+  // like the reload's look above.
+  const lookedForHistory = useRef(false);
+  useEffect(() => {
+    const id = initialConversationId;
+    const list = initialMessages ?? [];
+    const last = list[list.length - 1];
+    if (lookedForHistory.current || !id || last?.role !== 'assistant' || last.lostBy !== 'history') return;
+    const target = recoveries.current.get(last.id);
+    if (!target || (last.status !== 'still_working' && last.status !== 'lost')) return;
+    lookedForHistory.current = true;
+    const asking = new AbortController();
+    /** Dapti answered whether the turn still runs (a recent question needs no answer). */
+    let decided = false;
+    let polling: AbortController | null = null;
+    const wait = () => {
+      patch(last.id, (msg) => (msg.status === 'lost' ? { ...msg, status: 'still_working' } : msg));
+      void recover(target, DAPTI_RECOVERY_TIMING.reloadWindowMs);
+      polling = recoveryAbort.current;
+    };
+    if (last.status === 'still_working') {
+      decided = true;
+      wait();
+    } else {
+      void turnStillRunning(id, asking.signal).then((running) => {
+        if (asking.signal.aborted) return;
+        decided = true;
+        if (running) wait();
+      });
+    }
+    return () => {
+      asking.abort();
+      // Taken down before it ended (a remount): it starts again with the next mount.
+      const look: AbortController | null = polling;
+      if (look && recoveryAbort.current === look) {
+        recoveryAbort.current = null;
+        look.abort();
+        lookedForHistory.current = false;
+      } else if (!decided) {
+        lookedForHistory.current = false;
+      }
+    };
+  }, [initialConversationId, initialMessages, patch, recover]);
+
   /** "Check again" on a lost turn: one more look, never a resend. */
   const checkAgain = (assistantId: string) => {
     const target = recoveries.current.get(assistantId);
     if (!target || recovering) return;
     patch(assistantId, (msg) => ({ ...msg, status: msg.lostBy === 'reload' ? 'still_working' : 'recovering' }));
     void recover(target, 0);
+  };
+
+  /**
+   * What a turn does to the chat that shows it (`ChatTurnView`), read at the
+   * moment it happens: a turn sent from an earlier chat, picked up here,
+   * reaches this chat's state and the home's callbacks of now.
+   */
+  const view = useRef<ChatTurnView>(null as unknown as ChatTurnView);
+  view.current = {
+    patch,
+    onStreamEvent: (event) => onStreamEvent?.(event),
+    nameConversation: (id) => {
+      conversationId.current = id;
+    },
+    takeUsage: (next) => {
+      usageStamp.current += 1;
+      usageRef.current = next;
+      setUsage(next);
+    },
+    setGate,
+    quiet: (id, on) => setQuietId((current) => (on ? id : current === id ? null : current)),
+    moved: setMoved,
+    giveBack: (question) => setDraft((d) => (d.trim() ? d : question)),
+    end: ({ turn, assistantId, outcome, waiting, lost }) => {
+      releaseLiveTurn(turn);
+      if (turnRef.current === turn) turnRef.current = null;
+      setQuietId((id) => (id === assistantId ? null : id));
+      if (abort.current === turn.controller) abort.current = null;
+      setStreaming(false);
+      if (waiting) setWaitingScroll((n) => n + 1);
+      // The one place a turn ends: the home clears or keeps its marker, and
+      // decides the phone's tab, here.
+      onTurnEnd?.(outcome, { waiting });
+      // The turn spent a message (or credits): the counter catches up with
+      // the server, which also knows what other tabs spent meanwhile.
+      if (outcome === 'finished' || outcome === 'cut' || outcome === 'stopped') void refreshUsage();
+      if (lost) void recover(lost, DAPTI_RECOVERY_TIMING.dropWindowMs);
+    },
   };
 
   const send = useCallback(
@@ -636,7 +786,13 @@ export function DaptiChat({
       setDraft('');
       const controller = new AbortController();
       abort.current = controller;
-      stopped.current = false;
+      // The turn outlives this chat: kept for the page's life, shown here
+      // while the person stays, picked up by the next chat on the home when
+      // they come back from another page (`lib/dapti/live-turn.ts`).
+      const turn: ChatTurn = new DaptiLiveTurn<ChatTurnView>(workspace?.accountId ?? null, controller, conversationId.current);
+      turnRef.current = turn;
+      turn.attach(view);
+      keepLiveTurn(turn);
       setStreaming(true);
       const sentAt = Date.now();
       let finished = false;
@@ -654,13 +810,13 @@ export function DaptiChat({
        * have run. Answers the turn to look for, if any.
        */
       const lose = (by: 'drop' | 'server' | 'stall'): Recovery | null => {
-        if (conversationId.current) {
-          patch(assistantId, (msg) =>
+        if (turn.conversationId) {
+          turn.patch(assistantId, (msg) =>
             msg.status === 'streaming' ? { ...msg, status: 'recovering', lostBy: by, tools: closeOpenTools(msg.tools, 'unknown') } : msg,
           );
-          return { assistantId, conversationId: conversationId.current, question, sentAt };
+          return { assistantId, conversationId: turn.conversationId, question, sentAt };
         }
-        patch(assistantId, (msg) =>
+        turn.patch(assistantId, (msg) =>
           msg.status === 'streaming'
             ? {
                 ...msg,
@@ -688,14 +844,14 @@ export function DaptiChat({
         lastHeard = Date.now();
         if (quiet) {
           quiet = false;
-          setQuietId((id) => (id === assistantId ? null : id));
+          turn.run((v) => v.quiet(assistantId, false));
         }
       };
       const watchdog = setInterval(() => {
         const silent = Date.now() - lastHeard;
         if (!quiet && silent >= DAPTI_STALL_TIMING.quietMs) {
           quiet = true;
-          setQuietId(assistantId);
+          turn.run((v) => v.quiet(assistantId, true));
         }
         const limit = finished
           ? DAPTI_STALL_TIMING.finishMs
@@ -740,8 +896,8 @@ export function DaptiChat({
           const current = readWorkspaceChanged(await res.json().catch(() => null));
           if (current) {
             outcome = 'refused';
-            setMoved({ current, question, busy: false, failed: false });
-            patch(assistantId, (msg) => ({ ...msg, status: 'workspace_changed' }));
+            turn.run((v) => v.moved({ current, question, busy: false, failed: false }));
+            turn.patch(assistantId, (msg) => ({ ...msg, status: 'workspace_changed' }));
             return;
           }
         }
@@ -749,8 +905,8 @@ export function DaptiChat({
           // Refused for its length: nothing ran. Say why, and give the
           // message back to the composer to shorten it.
           outcome = 'refused';
-          patch(assistantId, (msg) => ({ ...msg, status: 'too_long' }));
-          setDraft((d) => (d.trim() ? d : question));
+          turn.patch(assistantId, (msg) => ({ ...msg, status: 'too_long' }));
+          turn.run((v) => v.giveBack(question));
           return;
         }
         if (!res.ok || !res.body || !(res.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
@@ -758,37 +914,41 @@ export function DaptiChat({
           // This workspace has no Dapta workspace behind it: say that, not
           // "right now", since trying again will not change it.
           const here = !res.ok && isNotInWorkspace(await res.json().catch(() => null));
-          patch(assistantId, (msg) => ({ ...msg, status: 'unavailable', ...(here ? { unavailableReason: 'workspace' as const } : {}) }));
+          turn.patch(assistantId, (msg) => ({ ...msg, status: 'unavailable', ...(here ? { unavailableReason: 'workspace' as const } : {}) }));
           return;
         }
         for await (const event of readSseStream(res.body)) {
           heardEvents += 1;
           heard();
           answer = applyDaptiEvent(answer, event).message;
-          patch(assistantId, (msg) => applyDaptiEvent(msg, event).message);
-          onStreamEvent?.(event);
+          turn.patch(assistantId, (msg) => applyDaptiEvent(msg, event).message);
+          turn.run((v) => v.onStreamEvent(event));
           const meta = daptiEventMeta(event);
-          if (meta.conversationId) conversationId.current = meta.conversationId;
-          if (meta.usage) {
-            usageStamp.current += 1;
-            usageRef.current = meta.usage;
-            setUsage(meta.usage);
+          const named = meta.conversationId;
+          if (named) {
+            turn.conversationId = named;
+            turn.run((v) => v.nameConversation(named));
+            // Out of sight, a first turn's marker learns its conversation
+            // now: a reload before the person comes back looks for it there.
+            if (!turn.shown && turn.workspace) nameInflight(turn.workspace, named);
           }
+          const usageNow = meta.usage;
+          if (usageNow) turn.run((v) => v.takeUsage(usageNow));
           const limitGate = readGate(event);
-          if (limitGate) setGate(limitGate);
+          if (limitGate) turn.run((v) => v.setGate(limitGate));
           finished = finished || meta.finished;
         }
         if (finished) {
-          patch(assistantId, (msg) => settleMessage(msg, true));
+          turn.patch(assistantId, (msg) => settleMessage(msg, true));
           outcome = 'finished';
         } else if (stalled) {
           // Nothing came from Dapti for too long: look for what it stored.
           lost = lose('stall');
           if (lost) outcome = 'dropped';
         } else if (controller.signal.aborted) {
-          // Stop (or the chat going away) won the race with the stream's end.
-          outcome = stopped.current ? 'stopped' : 'detached';
-          patch(assistantId, (msg) => settleMessage(msg, true));
+          // Stop (or the turn being dropped) won the race with the stream's end.
+          outcome = turn.stopped ? 'stopped' : 'detached';
+          turn.patch(assistantId, (msg) => settleMessage(msg, true));
         } else {
           // The stream closed without Dapti's last event (or with this app's
           // `dforms_turn_cut`): Dapti's side ended the turn, not this
@@ -800,14 +960,14 @@ export function DaptiChat({
         if (stalled && !finished) {
           lost = lose('stall');
           if (lost) outcome = 'dropped';
-        } else if (finished && !stopped.current) {
+        } else if (finished && !turn.stopped) {
           // Dapti already closed the turn: only the tail of the stream was lost
           // (or never closed, and the watchdog gave up on it).
           outcome = 'finished';
-          patch(assistantId, (msg) => settleMessage(msg, true));
+          turn.patch(assistantId, (msg) => settleMessage(msg, true));
         } else if (controller.signal.aborted) {
-          outcome = stopped.current ? 'stopped' : 'detached';
-          patch(assistantId, (msg) => settleMessage(msg, true));
+          outcome = turn.stopped ? 'stopped' : 'detached';
+          turn.patch(assistantId, (msg) => settleMessage(msg, true));
         } else {
           // The connection dropped, not Dapti.
           lost = lose('drop');
@@ -815,22 +975,35 @@ export function DaptiChat({
         }
       } finally {
         clearInterval(watchdog);
-        setQuietId((id) => (id === assistantId ? null : id));
-        if (abort.current === controller) abort.current = null;
-        setStreaming(false);
         const waiting = outcome === 'finished' && settleMessage(answer, true).status === 'done' && waitingBlock(answer.text) !== null;
-        if (waiting) setWaitingScroll((n) => n + 1);
-        // The one place a turn ends: the home clears or keeps its marker, and
-        // decides the phone's tab, here.
-        onTurnEnd?.(outcome, { waiting });
-        // The turn spent a message (or credits): the counter catches up with
-        // the server, which also knows what other tabs spent meanwhile.
-        if (outcome === 'finished' || outcome === 'cut' || outcome === 'stopped') void refreshUsage();
+        // The chat on screen ends the turn now; with none, the next chat on
+        // the home does when it picks the turn up (`ChatTurnView.end`).
+        turn.ended = true;
+        const end: ChatTurnEnd = { turn, assistantId, outcome, waiting, lost };
+        turn.run((v) => v.end(end));
       }
-      if (lost) void recover(lost, DAPTI_RECOVERY_TIMING.dropWindowMs);
     },
-    [formId, patch, onQuestion, onStreamEvent, onTurnEnd, recover, refreshUsage, workspace],
+    [formId, setMessages, onQuestion, view, workspace],
   );
+
+  // A turn an earlier chat left running: shown here from where it is. And
+  // going away leaves the turn this chat shows to the next chat on the home
+  // instead of aborting it: only Stop, or the home dropping it ("New
+  // conversation", another conversation), ends it from the browser.
+  useEffect(() => {
+    const adopted = turnRef.current;
+    if (adopted) {
+      messagesNow.current = adopted.messages;
+      setMessagesState(adopted.messages);
+      abort.current = adopted.controller;
+      if (adopted.conversationId) conversationId.current = adopted.conversationId;
+      setStreaming(true);
+      adopted.attach(view);
+    }
+    return () => {
+      turnRef.current?.detach(view, messagesNow.current);
+    };
+  }, [view]);
 
   /** "Stay on <tab>": dForms goes back to this tab's workspace; the refused message waits in the composer. */
   const stayInWorkspace = async () => {
@@ -856,7 +1029,9 @@ export function DaptiChat({
   };
 
   const stop = () => {
-    stopped.current = true;
+    // An abort that is the person's, not the turn being dropped.
+    const turn = turnRef.current;
+    if (turn) turn.stopped = true;
     abort.current?.abort();
   };
 
