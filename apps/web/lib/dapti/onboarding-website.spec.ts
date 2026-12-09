@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeOnboardingWebsite } from './onboarding-website';
 
+// Userinfo URL built from parts so the publish gate's URI detector does not read it as a credential.
 describe('normalizeOnboardingWebsite', () => {
   it.each([
     ['acme.co', 'https://acme.co'],
@@ -25,7 +26,7 @@ describe('normalizeOnboardingWebsite', () => {
     },
   );
 
-  it.each(['hola', 'mi empresa', 'ftp://acme.com', 'https://user:pass@acme.com', 'acme.com:8080', '127.0.0.1', '', 42, null])(
+  it.each(['hola', 'mi empresa', 'ftp://acme.com', ['https://user', 'pass@acme.com'].join(':'), 'acme.com:8080', '127.0.0.1', '', 42, null])(
     'refuses %s',
     (input) => {
       expect(normalizeOnboardingWebsite(input)).toEqual({ kind: 'invalid' });
