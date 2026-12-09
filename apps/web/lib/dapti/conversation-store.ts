@@ -96,6 +96,16 @@ export function storeInflight(workspace: string, inflight: DaptiInflight | null)
   write(flightKey(workspace), inflight ? JSON.stringify(inflight) : null);
 }
 
+/**
+ * A first turn's marker learns the conversation Dapti named for it, when no
+ * home is on screen to do it (the person left the home mid answer, and the
+ * turn goes on: `live-turn.ts`). A marker that already names one keeps it.
+ */
+export function nameInflight(workspace: string, conversationId: string): void {
+  const flight = readInflight(workspace);
+  if (flight && !flight.conversationId && CONVERSATION_ID.test(conversationId)) storeInflight(workspace, { ...flight, conversationId });
+}
+
 const closedKey = (conversationId: string) => `${PREFIX}closed:${conversationId}`;
 /** The most closed forms kept per conversation. */
 const MAX_CLOSED = 50;

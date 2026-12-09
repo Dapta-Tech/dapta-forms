@@ -109,6 +109,12 @@ export interface DaptiChatMessage {
    */
   lostBy?: 'drop' | 'server' | 'stall' | 'reload' | 'history';
   /**
+   * The answer of a stored question with no answer (`lostBy: 'history'`):
+   * when Dapti stored that question, in ms since the epoch, when it said.
+   * A recent one may still be running upstream, so the chat waits for it.
+   */
+  askedAt?: number;
+  /**
    * Why an `unavailable` turn could not reach Dapti, when the route said:
    * `workspace`, this workspace has no Dapta workspace behind it
    * (`DAPTI_NOT_IN_WORKSPACE`), so retrying will not help. Absent: any other

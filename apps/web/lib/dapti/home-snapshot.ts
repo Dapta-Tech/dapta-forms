@@ -9,8 +9,8 @@ import type { DaptiChatMessage } from './chat-state';
  * loading meanwhile).
  *
  * Only finished turns are kept: a turn still streaming when the person left
- * is found again by the in-flight marker (`conversation-store.ts`), as on a
- * reload.
+ * goes on, and the home picks it up from `live-turn.ts` on the way back (on
+ * a reload, from the in-flight marker of `conversation-store.ts`).
  */
 export interface DaptiHomeSnapshot {
   conversationId: string;

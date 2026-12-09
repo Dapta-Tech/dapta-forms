@@ -35,6 +35,16 @@ export function conversationUrl(caller: DaptiCaller, conversationId: string): st
   return `${base(caller)}/${encodeURIComponent(conversationId)}`;
 }
 
+/**
+ * Whether Dapti runs a turn of the conversation right now: `{ conversation_id,
+ * streaming, status }`, `status` being `streaming`, `completing` (the browser
+ * left and Dapti finishes the turn on its own) or null. Dapti checks that the
+ * conversation belongs to the workspace.
+ */
+export function conversationStatusUrl(caller: DaptiCaller, conversationId: string): string {
+  return `${conversationUrl(caller, conversationId)}/status`;
+}
+
 /** A conversation id as Dapti makes them, and as the chat route accepts them. */
 export const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
