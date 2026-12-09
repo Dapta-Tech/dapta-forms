@@ -237,7 +237,10 @@ export function ReferralBanner({
   };
 
   return (
-    <div className="rb shrink-0" data-heat={heat} data-count={count} data-testid="referral-banner">
+    // `data-quiet-while-script`: hidden from the first paint of a reload in the
+    // middle of Dapti's onboarding script (globals.css), before the shell
+    // hydrates and leaves it out itself.
+    <div className="rb shrink-0" data-heat={heat} data-count={count} data-testid="referral-banner" data-quiet-while-script="">
       <section className="rb-strip" aria-label={b.region}>
         {/* The beam: decorative, painted over the strip's edge, never in the layout. */}
         <span className="rb-beam rb-beam-strip" aria-hidden="true" data-testid="referral-banner-beam" />

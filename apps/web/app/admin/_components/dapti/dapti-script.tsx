@@ -408,6 +408,11 @@ type EventProps = () => Record<string, unknown>;
 export interface DaptiScriptHandle {
   /** A script is on screen now (its views belong to the conversation shown). */
   active: boolean;
+  /**
+   * The script is in progress (from the first render of an arrival): the
+   * shell holds back its interruptions meanwhile (`scriptRunning`).
+   */
+  running: boolean;
   /** Above the conversation: the steps before the first turn. */
   before: ReactNode;
   /** Under the conversation: the next steps. */
@@ -900,6 +905,7 @@ export function useDaptiScript({
 
   return {
     active: owns && (running || Boolean(state?.firstTurnAt)),
+    running,
     before,
     after,
     scriptedAnswer,

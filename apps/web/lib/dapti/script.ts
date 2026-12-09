@@ -262,6 +262,10 @@ export function storeScript(workspace: string, state: DaptiScriptState): void {
   } catch {
     /* nothing kept */
   }
+  // What was kept, not what was asked: with storage blocked the shell has
+  // nothing to read, so it holds nothing back either (`scriptRunning`).
+  markQuiet(scriptRunning(workspace));
+  emitScripts();
 }
 
 /**
@@ -272,4 +276,75 @@ export function storeScript(workspace: string, state: DaptiScriptState): void {
 export function hasRunningScript(workspace: string): boolean {
   const s = readScript(workspace);
   return !!s && s.status === 'running' && !s.conversationId && Date.now() - s.startedAt <= SCRIPT_MAX_AGE_MS;
+}
+
+// --- A script in progress, for the shell ----------------------------------------
+
+/**
+ * Whether the workspace's onboarding script is in progress: running, and not
+ * left so long that the home closes it when it finds it (`SCRIPT_MAX_AGE_MS`).
+ * While it is, the dashboard shell holds back what would interrupt it (the
+ * announcement's pop-up, the referral banner, the toasts nobody asked for;
+ * see `components/admin-shell.tsx`), and they come back when it ends.
+ *
+ * Unlike `hasRunningScript` it does not care whether the first turn already
+ * started a conversation: the script is still on screen in that conversation.
+ */
+export function scriptRunning(workspace: string): boolean {
+  const s = readScript(workspace);
+  return !!s && s.status === 'running' && Date.now() - s.startedAt <= SCRIPT_MAX_AGE_MS;
+}
+
+const scriptListeners = new Set<() => void>();
+
+function emitScripts(): void {
+  for (const l of scriptListeners) l();
+}
+
+/**
+ * Called on every `storeScript` of this tab, and when another tab of the same
+ * browser changes a kept script (the `storage` event, which never fires in the
+ * tab that wrote). For `useSyncExternalStore` with `scriptRunning`.
+ */
+export function subscribeScripts(listener: () => void): () => void {
+  scriptListeners.add(listener);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key.startsWith(scriptKey(''))) listener();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    scriptListeners.delete(listener);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+/**
+ * The class on `<html>` while a script is in progress, so the parts of the
+ * shell the server draws (the referral banner) are hidden from the first paint
+ * of a reload in the middle of the script, before the shell hydrates and reads
+ * `scriptRunning` itself (globals.css). Put on by `scriptProbeScript` on a
+ * load and by `storeScript` as the script moves; taken off by `storeScript`
+ * when it ends, and by the shell when the workspace on screen has none.
+ */
+export const SCRIPT_QUIET_CLASS = 'dapti-script-running';
+
+/** Put on or take off `SCRIPT_QUIET_CLASS`. */
+export function markQuiet(on: boolean): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.classList.toggle(SCRIPT_QUIET_CLASS, on);
+}
+
+/**
+ * The inline script that sets `SCRIPT_QUIET_CLASS` before the first paint, as
+ * the admin layout renders it: when this browser keeps a script in progress
+ * for this workspace (the test of `scriptRunning`, written out). Only the
+ * account id is put in it, as a JSON string with `<` escaped.
+ */
+export function scriptProbeScript(workspace: string): string {
+  const key = JSON.stringify(scriptKey(workspace)).replace(/</g, '\\u003c');
+  return (
+    `try{var r=window.localStorage.getItem(${key}),s=r&&JSON.parse(r);` +
+    `if(s&&s.status==='running'&&typeof s.startedAt==='number'&&Date.now()-s.startedAt<=${SCRIPT_MAX_AGE_MS})` +
+    `document.documentElement.classList.add(${JSON.stringify(SCRIPT_QUIET_CLASS)})}catch(e){}`
+  );
 }

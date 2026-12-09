@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * The first-run wizard: a few questions, then the template the first form is
- * built from.
+ * The first-run wizard: a few questions, then one button that makes the first
+ * form from the answers (no template to pick: the use case already says which).
  *
  * It IS a Dapta form, not a page that resembles one. The chrome is the public
  * renderer's own — `.pf` shell, centred topbar with the mark, `pf__body` /
@@ -69,11 +69,11 @@ import {
   stepIndexFromSearch,
   stepParam,
   wizardQuestions,
-  wizardTemplates,
 } from '@/lib/onboarding';
 import type { HubEntry } from '@/lib/hub-entry';
 import {
   USE_CASE_TEMPLATE,
+  type FormTemplateId,
   type OnboardingCohort,
   type OnboardingUseCase,
 } from '@quill/types';
@@ -85,6 +85,13 @@ import '../[accountCode]/[handle]/[slug]/public-form.css';
 import './onboarding.css';
 
 type Messages = FormsMessages['admin']['onboarding'];
+
+/**
+ * The template made when the chat with Dapti is off and the use case names
+ * none (`other`): the lead qualifier, the same one the demo form of `other`
+ * starts from.
+ */
+const FALLBACK_TEMPLATE: FormTemplateId = 'lead-qualifier';
 
 /** Which stage of the three the current screen belongs to. 1 is already done. */
 const QUESTION_STAGE = 2;
@@ -112,8 +119,9 @@ export function OnboardingWizard({
    */
   hub?: Pick<HubEntry, 'playbook' | 'playbookLocale'> | null;
   /**
-   * The home leads with the chat with Dapti: the last screen offers to build
-   * the first form there, and the templates stay as the other way.
+   * The home leads with the chat with Dapti: the last screen's one button
+   * takes them there to make the first form. Without it, the same button
+   * creates their use case's template and opens the builder.
    */
   chat?: boolean;
 }) {
@@ -125,11 +133,9 @@ export function OnboardingWizard({
   // those exactly as they were.
   const flowProps = useMemo(() => (flow ? { flow } : {}), [flow]);
   const questions = useMemo(() => wizardQuestions(m, cohort, flow), [m, cohort, flow]);
-  const templates = useMemo(() => wizardTemplates(m), [m]);
 
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [template, setTemplate] = useState<string | null>(null);
   const [submitting, startSubmit] = useTransition();
   /** Set when the completion could not be made — see `finish`. */
   const [failed, setFailed] = useState(false);
@@ -167,15 +173,15 @@ export function OnboardingWizard({
    */
   const [pending, setPending] = useState<string | null>(null);
 
-  /** Past the last question is the template screen. */
+  /** Past the last question is the last screen, the one that creates the form. */
   const onTemplates = index >= questions.length;
   const current = onTemplates ? null : questions[index];
   const stepKey = onTemplates ? 'template' : (current?.key ?? questions[0]?.key ?? 'role');
 
   /**
-   * The card the previous answer pre-selects. Recomputed rather than stored so
-   * going back and changing the use case actually changes the recommendation —
-   * a stale one would point at a template the person no longer asked for.
+   * The template of their use case, for the path without the chat. Recomputed
+   * rather than stored, so going back and changing the use case changes what
+   * the button creates.
    */
   const recommended = useMemo(() => {
     const useCase = answers.useCase as OnboardingUseCase | undefined;
@@ -323,12 +329,6 @@ export function OnboardingWizard({
       const next = { ...answers, [current.field]: value };
       setAnswers(next);
       setPending(null);
-      // Changing the use case invalidates an explicit template pick made on a
-      // later screen. Without this, going back and choosing a different purpose
-      // leaves the OLD card selected while the "Recommended for you" badge moves
-      // to the new one — two highlighted cards saying different things, and the
-      // button builds the one the person no longer asked for.
-      if (current.field === 'useCase') setTemplate(null);
       captureEvent('onboarding_step_answered', {
         step_key: current.key,
         step_index: index,
@@ -437,12 +437,11 @@ export function OnboardingWizard({
   // disabled copy of itself — a frozen page with a greyed-out button reads as a
   // hang, and this is the last thing before a screen they have never seen.
   if (submitting) return <CreatingScreen m={m} />;
-  // The completion did not go through. The template pick is still in state, so
+  // The completion did not go through. The answers are still in state, so
   // retrying is one button and nothing has to be re-answered.
   if (failed) {
     if (chatPicked) return <FailedScreen m={m} onRetry={() => finish('blank', 'chat')} />;
-    const pick = template ?? recommended;
-    return <FailedScreen m={m} onRetry={pick ? () => finish(pick) : undefined} />;
+    return <FailedScreen m={m} onRetry={() => finish(recommended ?? FALLBACK_TEMPLATE)} />;
   }
 
   return (
@@ -562,69 +561,17 @@ export function OnboardingWizard({
               </div>
 
               <div className="pf__fields">
-                {chat ? (
-                  <>
-                    {/* The first form born in the chat: nothing is created
-                        here; the home's chat with Dapti builds it. `blank` is
-                        what the completion records as the template. */}
-                    <div className="ob__chat" data-testid="onboarding-chat">
-                      <span className="ob__template-name">{m.templates.chatTitle}</span>
-                      <span className="ob__template-desc">{m.templates.chatDescription}</span>
-                      <button
-                        type="button"
-                        className="pf__btn ob__cta"
-                        data-testid="onboarding-chat-cta"
-                        onClick={() => finish('blank', 'chat')}
-                      >
-                        {m.templates.chatCta}
-                      </button>
-                    </div>
-                    <p className="ob__label">{m.templates.orTemplate}</p>
-                  </>
-                ) : null}
-                <ul className="ob__templates">
-                  {templates.map((t) => {
-                    const isRecommended = t.id === recommended;
-                    const selected = (template ?? recommended) === t.id;
-                    return (
-                      // `blank` spans the full row: it is the last card and an
-                      // odd one out in a two-column grid, so left alone it sat
-                      // as a half-width orphan under the four real templates.
-                      <li key={t.id} className={t.id === 'blank' ? 'ob__templates-wide' : undefined}>
-                        <button
-                          type="button"
-                          className="ob__template"
-                          aria-pressed={selected}
-                          data-selected={selected || undefined}
-                          onClick={() => setTemplate(t.id)}
-                        >
-                          {isRecommended && (
-                            <span className="ob__badge">{m.templates.recommended}</span>
-                          )}
-                          <span className="ob__template-head">
-                            <span className="ob__template-icon" aria-hidden="true">
-                              {t.icon}
-                            </span>
-                            <span className="ob__template-name">{t.name}</span>
-                          </span>
-                          <span className="ob__template-desc">{t.description}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-
+                {/* One button, no choice to make: the answers already say what
+                    the form is for. With the chat with Dapti it goes to the
+                    chat (`blank` is what the completion records as the
+                    template, the first form is made there); without it, the
+                    template of their use case is created and opened in the
+                    builder, `lead-qualifier` when the use case has none. */}
                 <button
                   type="button"
                   className="pf__btn ob__cta"
-                  // `?? recommended` so the pre-selected card is genuinely
-                  // armed: requiring a redundant click on the option we already
-                  // highlighted would make the recommendation a lie.
-                  disabled={!(template ?? recommended)}
-                  onClick={() => {
-                    const pick = template ?? recommended;
-                    if (pick) finish(pick);
-                  }}
+                  data-testid="onboarding-create"
+                  onClick={() => (chat ? finish('blank', 'chat') : finish(recommended ?? FALLBACK_TEMPLATE))}
                 >
                   {m.templates.cta}
                 </button>
@@ -670,7 +617,7 @@ function CreatingScreen({ m }: { m: Messages }) {
  * The dashboard is not that place: the claim is unwritten, so the first-run gate
  * would read the same NULL column and redirect them back into a wizard that
  * remounts with none of their answers. Standing still and saying so keeps the
- * template pick alive in state, which makes the retry one click.
+ * answers alive in state, which makes the retry one click.
  *
  * Same shell as the interstitial it replaces, so nothing jumps between the two.
  */

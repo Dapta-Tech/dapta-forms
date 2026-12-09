@@ -61,6 +61,7 @@ import { ReferralMoments } from '@/components/referral/referral-moments';
 import type { ReferralSurface } from '@/components/referral/use-referral-copy';
 import type { Workspace } from '@/lib/admin-api';
 import { captureEvent } from '@/lib/product-analytics';
+import { markQuiet, scriptRunning, subscribeScripts } from '@/lib/dapti/script';
 import { IS_DAPTA_BRAND } from '@/lib/product-name';
 import { PLATFORM_URL, suiteHref } from '@/lib/suite';
 import type { ThemePref } from '@/lib/theme';
@@ -1235,11 +1236,31 @@ export function AdminShell({
   // outside /admin (see app/admin/layout.tsx).
   const [modalOpen, setModalOpen] = useState(false);
   const modalHandled = useRef<string | null>(null);
-  // Editors take the whole screen for work: the form builder and the link page
-  // editor never get a pop-up over them.
+  // Dapti's onboarding script in progress in this workspace (the first form
+  // being made, right after the wizard; `lib/dapti/script.ts`). Read from the
+  // browser, so the server's render (and the hydration) says no: a reload in
+  // the middle of it hides the referral strip by CSS until then
+  // (`scriptProbeScript`).
+  const onboardingScript = useSyncExternalStore(
+    subscribeScripts,
+    () => (currentAccountId ? scriptRunning(currentAccountId) : false),
+    () => false,
+  );
+  // The class a reload put on for another workspace, or for a script that
+  // ended in another tab, goes. Read from the store, not from the render: the
+  // hydration's render says no while the script runs.
+  useEffect(() => {
+    if (!currentAccountId || !scriptRunning(currentAccountId)) markQuiet(false);
+  }, [currentAccountId, onboardingScript]);
+  // Nothing may interrupt the work: editors take the whole screen for it (the
+  // form builder and the link page editor), and the onboarding script is the
+  // person's first form being made. While either is on screen the pop-up
+  // waits; the script also holds the referral strip and the toasts nobody
+  // asked for (the referral moments), which come back when it ends.
   const editor = studio || /^\/admin\/account\/public-page\/[^/]+/.test(pathname);
+  const quiet = editor || onboardingScript;
   const modalDue =
-    !!announcement?.modal && !!announcement.copy && !editor && !onAnnouncementRoute && !followed && !drawerOpen;
+    !!announcement?.modal && !!announcement.copy && !quiet && !onAnnouncementRoute && !followed && !drawerOpen;
   // Back or a swipe can take the page somewhere it must not be shown while it
   // is up (portalled, it would stay): it leaves with the page, unreported, and
   // does not come back on this load.
@@ -1758,7 +1779,7 @@ export function AdminShell({
         {/* The referral banner, at the top of the main area, the form builder
             included: there <main> is a column and the builder fills what the
             strip leaves it (see the shell's root above). */}
-        {referral?.banner ? (
+        {referral?.banner && !onboardingScript ? (
           <ReferralBanner
             count={referral.count}
             goal={referral.goal}
@@ -1787,9 +1808,11 @@ export function AdminShell({
       ) : null}
       {/* The toast on a new referral and the celebration at the goal. On
           every page, the form builder included: the banner is gone at the
-          goal, so the celebration stands on its own. */}
+          goal, so the celebration stands on its own. Held while the
+          onboarding script runs, and shown when it ends. */}
       {referral ? (
         <ReferralMoments
+          held={onboardingScript}
           link={referral.link}
           count={referral.count}
           goal={referral.goal}

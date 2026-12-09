@@ -21,9 +21,7 @@ import {
   ONBOARDING_LEAD_SOURCES,
   ONBOARDING_STEPS,
   ONBOARDING_USE_CASES,
-  FORM_TEMPLATE_IDS,
   onboardingSteps,
-  type FormTemplateId,
   type OnboardingCohort,
   type OnboardingFlow,
   type OnboardingLeadVolume,
@@ -315,41 +313,6 @@ export function skippedQuestions(cohort: OnboardingCohort): WizardQuestionKey[] 
   );
 }
 
-export interface WizardTemplate {
-  id: FormTemplateId;
-  name: string;
-  description: string;
-  icon: string;
-}
-
-/**
- * One glyph per template, keyed by the id so a new template cannot ship without
- * one. Deliberately echoes `USE_CASE_ICONS` where the two correspond, so the
- * card the previous answer pre-selects carries the same symbol that answer did.
- */
-const TEMPLATE_ICONS: Readonly<Record<FormTemplateId, string>> = {
-  'lead-qualifier': '\u{1F3AF}',
-  'customer-feedback': '\u{1F4DD}',
-  'event-registration': '\u{1F39F}',
-  application: '\u{1F4C4}',
-  blank: '\u{270D}',
-};
-
-/**
- * The template cards, in offer order. `blank` is forced LAST regardless of where
- * it sits in the enum: it is the fallback, and a fallback above real options
- * reads as the recommended path.
- */
-export function wizardTemplates(m: OnboardingMessages): WizardTemplate[] {
-  const ids = FORM_TEMPLATE_IDS.filter((id) => id !== 'blank');
-  return [...ids, 'blank' as const].map((id) => ({
-    id,
-    name: m.templates.options[id].name,
-    description: m.templates.options[id].description,
-    icon: TEMPLATE_ICONS[id],
-  }));
-}
-
 /** Interpolate `{key}` placeholders — the same convention the renderer uses. */
 export function fill(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) =>
@@ -360,7 +323,7 @@ export function fill(template: string, values: Record<string, string | number>):
 /**
  * The wizard's screen index as a URL search string — `?step=1` for the first
  * question, counting exactly like the on-screen "Pregunta 1 de N", with the
- * template picker as the final step. The same URL shape the Dapta adminpanel
+ * screen that creates the first form as the final step. The same URL shape the Dapta adminpanel
  * gives ITS onboarding, so one GTM history trigger reads both products' funnels
  * the same way.
  *

@@ -9,8 +9,12 @@ import {
   NO_CONVERSATION,
   readScript,
   SCRIPT_MAX_AGE_MS,
+  SCRIPT_QUIET_CLASS,
   scriptKey,
   scriptOwns,
+  scriptProbeScript,
+  scriptRunning,
+  subscribeScripts,
   scriptTurn,
   startScript,
   storeScript,
@@ -148,5 +152,65 @@ describe('kept per workspace', () => {
     expect(hasRunningScript('acc1')).toBe(false);
     storeScript('acc1', endScript(startScript(GENERAL_SCRIPT, { start: 'leads' }), 'cut'));
     expect(hasRunningScript('acc1')).toBe(false);
+  });
+});
+
+describe('a script in progress, for the shell', () => {
+  afterEach(() => document.documentElement.classList.remove(SCRIPT_QUIET_CLASS));
+  const quiet = () => document.documentElement.classList.contains(SCRIPT_QUIET_CLASS);
+
+  it('is a running script of that workspace, with or without its conversation, until it is old or done', () => {
+    expect(scriptRunning('acc1')).toBe(false);
+    storeScript('acc1', nameScriptConversation(markFirstTurn(start()), 'c1'));
+    // `start()` began at 1000 ms after the epoch: long expired.
+    expect(scriptRunning('acc1')).toBe(false);
+    storeScript('acc1', nameScriptConversation(markFirstTurn(startScript(GENERAL_SCRIPT, { start: 'leads' })), 'c1'));
+    expect(scriptRunning('acc1')).toBe(true);
+    expect(hasRunningScript('acc1')).toBe(false);
+    expect(scriptRunning('acc2')).toBe(false);
+    storeScript('acc1', endScript(startScript(GENERAL_SCRIPT, { start: 'leads' }), 'finished'));
+    expect(scriptRunning('acc1')).toBe(false);
+  });
+
+  it('tells its subscribers on every store, and on a change made in another tab', () => {
+    let calls = 0;
+    const off = subscribeScripts(() => (calls += 1));
+    storeScript('acc1', startScript(GENERAL_SCRIPT, { start: 'leads' }));
+    expect(calls).toBe(1);
+    window.dispatchEvent(new StorageEvent('storage', { key: scriptKey('acc1') }));
+    expect(calls).toBe(2);
+    // Another key of the browser is none of its business.
+    window.dispatchEvent(new StorageEvent('storage', { key: 'something-else' }));
+    expect(calls).toBe(2);
+    off();
+    storeScript('acc1', startScript(GENERAL_SCRIPT, { start: 'leads' }));
+    expect(calls).toBe(2);
+  });
+
+  it('puts the class on html while it runs and takes it off when it ends', () => {
+    storeScript('acc1', startScript(GENERAL_SCRIPT, { start: 'leads' }));
+    expect(quiet()).toBe(true);
+    storeScript('acc1', endScript(startScript(GENERAL_SCRIPT, { start: 'leads' }), 'cut'));
+    expect(quiet()).toBe(false);
+  });
+
+  it('the probe of a reload puts the class on for a running script only', () => {
+    const probe = (ws: string) => new Function(scriptProbeScript(ws))();
+    window.localStorage.setItem(scriptKey('acc1'), JSON.stringify(startScript(GENERAL_SCRIPT, { start: 'leads' })));
+    probe('acc2');
+    expect(quiet()).toBe(false);
+    probe('acc1');
+    expect(quiet()).toBe(true);
+    document.documentElement.classList.remove(SCRIPT_QUIET_CLASS);
+    window.localStorage.setItem(scriptKey('acc1'), JSON.stringify(start()));
+    probe('acc1');
+    expect(quiet()).toBe(false);
+    window.localStorage.setItem(scriptKey('acc1'), 'nope');
+    probe('acc1');
+    expect(quiet()).toBe(false);
+  });
+
+  it('the probe escapes the workspace id', () => {
+    expect(scriptProbeScript('</script><b>')).not.toContain('</script>');
   });
 });

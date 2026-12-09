@@ -8,6 +8,7 @@
  */
 import { act, useEffect, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
 import type { OnboardingUseCase } from '@quill/types';
@@ -178,6 +179,21 @@ describe('starting', () => {
     expect(host!.textContent).toBe('');
     expect(readScript(WS)).toBeNull();
     expect(handle.active).toBe(false);
+    expect(handle.running).toBe(false);
+  });
+
+  it('says it is running from the first render of an arrival, and not once it ended', () => {
+    // The server's render: nothing stored yet, the arrival already drawn.
+    renderToStaticMarkup(<Harness arrival="leads" />);
+    expect(handle.running).toBe(true);
+    expect(readScript(WS)).toBeNull();
+  });
+
+  it('stops saying so when the script ends', async () => {
+    await mount({ arrival: 'leads' });
+    expect(handle.running).toBe(true);
+    act(() => void handle.onboardingFor('Quiero una encuesta'));
+    expect(handle.running).toBe(false);
   });
 });
 
