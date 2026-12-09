@@ -9,6 +9,7 @@ import { publishedWorkspacePagePath } from '@/lib/public-page';
 import { CreateForm } from './forms/create-form';
 import { FormsGreeting, FormsStatsBand, PublicPagePill, formsTotals } from './_components/forms-summary';
 import { StartBanners } from './_components/start-banners';
+import { getClosedHomeCards } from '@/lib/home-cards.server';
 import { AgentBanner } from './_components/agent-banner';
 import { AgentCard } from './_components/agent-card';
 import { HomeTopRow } from './_components/home-banner';
@@ -106,6 +107,7 @@ export default async function AdminHome({
             <StartBanners
               accountId={me.accountId}
               m={start}
+              closed={await getClosedHomeCards(me.accountId)}
               announcement={
                 announcement?.banner && bannerCopy
                   ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }

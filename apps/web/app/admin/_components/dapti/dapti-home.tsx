@@ -1407,9 +1407,14 @@ export function DaptiHome({
           phone: there the home is the chat alone, so nothing of the page sits
           behind the docked composer or is scrolled to when the keyboard opens
           (the announcement keeps its pop-up and the rail its items, and the
-          conversations are one tap away in Conversations). */}
-      {!started && !resumed && !restoring && !narrow && (startCards || start) ? (
-        <div className={cn('flex flex-col gap-8', startPage && 'md:mb-auto')} data-testid="dapti-start">
+          conversations are one tap away in Conversations). Drawn in the first
+          paint: it waits only for a conversation this tab is known to keep
+          (`restoreHint`), not for every mount's look for one, so the greeting
+          does not jump up when the cards arrive. The phone is left out by CSS
+          too, so the server's first paint (which cannot measure the screen)
+          never shows them there. */}
+      {!started && !resumed && !(restoring && restoreHint) && !narrow && (startCards || start) ? (
+        <div className={cn('flex flex-col gap-8 max-md:hidden', startPage && 'md:mb-auto')} data-testid="dapti-start">
           {/* The banners and the conversations share the chat's column. */}
           {startCards}
           {start ? (
