@@ -112,9 +112,10 @@ export async function completeOnboardingAction(
     jar.delete(NEXT_COOKIE);
     // On its way to a playbook and chose Dapti: the Dapti home walks them
     // through the guide (it links to it) instead of opening it. Only for the
-    // playbook the wizard's hub flow named, and a published one.
+    // playbook the wizard's hub flow named, and a published one. A PDF asked
+    // for on the landing (`?pdf=1`) goes with them: the script downloads it.
     const hub = input.flow === 'hub' && input.start === 'chat' ? hubEntry(next) : null;
-    target = hub && hub.playbook === input.playbook ? recursosHomePath(hub.playbook, input.useCase) : next;
+    target = hub && hub.playbook === input.playbook ? recursosHomePath(hub.playbook, input.useCase, { pdf: hub.pdf }) : next;
   }
 
   revalidatePath('/admin', 'layout');

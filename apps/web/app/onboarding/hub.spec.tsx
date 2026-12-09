@@ -47,12 +47,12 @@ describe('the onboarding page and the resource hub', () => {
   });
 
   it.each([
-    ['/admin/playbooks/hook-de-dolor', null],
-    ['/admin/playbooks/hook-de-dolor?lang=en', 'en'],
-    ['/admin/playbooks/hook-de-dolor?lang=es&pdf=1', 'es'],
-  ])('reads the hub entry from the parked %s', async (next, playbookLocale) => {
+    ['/admin/playbooks/hook-de-dolor', null, false],
+    ['/admin/playbooks/hook-de-dolor?lang=en', 'en', false],
+    ['/admin/playbooks/hook-de-dolor?lang=es&pdf=1', 'es', true],
+  ])('reads the hub entry from the parked %s', async (next, playbookLocale, pdf) => {
     store.set('quill_next', next);
-    expect((await wizardProps()).hub).toEqual({ playbook: 'hook-de-dolor', playbookLocale });
+    expect((await wizardProps()).hub).toEqual({ playbook: 'hook-de-dolor', playbookLocale, pdf });
   });
 
   it.each([false, undefined])(

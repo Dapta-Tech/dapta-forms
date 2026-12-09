@@ -72,6 +72,7 @@ function dropOnboardingParam(): void {
     // The resource hub's arrival (`flow=recursos&guide=`): read once, by the server.
     url.searchParams.delete('flow');
     url.searchParams.delete('guide');
+    url.searchParams.delete('pdf');
     window.history.replaceState(null, '', url);
   } catch {
     // The address stays as it was: the one-time claim still holds.

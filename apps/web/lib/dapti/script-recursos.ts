@@ -72,6 +72,12 @@ export interface RecursosArrival {
   /** A valid website from the campaign form: the script reads its brand and never asks for one. */
   website: string | null;
   adSpend: AdSpend | null;
+  /**
+   * They asked for the guide's PDF on the landing (`?pdf=1` on the parked
+   * playbook path, carried by `recursosHomePath`): the guide step downloads it
+   * once, as the playbook's reader would have.
+   */
+  pdf: boolean;
   context: RecursosContext;
 }
 
@@ -214,6 +220,7 @@ export function recursosData(start: DaptiOnboardingStart, arrival: RecursosArriv
   const data: DaptiScriptData = { start, guide: arrival.guide, recursos: arrival.context };
   if (arrival.adSpend) data.adSpend = arrival.adSpend;
   if (arrival.website) data.website = arrival.website;
+  if (arrival.pdf) data.pdf = 'pending';
   return data;
 }
 

@@ -37,6 +37,7 @@ const arrival = (over: Partial<RecursosArrival> = {}): RecursosArrival => ({
   useCase: 'leads',
   website: null,
   adSpend: null,
+  pdf: false,
   context: context(),
   ...over,
 });
@@ -142,6 +143,11 @@ describe('the recursos script', () => {
   it('starts at the guide with its question when there is something to recommend', () => {
     const s = startRecursosScript(recursosData('leads', arrival()), 1);
     expect(s).toMatchObject({ flow: 'recursos', step: 'guide', trail: ['guide'], data: { guide: 'hook-de-dolor', start: 'leads' } });
+  });
+
+  it('keeps the PDF asked for on the landing as pending, and nothing when nobody asked', () => {
+    expect(recursosData('leads', arrival({ pdf: true })).pdf).toBe('pending');
+    expect(recursosData('leads', arrival()).pdf).toBeUndefined();
   });
 
   it('starts at the offer when there is nothing to recommend', () => {

@@ -1041,6 +1041,13 @@ export interface FormsMessages {
             guideBrings: string;
             openGuide: string;
             downloadPdf: string;
+            /**
+             * After the PDF asked for on the landing started downloading by
+             * itself: in-app browsers often block it, so a large button stays.
+             */
+            pdfNoticeTitle: string;
+            pdfNoticeBody: string;
+            pdfNoticeButton: string;
             /** `{titles}`: up to three guide titles, joined with `listSeparator` and `listLast`. */
             recsAsk: string; // {titles}
             listSeparator: string;
@@ -4742,6 +4749,9 @@ export const en: FormsMessages = {
             guideBrings: 'What you will find in it:',
             openGuide: 'Open the guide',
             downloadPdf: 'Download the PDF',
+            pdfNoticeTitle: 'Your PDF is downloading',
+            pdfNoticeBody: 'If it did not start, tap the button.',
+            pdfNoticeButton: 'Download your PDF',
             recsAsk: 'I also have guides on {titles}. Do you want me to recommend some?',
             listSeparator: ', ',
             listLast: ' and ',
@@ -8317,6 +8327,9 @@ export const es: FormsMessages = {
             guideBrings: 'Esto vas a encontrar:',
             openGuide: 'Abrir guía',
             downloadPdf: 'Descargar PDF',
+            pdfNoticeTitle: 'Tu PDF se está descargando',
+            pdfNoticeBody: 'Si no empezó, toca el botón.',
+            pdfNoticeButton: 'Descargar tu PDF',
             recsAsk: 'También tengo guías sobre {titles}. ¿Quieres que te recomiende algunas?',
             listSeparator: ', ',
             listLast: ' y ',

@@ -1,5 +1,6 @@
 import 'server-only';
 import { findPlaybook, isPlaybookPublished } from '@quill/shared/playbooks';
+import { PLAYBOOK_PDF_PARAM } from './playbooks';
 
 /**
  * Did this signup come from the resource hub?
@@ -14,7 +15,8 @@ import { findPlaybook, isPlaybookPublished } from '@quill/shared/playbooks';
  * published: anyone can compose a return path, and a made-up one must not
  * shorten the wizard. The query only says how to show the page, so it never
  * changes the answer; its `lang`, when it is a playbook language, is the
- * language the person was reading in.
+ * language the person was reading in, and its `pdf=1` says they asked for the
+ * PDF (the landing's «Download the PDF»).
  *
  * Server only: the catalog carries every playbook's body. A client component
  * imports the type alone.
@@ -24,6 +26,8 @@ export interface HubEntry {
   playbook: string;
   /** The language the link asked for, or null when it said none. */
   playbookLocale: 'es' | 'en' | null;
+  /** They asked for the PDF (`?pdf=1`): wherever they land, the download starts once. */
+  pdf: boolean;
 }
 
 /** A playbook page: one slug (lowercase words joined by hyphens), never the gallery. */
@@ -34,18 +38,30 @@ export function hubEntry(next: string | null | undefined, now: number = Date.now
   const match = next && next.length <= 200 ? PLAYBOOK_PAGE.exec(next) : null;
   const playbook = match?.[1] ? findPlaybook(match[1]) : undefined;
   if (!match || !playbook || !isPlaybookPublished(playbook, now)) return null;
-  const lang = new URLSearchParams(match[2] ?? '').get('lang');
-  return { playbook: playbook.slug, playbookLocale: lang === 'es' || lang === 'en' ? lang : null };
+  const query = new URLSearchParams(match[2] ?? '');
+  const lang = query.get('lang');
+  return {
+    playbook: playbook.slug,
+    playbookLocale: lang === 'es' || lang === 'en' ? lang : null,
+    pdf: query.get(PLAYBOOK_PDF_PARAM) === '1',
+  };
 }
 
 /**
  * Where a signup from the resource hub that chose Dapti lands: the Dapti home
  * with the resource hub's onboarding script (`lib/dapti/script-recursos.ts`)
  * for that playbook, instead of the playbook itself. The playbook is still
- * emailed (the completion carries it) and the script links to it.
+ * emailed (the completion carries it) and the script links to it. A PDF they
+ * asked for on the landing (`pdf`) rides along as `pdf=1`: the script starts
+ * that download once, as the playbook's reader would have.
  */
-export function recursosHomePath(playbook: string, useCase: string | null | undefined): string {
+export function recursosHomePath(
+  playbook: string,
+  useCase: string | null | undefined,
+  { pdf = false }: { pdf?: boolean } = {},
+): string {
   const params = new URLSearchParams({ start: 'chat', flow: 'recursos', guide: playbook });
   if (useCase) params.set('use_case', useCase);
+  if (pdf) params.set(PLAYBOOK_PDF_PARAM, '1');
   return `/admin?${params.toString()}`;
 }

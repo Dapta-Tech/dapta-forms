@@ -72,6 +72,21 @@ describe('completeOnboardingAction, the parked destination', () => {
       expect(completeOnboarding).toHaveBeenCalledWith(expect.objectContaining({ flow: 'hub', playbook: 'hook-de-dolor' }));
     });
 
+    it('that asked for the PDF on the landing keeps asking for it on the Dapti home', async () => {
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor?lang=es&pdf=1');
+      await expect(
+        completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin?start=chat&flow=recursos&guide=hook-de-dolor&use_case=leads&pdf=1');
+    });
+
+    it('that picked a template with the PDF asked for lands on the playbook, which downloads it', async () => {
+      completeOnboarding.mockResolvedValue({ formId: 'f1' });
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor?lang=es&pdf=1');
+      await expect(
+        completeOnboardingAction({ template: 'lead-qualifier', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin/playbooks/hook-de-dolor?lang=es&pdf=1');
+    });
+
     it('without a use case still gets the script', async () => {
       store.set('quill_next', '/admin/playbooks/hook-de-dolor');
       await expect(

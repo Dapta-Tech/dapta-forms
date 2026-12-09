@@ -37,6 +37,8 @@ import {
 import { DAPTI_SCRIPTS, GENERAL_SCRIPT } from '@/lib/dapti/script-general';
 import { recursosData, recursosOfferAccepted, startRecursosScript, type RecursosArrival } from '@/lib/dapti/script-recursos';
 import { daptiProgressLine, daptiSteps, type DaptiStep } from '@/lib/dapti/tool-labels';
+import { playbookPdfHref } from '@/lib/playbooks';
+import { startDownload } from '@/components/playbooks/playbook-pdf';
 import { publishFormAction } from '../../actions';
 import { readOnboardingBrandAction } from '../../dapti-onboarding-actions';
 import { DaptiBlockView, type DaptiMessages } from './dapti-blocks';
@@ -624,7 +626,22 @@ export function useDaptiScript({
     },
     [def, commit, recursosEvent],
   );
-  const pdfDownloaded = useCallback(() => recursosEvent('onb_recursos_pdf_downloaded'), [recursosEvent]);
+  const pdfDownloaded = useCallback(() => recursosEvent('onb_recursos_pdf_downloaded', { trigger: 'button' }), [recursosEvent]);
+  // The PDF asked for on the landing (`?pdf=1`): its download starts once, as
+  // the playbook's reader would have started it. Marked (and stored) before
+  // the click, like the first turn, so a reload or a second mount never starts
+  // it again. Read from the ref: on mount a kept script replaces the arrival's
+  // first render, and the kept one says whether it already started.
+  const pdfPending = state?.flow === 'recursos' && state.data.pdf === 'pending' && scriptOwns(state, conversationId);
+  useEffect(() => {
+    if (!pdfPending || !mounted.current) return;
+    const s = stateRef.current;
+    const guide = s?.data.recursos?.guide;
+    if (!s || s.status !== 'running' || s.flow !== 'recursos' || s.data.pdf !== 'pending' || !guide) return;
+    commit(patchScript(s, { pdf: 'started' }));
+    recursosEvent('onb_recursos_pdf_downloaded', { trigger: 'auto' });
+    startDownload(playbookPdfHref(guide.slug, guide.locale));
+  }, [pdfPending, commit, recursosEvent]);
   const acceptOffer = useCallback(() => {
     const s = stateRef.current;
     if (!s || s.status !== 'running' || s.flow !== 'recursos' || s.step !== 'offer') return;

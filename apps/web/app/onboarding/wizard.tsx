@@ -105,8 +105,12 @@ export function OnboardingWizard({
    * so it has to be known before the first paint.
    */
   cohort: OnboardingCohort;
-  /** Set when they signed up on their way to a playbook (lib/hub-entry.ts). */
-  hub?: HubEntry | null;
+  /**
+   * Set when they signed up on their way to a playbook (lib/hub-entry.ts). The
+   * PDF they may have asked for is the completion's business (actions.ts reads
+   * it off the parked path), so the wizard does not need it.
+   */
+  hub?: Pick<HubEntry, 'playbook' | 'playbookLocale'> | null;
   /**
    * The home leads with the chat with Dapti: the last screen offers to build
    * the first form there, and the templates stay as the other way.

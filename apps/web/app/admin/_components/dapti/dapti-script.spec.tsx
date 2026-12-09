@@ -16,8 +16,9 @@ import { daptiContextFor } from '@/lib/dapti/context';
 import { GENERAL_SCRIPT } from '@/lib/dapti/script-general';
 import { advanceScript, markFirstTurn, nameScriptConversation, readScript, startScript, storeScript } from '@/lib/dapti/script';
 
-const { brandAction, publishAction, previewFetch, captured } = vi.hoisted(() => ({
+const { brandAction, publishAction, previewFetch, downloadSpy, captured } = vi.hoisted(() => ({
   brandAction: vi.fn(),
+  downloadSpy: vi.fn(),
   publishAction: vi.fn(),
   previewFetch: vi.fn(),
   captured: [] as { event: string; props: Record<string, unknown> }[],
@@ -25,6 +26,7 @@ const { brandAction, publishAction, previewFetch, captured } = vi.hoisted(() => 
 vi.mock('../../dapti-onboarding-actions', () => ({ readOnboardingBrandAction: brandAction }));
 vi.mock('../../actions', () => ({ publishFormAction: publishAction }));
 vi.mock('@/lib/dapti/preview-form', () => ({ fetchPreviewForm: previewFetch }));
+vi.mock('@/components/playbooks/playbook-pdf', () => ({ startDownload: downloadSpy }));
 vi.mock('@/lib/product-analytics', () => ({
   captureEvent: (event: string, props: Record<string, unknown>) => captured.push({ event, props }),
 }));
@@ -130,6 +132,7 @@ beforeEach(() => {
   brandAction.mockReset();
   publishAction.mockReset();
   previewFetch.mockReset();
+  downloadSpy.mockReset();
   fetchSpy.mockReset();
   vi.stubGlobal('fetch', fetchSpy);
 });
@@ -463,7 +466,7 @@ describe('the resource hub script (recursos)', () => {
   const recursos = (over: Partial<RecursosArrival> = {}, context: Partial<RecursosContext> = {}): DaptiScriptArrival => ({
     flow: 'recursos',
     useCase: over.useCase ?? 'leads',
-    recursos: { guide: 'hook-de-dolor', useCase: 'leads', website: null, adSpend: null, context: ctx(context), ...over },
+    recursos: { guide: 'hook-de-dolor', useCase: 'leads', website: null, adSpend: null, pdf: false, context: ctx(context), ...over },
   });
   const ofKind = (event: string) => captured.filter((c) => c.event === event);
 
@@ -495,7 +498,48 @@ describe('the resource hub script (recursos)', () => {
       q('dapti-recursos-pdf')!.click();
     });
     expect(ofKind('onb_recursos_pdf_downloaded')).toHaveLength(1);
+    expect(ofKind('onb_recursos_pdf_downloaded')[0]!.props).toMatchObject({ trigger: 'button' });
     expect(readScript(WS)!.step).toBe('guide');
+    // Nobody asked for it on the landing: nothing downloads by itself, no notice.
+    expect(downloadSpy).not.toHaveBeenCalled();
+    expect(q('dapti-recursos-pdf-notice')).toBeNull();
+  });
+
+  it('the PDF asked for on the landing (pdf=1) downloads once, with a large notice for in-app browsers', async () => {
+    await mount({ arrival: recursos({ pdf: true }) });
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+    expect(downloadSpy).toHaveBeenCalledWith('/api/playbooks/hook-de-dolor/pdf?lang=es');
+    expect(ofKind('onb_recursos_pdf_downloaded')).toHaveLength(1);
+    expect(ofKind('onb_recursos_pdf_downloaded')[0]!.props).toMatchObject({ trigger: 'auto', guide: 'hook-de-dolor' });
+    expect(q('dapti-recursos-pdf-notice')!.textContent).toContain(r.pdfNoticeTitle);
+    expect(q('dapti-recursos-pdf')!.textContent).toBe(r.pdfNoticeButton);
+    expect(q('dapti-recursos-pdf')!.getAttribute('href')).toBe('/api/playbooks/hook-de-dolor/pdf?lang=es');
+    // Stored as started, and the script stays on the guide with its question.
+    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'guide', data: { pdf: 'started' } });
+    expect(q('dapti-recursos-recs-yes')).not.toBeNull();
+  });
+
+  it('a reload after the automatic PDF does not download it again, and keeps the notice', async () => {
+    await mount({ arrival: recursos({ pdf: true }) });
+    downloadSpy.mockClear();
+    await mount({ arrival: recursos({ pdf: true }) });
+    expect(downloadSpy).not.toHaveBeenCalled();
+    expect(ofKind('onb_recursos_pdf_downloaded')).toHaveLength(1);
+    expect(q('dapti-recursos-pdf-notice')).not.toBeNull();
+  });
+
+  it('a reload before the PDF started (kept as pending) starts it then, once', async () => {
+    storeScript(WS, startRecursosScript(recursosData('leads', (recursos({ pdf: true }) as { recursos: RecursosArrival }).recursos)));
+    await mount({ arrival: null });
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+    expect(readScript(WS)!.data.pdf).toBe('started');
+  });
+
+  it('the PDF asked for with nothing to recommend still downloads, at the offer', async () => {
+    await mount({ arrival: recursos({ pdf: true }, { recs: [] }) });
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+    expect(q('dapti-recursos-pdf-notice')).not.toBeNull();
+    expect(q('dapti-recursos-offer')).not.toBeNull();
   });
 
   it('Yes: two guide cards and every playbook, then the offer', async () => {

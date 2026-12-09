@@ -1520,6 +1520,14 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     expect(createdEvents()).toHaveLength(1);
   });
 
+  it('spends the resource hub arrival in the address, the PDF asked for included', async () => {
+    window.history.replaceState(null, '', '/admin?start=chat&flow=recursos&guide=hook-de-dolor&use_case=leads&pdf=1&tab=x');
+    await mountIn('acme', { fromOnboarding: true });
+    const params = new URL(window.location.href).searchParams;
+    for (const key of ['start', 'flow', 'guide', 'use_case', 'pdf']) expect(params.has(key)).toBe(false);
+    expect(params.get('tab')).toBe('x');
+  });
+
   it('clears the chat from the onboarding wizard only once: a reload mid answer keeps the turn', async () => {
     sessionStorage.setItem('dapti:conv:acme', 'c-old');
     window.history.replaceState(null, '', '/admin?start=chat');

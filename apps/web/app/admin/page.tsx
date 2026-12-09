@@ -49,6 +49,7 @@ export default async function AdminHome({
     use_case?: string | string[];
     flow?: string | string[];
     guide?: string | string[];
+    pdf?: string | string[];
   }>;
 }) {
   const locale = await getLocale();
@@ -100,6 +101,8 @@ export default async function AdminHome({
             utmSource: me.attribution?.utmSource,
             name: firstName,
             platformUrl: PLATFORM_URL || null,
+            // Asked for on the landing (`?pdf=1`, lib/hub-entry.ts): the script downloads it once.
+            pdf: params.pdf === '1',
           })
         : null;
     const arrival = recursos

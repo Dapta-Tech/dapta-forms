@@ -59,6 +59,22 @@ export function RecursosGuideView({
   if (!ctx) return null;
   const { guide, recs } = ctx;
   const answered = typeof data.recsWanted === 'boolean';
+  // The PDF asked for on the landing started by itself (`useDaptiScript`): a
+  // page cannot tell whether the browser let it through (in-app browsers often
+  // do not), so the button becomes a notice with a large one, as in the reader.
+  const autoPdf = data.pdf === 'started';
+  const pdfLink = (
+    // The route answers an attachment with the session: the page stays.
+    <a
+      href={playbookPdfHref(guide.slug, guide.locale)}
+      onClick={onPdf}
+      className={autoPdf ? daptiButton('primary', 'h-12 w-full shrink-0 text-base sm:w-auto') : daptiButton('secondary')}
+      data-testid="dapti-recursos-pdf"
+    >
+      <i aria-hidden className="pi pi-download" style={{ fontSize: autoPdf ? 16 : 12 }} />
+      {autoPdf ? m.pdfNoticeButton : m.downloadPdf}
+    </a>
+  );
   return (
     <>
       <ScriptMessage step="guide">
@@ -85,16 +101,31 @@ export function RecursosGuideView({
               </ul>
             </>
           ) : null}
+          {/* Always in the card, so a screen reader hears the notice arrive. */}
+          <div role="status">
+            {autoPdf ? (
+              <div
+                data-testid="dapti-recursos-pdf-notice"
+                className="mt-4 flex flex-col gap-4 rounded-2xl border border-signal/40 bg-signal/[0.06] p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <p className="text-sm leading-6 text-muted-foreground">
+                  <strong className="block text-base font-semibold text-foreground">{m.pdfNoticeTitle}</strong>
+                  {m.pdfNoticeBody}
+                </p>
+                {pdfLink}
+              </div>
+            ) : null}
+          </div>
           <div className={DAPTI_ACTIONS}>
-            <Link href={playbookHref(guide.slug)} className={daptiButton('primary')} data-testid="dapti-recursos-open-guide">
+            <Link
+              href={playbookHref(guide.slug)}
+              className={daptiButton(autoPdf ? 'secondary' : 'primary')}
+              data-testid="dapti-recursos-open-guide"
+            >
               <i aria-hidden className="pi pi-book" style={{ fontSize: 12 }} />
               {m.openGuide}
             </Link>
-            {/* The route answers an attachment with the session: the page stays. */}
-            <a href={playbookPdfHref(guide.slug, guide.locale)} onClick={onPdf} className={daptiButton('secondary')} data-testid="dapti-recursos-pdf">
-              <i aria-hidden className="pi pi-download" style={{ fontSize: 12 }} />
-              {m.downloadPdf}
-            </a>
+            {autoPdf ? null : pdfLink}
           </div>
         </ScriptCard>
       </ScriptMessage>

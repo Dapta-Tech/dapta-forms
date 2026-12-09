@@ -28,6 +28,7 @@ function load(over: {
   locale?: string;
   useCase?: 'leads' | 'feedback' | 'event' | 'application' | 'other';
   platformUrl?: string | null;
+  pdf?: boolean;
 } = {}) {
   return loadRecursosArrival({
     guide: over.guide ?? 'hook-de-dolor',
@@ -37,6 +38,7 @@ function load(over: {
     name: 'Ana',
     platformUrl: over.platformUrl === undefined ? 'https://app.example.com' : over.platformUrl,
     now: NOW,
+    ...(over.pdf === undefined ? {} : { pdf: over.pdf }),
     persona: async () => over.persona ?? null,
     playbooks: async () => ({ playbooks: (over.seen ?? []).map((s) => card(s, true)) }),
   });
@@ -49,6 +51,11 @@ describe('loadRecursosArrival', () => {
     expect(es!.context.guide).toMatchObject({ slug: 'hook-de-dolor', category: 'ads', locale: 'es', title: findPlaybook('hook-de-dolor')!.title });
     expect(en!.context.guide.locale).toBe('en');
     expect(en!.context.guide.title).not.toBe(es!.context.guide.title);
+  });
+
+  it('carries the PDF asked for on the landing, and none by default', async () => {
+    expect((await load({ pdf: true }))!.pdf).toBe(true);
+    expect((await load())!.pdf).toBe(false);
   });
 
   it('with a campaign form: its valid website, its ad spend and its account', async () => {

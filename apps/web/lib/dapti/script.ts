@@ -54,6 +54,12 @@ export interface DaptiScriptData {
   offerAccepted?: boolean;
   /** `recursos` only: the person opened Dapta from the voice agent offer. */
   voiceClicked?: boolean;
+  /**
+   * `recursos` only: the PDF asked for on the landing. `pending` until the
+   * page starts its download, `started` from then on (stored first, so a
+   * reload never downloads it again). Absent when nobody asked for it.
+   */
+  pdf?: 'pending' | 'started';
 }
 
 /** What the scan shows of a brand: only what was found. */

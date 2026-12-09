@@ -102,6 +102,7 @@ export async function loadRecursosArrival({
   utmSource,
   name,
   platformUrl,
+  pdf = false,
   now = Date.now(),
   persona: personaRead = fetchPersonaContext,
   playbooks: playbooksRead = (l: string) => adminApi.playbooks(l),
@@ -112,6 +113,8 @@ export async function loadRecursosArrival({
   utmSource: unknown;
   name: string | null;
   platformUrl: string | null;
+  /** They asked for the PDF on the landing (`?pdf=1`): the script starts the download once. */
+  pdf?: boolean;
   now?: number;
   persona?: () => Promise<PersonaContextView | null>;
   playbooks?: (locale: string) => Promise<{ playbooks: PlaybookCard[] }>;
@@ -139,6 +142,7 @@ export async function loadRecursosArrival({
     useCase,
     website: site.kind === 'website' ? site.url : null,
     adSpend,
+    pdf,
     context: {
       guide: {
         slug: base.slug,
