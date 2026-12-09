@@ -178,3 +178,59 @@ export function isPhoneValueTooShort(value: string): boolean {
   const [min] = c ? phoneNsnRange(c.code, c.dial) : [4, 14];
   return d.length < min;
 }
+
+// --- Reading what a respondent typed or pasted into the national box ---
+
+/** What one edit of the phone field's number box means. */
+export interface PhoneEntry {
+  /**
+   * The dial code the entry is for: the one it spells out ('+57 314…',
+   * '0057 314…') or, without one, the country already selected.
+   */
+  dial: string;
+  /** The national digits, every separator (space, dash, dot, brackets) gone. */
+  digits: string;
+  /**
+   * True while the entry is a '+' and a dial code still being typed ('+',
+   * '+5'): there is no number to store yet, only text to keep on screen.
+   */
+  partialDial: boolean;
+}
+
+/**
+ * Reads a raw edit of the national-number box against the selected country.
+ * Separators never count. An entry that carries its own country code is split
+ * at the code instead of being read as national digits, so a pasted or
+ * autofilled '+57 314 544 3322' stores '+573145443322' and never
+ * '+575731454433':
+ *
+ *  - a leading '+' or '00' names the dial code, which may switch the country;
+ *  - without one, a run of digits LONGER than the country issues that starts
+ *    with the selected dial code ('57 314 544 3322' on Colombia) drops the code,
+ *    but only when what is left fits the country's range.
+ *
+ * Nothing here makes a number valid: the caller still caps the digits at the
+ * country's maximum, and the field and the engine still enforce the minimum.
+ */
+export function parsePhoneEntry(raw: string, country: Pick<Country, 'code' | 'dial'>): PhoneEntry {
+  const text = raw.trim();
+  const all = text.replace(/\D/g, '');
+  const international = text.startsWith('+') || text.startsWith('00');
+  if (international) {
+    const rest = text.startsWith('+') ? all : all.slice(2);
+    const dial = longestDialPrefix(`+${rest}`);
+    if (dial) return { dial, digits: rest.slice(dial.length - 1), partialDial: false };
+    // No calling code is longer than three digits: up to that, keep waiting.
+    if (rest.length < 3) return { dial: country.dial, digits: '', partialDial: true };
+    return { dial: country.dial, digits: rest, partialDial: false };
+  }
+  const code = country.dial.replace(/\D/g, '');
+  const [min, max] = phoneNsnRange(country.code, country.dial);
+  if (all.length > max && all.startsWith(code)) {
+    const national = all.slice(code.length);
+    if (national.length >= min && national.length <= max) {
+      return { dial: country.dial, digits: national, partialDial: false };
+    }
+  }
+  return { dial: country.dial, digits: all, partialDial: false };
+}

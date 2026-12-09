@@ -347,6 +347,29 @@ describe('validateAnswer', () => {
     expect(validateAnswer(s, '+15106005675').ok).toBe(true);
   });
 
+  it('reads separators the same on both validators (the submit gate included)', () => {
+    // The field stores bare E.164, but a prefill, the API or an older client can
+    // send a grouped number. Spaces, dashes, dots and brackets never count.
+    const s = step({ key: 'p', type: 'phone', required: true });
+    for (const ok of [
+      '+573145443322',
+      '+57 314 544 3322',
+      '+57 31 454 433 22',
+      '+1 (555) 123-4567',
+      '+1 555.123.4567',
+      '+52 55-1234-5678',
+      '+34 612 34 56 78',
+    ]) {
+      expect(validateAnswer(s, ok).ok, ok).toBe(true);
+      expect(validateAnswerCode(s, ok).ok, ok).toBe(true);
+    }
+    // Separators do not pad a short number past the floor (7 by default).
+    for (const short of ['+57 314 544', '+1 (555) 12', '+34 61-23-45']) {
+      expect(validateAnswer(s, short).ok, short).toBe(false);
+      expect(validateAnswerCode(s, short), short).toEqual({ ok: false, code: 'phone' });
+    }
+  });
+
   it('extracts subscriber digits, excluding the E.164 dial code', () => {
     expect(phoneSubscriberDigits('+525512345678')).toBe('5512345678'); // strip +52
     expect(phoneSubscriberDigits('+15106005675')).toBe('5106005675'); // strip +1

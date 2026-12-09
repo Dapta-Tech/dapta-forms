@@ -7,6 +7,7 @@ import {
   formatPhoneDigits,
   getMessages,
   longestDialPrefix,
+  parsePhoneEntry,
   phoneNsnRange,
   phoneSubscriberDigits,
   type Country,
@@ -95,6 +96,9 @@ export function PhoneInput({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Country>(() => initialCountry(defaultCountry, locale));
+  // The text on screen while a '+' and a dial code are still being typed ('+5'):
+  // there is no number to store yet, but the keystrokes must not vanish.
+  const [dialDraft, setDialDraft] = useState<string | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -105,7 +109,7 @@ export function PhoneInput({
   const digits = useMemo(() => phoneSubscriberDigits(value), [value]);
   // Per-country issue lengths: the input stops at max, and an inline hint shows
   // under min. The stored value stays bare E.164 regardless of the display.
-  const [minLen, maxLen] = phoneNsnRange(country.code, country.dial);
+  const [minLen] = phoneNsnRange(country.code, country.dial);
   const tooShort = digits.length > 0 && digits.length < minLen;
 
   // Localized names once per locale; the list sorts by them so respondents scan
@@ -154,6 +158,7 @@ export function PhoneInput({
 
   const pick = (c: Country) => {
     setPicked(c);
+    setDialDraft(null);
     // Re-prefix the kept subscriber digits with the new dial code, re-capped to
     // what the new country issues.
     const kept = digits.slice(0, phoneNsnRange(c.code, c.dial)[1]);
@@ -213,12 +218,23 @@ export function PhoneInput({
           type="tel"
           inputMode="tel"
           autoComplete="tel-national"
-          value={formatPhoneDigits(country.dial, digits)}
+          value={dialDraft ?? formatPhoneDigits(country.dial, digits)}
           onChange={(e) => {
-            // Digits only, capped at what the selected country issues; the
-            // grouped display is visual-only.
-            const d = e.target.value.replace(/\D/g, '').slice(0, maxLen);
-            onChange(d ? `${country.dial}${d}` : '');
+            // Separators never count, and an entry that carries its own
+            // country code ('+57 314 544 3322', pasted or autofilled) is split
+            // at the code, never read as national digits. Capped at what the
+            // country issues; the grouped display is visual-only.
+            const entry = parsePhoneEntry(e.target.value, country);
+            if (entry.partialDial) {
+              setDialDraft(e.target.value.trim());
+              onChange('');
+              return;
+            }
+            setDialDraft(null);
+            const next = deriveCountry(entry.dial, picked);
+            if (next.code !== picked.code) setPicked(next);
+            const d = entry.digits.slice(0, phoneNsnRange(next.code, next.dial)[1]);
+            onChange(d ? `${next.dial}${d}` : '');
           }}
           placeholder={placeholder?.trim() ? placeholder : formatPhoneDigits(country.dial, '0'.repeat(minLen))}
           aria-label={ariaLabel}
