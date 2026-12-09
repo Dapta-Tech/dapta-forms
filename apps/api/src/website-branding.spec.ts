@@ -693,10 +693,61 @@ describe('finding the logo a form can show', () => {
         '<main><a href="/"><img src="/assets/hero.png" alt=""></a></main>',
       'https://n.example/',
     );
-    expect(page.logos.map((l) => [l.url, l.source, l.confidence])).toEqual([
-      ['https://n.example/assets/a1b2.svg', 'header_img', 'high'],
-      ['https://n.example/assets/es.svg', 'header_img', 'high'],
-    ]);
+    // `/es/` after the logo's `/` is a language switcher's link, not home.
+    expect(page.logos.map((l) => [l.url, l.source, l.confidence])).toEqual([['https://n.example/assets/a1b2.svg', 'header_img', 'high']]);
+  });
+
+  it('takes a language home as the logo link only when it is the header\'s first link home', () => {
+    const page = readPage(
+      '<header><a href="/es/"><img src="/assets/a1b2.svg" alt="Northwind"></a>' +
+        '<a href="/en/"><img src="/assets/c3d4.svg" alt=""></a></header>',
+      'https://n.example/es/',
+    );
+    expect(page.logos.map((l) => l.url)).toEqual(['https://n.example/assets/a1b2.svg']);
+  });
+
+  it('does not suggest a language switcher flag placed before the logo', async () => {
+    const mark = '<svg class="mark" viewBox="0 0 120 32"><path d="M0 0h120v32H0z"/></svg>';
+    const { fetch } = fixtures({
+      'https://w.example/': {
+        body:
+          '<header><a href="/es/"><img src="/flags/es.svg"></a><a href="/en/"><img src="/flags/en.svg"></a>' +
+          `<a href="/">${mark}</a></header>`,
+      },
+      'https://w.example/flags/es.svg': svgFixture,
+      'https://w.example/flags/en.svg': svgFixture,
+    });
+    const b = await readWebsiteBranding(new URL('https://w.example/'), { fetch });
+    expect(b.logos.map((l) => l.source)).toEqual(['inline_svg']);
+    expect(b.suggested.logo).toMatch(/^data:image\/svg\+xml/);
+  });
+
+  it('skips WPML and Polylang flags, and flags sized or named like one, in links home', () => {
+    const page = readPage(
+      '<header>' +
+        '<div class="wpml-ls"><a href="/es/"><img src="/wp-content/plugins/sitepress/res/a.svg" alt="Español"></a></div>' +
+        '<ul><li class="lang-item"><a href="/" hreflang="en-US"><img src="/assets/b.png"></a></li></ul>' +
+        '<a href="/"><img src="/assets/c.png" width="18" height="12"></a>' +
+        '<a href="/"><img src="/assets/d.png" alt="EN"></a>' +
+        '<a href="/"><svg class="icon icon-home" viewBox="0 0 60 60"><path d="M0 0h60v60z"/></svg></a>' +
+        '<a href="/"><img src="/assets/acme-mark.png" width="160" height="40"></a>' +
+        '</header>',
+      'https://p.example/',
+    );
+    expect(page.logos.map((l) => l.url)).toEqual(['https://p.example/assets/acme-mark.png']);
+  });
+
+  it('does not suggest a nav home icon over a named logo outside the header', async () => {
+    const { fetch } = fixtures({
+      'https://h.example/': {
+        body: '<nav><a href="/"><img src="/icons/house.svg"></a><a href="/pricing">Pricing</a></nav><div><img class="logo" src="/brand/acme-logo.png"></div>',
+      },
+      'https://h.example/icons/house.svg': svgFixture,
+      'https://h.example/brand/acme-logo.png': pngFixture(400, 120),
+    });
+    const b = await readWebsiteBranding(new URL('https://h.example/'), { fetch });
+    expect(b.logos.map((l) => l.url)).toEqual(['https://h.example/brand/acme-logo.png']);
+    expect(b.suggested.logo).toBe('https://h.example/brand/acme-logo.png');
   });
 
   it('keeps an inline SVG in the header link home, with no logo class', () => {

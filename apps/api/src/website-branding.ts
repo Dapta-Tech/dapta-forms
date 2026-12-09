@@ -159,22 +159,56 @@ const HEADERISH = /(^|[\s_-])(header|navbar|nav|masthead|topbar|site-head)([\s_-
 const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, '');
 
 /**
- * A link to the site's own home page (`/`, `/index.html`, `/es/`): where a
- * header puts its logo, named or not. An absolute link counts only on the
- * page's own host, so a header's social icons (`https://x.com/`) never do.
+ * What kind of link to the site's own home page an href is: `root` for `/` or
+ * `/index.html`, `lang` for a language's home (`/es/`, `/en-us/`), null for
+ * anything else. A header puts its logo in one, named or not; a language
+ * switcher puts its flags in the `lang` kind. An absolute link counts only on
+ * the page's own host, so a header's social icons (`https://x.com/`) never do.
  */
-export function isHomeHref(href: string | undefined, pageUrl?: string): boolean {
+export function homeHrefKind(href: string | undefined, pageUrl?: string): 'root' | 'lang' | null {
   const h = href?.trim();
-  if (!h || h.startsWith('#')) return false;
+  if (!h || h.startsWith('#')) return null;
   try {
     const page = new URL(pageUrl ?? 'https://home.invalid/');
     const u = new URL(h, page);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    if (bareHost(u.hostname) !== bareHost(page.hostname)) return false;
-    return /^\/(?:index\.(?:html?|php))?$|^\/[a-z]{2}(?:[-_][a-z]{2})?\/?$/i.test(u.pathname) && !u.search;
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (bareHost(u.hostname) !== bareHost(page.hostname)) return null;
+    if (u.search) return null;
+    if (/^\/(?:index\.(?:html?|php))?$/i.test(u.pathname)) return 'root';
+    if (/^\/[a-z]{2}(?:[-_][a-z]{2})?\/?$/i.test(u.pathname)) return 'lang';
+    return null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** A link to the site's own home page, of either kind. */
+export function isHomeHref(href: string | undefined, pageUrl?: string): boolean {
+  return homeHrefKind(href, pageUrl) !== null;
+}
+
+/** A language switcher (WPML, Polylang, Weglot, GTranslate or hand made): its flags link home too. */
+const LANG_SWITCHER = /(^|[\s_-])(lang|langs|language|languages|idioma|idiomas|locale|locales|wpml|pll|polylang|weglot|gtranslate|flags?)([\s_-]|$)/i;
+
+/**
+ * Words that name an icon rather than a brand: a flag, a language, a house.
+ * Read on an unnamed image's path and classes, or an SVG's classes and label,
+ * when the only reason to take it is the link home it sits in.
+ */
+const NOT_A_LOGO = /(?:^|[^a-z])(?:flags?|banderas?|lang|langs|language|languages|idiomas?|locale|wpml|house|home|casa|inicio|icons?|iconos?)(?:[^a-z]|$)/i;
+/** The alt of a flag: a language's name or code. */
+const LANGUAGE_ALT = /^\s*(?:[a-z]{2}(?:[-_][a-z]{2})?|english|espa[nñ]ol|portugu[eê]s|fran[cç]ais|deutsch|italiano|flag|bandera)\s*$/i;
+
+/** A width or height attribute in pixels, or null when it is not one (`auto`, `100%`). */
+function pxAttr(v: string | undefined): number | null {
+  return v && /^\s*\d+(?:\.\d+)?\s*(?:px)?\s*$/i.test(v) ? Number.parseFloat(v) : null;
+}
+
+/** Sized like an icon, not a logo: narrower than 48 px, or shorter than 20 px. */
+function iconSized(attrs: Record<string, string>): boolean {
+  const w = pxAttr(attrs.width);
+  const h = pxAttr(attrs.height);
+  return (w !== null && w < 48) || (h !== null && h < 20);
 }
 
 interface Frame {
@@ -184,6 +218,7 @@ interface Frame {
   others: boolean;
   footer: boolean;
   home: boolean;
+  lang: boolean;
 }
 
 interface Scan {
@@ -191,7 +226,7 @@ interface Scan {
   title: string | null;
   metas: Tag[];
   links: Tag[];
-  imgs: Array<{ tag: Tag; inHeader: boolean; inLogo: boolean; inOthers: boolean; inFooter: boolean; inHome: boolean }>;
+  imgs: Array<{ tag: Tag; inHeader: boolean; inLogo: boolean; inOthers: boolean; inFooter: boolean; inHome: boolean; inLang: boolean }>;
   svgs: Array<{ markup: string; inHeader: boolean; inLogo: boolean }>;
   jsonLd: string[];
   styles: string[];
@@ -209,7 +244,10 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
   const lower = html.replace(/[A-Z]+/g, (s) => s.toLowerCase());
   // How many open elements carry each flag, and each name: O(1) ancestry
   // questions however deep the page nests.
-  const depth = { header: 0, logo: 0, others: 0, footer: 0, home: 0 };
+  const depth = { header: 0, logo: 0, others: 0, footer: 0, home: 0, lang: 0 };
+  // Links home opened in the current header so far: a language's home
+  // (`/es/`) is the logo's link only when it is the first one.
+  let headerHomeLinks = 0;
   const openNames = new Map<string, number>();
   const within = (key: keyof typeof depth) => depth[key] > 0;
   const pop = () => {
@@ -295,8 +333,16 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
       const endGt = end < 0 ? -1 : html.indexOf('>', end);
       const stop = endGt < 0 ? html.length : endGt + 1;
       // The mark inside the header's link home is the logo, whatever its classes say.
-      const inLogo =
-        within('logo') || logoishTokens(classIdOf(tag)) || /logo/i.test(tag.attrs['aria-label'] ?? '') || (within('home') && within('header') && !within('others'));
+      // A flag or house icon in a link home is not: it says so in its
+      // classes or label, sits in a language switcher, or is icon sized.
+      const homeMark =
+        within('home') &&
+        within('header') &&
+        !within('others') &&
+        !within('lang') &&
+        !iconSized(tag.attrs) &&
+        !NOT_A_LOGO.test(`${classIdOf(tag)} ${tag.attrs['aria-label'] ?? ''} ${tag.attrs.title ?? ''}`);
+      const inLogo = within('logo') || logoishTokens(classIdOf(tag)) || /logo/i.test(tag.attrs['aria-label'] ?? '') || homeMark;
       // Only the length of a large one is kept: it can never fit an image URL.
       if (inLogo || within('header')) {
         const markup = stop - start <= MAX_SVG_MARKUP ? html.slice(start, stop) : '';
@@ -316,19 +362,33 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
         inOthers: within('others'),
         inFooter: within('footer'),
         inHome: within('home'),
+        inLang: within('lang'),
       });
     }
 
     if (VOID.has(name) || selfClosing) continue;
     if (stack.length >= 512) continue;
     const ci = classIdOf(tag);
+    const header = name === 'header' || name === 'nav' || tag.attrs.role === 'banner' || HEADERISH.test(ci);
+    if (header && !within('header')) headerHomeLinks = 0;
+    const lang = LANG_SWITCHER.test(ci) || (name === 'a' && !!tag.attrs.hreflang);
+    let home = false;
+    if (name === 'a' && !lang && !within('lang')) {
+      const kind = /(^|\s)home(\s|$)/i.test(tag.attrs.rel ?? '') ? 'root' : homeHrefKind(tag.attrs.href, pageUrl);
+      const inHeader = header || within('header');
+      // A bare `/` is home anywhere; a language's home only as the header's
+      // first link home, where the logo sits, never a switcher's later flag.
+      home = kind === 'root' || (kind === 'lang' && !(inHeader && headerHomeLinks > 0));
+      if (kind && inHeader) headerHomeLinks++;
+    }
     const frame: Frame = {
       name,
-      header: name === 'header' || name === 'nav' || tag.attrs.role === 'banner' || HEADERISH.test(ci),
+      header,
       logo: logoishTokens(ci) || /logo/i.test(tag.attrs['aria-label'] ?? '') || /logo/i.test(tag.attrs.title ?? ''),
       others: OTHERS_LOGOS.test(ci),
       footer: name === 'footer' || /footer/i.test(ci),
-      home: name === 'a' && (isHomeHref(tag.attrs.href, pageUrl) || /(^|\s)home(\s|$)/i.test(tag.attrs.rel ?? '')),
+      home,
+      lang,
     };
     stack.push(frame);
     for (const k of Object.keys(depth) as Array<keyof typeof depth>) if (frame[k]) depth[k]++;
@@ -978,7 +1038,7 @@ export function readPage(html: string, pageUrl: string): PageFacts {
 
   const ld = jsonLdFacts(scan.jsonLd);
 
-  for (const { tag, inHeader, inLogo, inOthers, inFooter, inHome } of scan.imgs) {
+  for (const { tag, inHeader, inLogo, inOthers, inFooter, inHome, inLang } of scan.imgs) {
     const a = tag.attrs;
     if (a.width === '1' || a.height === '1') continue;
     // Lazy loaders put a placeholder (a transparent gif, an empty SVG, a
@@ -987,8 +1047,16 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     const dataSrc = !!a.src && /^data:/i.test(a.src);
     const src = lazy || (a.src && !dataSrc ? a.src : dataSrc && !/^data:image\/gif/i.test(a.src!) && a.src!.length > 200 ? a.src : undefined);
     const self = logoishTokens(`${a.class ?? ''} ${a.id ?? ''}`) || /logo/i.test(`${a.alt ?? ''} ${a.title ?? ''}`) || LOGO_PATH.test(pathOf(src ?? ''));
-    // The image inside the header's link home is the logo, named or not.
-    const homeMark = inHome && inHeader;
+    // The image inside the header's link home is the logo, named or not,
+    // unless it is a flag or a house icon: in a language switcher, icon
+    // sized, or with a path, class or alt that names an icon or a language.
+    const homeMark =
+      inHome &&
+      inHeader &&
+      !inLang &&
+      !iconSized(a) &&
+      !NOT_A_LOGO.test(`${pathOf(src ?? '')} ${a.class ?? ''} ${a.id ?? ''}`) &&
+      !LANGUAGE_ALT.test(a.alt ?? '');
     if (!self && !inLogo && !homeMark) continue;
     if (inOthers) add(src, 'img', 'low');
     else if (inHeader) add(src, 'header_img', 'high');
