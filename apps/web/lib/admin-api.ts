@@ -215,6 +215,12 @@ export interface AnnouncementView {
   id: string;
   copy: AnnouncementCopyKey;
   cta: string;
+  /**
+   * Whether reaching `cta` some other way than the pop-up's button completes
+   * it. False for the home: the pop-up shows there too. Absent from an older
+   * API, which means true.
+   */
+  completesOnVisit?: boolean;
   visual: AnnouncementVideo;
   railBadge: AnnouncementRailItem | null;
   /** The Home banner's marks, or null when it has none. */

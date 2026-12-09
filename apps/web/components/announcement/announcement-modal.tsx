@@ -7,8 +7,10 @@ import { Modal } from '@/components/modal';
 import { buttonVariants } from '@/components/ui/button';
 import type { ThemePref } from '@/lib/theme';
 import {
+  captureAnnouncementClicked,
   captureAnnouncementDismissed,
   captureAnnouncementSeen,
+  markAnnouncementFollowed,
   markAnnouncementShownThisSession,
   markAnnouncementSurface,
   reportAnnouncement,
@@ -42,6 +44,7 @@ export function AnnouncementModal({
   id,
   copy,
   cta,
+  completesOnVisit = true,
   visual,
   closeLabel,
   theme,
@@ -52,6 +55,11 @@ export function AnnouncementModal({
   id: string;
   copy: AnnouncementCopy;
   cta: string;
+  /**
+   * False when reaching `cta` completes nothing (the home): the button then
+   * reports the follow itself, since the person may already be on that route.
+   */
+  completesOnVisit?: boolean;
   visual: AnnouncementVideo;
   /** Accessible name of the close button. */
   closeLabel: string;
@@ -121,7 +129,15 @@ export function AnnouncementModal({
               href={cta}
               data-testid="announcement-cta"
               onClick={() => {
-                markAnnouncementSurface('modal');
+                if (completesOnVisit) {
+                  // The rail files the visit when the route is reached.
+                  markAnnouncementSurface('modal');
+                } else {
+                  // No visit will be filed: the button is the follow.
+                  markAnnouncementFollowed(id);
+                  reportAnnouncement(id, 'clicked');
+                  captureAnnouncementClicked(id, 'modal');
+                }
                 close('cta');
               }}
               className={`${buttonVariants({ variant: 'default' })} w-full sm:w-auto`}

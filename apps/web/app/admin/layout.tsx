@@ -149,6 +149,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
             ? {
                 id: announcement.id,
                 cta: announcement.cta,
+                completesOnVisit: announcement.completesOnVisit !== false,
                 railBadge: announcement.railBadge,
                 badge: announcement.badge,
                 modal: announcement.modal,

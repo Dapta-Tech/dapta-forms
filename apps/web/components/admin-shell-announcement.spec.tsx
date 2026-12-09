@@ -382,3 +382,67 @@ describe('AdminShell: the announcement pop-up', () => {
     expect($('[data-testid="announcement-cta"]')!.textContent).toContain('Ver integraciones');
   });
 });
+
+/**
+ * An announcement whose route is the home (`completesOnVisit: false`, Dapti):
+ * everyone lands on /admin, so being there neither completes it nor keeps the
+ * pop-up away, and only the pop-up's button files the follow.
+ */
+describe('AdminShell: an announcement that points at the home', () => {
+  const dialog = () => $('[role="dialog"][aria-modal="true"]');
+  const DAPTI = 'dapti-2026-12';
+  const HOME: ShellAnnouncement = {
+    id: DAPTI,
+    cta: '/admin',
+    completesOnVisit: false,
+    railBadge: null,
+    badge: false,
+    modal: true,
+    followed: false,
+    copy: copy().items[DAPTI],
+    closeLabel: copy().close,
+    visual: { kind: 'video', src: '/announcements/announce-dapti', width: 1280, height: 720 },
+  };
+
+  it('opens on the home and reports no visit for landing there', async () => {
+    nav.pathname = '/admin';
+    await mount(shell({ announcement: HOME }));
+    await sleep(450);
+    expect(dialog()).not.toBeNull();
+    expect($(`#announcement-${DAPTI}-title`)!.textContent).toBe(copy().items[DAPTI].title);
+    expect(calls.actions).toEqual([[DAPTI, 'seen']]);
+  });
+
+  it('opens on any other dashboard page too', async () => {
+    nav.pathname = '/admin/forms';
+    await mount(shell({ announcement: HOME }));
+    await sleep(450);
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('its button files the follow itself, even from the home', async () => {
+    nav.pathname = '/admin';
+    await mount(shell({ announcement: HOME }));
+    await sleep(450);
+    const cta = $('[data-testid="announcement-cta"]')!;
+    expect(cta.getAttribute('href')).toBe('/admin');
+    cta.addEventListener('click', (e) => e.preventDefault());
+    await act(async () => cta.click());
+    expect(dialog()).toBeNull();
+    expect(calls.actions).toEqual([
+      [DAPTI, 'seen'],
+      [DAPTI, 'clicked'],
+      [DAPTI, 'dismissed'],
+    ]);
+    expect(calls.events).toContainEqual(['announcement_clicked', { announcement_id: DAPTI, surface: 'modal' }]);
+    // A later render on the home reports nothing more.
+    await act(async () => root!.render(shell({ announcement: HOME })));
+    expect(calls.actions).toHaveLength(3);
+  });
+
+  it('speaks Spanish', async () => {
+    await mount(shell({ locale: 'es', announcement: { ...HOME, copy: copy('es').items[DAPTI] } }));
+    await sleep(450);
+    expect($('[data-testid="announcement-cta"]')!.textContent).toContain('Hablar con Dapti');
+  });
+});

@@ -98,6 +98,7 @@ describe('GET /v1/me/announcement', () => {
       id: ID,
       copy: 'integrations-2026-11',
       cta: '/admin/integrations',
+      completesOnVisit: true,
       visual: { kind: 'video', src: '/announcements/announce-integrations', width: 1280, height: 720 },
       railBadge: 'integrations',
       banner: { logos: ['gohighlevel', 'salesforce', 'google-sheets', 'hubspot', 'calendly', 'dcal'] },
@@ -253,10 +254,31 @@ describe('the shipped list', () => {
     }
   });
 
-  it('runs the first announcement from November 19 through December 19, Bogota time', () => {
+  it('runs the first announcement from November 19 through December 9, Bogota time', () => {
     const a = ANNOUNCEMENTS.find((x) => x.id === 'integrations-2026-11')!;
     expect(new Date(a.startsAt).toISOString()).toBe('2026-11-19T05:00:00.000Z');
-    expect(new Date(a.endsAt).toISOString()).toBe('2026-12-20T05:00:00.000Z');
+    expect(new Date(a.endsAt).toISOString()).toBe('2026-12-10T05:00:00.000Z');
+  });
+
+  it('runs Dapti from December 10 through January 10, Bogota time, right after integrations, on the home', () => {
+    const a = ANNOUNCEMENTS.find((x) => x.id === 'dapti-2026-12')!;
+    const before = ANNOUNCEMENTS.find((x) => x.id === 'integrations-2026-11')!;
+    expect(new Date(a.startsAt).toISOString()).toBe('2026-12-10T05:00:00.000Z');
+    expect(new Date(a.endsAt).toISOString()).toBe('2027-01-11T05:00:00.000Z');
+    expect(a.startsAt).toBe(before.endsAt);
+    expect(a.cta).toBe('/admin');
+    expect(a.completesOnVisit).toBe(false);
+    expect(a.daptaOnly).toBe(true);
+  });
+
+  it('a Dapti view says a visit to the home completes nothing', async () => {
+    const dapti = ANNOUNCEMENTS.find((x) => x.id === 'dapti-2026-12')!;
+    clock = dapti.startsAt;
+    const view = await current(controller({ list: ANNOUNCEMENTS }));
+    expect(view?.id).toBe('dapti-2026-12');
+    expect(view?.completesOnVisit).toBe(false);
+    expect(view?.banner).toBeNull();
+    expect(view?.railBadge).toBeNull();
   });
 });
 
