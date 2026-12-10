@@ -12,7 +12,7 @@ import type { DaptiChatMessage, DaptiToolStatus } from '@/lib/dapti/chat-state';
 import type { DaptiBlock } from '@/lib/dapti/dcb';
 import { FONT_DISPLAY_NAMES, fontForName } from '@/lib/dapti/choice-preview';
 import { onboardingStartFor, type DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
-import { DEMO_TOUR_STEP_MS, demoFromConfig, readDemo, type DaptiScriptDemo } from '@/lib/dapti/demo-tour';
+import { DEMO_TOUR_STEP_MS, demoBuildScreen, demoBuildTiming, demoFromConfig, readDemo, type DaptiScriptDemo } from '@/lib/dapti/demo-tour';
 import { normalizeOnboardingWebsite } from '@/lib/dapti/onboarding-website';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { readInflight, readStoredConversation, storeConversation } from '@/lib/dapti/conversation-store';
@@ -49,7 +49,7 @@ import { DaptiBlockView, type DaptiMessages } from './dapti-blocks';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 import { ScriptAnswer, ScriptCard, ScriptMessage } from './dapti-script-parts';
 import { RecursosGuideView, RecursosOfferView } from './dapti-script-recursos';
-import { DemoBuildBlock, DemoTourBar, DemoTourMessage, type DemoTourView } from './dapti-script-demo';
+import { DemoBuildBar, DemoBuildBlock, DemoTourBar, DemoTourMessage, prefersReducedMotion, type DemoBuildView, type DemoTourView } from './dapti-script-demo';
 
 /**
  * The scripted onboarding on the Dapti home (`lib/dapti/script.ts`): the views
@@ -452,8 +452,23 @@ export interface DaptiScriptHandle {
   demoFormId: string | null;
   /** The walk through the demo: the screen the preview opens, a new `tick` per move. */
   tourFocus: { key: string; tick: number } | null;
-  /** The walk's bar, drawn above the preview while it plays. */
+  /** The walk's bar, drawn above the preview while it plays (and the build's row while Dapti builds the demo). */
   tourBar: ReactNode;
+  /**
+   * The demo is on screen with its build or its walk ahead: the page keeps
+   * the bar's room over the preview the whole time, so the preview never
+   * moves or changes its scale when the bar comes or goes.
+   */
+  tourBarSlot: boolean;
+  /**
+   * Dapti is building the demo now (`demoBuildTiming`): the preview follows
+   * the build, screen by screen, and is not the person's yet.
+   */
+  building: boolean;
+  /** The screen the build last opened in the preview, a new `tick` per move; ticks are shared with `tourFocus`, the newer one wins. */
+  buildFocus: { key: string; tick: number } | null;
+  /** What covers the preview while nothing of the demo is built yet, or null. */
+  previewVeil: string | null;
   /** The person touched the preview (or its frame took focus): the walk stops there. */
   onPreviewInteract: () => void;
   /** A form the preview found deleted: when it is the demo, the script goes on without it. */
@@ -928,25 +943,96 @@ export function useDaptiScript({
 
   // --- The demo (`script-demo.ts`) ---
 
-  const demoBuilt = useCallback(() => {
-    const s = stateRef.current;
-    if (!s || s.status !== 'running' || s.step !== 'demo') return;
-    capture('onboarding_script_demo_build_animation_done', { form_id: s.data.demo?.formId ?? null, animated: animateBuild });
-    commit(advanceScript(def, s, 'demo'));
-  }, [def, commit, capture, animateBuild]);
-
   // The walk: one screen of the preview every `DEMO_TOUR_STEP_MS`, from the
   // cover to the reveal, once per demo (`data.tour`), stopped by any touch.
   const [tourIndex, setTourIndex] = useState<number | null>(null);
   const [tourPaused, setTourPaused] = useState(false);
   const [tourTick, setTourTick] = useState(0);
+  // One count for every screen the preview is asked to open (the build's and
+  // the walk's): the preview opens a request only if it is newer than the last.
+  const focusTick = useRef(0);
+  const nextTick = useCallback(() => ++focusTick.current, []);
   const tourIndexRef = useRef(tourIndex);
   tourIndexRef.current = tourIndex;
   const stops = state?.data.demo?.stops ?? [];
   const phoneRef = useRef(phone);
   phoneRef.current = phone;
+  const inSightRef = useRef(previewInSight);
+  inSightRef.current = previewInSight;
   const showPreviewRef = useRef(onShowPreview);
   showPreviewRef.current = onShowPreview;
+  const owns = scriptOwns(state, conversationId);
+  const running = state?.status === 'running';
+
+  /**
+   * The build is over: the script moves on to "Take a look at the form I
+   * built for you". A build the person watched in the preview beside the chat
+   * (a desktop) was the walk already, screen by screen: it is not played a
+   * second time by itself (`data.tour`), "Replay the tour" stays.
+   */
+  const demoBuilt = useCallback(
+    (animated: boolean) => {
+      const s = stateRef.current;
+      if (!s || s.status !== 'running' || s.step !== 'demo') return;
+      const walked = animated && inSightRef.current && !phoneRef.current && (s.data.demo?.stops.length ?? 0) > 0;
+      capture('onboarding_script_demo_build_animation_done', { form_id: s.data.demo?.formId ?? null, animated, walked });
+      commit(advanceScript(def, s, 'demo', walked ? { tour: 'completed' } : {}));
+    },
+    [def, commit, capture],
+  );
+  const demoBuiltRef = useRef(demoBuilt);
+  demoBuiltRef.current = demoBuilt;
+
+  // The build: Dapti writes for a moment, then each capability of the demo is
+  // in progress and then built, about a second each (`demoBuildTiming`), and
+  // the preview opens the screen of each one as it is built, from an empty
+  // preview to the whole form. Only for an arrival drawn in this page life
+  // (`animateBuild`): a reload in the middle of it finds it seen and draws it
+  // built at once, never twice; reduced motion too. No skip: the build is
+  // Dapti making the form, and it is short.
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => setReduced(prefersReducedMotion()), []);
+  const animating = animateBuild && !reduced;
+  const [buildAt, setBuildAt] = useState(-1);
+  const [buildFocus, setBuildFocus] = useState<{ key: string; tick: number } | null>(null);
+  const buildOn = Boolean(state && owns && running && state.step === 'demo' && state.data.demo);
+  useEffect(() => {
+    if (!ready || !buildOn) return;
+    const demo = stateRef.current?.data.demo;
+    if (!demo) return;
+    const total = demo.capabilities.length;
+    if (!animateBuild || prefersReducedMotion() || total === 0) {
+      setBuildAt(total);
+      demoBuiltRef.current(false);
+      return;
+    }
+    const { typingMs, itemMs, settleMs } = demoBuildTiming(total);
+    setBuildAt(-1);
+    const timers: number[] = [];
+    for (let k = 0; k <= total; k++) {
+      timers.push(
+        window.setTimeout(() => {
+          setBuildAt(k);
+          const built = k > 0 ? demo.capabilities[k - 1] : undefined;
+          const key = built ? demoBuildScreen(demo, built) : null;
+          if (key) setBuildFocus({ key, tick: nextTick() });
+        }, typingMs + k * itemMs),
+      );
+    }
+    timers.push(
+      window.setTimeout(() => {
+        // The form is whole: the preview rests on its first screen, for the person to go through.
+        const first = demo.stops[0]?.key;
+        if (first) setBuildFocus({ key: first, tick: nextTick() });
+        demoBuiltRef.current(true);
+      }, typingMs + total * itemMs + settleMs),
+    );
+    return () => timers.forEach((t) => window.clearTimeout(t));
+    // Once per build: the timers read the demo the build started with.
+  }, [ready, buildOn, animateBuild, nextTick]);
+  const building = buildOn && animating;
+  const buildView = (current: boolean, total: number): DemoBuildView =>
+    current && animating ? { at: buildAt, working: true } : { at: total, working: current };
 
   const startTour = useCallback(
     (trigger: 'auto' | 'chip' | 'replay') => {
@@ -956,10 +1042,10 @@ export function useDaptiScript({
       if (!s.data.tour) commit(patchScript(s, { tour: 'started' }));
       setTourIndex(0);
       setTourPaused(false);
-      setTourTick((n) => n + 1);
+      setTourTick(nextTick());
       capture('onboarding_script_demo_tour_started', { form_id: demo.formId, trigger, stops: demo.stops.length });
     },
-    [commit, capture],
+    [commit, capture, nextTick],
   );
   const endTour = useCallback(
     (how: 'completed' | 'stopped', by: 'interaction' | 'close' | 'action' | 'cut' | 'end') => {
@@ -987,16 +1073,14 @@ export function useDaptiScript({
     const timer = window.setTimeout(() => {
       if (tourIndex + 1 < stops.length) {
         setTourIndex(tourIndex + 1);
-        setTourTick((n) => n + 1);
+        setTourTick(nextTick());
       } else {
         endTour('completed', 'end');
       }
     }, DEMO_TOUR_STEP_MS);
     return () => window.clearTimeout(timer);
-  }, [tourIndex, tourPaused, tourTick, stops.length, endTour]);
+  }, [tourIndex, tourPaused, tourTick, stops.length, endTour, nextTick]);
 
-  const owns = scriptOwns(state, conversationId);
-  const running = state?.status === 'running';
   // Plays by itself once, where the preview is in sight beside the chat.
   const autoplay = Boolean(
     state && owns && running && state.step === 'tour' && stops.length && state.data.tour === undefined && previewInSight && !phone,
@@ -1083,7 +1167,7 @@ export function useDaptiScript({
         if (id === 'demo') {
           views.push(
             <ScriptMessage key="demo" step="demo">
-              <DemoBuildBlock m={m.script.demo} demo={demo} animate={animateBuild && current} onDone={current && ready ? demoBuilt : undefined} />
+              <DemoBuildBlock m={m.script.demo} thinking={m.thinking} demo={demo} build={buildView(current, demo.capabilities.length)} />
             </ScriptMessage>,
           );
         } else {
@@ -1169,9 +1253,8 @@ export function useDaptiScript({
     pdfDownloaded,
     acceptOffer,
     offerPending,
-    animateBuild,
-    ready,
-    demoBuilt,
+    animating,
+    buildAt,
     tourView,
     previewInSight,
     phone,
@@ -1212,7 +1295,11 @@ export function useDaptiScript({
                 titles={adapting ? { working: m.script.demo.adaptTitle, done: m.script.demo.adaptDone } : undefined}
               />
             ),
-            hideClosingSelect: running && state.step === 'next',
+            // From the first token of the turn that builds: its closing
+            // choice ("Want to add anything?") would be replaced by the next
+            // steps ("What do you want to do now?") as soon as it ends. A
+            // build that makes no form ends the script, and the choice shows.
+            hideClosingSelect: running && (state.step === 'build' || state.step === 'next'),
           }
         : null,
     [state, owns, running, m, adapting],
@@ -1221,7 +1308,11 @@ export function useDaptiScript({
   const demoFormId = state && owns && running && !state.firstTurnAt && state.data.demo ? state.data.demo.formId : null;
   const tourStop = tourIndex !== null ? stops[tourIndex] : undefined;
   const tourFocus = useMemo(() => (tourStop ? { key: tourStop.key, tick: tourTick } : null), [tourStop, tourTick]);
-  const tourBar = tourView.on ? (
+  const demoInPreview = state?.data.demo ?? null;
+  const tourBarSlot = Boolean(demoFormId && state && (state.step === 'demo' || state.step === 'tour'));
+  const tourBar = building && demoInPreview ? (
+    <DemoBuildBar m={m.script.demo} demo={demoInPreview} build={{ at: buildAt, working: true }} />
+  ) : tourView.on ? (
     <DemoTourBar
       m={m.script.demo}
       tour={tourView}
@@ -1246,6 +1337,10 @@ export function useDaptiScript({
     demoFormId,
     tourFocus,
     tourBar,
+    tourBarSlot,
+    building,
+    buildFocus,
+    previewVeil: building && buildAt < 1 ? m.script.demo.previewBuilding : null,
     onPreviewInteract,
     onFormGone,
   };

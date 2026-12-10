@@ -1597,6 +1597,189 @@ describe('DaptiChat, the end of a turn', () => {
   });
 });
 
+describe('DaptiChat, following what comes in', () => {
+  /** A stream the test feeds frame by frame. */
+  function liveStream() {
+    let push!: (text: string) => void;
+    let close!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        const enc = new TextEncoder();
+        push = (text) => c.enqueue(enc.encode(text));
+        close = () => c.close();
+      },
+    });
+    return { response: new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }), push, close };
+  }
+
+  /** The list's box as a browser lays it out: `height` of content in a 300 px window. */
+  function geometry(log: HTMLElement) {
+    const box = { height: 1000, top: 700 };
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, get: () => box.height });
+    Object.defineProperty(log, 'clientHeight', { configurable: true, get: () => 300 });
+    Object.defineProperty(log, 'scrollTop', {
+      configurable: true,
+      get: () => box.top,
+      set: (v: number) => {
+        box.top = Math.max(0, Math.min(v, box.height - 300));
+      },
+    });
+    (log as unknown as { scrollTo: (o: { top: number }) => void }).scrollTo = ({ top }) => {
+      box.top = Math.max(0, Math.min(top, box.height - 300));
+    };
+    return box;
+  }
+
+  async function send(text: string) {
+    const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
+    await settle();
+  }
+
+  it('follows the answer only from the bottom: scrolled up to read, nothing moves and "New messages" takes them down', async () => {
+    const live = liveStream();
+    fetchMock.mockResolvedValueOnce(live.response);
+    await mount();
+    const log = q('[data-testid="dapti-log"]') as HTMLElement;
+    const box = geometry(log);
+    await send('Hola');
+    // At the bottom: the list follows the answer as it grows.
+    await act(async () => live.push(sseText([USAGE_FREE, { data: { type: 'llm_token', data: { token: 'Primera parte. ' } } }])));
+    box.height = 1200;
+    await act(async () => live.push(sseText([{ data: { type: 'llm_token', data: { token: 'Segunda parte. ' } } }])));
+    await settle();
+    expect(box.top).toBe(900);
+    expect(q('[data-testid="dapti-new-messages"]')).toBeNull();
+    // The person scrolls up to read: more comes in, and they stay where they are.
+    box.top = 200;
+    await act(async () => log.dispatchEvent(new Event('scroll')));
+    box.height = 1500;
+    await act(async () => live.push(sseText([{ data: { type: 'llm_token', data: { token: 'Tercera parte.' } } }])));
+    await settle();
+    expect(box.top).toBe(200);
+    const button = q('[data-testid="dapti-new-messages"]') as HTMLButtonElement;
+    expect(button.textContent).toContain(es.newMessages);
+    // "New messages": down to the end, and the button goes.
+    await act(async () => button.click());
+    expect(box.top).toBe(1200);
+    await act(async () => log.dispatchEvent(new Event('scroll')));
+    expect(q('[data-testid="dapti-new-messages"]')).toBeNull();
+    await act(async () => {
+      live.push(sseText([{ data: { type: 'final_response', conversation_id: 'conv-1', content: 'Primera parte. Segunda parte. Tercera parte.' } }, { data: { type: 'done' } }]));
+      live.close();
+    });
+    await settle();
+  });
+
+  it('scrolled back down by hand, the button goes and the list follows again', async () => {
+    const live = liveStream();
+    fetchMock.mockResolvedValueOnce(live.response);
+    await mount();
+    const log = q('[data-testid="dapti-log"]') as HTMLElement;
+    const box = geometry(log);
+    await send('Hola');
+    box.top = 100;
+    await act(async () => log.dispatchEvent(new Event('scroll')));
+    box.height = 1300;
+    await act(async () => live.push(sseText([USAGE_FREE, { data: { type: 'llm_token', data: { token: 'Algo. ' } } }])));
+    await settle();
+    expect(q('[data-testid="dapti-new-messages"]')).not.toBeNull();
+    box.top = 1000;
+    await act(async () => log.dispatchEvent(new Event('scroll')));
+    expect(q('[data-testid="dapti-new-messages"]')).toBeNull();
+    box.height = 1400;
+    await act(async () => live.push(sseText([{ data: { type: 'llm_token', data: { token: 'Más.' } } }])));
+    await settle();
+    expect(box.top).toBe(1100);
+    await act(async () => {
+      live.push(sseText([{ data: { type: 'final_response', conversation_id: 'conv-1', content: 'Algo. Más.' } }, { data: { type: 'done' } }]));
+      live.close();
+    });
+    await settle();
+  });
+
+  it('sending a message takes the list down to it, wherever the person was', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Listo.', 'conv-1'))));
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Hecho.', 'conv-1'))));
+    await mount();
+    const log = q('[data-testid="dapti-log"]') as HTMLElement;
+    const box = geometry(log);
+    await send('Hola');
+    box.top = 0;
+    await act(async () => log.dispatchEvent(new Event('scroll')));
+    box.height = 1600;
+    await send('Otra cosa');
+    expect(box.top).toBe(1300);
+    expect(q('[data-testid="dapti-new-messages"]')).toBeNull();
+  });
+
+  it('the script\'s first answer never draws its closing choice, not even its outline while it streams', async () => {
+    const live = liveStream();
+    fetchMock.mockResolvedValueOnce(live.response);
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} scriptedAnswer={{ steps: () => null, hideClosingSelect: true }} />,
+      );
+    });
+    await send('Arma mi form');
+    await act(async () => live.push(sseText([USAGE_FREE, { data: { type: 'llm_token', data: { token: 'Listo, tu form está armado.\n\n```dcb-select\nquestion: ¿Quieres agregar algo?\n' } } }])));
+    await settle();
+    expect(host!.textContent).toContain('Listo, tu form está armado.');
+    expect(q('[data-testid="dapti-block-pending"]')).toBeNull();
+    const text = 'Listo, tu form está armado.\n\n```dcb-select\nquestion: ¿Quieres agregar algo?\noptions:\n  - label: Sí\n  - label: No\n```';
+    await act(async () => {
+      live.push(sseText([{ data: { type: 'final_response', conversation_id: 'conv-1', content: text } }, { data: { type: 'done' } }]));
+      live.close();
+    });
+    await settle();
+    expect(q('[data-dcb-type="dcb-select"]')).toBeNull();
+    expect(q('[data-testid="dapti-block-pending"]')).toBeNull();
+  });
+
+  it('a card stays the same card when the turn ends on it and when the next message goes out', async () => {
+    const PUBLISH_TURN = 'Listo.\n\n```dcb-confirm\ntitle: "Publicar los cambios"\ndescription: "Color nuevo."\nconfirm: Publicar\ncancel: Descartar cambios\n```';
+    const form = {
+      id: 'frm_1',
+      name: 'Registro',
+      slug: 'registro',
+      updatedAt: 1,
+      hasDraft: true,
+      config: { version: 1, branding: { primaryColor: '#7c3aed' }, steps: [{ key: 'q1', type: 'text', question: 'Hola' }] },
+      liveConfig: { version: 1, branding: { primaryColor: '#ef4444' }, steps: [{ key: 'q1', type: 'text', question: 'Hola' }] },
+    };
+    const reads = vi.fn(async () => new Response(JSON.stringify(form), { status: 200, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', (...args: unknown[]) =>
+      String(args[0]).startsWith('/api/dapti/forms/') ? reads() : args[0] === '/api/dapti/usage' ? usageMock(...args) : fetchMock(...args),
+    );
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, PUBLISH_TURN, 'conv-1'))));
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Hecho.', 'conv-1'))));
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} conversationFormId="frm_1" />);
+    });
+    await send('Cambia el color');
+    const card = q('[data-dcb-type="dcb-confirm"]');
+    expect(card).not.toBeNull();
+    expect(card!.closest('[data-dapti-waiting]')).not.toBeNull();
+    const pictures = q('[data-testid="dapti-publish-preview"]');
+    expect(pictures).not.toBeNull();
+    // The next message: the card is no longer the one the turn waits on, and is not drawn anew.
+    await send('Mejor otro color');
+    expect(q('[data-dcb-type="dcb-confirm"]')).toBe(card);
+    expect(card!.closest('[data-dapti-waiting]')).toBeNull();
+    expect(q('[data-testid="dapti-publish-preview-loading"]')).toBeNull();
+  });
+});
+
 describe('DaptiChat on a phone: docked and collapsed', () => {
   async function mountWith(props: Partial<Parameters<typeof DaptiChat>[0]> = {}) {
     host = document.createElement('div');

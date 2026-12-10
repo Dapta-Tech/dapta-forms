@@ -452,6 +452,29 @@ describe('an old-host admin link while signed in on PUBLIC_APP_URL', () => {
  * the request (so the page rendered by this request forwards it), and never
  * on a hop to another host. Signing out leaves it alone.
  */
+describe('proxy and the wizard\'s arrival in the chat with Dapti', () => {
+  const BID = 'Q2hyb21lQ2hyb21lQ2hyb21lQ2hyb21lQ2hyb21lQ2g';
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+    vi.stubEnv('PUBLIC_APP_URL', CANONICAL);
+  });
+  const marked = (res: Response) => res.headers.get('x-middleware-request-x-forms-rail-arrival');
+
+  it('marks the home load the wizard sends into the chat, so the rail is drawn collapsed from the first paint', () => {
+    const res = proxy(at('/admin?start=chat&use_case=leads&demo=frm_1', { host: 'app.example.com', cookie: `dforms_bid=${BID}`, 'sec-fetch-mode': 'navigate' }));
+    expectPass(res);
+    expect(marked(res)).toBe('1');
+  });
+
+  it('marks nothing on any other load, and drops a mark that came with the request', () => {
+    expect(marked(proxy(at('/admin', { host: 'app.example.com', cookie: `dforms_bid=${BID}` })))).toBeNull();
+    expect(marked(proxy(at('/admin/forms?start=chat', { host: 'app.example.com', cookie: `dforms_bid=${BID}` })))).toBeNull();
+    const forged = proxy(at('/admin', { host: 'app.example.com', cookie: `dforms_bid=${BID}`, 'x-forms-rail-arrival': '1' }));
+    expect(marked(forged)).toBeNull();
+    expect(forged.headers.get('x-middleware-override-headers') ?? '').not.toContain('x-forms-rail-arrival');
+  });
+});
+
 describe('proxy and the browser id', () => {
   const BID = 'Q2hyb21lQ2hyb21lQ2hyb21lQ2hyb21lQ2hyb21lQ2g';
 

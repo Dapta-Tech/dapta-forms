@@ -8,6 +8,7 @@ import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { changedStepKey } from '@/lib/dapti/changed-step';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { PreviewFrame, type PreviewBarParts, type PreviewDevice } from '../../forms/[id]/edit/_components/preview-frame';
+import { DemoBuildVeil } from './dapti-script-demo';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
 import { useChoiceOverride, type ChoiceOverrideStore } from './dapti-choice';
 
@@ -83,6 +84,8 @@ export function DaptiPreview({
   narrow = false,
   overrideStore = null,
   tourFocus = null,
+  veil = null,
+  locked = false,
   m,
   previewM,
 }: {
@@ -115,6 +118,13 @@ export function DaptiPreview({
    * a new `tick` per move. Null: the preview is the person's.
    */
   tourFocus?: { key: string; tick: number } | null;
+  /**
+   * The onboarding demo before Dapti built any of it: this covers the preview
+   * (the form behind it is not shown yet). Null shows the form.
+   */
+  veil?: string | null;
+  /** Dapti is building the demo in the preview: the form is shown, not handed to the person yet. */
+  locked?: boolean;
   m: HomeMessages;
   previewM: EditorMessages['preview'];
 }) {
@@ -128,10 +138,12 @@ export function DaptiPreview({
   const edited = useRef(editedFormId);
   edited.current = editedFormId;
 
-  // Each move of the walk opens its screen, as a write opens the step it changed.
+  // Each move of the walk (or of the demo's build) opens its screen, as a
+  // write opens the step it changed. Only a newer move: the build and the
+  // walk count their moves together, and one handed back again is not a move.
   const tourTick = useRef<number | null>(null);
   useEffect(() => {
-    if (!tourFocus || tourFocus.tick === tourTick.current) return;
+    if (!tourFocus || (tourTick.current !== null && tourFocus.tick <= tourTick.current)) return;
     tourTick.current = tourFocus.tick;
     setFocus((f) => ({ key: tourFocus.key, tick: (f?.tick ?? 0) + 1 }));
   }, [tourFocus]);
@@ -271,10 +283,13 @@ export function DaptiPreview({
         data-form-id={shown?.id ?? formId}
         data-state={state}
         data-compact=""
-        className="flex h-full min-h-0 flex-col overflow-hidden rounded-3xl border border-border bg-card"
+        data-building={locked || undefined}
+        className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-3xl border border-border bg-card"
       >
+        {veil ? <DemoBuildVeil text={veil} /> : null}
         {shown ? (
-          <div className="min-h-0 flex-1">
+          <div className="relative min-h-0 flex-1">
+            {locked ? <div aria-hidden className="absolute inset-0 z-[5]" data-testid="dapti-preview-lock" /> : null}
             <PreviewFrame
               device="mobile"
               deviceSwitch={false}
@@ -317,8 +332,10 @@ export function DaptiPreview({
       data-testid="dapti-preview"
       data-form-id={shown?.id ?? formId}
       data-state={state}
-      className="flex h-full min-h-0 flex-col gap-3 rounded-3xl border border-border bg-card p-3 sm:p-4"
+      data-building={locked || undefined}
+      className="relative flex h-full min-h-0 flex-col gap-3 rounded-3xl border border-border bg-card p-3 sm:p-4"
     >
+      {veil ? <DemoBuildVeil text={veil} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-semibold text-foreground" data-testid="dapti-preview-name">
@@ -375,7 +392,8 @@ export function DaptiPreview({
       {switcher}
 
       {shown ? (
-        <div className="min-h-0 flex-1">
+        <div className="relative min-h-0 flex-1">
+          {locked ? <div aria-hidden className="absolute inset-0 z-[5]" data-testid="dapti-preview-lock" /> : null}
           <PreviewFrame
             device={device}
             compactToolbar

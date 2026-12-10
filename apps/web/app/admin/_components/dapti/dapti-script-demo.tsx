@@ -1,17 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
 import { t } from '@quill/shared';
 import { cn } from '@/lib/cn';
-import { demoBuildTiming, type DaptiScriptDemo, type DemoCapability } from '@/lib/dapti/demo-tour';
+import type { DaptiScriptDemo, DemoCapability } from '@/lib/dapti/demo-tour';
 import type { DaptiDemoAction, DaptiScriptData } from '@/lib/dapti/script';
 import type { DaptiMessages } from './dapti-blocks';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 import { ScriptAnswer, ScriptCard, ScriptMessage } from './dapti-script-parts';
-// The developers page's walkthrough already animates this way: every element
-// written in its final state, the keyframes only say where it comes from, and
-// reduced motion shows the end state (walkthrough.css).
-import '../../developers/walkthrough.css';
 
 /**
  * The views of the demo's steps of the onboarding script
@@ -33,55 +28,40 @@ export function prefersReducedMotion(): boolean {
 }
 
 /**
- * "Building your form": what the demo has comes in one line at a time, about
- * 4 to 6 seconds in all (`demoBuildTiming`), read from its config. `animate`
- * is false on a reload (the list was seen) and with reduced motion: the whole
- * list at once. `onDone` is called once, when the list is complete.
+ * The build as the views draw it (`useDaptiScript`): `at` is -1 while Dapti
+ * is still writing (the dots of a turn), then how many capabilities are built;
+ * the one at `at` is in progress while `working`. The finished build (a reload,
+ * reduced motion, a step behind) is `at` = the whole list, not working.
  */
-export function DemoBuildBlock({
-  m,
-  demo,
-  animate,
-  onDone,
-}: {
-  m: DemoMessages;
-  demo: DaptiScriptDemo;
-  animate: boolean;
-  onDone?: () => void;
-}) {
+export interface DemoBuildView {
+  at: number;
+  working: boolean;
+}
+
+/**
+ * "Building your form": Dapti writes for a moment, then names what the demo
+ * has one line at a time, read from its config: each line first in progress,
+ * then done with its check, while the preview shows that screen built
+ * (`useDaptiScript`). Every line is laid out from the start and the ones still
+ * to come are kept invisible, so the card never grows while it builds.
+ */
+export function DemoBuildBlock({ m, thinking, demo, build }: { m: DemoMessages; thinking: string; demo: DaptiScriptDemo; build: DemoBuildView }) {
   const total = demo.capabilities.length;
-  const [shown, setShown] = useState(() => (animate ? 0 : total));
-  const [finished, setFinished] = useState(!animate);
-  useEffect(() => {
-    if (!animate || prefersReducedMotion() || total === 0) {
-      setShown(total);
-      setFinished(true);
-      return;
-    }
-    const { itemMs, totalMs } = demoBuildTiming(total);
-    const tick = window.setInterval(() => setShown((n) => Math.min(total, n + 1)), itemMs);
-    const end = window.setTimeout(() => {
-      window.clearInterval(tick);
-      setShown(total);
-      setFinished(true);
-    }, totalMs);
-    setShown(1);
-    return () => {
-      window.clearInterval(tick);
-      window.clearTimeout(end);
-    };
-    // Once per mount: a new list is a new demo, drawn by a new block.
-  }, []);
-  // Reported once the list is complete and someone listens: the script hands
-  // `onDone` only once it read what the tab kept (its mount effect runs after
-  // this block's), so an arrival is never moved on before a reload is told apart.
-  const reported = useRef(false);
-  useEffect(() => {
-    if (!finished || !onDone || reported.current) return;
-    reported.current = true;
-    onDone();
-  }, [finished, onDone]);
-  const working = shown < total || !finished;
+  if (build.at < 0) {
+    // The dots of a normal turn (`DaptiSteps`): Dapti is writing.
+    return (
+      <p className="flex min-h-6 flex-wrap items-center gap-x-2.5 gap-y-1 py-0.5 text-sm leading-6 text-muted-foreground" data-testid="dapti-demo-typing" role="status">
+        <span>{thinking}</span>
+        <span aria-hidden className="dapti-dots inline-flex translate-y-px items-center gap-1">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current [animation-delay:200ms]" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current [animation-delay:400ms]" />
+        </span>
+      </p>
+    );
+  }
+  const at = Math.min(build.at, total);
+  const working = build.working;
   return (
     <ScriptCard block="demo-build">
       <p className="flex items-center gap-2 text-sm font-semibold text-foreground" data-testid="dapti-demo-build-title">
@@ -93,20 +73,88 @@ export function DemoBuildBlock({
         {working ? m.buildTitle : m.buildDone}
       </p>
       <ul
-        className="wt-stage mt-2 flex flex-col gap-1.5"
+        className="mt-2 flex flex-col gap-1.5"
         aria-label={m.buildTitle}
-        aria-live="polite"
         data-testid="dapti-demo-capabilities"
         data-done={working ? undefined : ''}
       >
-        {demo.capabilities.slice(0, shown).map((c) => (
-          <li key={c} data-testid="dapti-demo-capability" data-capability={c} className="wt-pop flex items-center gap-2 text-sm text-muted-foreground">
-            <i aria-hidden className="pi pi-check shrink-0 text-signal" style={{ fontSize: 11 }} />
-            <span className="min-w-0">{m.capabilities[c]}</span>
-          </li>
-        ))}
+        {demo.capabilities.map((c, i) => {
+          const state = i < at ? 'done' : i === at && working ? 'working' : 'later';
+          return (
+            <li
+              key={c}
+              // Still to come: in the layout, so the card keeps its height, but
+              // neither seen nor read.
+              aria-hidden={state === 'later' || undefined}
+              data-testid={state === 'later' ? 'dapti-demo-capability-later' : 'dapti-demo-capability'}
+              data-capability={c}
+              data-state={state}
+              className={cn(
+                'flex items-center gap-2 text-sm transition-colors duration-300',
+                state === 'later' ? 'invisible' : state === 'working' ? 'text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              <span aria-hidden className="inline-flex w-3 shrink-0 justify-center">
+                {state === 'working' ? (
+                  <i className="pi pi-spinner pi-spin text-muted-foreground" style={{ fontSize: 11 }} />
+                ) : (
+                  <i className="pi pi-check text-signal" style={{ fontSize: 11 }} />
+                )}
+              </span>
+              <span className="min-w-0">{m.capabilities[c]}</span>
+            </li>
+          );
+        })}
       </ul>
+      {/* What changed, said once per line and not per tick of the card. */}
+      <p className="sr-only" aria-live="polite" data-testid="dapti-demo-build-live">
+        {working && at > 0 ? m.capabilities[demo.capabilities[at - 1]!] : ''}
+      </p>
     </ScriptCard>
+  );
+}
+
+/**
+ * The row over the preview while the demo is built: what is being built now
+ * and how far along it is. The same place and height as the walk's bar, so
+ * the preview never moves between the two.
+ */
+export function DemoBuildBar({ m, demo, build }: { m: DemoMessages; demo: DaptiScriptDemo; build: DemoBuildView }) {
+  const total = demo.capabilities.length;
+  const at = Math.min(Math.max(build.at, 0), Math.max(total - 1, 0));
+  const capability = demo.capabilities[at];
+  return (
+    <div
+      role="status"
+      data-testid="dapti-demo-build-bar"
+      className="flex w-full items-center justify-between gap-2 rounded-full border border-border bg-background pl-3 pr-3 text-xs text-muted-foreground"
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        <i aria-hidden className="pi pi-spinner pi-spin shrink-0" style={{ fontSize: 10 }} />
+        <span className="truncate font-medium text-foreground">
+          {build.at < 0 || !capability ? m.previewBuilding : t(m.buildingLabel, { capability: m.capabilities[capability] })}
+        </span>
+      </span>
+      {build.at >= 0 && total > 0 ? (
+        <span className="shrink-0 tabular-nums">{t(m.tourPosition, { n: Math.min(build.at + 1, total), total })}</span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * What covers the preview before Dapti built anything: the form's screen
+ * behind it is not shown yet. Lifted once the first capability is built.
+ */
+export function DemoBuildVeil({ text }: { text: string }) {
+  return (
+    <div
+      data-testid="dapti-demo-build-veil"
+      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-3xl bg-card p-6 text-center"
+    >
+      <i aria-hidden className="pi pi-spinner pi-spin text-muted-foreground" style={{ fontSize: 18 }} />
+      <p className="text-sm font-medium text-muted-foreground">{text}</p>
+    </div>
   );
 }
 
@@ -160,6 +208,8 @@ export function DemoTourMessage({
   const chip = current && stops > 0 && !tour.on && (!canAutoplay ? true : data.tour !== undefined);
   return (
     <>
+      {/* The next beat after the build: it fades in where it sits. */}
+      <div className="dapti-fade-in" data-testid="dapti-demo-tour-message">
       <ScriptMessage step="tour">
         <p className="text-base leading-[1.6] text-foreground" data-testid="dapti-demo-shown">
           {m.shown}
@@ -204,6 +254,7 @@ export function DemoTourMessage({
           </p>
         ) : null}
       </ScriptMessage>
+      </div>
       {data.demoAction === 'publish' ? <ScriptAnswer text={m.publish} /> : null}
     </>
   );
@@ -233,7 +284,7 @@ export function DemoTourBar({
       role="status"
       data-testid="dapti-demo-tour-bar"
       data-paused={tour.paused || undefined}
-      className="flex shrink-0 items-center justify-between gap-2 rounded-full border border-border bg-background py-0.5 pl-3 pr-0.5 text-xs text-muted-foreground"
+      className="flex w-full shrink-0 items-center justify-between gap-2 rounded-full border border-border bg-background py-0.5 pl-3 pr-0.5 text-xs text-muted-foreground"
     >
       <span className="flex min-w-0 items-center gap-2">
         <span aria-hidden className={cn('h-1.5 w-1.5 shrink-0 rounded-full bg-signal', !tour.paused && 'animate-pulse')} />
