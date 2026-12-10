@@ -343,6 +343,16 @@ describe('logo cards', () => {
     expect(thumb.className).not.toContain('var(--muted)');
   });
 
+  it('draws a light logo on a dark checkerboard, the others on the light one', async () => {
+    const yaml = ['kind: logo', 'question: Q', 'options:', '  - label: White', '    image: "https://a.example/logo-white.png"', '  - label: Plain', '    image: "https://a.example/logo.png"'].join('\n');
+    const { host } = await render(yaml);
+    const [white, plain] = options(host).map((o) => o.querySelector<HTMLElement>('[data-testid="dapti-choice-thumb"]')!);
+    expect(white!.getAttribute('data-tone')).toBe('light');
+    expect(white!.className).toContain('#27272a');
+    expect(plain!.getAttribute('data-tone')).toBe('dark');
+    expect(plain!.className).toContain('#d4d4d8');
+  });
+
   it('a logo without an image shows an icon in its thumb, its name once', async () => {
     const { host } = await render(['kind: logo', 'question: Q', 'options:', '  - label: Header', '    image: "https://a.example/x.png"', '  - label: Nothing here'].join('\n'));
     const tile = options(host)[1]!;
