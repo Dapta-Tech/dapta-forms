@@ -21,6 +21,7 @@ import {
   readPage,
   readWebsiteBranding,
   scanHtml,
+  startsWithSvgTag,
   svgDataUrl,
   WEBSITE_READ_BUDGET_MS,
 } from './website-branding';
@@ -928,5 +929,26 @@ describe('imageInfo', () => {
     expect(imageInfo(Buffer.from(SVG_FILE), 'text/html')).toBeNull();
     expect(imageInfo(Buffer.from('<!doctype html><html></html>'), 'image/png')).toBeNull();
     expect(imageInfo(Buffer.alloc(0), 'image/png')).toBeNull();
+  });
+});
+
+describe('startsWithSvgTag', () => {
+  it('finds the svg tag after a declaration, comments and a doctype', () => {
+    expect(startsWithSvgTag('<svg viewBox="0 0 1 1"/>')).toBe(true);
+    expect(startsWithSvgTag('<?xml version="1.0"?>\n<!-- a -->\n<!-- b --><!DOCTYPE svg PUBLIC "x">\n<svg>')).toBe(true);
+    expect(startsWithSvgTag('<SVG\n>')).toBe(true);
+  });
+
+  it('refuses anything else, an unclosed comment included', () => {
+    expect(startsWithSvgTag('<html><svg>')).toBe(false);
+    expect(startsWithSvgTag('<!-- never closed <svg>')).toBe(false);
+    expect(startsWithSvgTag('<svgx>')).toBe(false);
+    expect(startsWithSvgTag('')).toBe(false);
+  });
+
+  it('stays fast on many unclosed comment openers', () => {
+    const started = Date.now();
+    expect(startsWithSvgTag('<!--'.repeat(1000))).toBe(false);
+    expect(Date.now() - started).toBeLessThan(200);
   });
 });

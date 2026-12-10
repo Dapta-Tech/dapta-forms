@@ -1253,10 +1253,31 @@ export function imageInfo(body: Buffer, contentType: string): { width: number | 
   }
   if (b.length >= 12 && b.toString('latin1', 4, 8) === 'ftyp' && /^avi[fs]$/.test(b.toString('latin1', 8, 12))) return { width: null, height: null };
   const head = b.subarray(0, 4096).toString('utf8').replace(/^\uFEFF/, '').trimStart();
-  if (/^(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!doctype svg[^>]*>\s*)?<svg[\s>]/i.test(head)) {
+  if (startsWithSvgTag(head)) {
     return contentType === 'image/svg+xml' || contentType === '' || contentType === 'application/octet-stream' ? { width: null, height: null } : null;
   }
   return null;
+}
+
+/**
+ * Whether a file's text starts with an `<svg` element, after an optional XML declaration, any
+ * comments and an optional svg doctype. Scanned by hand (indexOf), not with one regex: a
+ * repeated lazy comment group backtracks badly on crafted input (CodeQL js/redos).
+ */
+export function startsWithSvgTag(text: string): boolean {
+  let rest = text;
+  const skip = (end: string): boolean => {
+    const at = rest.indexOf(end);
+    if (at < 0) return false;
+    rest = rest.slice(at + end.length).trimStart();
+    return true;
+  };
+  if (/^<\?xml/i.test(rest) && !skip('>')) return false;
+  while (rest.startsWith('<!--')) {
+    if (!skip('-->')) return false;
+  }
+  if (/^<!doctype svg/i.test(rest) && !skip('>')) return false;
+  return /^<svg[\s>]/i.test(rest);
 }
 
 function jpegSize(b: Buffer): { width: number | null; height: number | null } {
