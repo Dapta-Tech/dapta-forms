@@ -455,8 +455,9 @@ export interface DaptiScriptHandle {
   /** The walk's bar, drawn above the preview while it plays (and the build's row while Dapti builds the demo). */
   tourBar: ReactNode;
   /**
-   * The demo is on screen with its build or its walk ahead: the page keeps
-   * the bar's room over the preview the whole time, so the preview never
+   * The script's demo is the form in the preview (or its build or walk is
+   * ahead): the page keeps the bar's room over the preview the whole time,
+   * through the three buttons and the steps after them, so the preview never
    * moves or changes its scale when the bar comes or goes.
    */
   tourBarSlot: boolean;
@@ -1308,8 +1309,16 @@ export function useDaptiScript({
   const demoFormId = state && owns && running && !state.firstTurnAt && state.data.demo ? state.data.demo.formId : null;
   const tourStop = tourIndex !== null ? stops[tourIndex] : undefined;
   const tourFocus = useMemo(() => (tourStop ? { key: tourStop.key, tick: tourTick } : null), [tourStop, tourTick]);
+  // The bar's room stays for as long as the script's demo is the form in the
+  // preview: from the build, through the walk, and on after any of the three
+  // buttons (the website and brand steps, the turn that edits it, the next
+  // steps) and after the script ends in that conversation. Dropping it at the
+  // button would move the preview up and change the phone's scale right there.
   const demoInPreview = state?.data.demo ?? null;
-  const tourBarSlot = Boolean(demoFormId && state && (state.step === 'demo' || state.step === 'tour'));
+  const tourBarSlot = Boolean(
+    (demoFormId && state && (state.step === 'demo' || state.step === 'tour')) ||
+      (owns && demoInPreview && activeFormId === demoInPreview.formId),
+  );
   const tourBar = building && demoInPreview ? (
     <DemoBuildBar m={m.script.demo} demo={demoInPreview} build={{ at: buildAt, working: true }} />
   ) : tourView.on ? (

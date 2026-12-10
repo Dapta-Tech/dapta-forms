@@ -1650,7 +1650,8 @@ export function DaptiHome({
               </div>
             ) : null}
             {script.tourBarSlot ? (
-              // The bar's room is kept from the build to the end of the walk:
+              // The bar's room is kept while the script's demo is in the
+              // preview (build, walk, the three buttons and what follows):
               // the preview under it never moves or changes its scale when the
               // bar comes or goes.
               <div className="flex h-[38px] shrink-0 max-md:h-[50px]" data-testid="dapti-demo-bar-slot">

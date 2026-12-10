@@ -336,8 +336,13 @@ export function DaptiPreview({
       className="relative flex h-full min-h-0 flex-col gap-3 rounded-3xl border border-border bg-card p-3 sm:p-4"
     >
       {veil ? <DemoBuildVeil text={veil} /> : null}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+      {/* One line at every width: the name gives way (truncated), and the
+          longer "previewing" note too; the status stays whole; never the row.
+          A row that wrapped when the status got longer ("Not published") and
+          unwrapped while the next read was in flight moved the phone under it
+          and changed its scale at each write and each button. */}
+      <div className="flex items-center justify-between gap-2" data-testid="dapti-preview-header">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="truncate text-sm font-semibold text-foreground" data-testid="dapti-preview-name">
             {shown?.name ?? ''}
           </span>
@@ -345,7 +350,7 @@ export function DaptiPreview({
             <span
               role="status"
               data-testid="dapti-preview-choice"
-              className="shrink-0 rounded-full border border-signal-edge bg-signal/10 px-2 py-0.5 text-xs font-medium text-foreground"
+              className="min-w-0 truncate rounded-full border border-signal-edge bg-signal/10 px-2 py-0.5 text-xs font-medium text-foreground"
             >
               {override?.locale ? getMessages(override.locale).admin.home.daptiHome.choicePreviewing : m.choicePreviewing}
             </span>

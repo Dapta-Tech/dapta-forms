@@ -60,11 +60,13 @@ function Harness({
   conversationId = null,
   phone = false,
   previewInSight = false,
+  activeFormId = null,
 }: {
   arrival: DaptiScriptArrival | null;
   conversationId?: string | null;
   phone?: boolean;
   previewInSight?: boolean;
+  activeFormId?: string | null;
 }) {
   const sendRef = useRef<((text: string) => void) | null>(null);
   const h = useDaptiScript({
@@ -76,7 +78,7 @@ function Harness({
     chatStarted: false,
     sendRef,
     previewForm: null,
-    activeFormId: null,
+    activeFormId,
     eventProps: () => ({ surface: 'home' }),
     onPublished: () => {},
     phone,
@@ -481,6 +483,60 @@ describe('the three buttons', () => {
     await flush();
     expect(q('dapti-demo-publish-failed')!.textContent).toBe(es.script.publishFailed);
     expect(readScript(WS)!.step).toBe('tour');
+  });
+});
+
+describe('the bar\'s room over the preview', () => {
+  beforeEach(() => {
+    reducedMotion = true;
+  });
+
+  // The preview keeps its place and the phone its scale on each of the three
+  // buttons: the bar's room does not go away while the demo is still shown.
+  it('stays on "Adapt it to my business", through the website step and the turn that edits the demo', async () => {
+    await mount({ arrival: ARRIVAL, activeFormId: 'frm_demo' });
+    expect(handle.tourBarSlot).toBe(true);
+    await click('dapti-demo-adapt');
+    expect(readScript(WS)).toMatchObject({ step: 'website' });
+    expect(handle.tourBarSlot).toBe(true);
+    await click('dapti-script-no-website');
+    expect(readScript(WS)).toMatchObject({ step: 'build' });
+    expect(handle.tourBarSlot).toBe(true);
+    act(() => handle.onConversation('conv-1'));
+    await mount({ arrival: null, conversationId: 'conv-1', activeFormId: 'frm_demo' });
+    act(() => handle.onTurnEnd(true));
+    expect(readScript(WS)).toMatchObject({ step: 'next' });
+    expect(handle.tourBarSlot).toBe(true);
+  });
+
+  it('stays on "Change the questions", while Dapti answers and after the script ends', async () => {
+    await mount({ arrival: ARRIVAL, activeFormId: 'frm_demo' });
+    await click('dapti-demo-change');
+    expect(handle.tourBarSlot).toBe(true);
+    act(() => handle.onConversation('conv-1'));
+    await mount({ arrival: null, conversationId: 'conv-1', activeFormId: 'frm_demo' });
+    act(() => handle.onTurnEnd(true));
+    expect(readScript(WS)).toMatchObject({ status: 'done' });
+    expect(handle.tourBarSlot).toBe(true);
+  });
+
+  it('stays on "Publish as is" and its next steps', async () => {
+    publishAction.mockResolvedValue({ ok: true, live: true });
+    previewFetch.mockResolvedValue({ id: 'frm_demo', slug: 'diagnostico', name: 'Diagnóstico', config: DEMO_LEADS_CONFIG, hasDraft: false, updatedAt: 1 });
+    await mount({ arrival: ARRIVAL, activeFormId: 'frm_demo' });
+    await click('dapti-demo-publish');
+    await flush();
+    expect(readScript(WS)).toMatchObject({ step: 'next' });
+    expect(handle.tourBarSlot).toBe(true);
+  });
+
+  it('is not kept once another form is in the preview, nor in another conversation', async () => {
+    await mount({ arrival: ARRIVAL, activeFormId: 'frm_other' });
+    await click('dapti-demo-change');
+    expect(handle.tourBarSlot).toBe(false);
+    act(() => handle.onConversation('conv-1'));
+    await mount({ arrival: null, conversationId: 'conv-2', activeFormId: 'frm_demo' });
+    expect(handle.tourBarSlot).toBe(false);
   });
 });
 
