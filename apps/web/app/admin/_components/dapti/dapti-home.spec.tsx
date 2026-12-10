@@ -2362,6 +2362,65 @@ describe('DaptiHome, arriving on the onboarding demo', () => {
     expect(readScript('acme')).toMatchObject({ status: 'done', endedBy: 'cut' });
   });
 
+  /** The preview's frame with a document of its own, as the same-origin `/preview` has once it loads. */
+  async function loadFrame(): Promise<{ frame: HTMLIFrameElement; doc: Document }> {
+    const frame = q('[data-testid="preview-iframe"]') as HTMLIFrameElement;
+    const doc = document.implementation.createHTMLDocument('preview');
+    Object.defineProperty(frame, 'contentDocument', { configurable: true, get: () => doc });
+    await act(async () => {
+      frame.dispatchEvent(new Event('load'));
+    });
+    return { frame, doc };
+  }
+
+  it.each(['pointerdown', 'touchstart', 'keydown'])(
+    'a %s inside the preview frame stops the walk, even right after it opened a screen',
+    async (type) => {
+      await arrive();
+      expect(q('[data-testid="dapti-demo-tour-bar"]')).not.toBeNull();
+      const { doc } = await loadFrame();
+      // No blur of this window at all: a tap on iOS Safari on a part of the
+      // form that takes no focus.
+      await act(async () => {
+        doc.body.dispatchEvent(new Event(type, { bubbles: true }));
+      });
+      expect(q('[data-testid="dapti-demo-tour-bar"]')).toBeNull();
+      expect(readScript('acme')!.data.tour).toBe('stopped');
+      expect(q('[data-testid="dapti-demo-actions"]')).not.toBeNull();
+    },
+  );
+
+  it('a field the walk opens focusing itself does not stop it, and the focus goes back', async () => {
+    await arrive();
+    const chatBox = q('textarea') as HTMLTextAreaElement;
+    chatBox.focus();
+    const { frame } = await loadFrame();
+    frame.focus();
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    await settle();
+    expect(q('[data-testid="dapti-demo-tour-bar"]')).not.toBeNull();
+    expect(readScript('acme')!.data.tour).toBe('started');
+    expect(document.activeElement).toBe(chatBox);
+  });
+
+  it('Tab from the page into the preview frame is the person: the walk stops and the focus stays', async () => {
+    await arrive();
+    const { frame } = await loadFrame();
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    });
+    frame.focus();
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    await settle();
+    expect(q('[data-testid="dapti-demo-tour-bar"]')).toBeNull();
+    expect(readScript('acme')!.data.tour).toBe('stopped');
+    expect(document.activeElement).toBe(frame);
+  });
+
   it('a demo deleted since falls back to the general script', async () => {
     delete FORMS.frm_demo;
     await arrive();

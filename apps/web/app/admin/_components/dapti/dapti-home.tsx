@@ -58,8 +58,12 @@ import { useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle } from 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
 
-/** How long after the demo's walk opens a screen a focus moving into the preview is the screen's own (an autofocused field), not the person. */
-const TOUR_AUTOFOCUS_MS = 1500;
+/**
+ * How long a focus moving into the preview's frame still belongs to the
+ * person's tap or key that came just before it (the focus follows the input
+ * within the same task; this only covers a busy main thread).
+ */
+const INPUT_FOCUS_MS = 500;
 
 /**
  * Take the wizard's `?start=chat` out of the address once the home has read
@@ -1000,35 +1004,92 @@ export function DaptiHome({
     if (showForm(scriptDemo) && narrowNow(narrowRef.current)) setPreviewFresh(true);
   }, [scriptDemo, showForm]);
 
-  // A click into the preview's frame never reaches this page: the frame takes
-  // the focus instead, and this window blurs. Either way the walk stops there.
-  // Not when the walk itself just opened a screen: a screen with a field
-  // focuses it on its own (the contact step does), which is no one's hand.
-  // That focus is handed back, so the person's own click blurs the page again.
+  // The person's hand inside the preview's frame stops the demo's walk. A tap
+  // or a key in there never reaches this page (the frame is its own document),
+  // so the home listens in the frame itself: it is same-origin (`/preview`),
+  // and every load of it is a new document, so the listeners go on again at
+  // each load. On iOS Safari a tap on a part of the form that takes no focus
+  // may not blur this window at all, so the blur alone cannot tell.
+  //
+  // A focus moving into the frame with no tap or key behind it is the screen
+  // the walk just opened focusing its own field (the contact step does): no
+  // one's hand. While the walk plays, that focus goes back where it was.
   const previewBoxRef = useRef<HTMLDivElement | null>(null);
-  const tourMovedAt = useRef(0);
-  const tourFocus = script.tourFocus;
+  const tourOnRef = useRef(false);
+  tourOnRef.current = script.tourFocus !== null;
   useEffect(() => {
-    if (tourFocus) tourMovedAt.current = Date.now();
-  }, [tourFocus]);
-  useEffect(() => {
+    let inputAt = 0;
     let frame = 0;
+    let outside: HTMLElement | null = null;
+    // Keyed by the frame's document: each load brings a new one.
+    const hooked = new Map<Document, () => void>();
+    const INPUTS = ['pointerdown', 'touchstart', 'keydown'] as const;
+    const inPreview = (el: Element | null): el is HTMLIFrameElement =>
+      el instanceof HTMLIFrameElement && Boolean(previewBoxRef.current?.contains(el));
+
+    const hook = (el: HTMLIFrameElement) => {
+      let doc: Document | null = null;
+      try {
+        // A frame of another origin throws here; the preview never is one.
+        doc = el.contentDocument;
+      } catch {
+        return;
+      }
+      if (!doc || hooked.has(doc)) return;
+      const onInput = () => {
+        if (!previewBoxRef.current?.contains(el)) return;
+        inputAt = Date.now();
+        scriptRef.current?.onPreviewInteract();
+      };
+      for (const type of INPUTS) doc.addEventListener(type, onInput, { capture: true, passive: true });
+      hooked.set(doc, () => {
+        for (const type of INPUTS) doc.removeEventListener(type, onInput, { capture: true });
+      });
+    };
+    const hookAll = () => {
+      previewBoxRef.current?.querySelectorAll('iframe').forEach(hook);
+    };
+    // `load` does not bubble, but the capture phase still passes the document.
+    const onLoad = (e: Event) => {
+      if (inPreview(e.target as Element)) hook(e.target as HTMLIFrameElement);
+    };
+    // Tab from the page into the frame is the person too.
+    const onPageKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') inputAt = Date.now();
+    };
+    // Where the focus was before the frame took it, to hand it back there.
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && !(el instanceof HTMLIFrameElement)) outside = el;
+    };
     const onBlur = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const el = document.activeElement;
-        if (!el || el.tagName !== 'IFRAME' || !previewBoxRef.current?.contains(el)) return;
-        if (Date.now() - tourMovedAt.current < TOUR_AUTOFOCUS_MS) {
-          (el as HTMLIFrameElement).blur();
+        if (!inPreview(el)) return;
+        if (Date.now() - inputAt < INPUT_FOCUS_MS) {
+          scriptRef.current?.onPreviewInteract();
           return;
         }
-        scriptRef.current?.onPreviewInteract();
+        if (!tourOnRef.current) return;
+        if (outside?.isConnected) outside.focus({ preventScroll: true });
+        else el.blur();
       });
     };
+
+    hookAll();
+    document.addEventListener('load', onLoad, true);
+    document.addEventListener('focusin', onFocusIn);
+    window.addEventListener('keydown', onPageKey, true);
     window.addEventListener('blur', onBlur);
     return () => {
       cancelAnimationFrame(frame);
+      document.removeEventListener('load', onLoad, true);
+      document.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('keydown', onPageKey, true);
       window.removeEventListener('blur', onBlur);
+      for (const off of hooked.values()) off();
+      hooked.clear();
     };
   }, []);
 
