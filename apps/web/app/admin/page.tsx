@@ -22,6 +22,7 @@ import { daptiChatEnabled } from '@/lib/dapti/config';
 import { onboardingUseCase } from '@/lib/dapti/onboarding-context';
 import { loadRecursosArrival } from '@/lib/dapti/recursos-server';
 import { demoFromConfig } from '@/lib/dapti/demo-tour';
+import { hasNoOwnForm } from '@/lib/dapti/first-form';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 import { WorkspaceReady } from '@/components/workspace-switch';
@@ -184,7 +185,13 @@ export default async function AdminHome({
           showAttribution={me.attributionBadge?.showing !== false}
           analytics={{
             signupCohort: signupCohort(me.onboardingCompletedAt),
-            firstForm: forms.length === 0,
+            // The onboarding demo is not the person's first form: it exists
+            // before they made anything (`lib/dapti/first-form.ts`). An API
+            // older than `onboardingDemoFormId` leaves the `demo=` it landed with.
+            firstForm: hasNoOwnForm(
+              forms,
+              me.onboardingDemoFormId !== undefined ? me.onboardingDemoFormId : demo?.formId,
+            ),
             // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
             fromOnboarding,
           }}

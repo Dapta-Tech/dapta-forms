@@ -404,6 +404,27 @@ describe("the resource hub's demo (POST /v1/account/onboarding/demo)", () => {
     expect((await events('forms_form_created')).filter((e) => e.form_id === first.formId)).toHaveLength(1);
   });
 
+  it('makes one demo, announced once, when two tabs ask for it at the same time', async () => {
+    const { controller } = wire();
+    // The chat path of the hub's flow: the completion makes no form, the script asks for the demo.
+    await controller.completeOnboarding(as('acc', 'founder'), hubBody({ start: 'chat' }));
+    expect(await events('forms_form_created')).toHaveLength(0);
+    const [a, b] = await Promise.all([
+      controller.onboardingDemo(as('acc', 'founder'), { useCase: 'leads' }),
+      controller.onboardingDemo(as('acc', 'founder'), { useCase: 'leads' }),
+    ]);
+    expect(a.formId).toEqual(expect.any(String));
+    expect(b.formId).toBe(a.formId);
+    const forms = await db.all<{ id: string }>(sql`SELECT id FROM form WHERE account_id = ${'acc'}`);
+    expect(forms.map((f) => f.id)).toEqual([a.formId]);
+    const born = await events('forms_form_created');
+    expect(born).toHaveLength(1);
+    expect(born[0]).toMatchObject({ form_id: a.formId, demo: true, flow: 'hub' });
+    // Recorded as the demo: /v1/me names it, for the dashboard's `first_form`.
+    expect((await getAccountOnboarding(db, 'acc'))!.onboarding).toMatchObject({ formId: a.formId, formIsDemo: true });
+    expect((await controller.me(as('acc', 'founder')))?.onboardingDemoFormId).toBe(a.formId);
+  });
+
   it('gives nothing to a workspace that did not sign up from the hub, or has not finished its wizard', async () => {
     const { controller } = wire();
     expect(await controller.onboardingDemo(as('acc', 'founder'), { useCase: 'leads' })).toEqual({ formId: null });

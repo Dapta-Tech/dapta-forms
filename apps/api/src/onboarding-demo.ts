@@ -41,13 +41,31 @@ export interface OnboardingDemoInput {
   appUrl: string | null | undefined;
 }
 
+/** What `ensureOnboardingDemoForm` answers. */
+export interface OnboardingDemoResult {
+  /** The workspace's demo; null when it was made and later deleted, or the create failed. */
+  formId: string | null;
+  /**
+   * This call made it (and its form is the one kept). False when it already
+   * existed, or a concurrent call recorded its own first. Exactly one call per
+   * workspace ever answers true: it is the one that may emit `form_created`.
+   */
+  created: boolean;
+}
+
 /**
- * The workspace's demo form id: the one it already has, or a new draft.
- * Null when its demo was made and later deleted, or the create failed.
+ * The workspace's demo form: the one it already has, or a new draft.
+ *
+ * Two calls at once (a double click, two tabs) may both find no record and
+ * both build a form. The record is written by a guarded statement
+ * (`recordOnboardingFormId`), so only one of them is kept: the other deletes
+ * the form it built and answers the winner's, with `created: false`.
  */
-export async function createOnboardingDemoForm(db: Db, input: OnboardingDemoInput): Promise<string | null> {
+export async function ensureOnboardingDemoForm(db: Db, input: OnboardingDemoInput): Promise<OnboardingDemoResult> {
   const recorded = (await getAccountOnboarding(db, input.accountId))?.onboarding?.formId;
-  if (recorded) return (await getFormById(db, input.accountId, recorded)) ? recorded : null;
+  if (recorded) {
+    return { formId: (await getFormById(db, input.accountId, recorded)) ? recorded : null, created: false };
+  }
 
   const demo = buildOnboardingDemo({
     useCase: input.useCase,
@@ -61,15 +79,25 @@ export async function createOnboardingDemoForm(db: Db, input: OnboardingDemoInpu
     { name: demo.name, config: unpublishedShell(config), draftConfig: config, createdVia: 'web' },
     input.memberId,
   );
-  if (!created.ok) return null;
+  if (!created.ok) return { formId: null, created: false };
 
-  await recordOnboardingFormId(db, input.accountId, created.value.id);
-  // Two calls that both read an empty record both create; the record keeps the
-  // first, and the other's form goes so the workspace ends with one demo.
+  if (await recordOnboardingFormId(db, input.accountId, created.value.id, { demo: true })) {
+    return { formId: created.value.id, created: true };
+  }
+  // Another call recorded first: the workspace keeps that one, and this form goes.
   const winner = (await getAccountOnboarding(db, input.accountId))?.onboarding?.formId;
   if (winner && winner !== created.value.id) {
     await deleteForm(db, input.accountId, created.value.id);
-    return winner;
+    return { formId: winner, created: false };
   }
-  return created.value.id;
+  // No blob to record in (never the case after a claim): the form stays, unrecorded, as before.
+  return { formId: created.value.id, created: true };
+}
+
+/**
+ * The workspace's demo form id: the one it already has, or a new draft.
+ * Null when its demo was made and later deleted, or the create failed.
+ */
+export async function createOnboardingDemoForm(db: Db, input: OnboardingDemoInput): Promise<string | null> {
+  return (await ensureOnboardingDemoForm(db, input)).formId;
 }

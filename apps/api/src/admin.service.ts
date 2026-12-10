@@ -33,7 +33,7 @@ import { DaptaSyncEffects } from './dapta-sync-effects';
 import { EmailEffects } from './email-effects';
 import { DB, ENTITLEMENTS, ENV, ONBOARDING_ENABLED, PREMIUM_MODE } from './tokens';
 import { z } from 'zod';
-import { createOnboardingDemoForm } from './onboarding-demo';
+import { ensureOnboardingDemoForm } from './onboarding-demo';
 
 /**
  * `POST /v1/account/onboarding/demo`: the form the resource hub's offer
@@ -43,6 +43,14 @@ export const onboardingDemoInputSchema = z
   .object({ useCase: z.enum(['leads', 'feedback']), locale: z.enum(['es', 'en']).optional() })
   .strict();
 export type OnboardingDemoInput = z.infer<typeof onboardingDemoInputSchema>;
+
+/**
+ * How long a claim's loser on the chat path waits for the winner's demo, and
+ * how often it looks. The winner builds it right after its claim, in well
+ * under a second; past the wait the loser lands on the home without one.
+ */
+const DEMO_WAIT_MS = 5_000;
+const DEMO_POLL_MS = 100;
 
 /** How long a cached Dapta AI entitlement verdict stays fresh before re-asking upstream. */
 const ENTITLEMENT_TTL_MS = 6 * 3600_000;
@@ -152,11 +160,17 @@ export class AdminService {
     const account = await this.db.get<{ external_id: string | null }>(
       sql`SELECT external_id FROM account WHERE id = ${p.accountId} LIMIT 1`,
     );
+    // The onboarding demo draft, if the workspace has one: the dashboard keeps
+    // it out of "has this workspace made its first form" (the Dapti events'
+    // `first_form`), since it exists before the person has made anything.
+    const onboarding = view.onboardingCompletedAt != null ? (await getAccountOnboarding(this.db, p.accountId))?.onboarding : null;
+    const onboardingDemoFormId = onboarding?.formIsDemo && onboarding.formId ? onboarding.formId : null;
     // Only while the wizard is owed: it is all this decides (the hub's short one).
     return {
       ...view,
       daptaWorkspaceId: upstreamWorkspaceIdOf(account?.external_id),
       onboardingRequired: required,
+      onboardingDemoFormId,
       ...(required ? { foundingMember: await this.founded(p) } : {}),
     };
   }
@@ -277,8 +291,15 @@ export class AdminService {
       const state = await getAccountOnboarding(this.db, p.accountId);
       const recorded = state?.onboarding?.formId ?? null;
       // A loser on the chat path goes where the winner went: the home, with
-      // the demo the winner made (never into the builder with the tour).
-      if (input.start === 'chat') return { completed: false, formId: null, demoFormId: recorded };
+      // the demo the winner made (never into the builder with the tour). A
+      // double click or a second tab arrives while the winner is still
+      // building it, so the loser waits for the record instead of landing
+      // without a demo. Never for the hub's flow, which makes none here.
+      if (input.start === 'chat') {
+        const demoFormId =
+          recorded ?? (state?.onboarding?.flow === 'hub' ? null : await this.awaitRecordedForm(p.accountId));
+        return { completed: false, formId: null, demoFormId };
+      }
       return { completed: false, formId: recorded };
     }
 
@@ -344,16 +365,17 @@ export class AdminService {
   async hubOnboardingDemo(p: HostPrincipal, input: OnboardingDemoInput): Promise<{ formId: string | null; created: boolean }> {
     const state = await getAccountOnboarding(this.db, p.accountId);
     if (!state?.completedAt || state.onboarding?.flow !== 'hub') return { formId: null, created: false };
-    const had = state.onboarding.formId ?? null;
     try {
-      const formId = await createOnboardingDemoForm(this.db, {
+      // `created` comes from the guarded record, not from comparing with what
+      // was read above: two tabs both read an empty record, and only one of
+      // them may announce the form.
+      return await ensureOnboardingDemoForm(this.db, {
         accountId: p.accountId,
         memberId: p.memberId,
         useCase: input.useCase,
         locale: input.locale,
         appUrl: this.env?.PUBLIC_APP_URL,
       });
-      return { formId, created: formId !== null && formId !== had };
     } catch (err) {
       this.log.error(`failed to create the hub onboarding demo of ${p.accountId}: ${String(err)}`);
       return { formId: null, created: false };
@@ -367,17 +389,33 @@ export class AdminService {
    */
   private async createDemo(p: HostPrincipal, input: OnboardingCompleteInput): Promise<string | null> {
     try {
-      return await createOnboardingDemoForm(this.db, {
+      const demo = await ensureOnboardingDemoForm(this.db, {
         accountId: p.accountId,
         memberId: p.memberId,
         useCase: input.useCase,
         locale: input.locale,
         appUrl: this.env?.PUBLIC_APP_URL,
       });
+      return demo.formId;
     } catch (err) {
       this.log.error(`failed to create the onboarding demo of ${p.accountId}: ${String(err)}`);
       return null;
     }
+  }
+
+  /**
+   * The form the claim's winner records, once it does: re-read every
+   * `DEMO_POLL_MS` for up to `DEMO_WAIT_MS`. Null if nothing is recorded by
+   * then (the winner's create failed): the home opens on the chat alone.
+   */
+  private async awaitRecordedForm(accountId: string): Promise<string | null> {
+    const until = Date.now() + DEMO_WAIT_MS;
+    while (Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, DEMO_POLL_MS));
+      const formId = (await getAccountOnboarding(this.db, accountId))?.onboarding?.formId;
+      if (formId) return formId;
+    }
+    return null;
   }
 
   /**

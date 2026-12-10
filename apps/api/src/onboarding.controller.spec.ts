@@ -347,6 +347,39 @@ describe('POST /v1/account/onboarding/complete', () => {
     expect(await formCount()).toBe(1);
   });
 
+  it('names the demo on /v1/me, so the dashboard keeps it out of the first form', async () => {
+    const c = controllerWith(true);
+    expect((await c.me(asOwner()))?.onboardingDemoFormId).toBeNull();
+    const res = await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', useCase: 'leads' });
+    expect((await c.me(asOwner()))?.onboardingDemoFormId).toBe(res.demoFormId);
+    expect((await getAccountOnboarding(db, accountId))?.onboarding).toMatchObject({ formId: res.demoFormId, formIsDemo: true });
+  });
+
+  it('names no demo for a template form: that one the person chose', async () => {
+    const c = controllerWith(true);
+    const res = await c.completeOnboarding(asOwner(), { template: 'lead-qualifier' });
+    expect(res.formId).toBeTruthy();
+    expect((await c.me(asOwner()))?.onboardingDemoFormId).toBeNull();
+  });
+
+  it('builds ONE demo when two tabs finish the chat path at once, and both land on it', async () => {
+    // A double-click, or the wizard open in two tabs: the claim's loser used to
+    // read the record before the winner wrote its demo into it, and was sent
+    // to the home with no demo at all.
+    const analytics = new AnalyticsEffects(db, ANALYTICS_ON as never);
+    const c = controllerWith(true, analytics);
+    const body = { template: 'blank', start: 'chat', useCase: 'leads' } as const;
+    const [a, b] = await Promise.all([c.completeOnboarding(asOwner(), body), c.completeOnboarding(asOwner(), body)]);
+    expect([a.completed, b.completed].sort()).toEqual([false, true]);
+    expect(a.demoFormId).toEqual(expect.any(String));
+    expect(b.demoFormId).toBe(a.demoFormId);
+    expect(await formCount()).toBe(1);
+    // Born once, announced once.
+    const born = (await capturedPayloads()).filter((e) => e.event === 'forms_form_created');
+    expect(born).toHaveLength(1);
+    expect(born[0]?.properties).toMatchObject({ form_id: a.demoFormId, demo: true });
+  });
+
   it('makes no demo for the resource hub\'s flow, whose arrival is the playbook', async () => {
     const res = await controllerWith(true).completeOnboarding(asOwner(), {
       template: 'blank',
