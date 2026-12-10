@@ -231,6 +231,22 @@ describe('the website step', () => {
 });
 
 describe('the brand step', () => {
+  it('draws a light logo on the dark checkerboard, so a white logo does not vanish', async () => {
+    brandAction.mockResolvedValue({ ok: true, applied: true, brand: { logo: 'https://acme.co/logo-white.png', primaryColor: '#123456' } });
+    await mount({ arrival: 'application' });
+    await typeWebsite('acme.co');
+    await flush();
+    expect(q('dapti-script-brand-logo')?.parentElement?.getAttribute('data-logo-tone')).toBe('light');
+  });
+
+  it('keeps the light checkerboard for a dark or unknown logo', async () => {
+    brandAction.mockResolvedValue({ ok: true, applied: true, brand: { logo: 'https://acme.co/logo.png', primaryColor: '#123456' } });
+    await mount({ arrival: 'application' });
+    await typeWebsite('acme.co');
+    await flush();
+    expect(q('dapti-script-brand-logo')?.parentElement?.getAttribute('data-logo-tone')).toBe('dark');
+  });
+
   it('reads the brand, shows it, and the first turn says it was applied', async () => {
     brandAction.mockResolvedValue({ ok: true, applied: true, brand: { logo: 'https://acme.co/logo.png', primaryColor: '#123456', fontFamily: 'inter' } });
     await mount({ arrival: 'application' });
