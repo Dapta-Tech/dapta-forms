@@ -378,18 +378,21 @@ describe('every API_REFERENCE example, through the real handlers with an API key
     }) as unknown as typeof fetch;
     const goHighLevelFields = new GoHighLevelFieldsService(db, env);
     goHighLevelFields.fetchImpl = providers;
-    // The website branding example reads a fixture page instead of the network.
+    // The website branding example reads a fixture page (and its logo, which
+    // the reader checks loads) instead of the network.
     const branding = new BrandingController(db, key);
     branding.websiteFetch = async (url) => ({
       url,
       status: 200,
-      contentType: 'text/html',
+      contentType: url.endsWith('.svg') ? 'image/svg+xml' : 'text/html',
       charset: 'utf-8',
       truncated: false,
       body: Buffer.from(
-        '<head><title>Example</title><meta name="theme-color" content="#3ddc84">' +
-          '<style>body{background:#ffffff;color:#1a1a1c;font-family:Poppins,sans-serif}.btn{background:#3ddc84}</style></head>' +
-          '<header><img class="logo" src="/logo.svg" alt="Example"></header>',
+        url.endsWith('.svg')
+          ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10z"/></svg>'
+          : '<head><title>Example</title><meta name="theme-color" content="#3ddc84">' +
+              '<style>body{background:#ffffff;color:#1a1a1c;font-family:Poppins,sans-serif}.btn{background:#3ddc84}</style></head>' +
+              '<header><img class="logo" src="/logo.svg" alt="Example"></header>',
       ),
     });
     const destinations = new FormDestinationsController(db, key, env);

@@ -20,13 +20,16 @@ const SITE = `<!doctype html><html><head><title>Orbit Labs</title>
 <style>body{background:#ffffff;color:#18181b;font-family:"DM Sans",sans-serif}.btn{background:#7c3aed}</style>
 </head><body><header><img class="site-logo" src="/brand/orbit.svg" alt="Orbit Labs"></header></body></html>`;
 
+const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10z"/></svg>';
+
+/** The page, and its logo (the reader checks the logo loads before suggesting it). */
 const fixture: WebsiteFetcher = async (url) => ({
   url,
   status: 200,
-  contentType: 'text/html',
+  contentType: url.endsWith('.svg') ? 'image/svg+xml' : 'text/html',
   charset: 'utf-8',
   truncated: false,
-  body: Buffer.from(SITE),
+  body: Buffer.from(url.endsWith('.svg') ? LOGO : SITE),
 });
 
 let h: Harness;

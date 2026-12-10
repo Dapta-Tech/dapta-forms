@@ -171,3 +171,20 @@ export function normalizeOnboardingWebsite(input: unknown): OnboardingWebsite {
   const path = url.pathname === '/' ? '' : url.pathname.replace(/\/+$/, '');
   return { kind: 'website', url: `https://${url.hostname.toLowerCase()}${path}` };
 }
+
+/**
+ * The logo of a website read, as the brand kit keeps it and every form page
+ * draws it: an https image, or the `data:image/` URL the reader makes of an
+ * inline SVG logo (stripped to what draws by apps/api/src/website-branding.ts,
+ * at most 2,048 characters like any stored image URL). An http image is
+ * blocked on the https form page, so it is no logo; nor is anything else.
+ */
+export function brandLogoUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  if (/^data:image\/(?:svg\+xml|png|jpe?g|gif|webp)[;,]/i.test(url)) return url.length <= 2048 ? url : undefined;
+  try {
+    return new URL(url).protocol === 'https:' ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}

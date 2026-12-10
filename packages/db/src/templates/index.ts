@@ -28,6 +28,7 @@ import { APPLICATION_CONFIG } from './application';
 export { LEAD_QUALIFIER_CONFIG } from './lead-qualifier';
 export { EVENT_REGISTRATION_CONFIG } from './event-registration';
 export { APPLICATION_CONFIG } from './application';
+export * from './onboarding-demo';
 
 export interface FormTemplate {
   /** The form's display name at creation; the person can rename it immediately. */

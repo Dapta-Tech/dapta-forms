@@ -262,6 +262,9 @@ export function storeScript(workspace: string, state: DaptiScriptState): void {
   } catch {
     /* nothing kept */
   }
+  // What was kept, not what was asked: with storage blocked the shell has
+  // nothing to read, so it holds nothing back either (`scriptOnScreen`).
+  emitScripts();
 }
 
 /**
@@ -272,4 +275,110 @@ export function storeScript(workspace: string, state: DaptiScriptState): void {
 export function hasRunningScript(workspace: string): boolean {
   const s = readScript(workspace);
   return !!s && s.status === 'running' && !s.conversationId && Date.now() - s.startedAt <= SCRIPT_MAX_AGE_MS;
+}
+
+// --- A script on screen, for the shell -------------------------------------------
+
+/**
+ * Whether the workspace's onboarding script is in progress: running, and not
+ * left so long that the home closes it when it finds it (`SCRIPT_MAX_AGE_MS`).
+ *
+ * Unlike `hasRunningScript` it does not care whether the first turn already
+ * started a conversation: the script is still on screen in that conversation.
+ */
+export function scriptRunning(workspace: string): boolean {
+  const s = readScript(workspace);
+  return !!s && s.status === 'running' && Date.now() - s.startedAt <= SCRIPT_MAX_AGE_MS;
+}
+
+/** The Dapti home, the one page that draws the onboarding script. */
+export const SCRIPT_HOME_PATH = '/admin';
+
+/**
+ * The address of an arrival from the wizard or the resource hub
+ * (`?start=chat`, read by app/admin/page.tsx and lib/hub-entry.ts). The home
+ * draws that script on its first render, stores it right after and takes the
+ * parameter out of the address (dapti-home.tsx): until then the address is
+ * all the shell has to know a script is coming, and the page may still be
+ * loading under the shell (app/admin/loading.tsx).
+ */
+export function scriptArrival(search: string): boolean {
+  return new URLSearchParams(search).get('start') === 'chat';
+}
+
+/**
+ * Whether Dapti's onboarding script is on screen: the home (`pathname`), on
+ * an arrival from the wizard (`search`) or with the workspace's script in
+ * progress. While it is, the dashboard shell holds back what would interrupt
+ * it (the announcement's pop-up, the referral banner, the toasts nobody asked
+ * for; see `components/admin-shell.tsx`). They come back when it ends, and on
+ * any other page: a script left on its next steps (a form published, then off
+ * to Forms) keeps running until the person moves on in the chat, and it is
+ * only on screen on the home.
+ */
+export function scriptOnScreen(workspace: string, pathname: string, search: string): boolean {
+  return pathname === SCRIPT_HOME_PATH && (scriptArrival(search) || scriptRunning(workspace));
+}
+
+const scriptListeners = new Set<() => void>();
+
+function emitScripts(): void {
+  for (const l of scriptListeners) l();
+}
+
+/**
+ * Called on every `storeScript` of this tab, and when another tab of the same
+ * browser changes a kept script (the `storage` event, which never fires in the
+ * tab that wrote). For `useSyncExternalStore` with `scriptOnScreen`.
+ */
+export function subscribeScripts(listener: () => void): () => void {
+  scriptListeners.add(listener);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key.startsWith(scriptKey(''))) listener();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    scriptListeners.delete(listener);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+/**
+ * The class on `<html>` while the script is on screen (`scriptOnScreen`), so
+ * the parts of the shell the server draws (the referral banner) are hidden
+ * from the first paint of a load of the home in the middle of the script,
+ * before the shell hydrates and reads the browser itself (globals.css). Put
+ * on by `scriptProbeScript` on a load; from then on the shell keeps it in step
+ * with what it reads (`markQuiet`). Read by what the shell does not draw and
+ * that would interrupt too (the time zone toast, `shellQuiet`).
+ */
+export const SCRIPT_QUIET_CLASS = 'dapti-script-running';
+
+/** Put on or take off `SCRIPT_QUIET_CLASS`. */
+export function markQuiet(on: boolean): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.classList.toggle(SCRIPT_QUIET_CLASS, on);
+}
+
+/** The shell holds its interruptions back now (`SCRIPT_QUIET_CLASS`). */
+export function shellQuiet(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.classList.contains(SCRIPT_QUIET_CLASS);
+}
+
+/**
+ * The inline script that sets `SCRIPT_QUIET_CLASS` before the first paint, as
+ * the admin layout renders it: `scriptOnScreen` written out (the home, on an
+ * arrival or with a script in progress for this workspace in this browser).
+ * Only the account id is put in it, as a JSON string with `<` escaped.
+ */
+export function scriptProbeScript(workspace: string): string {
+  const key = JSON.stringify(scriptKey(workspace)).replace(/</g, '\\u003c');
+  return (
+    `try{if(location.pathname===${JSON.stringify(SCRIPT_HOME_PATH)}){` +
+    `var q=new URLSearchParams(location.search).get('start')==='chat';` +
+    `if(!q){var r=window.localStorage.getItem(${key}),s=r&&JSON.parse(r);` +
+    `q=!!s&&s.status==='running'&&typeof s.startedAt==='number'&&Date.now()-s.startedAt<=${SCRIPT_MAX_AGE_MS}}` +
+    `if(q)document.documentElement.classList.add(${JSON.stringify(SCRIPT_QUIET_CLASS)})}}catch(e){}`
+  );
 }

@@ -50,6 +50,8 @@ export class WebsiteFetchError extends Error {
   constructor(
     readonly code: WebsiteErrorCode,
     message: string,
+    /** The HTTP status the website answered with, when it answered one that is not a success. */
+    readonly upstreamStatus?: number,
   ) {
     super(message);
     this.name = 'WebsiteFetchError';
@@ -61,7 +63,7 @@ export class WebsiteFetchError extends Error {
 }
 
 const notAllowed = (message: string) => new WebsiteFetchError('URL_NOT_ALLOWED', message);
-const unreadable = (message: string) => new WebsiteFetchError('WEBSITE_UNREADABLE', message);
+const unreadable = (message: string, upstreamStatus?: number) => new WebsiteFetchError('WEBSITE_UNREADABLE', message, upstreamStatus);
 
 // --- Which addresses are public --------------------------------------------------
 
@@ -357,7 +359,7 @@ function once(url: URL, opts: FetchOptions, policy: FetchPolicy, timeoutMs: numb
         if (status < 200 || status >= 300) {
           res.resume();
           req.destroy();
-          return finish(() => reject(unreadable(`The website answered ${status}.`)));
+          return finish(() => reject(unreadable(`The website answered ${status}.`, status)));
         }
         const [type = '', ...params] = String(res.headers['content-type'] ?? '').split(';');
         const charsetParam = params.map((p) => p.trim()).find((p) => /^charset=/i.test(p));

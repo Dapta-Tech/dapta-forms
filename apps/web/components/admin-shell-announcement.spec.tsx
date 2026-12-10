@@ -21,6 +21,7 @@ import { getMessages, type Locale } from '@quill/shared';
 const nav = vi.hoisted(() => ({ pathname: '/admin' }));
 vi.mock('next/navigation', () => ({
   usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 const calls = vi.hoisted(() => ({ actions: [] as [string, string][], events: [] as [string, unknown][] }));

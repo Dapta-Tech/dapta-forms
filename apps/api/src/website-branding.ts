@@ -6,8 +6,17 @@
  *
  * The page is read through `website-fetch.ts` (the SSRF guard), then its
  * `<head>`, header and CSS are scanned with a small tag reader: no DOM, no
- * script, no image downloads. Linked stylesheets and the web app manifest are
- * read too, within one shared deadline and a byte budget.
+ * script. Linked stylesheets and the web app manifest are read too, and the
+ * likeliest logo candidates are fetched (their first 32 KB, through the same
+ * guard) so the logo suggested is an image that loads, at logo size. All of it
+ * within one shared deadline and a byte budget.
+ *
+ * The logo is looked for in this order: the header's own logo (an `<img>`
+ * named logo or sitting in the header's link home, an inline SVG, a CSS
+ * background on a logo element), the JSON-LD Organization logo (trusted first
+ * only when something vouches for it), the app icons (apple-touch-icon, the
+ * manifest's, a large `rel=icon`), and og:image last, only when it looks like
+ * a logo. A favicon too small for a logo is listed but never suggested.
  */
 import { FORM_FONTS, type FormFont } from '@quill/engine';
 import { bodyText, safeFetch, WebsiteFetchError, type FetchedResource, type WebsiteFetcher } from './website-fetch';
@@ -36,6 +45,7 @@ export type LogoSource =
   | 'header_img'
   | 'img'
   | 'inline_svg'
+  | 'css_background'
   | 'apple_touch_icon'
   | 'manifest_icon'
   | 'icon'
@@ -128,10 +138,78 @@ const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input'
 /** Elements whose content is text up to their closing tag. */
 const RAW_TEXT = new Set(['script', 'style', 'title', 'textarea']);
 
-const LOGOISH = /logo|brand/i;
+/**
+ * A class or id token that names the brand's own mark: anything with `logo` in
+ * it (but not `logos`, a wall of them), and `brand` as a word of its own
+ * (`brand`, `navbar-brand`, `site-branding`, `brand-logo`). A design system's module names
+ * (`Primer_Brand__Image-module`) say nothing about the image.
+ */
+const LOGO_TOKEN = /logo(?!s)|^(?:[a-z0-9]+[-_])*brand(?:ing)?(?:[-_](?:logo|mark|link|img|image|icon|home|name))?$/i;
+
+/** True when one of the class or id tokens names a logo. */
+export function logoishTokens(classesAndId: string): boolean {
+  for (const token of classesAndId.split(/\s+/)) if (token && LOGO_TOKEN.test(token)) return true;
+  return false;
+}
+
 /** Sections of a page full of other companies' logos. */
-const OTHERS_LOGOS = /client|partner|customer|sponsor|testimonial|trusted|award|press|integration|marquee|carousel|slider/i;
+const OTHERS_LOGOS = /client|partner|customer|sponsor|testimonial|trusted|award|press|integration|marquee|carousel|slider|logos(?![a-z])/i;
 const HEADERISH = /(^|[\s_-])(header|navbar|nav|masthead|topbar|site-head)([\s_-]|$)/i;
+
+const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, '');
+
+/**
+ * What kind of link to the site's own home page an href is: `root` for `/` or
+ * `/index.html`, `lang` for a language's home (`/es/`, `/en-us/`), null for
+ * anything else. A header puts its logo in one, named or not; a language
+ * switcher puts its flags in the `lang` kind. An absolute link counts only on
+ * the page's own host, so a header's social icons (`https://x.com/`) never do.
+ */
+export function homeHrefKind(href: string | undefined, pageUrl?: string): 'root' | 'lang' | null {
+  const h = href?.trim();
+  if (!h || h.startsWith('#')) return null;
+  try {
+    const page = new URL(pageUrl ?? 'https://home.invalid/');
+    const u = new URL(h, page);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (bareHost(u.hostname) !== bareHost(page.hostname)) return null;
+    if (u.search) return null;
+    if (/^\/(?:index\.(?:html?|php))?$/i.test(u.pathname)) return 'root';
+    if (/^\/[a-z]{2}(?:[-_][a-z]{2})?\/?$/i.test(u.pathname)) return 'lang';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** A link to the site's own home page, of either kind. */
+export function isHomeHref(href: string | undefined, pageUrl?: string): boolean {
+  return homeHrefKind(href, pageUrl) !== null;
+}
+
+/** A language switcher (WPML, Polylang, Weglot, GTranslate or hand made): its flags link home too. */
+const LANG_SWITCHER = /(^|[\s_-])(lang|langs|language|languages|idioma|idiomas|locale|locales|wpml|pll|polylang|weglot|gtranslate|flags?)([\s_-]|$)/i;
+
+/**
+ * Words that name an icon rather than a brand: a flag, a language, a house.
+ * Read on an unnamed image's path and classes, or an SVG's classes and label,
+ * when the only reason to take it is the link home it sits in.
+ */
+const NOT_A_LOGO = /(?:^|[^a-z])(?:flags?|banderas?|lang|langs|language|languages|idiomas?|locale|wpml|house|home|casa|inicio|icons?|iconos?)(?:[^a-z]|$)/i;
+/** The alt of a flag: a language's name or code. */
+const LANGUAGE_ALT = /^\s*(?:[a-z]{2}(?:[-_][a-z]{2})?|english|espa[nñ]ol|portugu[eê]s|fran[cç]ais|deutsch|italiano|flag|bandera)\s*$/i;
+
+/** A width or height attribute in pixels, or null when it is not one (`auto`, `100%`). */
+function pxAttr(v: string | undefined): number | null {
+  return v && /^\s*\d+(?:\.\d+)?\s*(?:px)?\s*$/i.test(v) ? Number.parseFloat(v) : null;
+}
+
+/** Sized like an icon, not a logo: narrower than 48 px, or shorter than 20 px. */
+function iconSized(attrs: Record<string, string>): boolean {
+  const w = pxAttr(attrs.width);
+  const h = pxAttr(attrs.height);
+  return (w !== null && w < 48) || (h !== null && h < 20);
+}
 
 interface Frame {
   name: string;
@@ -139,6 +217,8 @@ interface Frame {
   logo: boolean;
   others: boolean;
   footer: boolean;
+  home: boolean;
+  lang: boolean;
 }
 
 interface Scan {
@@ -146,7 +226,7 @@ interface Scan {
   title: string | null;
   metas: Tag[];
   links: Tag[];
-  imgs: Array<{ tag: Tag; inHeader: boolean; inLogo: boolean; inOthers: boolean; inFooter: boolean }>;
+  imgs: Array<{ tag: Tag; inHeader: boolean; inLogo: boolean; inOthers: boolean; inFooter: boolean; inHome: boolean; inLang: boolean }>;
   svgs: Array<{ markup: string; inHeader: boolean; inLogo: boolean }>;
   jsonLd: string[];
   styles: string[];
@@ -156,7 +236,7 @@ interface Scan {
 const classIdOf = (t: Tag) => `${t.attrs.class ?? ''} ${t.attrs.id ?? ''}`;
 
 /** One pass over the markup: the tags and texts the reader needs, with where each image sat. */
-export function scanHtml(html: string): Scan {
+export function scanHtml(html: string, pageUrl?: string): Scan {
   const out: Scan = { base: null, title: null, metas: [], links: [], imgs: [], svgs: [], jsonLd: [], styles: [], styleAttrs: [] };
   const stack: Frame[] = [];
   // ASCII only, so every index found in `lower` is the same index in `html`
@@ -164,7 +244,10 @@ export function scanHtml(html: string): Scan {
   const lower = html.replace(/[A-Z]+/g, (s) => s.toLowerCase());
   // How many open elements carry each flag, and each name: O(1) ancestry
   // questions however deep the page nests.
-  const depth = { header: 0, logo: 0, others: 0, footer: 0 };
+  const depth = { header: 0, logo: 0, others: 0, footer: 0, home: 0, lang: 0 };
+  // Links home opened in the current header so far: a language's home
+  // (`/es/`) is the logo's link only when it is the first one.
+  let headerHomeLinks = 0;
   const openNames = new Map<string, number>();
   const within = (key: keyof typeof depth) => depth[key] > 0;
   const pop = () => {
@@ -249,7 +332,17 @@ export function scanHtml(html: string): Scan {
       const end = lower.indexOf('</svg', pos);
       const endGt = end < 0 ? -1 : html.indexOf('>', end);
       const stop = endGt < 0 ? html.length : endGt + 1;
-      const inLogo = within('logo') || LOGOISH.test(classIdOf(tag)) || /logo/i.test(tag.attrs['aria-label'] ?? '');
+      // The mark inside the header's link home is the logo, whatever its classes say.
+      // A flag or house icon in a link home is not: it says so in its
+      // classes or label, sits in a language switcher, or is icon sized.
+      const homeMark =
+        within('home') &&
+        within('header') &&
+        !within('others') &&
+        !within('lang') &&
+        !iconSized(tag.attrs) &&
+        !NOT_A_LOGO.test(`${classIdOf(tag)} ${tag.attrs['aria-label'] ?? ''} ${tag.attrs.title ?? ''}`);
+      const inLogo = within('logo') || logoishTokens(classIdOf(tag)) || /logo/i.test(tag.attrs['aria-label'] ?? '') || homeMark;
       // Only the length of a large one is kept: it can never fit an image URL.
       if (inLogo || within('header')) {
         const markup = stop - start <= MAX_SVG_MARKUP ? html.slice(start, stop) : '';
@@ -262,18 +355,40 @@ export function scanHtml(html: string): Scan {
     else if (name === 'meta') out.metas.push(tag);
     else if (name === 'link') out.links.push(tag);
     else if (name === 'img' || (name === 'source' && tag.attrs.srcset)) {
-      out.imgs.push({ tag, inHeader: within('header'), inLogo: within('logo'), inOthers: within('others'), inFooter: within('footer') });
+      out.imgs.push({
+        tag,
+        inHeader: within('header'),
+        inLogo: within('logo'),
+        inOthers: within('others'),
+        inFooter: within('footer'),
+        inHome: within('home'),
+        inLang: within('lang'),
+      });
     }
 
     if (VOID.has(name) || selfClosing) continue;
     if (stack.length >= 512) continue;
     const ci = classIdOf(tag);
+    const header = name === 'header' || name === 'nav' || tag.attrs.role === 'banner' || HEADERISH.test(ci);
+    if (header && !within('header')) headerHomeLinks = 0;
+    const lang = LANG_SWITCHER.test(ci) || (name === 'a' && !!tag.attrs.hreflang);
+    let home = false;
+    if (name === 'a' && !lang && !within('lang')) {
+      const kind = /(^|\s)home(\s|$)/i.test(tag.attrs.rel ?? '') ? 'root' : homeHrefKind(tag.attrs.href, pageUrl);
+      const inHeader = header || within('header');
+      // A bare `/` is home anywhere; a language's home only as the header's
+      // first link home, where the logo sits, never a switcher's later flag.
+      home = kind === 'root' || (kind === 'lang' && !(inHeader && headerHomeLinks > 0));
+      if (kind && inHeader) headerHomeLinks++;
+    }
     const frame: Frame = {
       name,
-      header: name === 'header' || name === 'nav' || tag.attrs.role === 'banner' || HEADERISH.test(ci),
-      logo: LOGOISH.test(ci) || /logo/i.test(tag.attrs['aria-label'] ?? '') || /logo/i.test(tag.attrs.title ?? ''),
+      header,
+      logo: logoishTokens(ci) || /logo/i.test(tag.attrs['aria-label'] ?? '') || /logo/i.test(tag.attrs.title ?? ''),
       others: OTHERS_LOGOS.test(ci),
       footer: name === 'footer' || /footer/i.test(ci),
+      home,
+      lang,
     };
     stack.push(frame);
     for (const k of Object.keys(depth) as Array<keyof typeof depth>) if (frame[k]) depth[k]++;
@@ -491,6 +606,8 @@ function cssRules(css: string): Array<{ selector: string; body: string }> {
 // --- CSS ----------------------------------------------------------------------
 
 interface CssFacts {
+  /** Images a rule for a logo element draws as its background, absolute, with how likely each is the site's own. */
+  logos: Array<{ url: string; confidence: Confidence }>;
   vars: Map<string, string>;
   brandVars: string[];
   buttons: string[];
@@ -555,8 +672,46 @@ export function firstFamily(value: string): string | null {
   return first;
 }
 
-export function analyzeCss(sources: string[]): CssFacts {
+/** CSS text and the URL its relative `url()` values resolve against (the stylesheet's, or the page's for inline CSS). */
+export interface CssSource {
+  text: string;
+  base: string;
+}
+
+/** The first `url(...)` of a CSS value, unquoted. */
+function firstCssUrl(value: string): string | null {
+  const at = value.toLowerCase().indexOf('url(');
+  if (at < 0) return null;
+  const close = value.indexOf(')', at + 4);
+  if (close < 0 || close - at > MAX_IMAGE_URL + 8) return null;
+  return value
+    .slice(at + 4, close)
+    .trim()
+    .replace(/^(["'])([\s\S]*)\1$/, '$2')
+    .trim() || null;
+}
+
+/** A class or id that names THE logo of the site (`.logo`, `#site-logo`, `.navbar-brand`), not one logo among others (`.svg-Wikinews-logo_sister`). */
+const MAIN_LOGO_TOKEN =
+  /^(?:(?:site|main|header|nav|navbar|top|custom|company|brand)[-_]?)?(?:logo|brand|branding)(?:[-_]?(?:link|img|image|wrapper|container|main|header|home))?$/i;
+
+/**
+ * How likely a rule's background is the site's logo: high for the main logo
+ * element inside a header selector, medium for the main logo element, low for
+ * any other logo-named element; null when the selector is not about a logo or
+ * is about a wall of other companies' logos.
+ */
+function logoSelector(selector: string): Confidence | null {
+  if (OTHERS_LOGOS.test(selector)) return null;
+  const tokens = [...selector.matchAll(/[.#]([\w-]+)/g)].map((m) => m[1]!);
+  if (!logoishTokens(tokens.join(' '))) return null;
+  if (!tokens.some((t) => MAIN_LOGO_TOKEN.test(t))) return 'low';
+  return HEADERISH.test(selector) ? 'high' : 'medium';
+}
+
+export function analyzeCss(sources: Array<string | CssSource>): CssFacts {
   const facts: CssFacts = {
+    logos: [],
     vars: new Map(),
     brandVars: [],
     buttons: [],
@@ -566,9 +721,10 @@ export function analyzeCss(sources: string[]): CssFacts {
     foreground: null,
     fonts: [],
   };
-  const rules: Array<{ selector: string; decls: Array<[string, string]> }> = [];
+  const rules: Array<{ selector: string; decls: Array<[string, string]>; base: string | null }> = [];
   for (const source of sources) {
-    for (const rule of cssRules(withoutComments(source))) {
+    const { text, base } = typeof source === 'string' ? { text: source, base: null } : source;
+    for (const rule of cssRules(withoutComments(text))) {
       const selector = rule.selector.trim().replace(/\s+/g, ' ');
       const decls: Array<[string, string]> = [];
       for (const d of rule.body.split(';')) {
@@ -576,7 +732,7 @@ export function analyzeCss(sources: string[]): CssFacts {
         if (i <= 0) continue;
         decls.push([d.slice(0, i).trim().toLowerCase(), d.slice(i + 1).replace(/!important/i, '').trim()]);
       }
-      rules.push({ selector, decls });
+      rules.push({ selector, decls, base });
     }
   }
   // Custom properties first, so a later var() resolves whatever its order.
@@ -592,7 +748,7 @@ export function analyzeCss(sources: string[]): CssFacts {
   }
   let rootBg: string | null = null;
   let rootFg: string | null = null;
-  for (const { selector, decls } of rules) {
+  for (const { selector, decls, base } of rules) {
     if (selector.startsWith('@font-face')) {
       const fam = decls.find(([p]) => p === 'font-family');
       if (fam) {
@@ -600,6 +756,16 @@ export function analyzeCss(sources: string[]): CssFacts {
         if (name) facts.fonts.push(name);
       }
       continue;
+    }
+    const logoConfidence = base && facts.logos.length < 20 ? logoSelector(selector) : null;
+    if (logoConfidence) {
+      for (const [p, raw] of decls) {
+        if (p !== 'background' && p !== 'background-image') continue;
+        const ref = firstCssUrl(raw);
+        // A sprite sheet holds every icon of the site, the logo among them.
+        const url = ref && !/sprite/i.test(ref) ? absolute(ref, base!) : null;
+        if (url) facts.logos.push({ url, confidence: logoConfidence });
+      }
     }
     const isRoot = ROOT_SELECTOR.test(selector);
     const isButton = BUTTON_SELECTOR.test(selector);
@@ -790,10 +956,16 @@ function jsonLdFacts(blocks: string[]): { logos: string[]; names: string[] } {
 // --- Reading a page -----------------------------------------------------------
 
 const CONFIDENCE_RANK: Record<Confidence, number> = { high: 3, medium: 2, low: 1 };
+/**
+ * Between candidates of the same confidence, what the header shows comes
+ * first: it is the logo people see. The JSON-LD logo is what the site tells
+ * search engines, often an older file or a share card.
+ */
 const SOURCE_RANK: Record<LogoSource, number> = {
-  json_ld: 8,
-  header_img: 7,
-  inline_svg: 6,
+  header_img: 9,
+  inline_svg: 8,
+  css_background: 7,
+  json_ld: 6,
   img: 5,
   apple_touch_icon: 4,
   manifest_icon: 3,
@@ -829,8 +1001,34 @@ function siteNameFromTitle(title: string | null): string | null {
   return [...parts].sort((a, b) => a.length - b.length)[0]!.slice(0, 80);
 }
 
+/** Words of a company name that say nothing about which file is its logo. */
+const NAME_STOPWORDS = new Set(['the', 'and', 'inc', 'llc', 'ltd', 'sas', 'corp', 'company', 'group', 'grupo', 'com', 'www', 'official', 'oficial']);
+
+/** A path that names a logo: `logo`, `isotipo`, `imagotipo`, `brand-mark`. */
+const LOGO_PATH = /logo|isotipo|imagotipo|brand[-_]?mark/i;
+
+/** The path of a URL, decoded; the whole string when it is not one. */
+function pathOf(url: string): string {
+  try {
+    return decodeURIComponent(new URL(url).pathname);
+  } catch {
+    return url;
+  }
+}
+
+/** The same image, whatever its query string and host spelling. */
+const sameImage = (a: string, b: string) => {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return bareHost(x.hostname) === bareHost(y.hostname) && x.pathname === y.pathname;
+  } catch {
+    return a === b;
+  }
+};
+
 export function readPage(html: string, pageUrl: string): PageFacts {
-  const scan = scanHtml(html);
+  const scan = scanHtml(html, pageUrl);
   const base = absolute(scan.base ?? undefined, pageUrl) ?? pageUrl;
   const logos: LogoCandidate[] = [];
   const add = (raw: string | undefined, source: LogoSource, confidence: Confidence) => {
@@ -839,9 +1037,8 @@ export function readPage(html: string, pageUrl: string): PageFacts {
   };
 
   const ld = jsonLdFacts(scan.jsonLd);
-  for (const l of ld.logos) add(l, 'json_ld', 'high');
 
-  for (const { tag, inHeader, inLogo, inOthers, inFooter } of scan.imgs) {
+  for (const { tag, inHeader, inLogo, inOthers, inFooter, inHome, inLang } of scan.imgs) {
     const a = tag.attrs;
     if (a.width === '1' || a.height === '1') continue;
     // Lazy loaders put a placeholder (a transparent gif, an empty SVG, a
@@ -849,8 +1046,18 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     const lazy = a['data-src'] || a['data-lazy-src'] || a['data-original'] || fromSrcset(a.srcset || a['data-srcset'] || a['data-lazy-srcset']);
     const dataSrc = !!a.src && /^data:/i.test(a.src);
     const src = lazy || (a.src && !dataSrc ? a.src : dataSrc && !/^data:image\/gif/i.test(a.src!) && a.src!.length > 200 ? a.src : undefined);
-    const self = LOGOISH.test(`${a.class ?? ''} ${a.id ?? ''} ${a.alt ?? ''} ${a.title ?? ''}`) || /logo/i.test(src ?? '');
-    if (!self && !inLogo) continue;
+    const self = logoishTokens(`${a.class ?? ''} ${a.id ?? ''}`) || /logo/i.test(`${a.alt ?? ''} ${a.title ?? ''}`) || LOGO_PATH.test(pathOf(src ?? ''));
+    // The image inside the header's link home is the logo, named or not,
+    // unless it is a flag or a house icon: in a language switcher, icon
+    // sized, or with a path, class or alt that names an icon or a language.
+    const homeMark =
+      inHome &&
+      inHeader &&
+      !inLang &&
+      !iconSized(a) &&
+      !NOT_A_LOGO.test(`${pathOf(src ?? '')} ${a.class ?? ''} ${a.id ?? ''}`) &&
+      !LANGUAGE_ALT.test(a.alt ?? '');
+    if (!self && !inLogo && !homeMark) continue;
     if (inOthers) add(src, 'img', 'low');
     else if (inHeader) add(src, 'header_img', 'high');
     else if (inFooter) add(src, 'img', 'low');
@@ -870,6 +1077,24 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     const r = inlineSvg(svg.markup);
     if ('url' in r) logos.push({ url: r.url, source: 'inline_svg', confidence: svg.inHeader ? 'medium' : 'low', https: true });
     else if (r.reason === 'large') svgTooLarge = true;
+  }
+
+  // The JSON-LD Organization logo is what the site tells search engines, and
+  // it is often stale or a decoration (dapta.ai's points at a gradient curve).
+  // It is trusted as high only when its path names a logo, its file is named
+  // after the site, or the page itself shows the same image.
+  const shown = logos.map((l) => l.url);
+  const nameTokens = (ld.names[0] ?? '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !NAME_STOPWORDS.has(t));
+  for (const raw of ld.logos) {
+    const url = absolute(raw, base);
+    if (!url) continue;
+    const path = pathOf(url).toLowerCase();
+    const file = path.slice(path.lastIndexOf('/') + 1);
+    const vouched = LOGO_PATH.test(path) || nameTokens.some((t) => file.includes(t)) || shown.some((s) => sameImage(s, url));
+    add(url, 'json_ld', vouched ? 'high' : 'medium');
   }
 
   const stylesheets: string[] = [];
@@ -897,14 +1122,30 @@ export function readPage(html: string, pageUrl: string): PageFacts {
   let tileColor: string | null = null;
   let ogSite: string | null = null;
   let appName: string | null = null;
+  // og:image is a share card far more often than a logo: it is kept only when
+  // it looks like one (a path or alt that says logo, or a square image).
+  const ogImages: Array<{ url: string; alt: string; width: number; height: number }> = [];
   for (const meta of scan.metas) {
     const key = (meta.attrs.name ?? meta.attrs.property ?? '').toLowerCase();
     const content = meta.attrs.content ?? '';
+    const og = ogImages[ogImages.length - 1];
     if (key === 'theme-color' && (!themeColor || !/dark/i.test(meta.attrs.media ?? ''))) themeColor = hexOf(content) ?? themeColor;
     else if (key === 'msapplication-tilecolor') tileColor = hexOf(content);
-    else if (key === 'og:image:secure_url' || key === 'og:image') add(content, 'og_image', 'low');
+    else if (key === 'og:image' || key === 'og:image:url') ogImages.push({ url: content, alt: '', width: 0, height: 0 });
+    else if (key === 'og:image:secure_url') {
+      if (og && !og.url.startsWith('https:')) og.url = content;
+      else if (!og) ogImages.push({ url: content, alt: '', width: 0, height: 0 });
+    } else if (og && key === 'og:image:alt') og.alt = content;
+    else if (og && key === 'og:image:width') og.width = Number(content) || 0;
+    else if (og && key === 'og:image:height') og.height = Number(content) || 0;
     else if (key === 'og:site_name') ogSite = content.trim().slice(0, 120) || null;
     else if (key === 'application-name') appName = content.trim().slice(0, 120) || null;
+  }
+  for (const og of ogImages) {
+    const named = LOGO_PATH.test(pathOf(og.url)) || /logo/i.test(og.alt);
+    const square = og.width > 0 && og.width === og.height;
+    if (named) add(og.url, 'og_image', 'medium');
+    else if (square) add(og.url, 'og_image', 'low');
   }
 
   return {
@@ -945,7 +1186,7 @@ function readManifest(text: string, url: string): ManifestFacts {
   }
 }
 
-/** Ranks, de-duplicates and cuts the logo list. */
+/** Ranks and de-duplicates the logo list. */
 function rankLogos(logos: LogoCandidate[]): LogoCandidate[] {
   const seen = new Map<string, LogoCandidate>();
   for (const l of logos) {
@@ -958,15 +1199,204 @@ function rankLogos(logos: LogoCandidate[]): LogoCandidate[] {
         CONFIDENCE_RANK[b.confidence] - CONFIDENCE_RANK[a.confidence] ||
         Number(b.https) - Number(a.https) ||
         SOURCE_RANK[b.source] - SOURCE_RANK[a.source],
-    )
-    .slice(0, MAX_LOGOS);
+    );
+}
+
+/** Every logo candidate of the page, its CSS and its manifest, the most likely first. */
+export function logoCandidates(page: PageFacts, css: Pick<CssFacts, 'logos'>, manifest: ManifestFacts | null): LogoCandidate[] {
+  const logos = [...page.logos];
+  for (const l of css.logos) logos.push({ url: l.url, source: 'css_background', confidence: l.confidence, https: isHttpsImage(l.url) });
+  if (manifest?.icon) logos.push({ url: manifest.icon, source: 'manifest_icon', confidence: 'medium', https: isHttpsImage(manifest.icon) });
+  return rankLogos(logos);
+}
+
+const isHttpsImage = (url: string) => url.startsWith('https:') || url.startsWith('data:');
+
+// --- Checking a logo loads ----------------------------------------------------
+
+/**
+ * What fetching a candidate showed: `ok` an image of logo size, `small` an
+ * image too small to be a form's logo (a 16 or 32 pixel favicon), `bad` not an
+ * image at all (an error, a soft 404 page, a 1 pixel spacer). A candidate
+ * with no entry was not checked (the read ran out of time first).
+ */
+export type LogoCheck = 'ok' | 'small' | 'bad';
+
+/** Bytes read of a candidate: enough for the size in any image header. */
+export const LOGO_CHECK_BYTES = 32_768;
+/** How long one candidate gets to answer. A logo slower than this is slow on the form too. */
+export const LOGO_CHECK_TIMEOUT_MS = 3_000;
+/** Candidates checked at most, in the order they would be suggested. */
+export const MAX_LOGO_CHECKS = 8;
+/** An image whose longer side is under this is an icon, not a logo. */
+export const MIN_LOGO_SIDE = 48;
+
+/**
+ * What an image's first bytes say: its width and height when the format
+ * carries them (null for SVG, AVIF or a format not read), or null when the
+ * bytes are not an image a browser draws. Raster images are sniffed whatever
+ * the content type (browsers do too); an SVG must be served as one.
+ */
+export function imageInfo(body: Buffer, contentType: string): { width: number | null; height: number | null } | null {
+  const b = body;
+  if (b.length >= 24 && b.readUInt32BE(0) === 0x89504e47) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (b.length >= 10 && b.toString('latin1', 0, 4) === 'GIF8') return { width: b.readUInt16LE(6), height: b.readUInt16LE(8) };
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) return jpegSize(b);
+  if (b.length >= 16 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return webpSize(b);
+  if (b.length >= 6 && b.readUInt16LE(0) === 0 && b.readUInt16LE(2) === 1 && b.readUInt16LE(4) > 0) {
+    // ICO: the largest of its images.
+    let side = 0;
+    for (let i = 0, n = Math.min(b.readUInt16LE(4), 64); i < n && 6 + i * 16 + 1 < b.length; i++) {
+      side = Math.max(side, b[6 + i * 16]! || 256, b[6 + i * 16 + 1]! || 256);
+    }
+    return { width: side, height: side };
+  }
+  if (b.length >= 12 && b.toString('latin1', 4, 8) === 'ftyp' && /^avi[fs]$/.test(b.toString('latin1', 8, 12))) return { width: null, height: null };
+  const head = b.subarray(0, 4096).toString('utf8').replace(/^\uFEFF/, '').trimStart();
+  if (/^(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!doctype svg[^>]*>\s*)?<svg[\s>]/i.test(head)) {
+    return contentType === 'image/svg+xml' || contentType === '' || contentType === 'application/octet-stream' ? { width: null, height: null } : null;
+  }
+  return null;
+}
+
+function jpegSize(b: Buffer): { width: number | null; height: number | null } {
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xff) {
+      i++;
+      continue;
+    }
+    const marker = b[i + 1]!;
+    if (marker === 0xff) {
+      i++;
+      continue;
+    }
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+    }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      i += 2;
+      continue;
+    }
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  // The size sits past the bytes read (a large embedded profile): still a JPEG.
+  return { width: null, height: null };
+}
+
+function webpSize(b: Buffer): { width: number | null; height: number | null } {
+  const chunk = b.toString('latin1', 12, 16);
+  if (chunk === 'VP8X' && b.length >= 30) return { width: b.readUIntLE(24, 3) + 1, height: b.readUIntLE(27, 3) + 1 };
+  if (chunk === 'VP8L' && b.length >= 25) {
+    const bits = b.readUInt32LE(21);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+  }
+  if (chunk === 'VP8 ' && b.length >= 30) return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+  return { width: null, height: null };
+}
+
+/** The order candidates are suggested in: https only, the likelier ones first, a low confidence one last. */
+function suggestionOrder(logos: LogoCandidate[]): LogoCandidate[] {
+  const usable = logos.filter((l) => l.https);
+  return [...usable.filter((l) => l.confidence !== 'low'), ...usable.filter((l) => l.confidence === 'low')];
+}
+
+/**
+ * The candidate to suggest: the first, in suggestion order, seen to load at
+ * logo size; failing that, the first one nothing was learned about (the read
+ * ran out of time, or the site turned the check away). Never one that did not
+ * load or is icon sized.
+ */
+function pickLogo(logos: LogoCandidate[], checks: ReadonlyMap<string, LogoCheck>): LogoCandidate | undefined {
+  const usable = logos.filter((l) => l.https);
+  // A low confidence candidate (a footer or a client's logo) only when nothing likelier will do.
+  for (const tier of [usable.filter((l) => l.confidence !== 'low'), usable.filter((l) => l.confidence === 'low')]) {
+    const pick = tier.find((l) => checks.get(l.url) === 'ok') ?? tier.find((l) => !checks.has(l.url));
+    if (pick) return pick;
+  }
+  return undefined;
+}
+
+interface CheckOptions {
+  fetch: WebsiteFetcher;
+  deadline: number;
+  now: () => number;
+}
+
+/**
+ * Fetch the start of one candidate and say what it is. `late` when the read
+ * had no time left to ask, `unknown` when the answer says nothing about the
+ * image (a bot wall, a server error).
+ */
+async function checkLogo(url: string, opts: CheckOptions): Promise<LogoCheck | 'unknown' | 'late'> {
+  if (url.startsWith('data:')) return 'ok';
+  const start = opts.now();
+  if (opts.deadline - start < 250) return 'late';
+  const until = Math.min(opts.deadline, start + LOGO_CHECK_TIMEOUT_MS);
+  let res: FetchedResource;
+  try {
+    res = await opts.fetch(url, {
+      deadline: until,
+      maxBytes: LOGO_CHECK_BYTES,
+      accept: 'image/avif,image/webp,image/svg+xml,image/*;q=0.8,*/*;q=0.1',
+      now: opts.now,
+    });
+  } catch (err) {
+    // Out of the read's whole budget is no verdict on the image; out of its own time is.
+    if (until === opts.deadline && opts.now() >= until - 50) return 'late';
+    // A server that turns away a client it takes for a bot (401, 403, 429) or
+    // fails for a moment (5xx) may still serve the image to a browser: no
+    // verdict. A missing file, an address refused, or no answer at all is one.
+    const status = err instanceof WebsiteFetchError ? err.upstreamStatus : undefined;
+    if (status !== undefined && (status === 401 || status === 403 || status === 429 || status >= 500)) return 'unknown';
+    return 'bad';
+  }
+  const info = imageInfo(res.body, res.contentType);
+  if (!info) return 'bad';
+  const { width, height } = info;
+  if (width !== null && height !== null) {
+    if (width <= 2 || height <= 2) return 'bad';
+    if (Math.max(width, height) < MIN_LOGO_SIDE) return 'small';
+  }
+  return 'ok';
+}
+
+/**
+ * Check candidates in the order they would be suggested, a few at a time,
+ * until one loads at logo size, the budget runs out or `MAX_LOGO_CHECKS` were
+ * asked. Each one goes through the same guarded fetch as the page.
+ */
+export async function checkLogos(logos: LogoCandidate[], opts: CheckOptions): Promise<Map<string, LogoCheck>> {
+  const checks = new Map<string, LogoCheck>();
+  const queue = suggestionOrder(logos);
+  let asked = 0;
+  const found = () => [...checks.values()].includes('ok');
+  while (queue.length && asked < MAX_LOGO_CHECKS && !found()) {
+    const batch = queue.splice(0, Math.min(4, MAX_LOGO_CHECKS - asked));
+    asked += batch.filter((l) => !l.url.startsWith('data:')).length;
+    const results = await Promise.all(batch.map((l) => checkLogo(l.url, opts)));
+    batch.forEach((l, i) => {
+      const r = results[i]!;
+      if (r !== 'unknown' && r !== 'late') checks.set(l.url, r);
+    });
+    if (results.includes('late')) break;
+  }
+  return checks;
 }
 
 /** Puts together what the page, its CSS and its manifest say. Pure: specs feed it fixtures. */
-export function assembleBranding(page: PageFacts, pageUrl: string, css: CssFacts, manifest: ManifestFacts | null, notes: string[]): WebsiteBranding {
-  const logos = [...page.logos];
-  if (manifest?.icon) logos.push({ url: manifest.icon, source: 'manifest_icon', confidence: 'medium', https: manifest.icon.startsWith('https:') });
-  const ranked = rankLogos(logos);
+export function assembleBranding(
+  page: PageFacts,
+  pageUrl: string,
+  css: CssFacts,
+  manifest: ManifestFacts | null,
+  notes: string[],
+  checks: ReadonlyMap<string, LogoCheck> = new Map(),
+): WebsiteBranding {
+  const all = logoCandidates(page, css, manifest);
+  // A candidate that did not load as an image is never offered.
+  const loading = all.filter((l) => checks.get(l.url) !== 'bad');
+  const ranked = loading.slice(0, MAX_LOGOS);
 
   const scores = new Map<string, { score: number; sources: Set<ColorSource> }>();
   const vote = (hex: string | null | undefined, source: ColorSource, weight: number) => {
@@ -1004,9 +1434,12 @@ export function assembleBranding(page: PageFacts, pageUrl: string, css: CssFacts
   }
   const fontFamily = detected.map(mapFont).find((f): f is FormFont => f !== null) ?? null;
 
-  const logo = ranked.find((l) => l.https && l.confidence !== 'low')?.url ?? ranked.find((l) => l.https)?.url;
+  const logo = pickLogo(loading, checks)?.url;
+  const dropped = all.length - loading.length;
+  if (dropped) notes.push(`${dropped === 1 ? 'One logo candidate' : `${dropped} logo candidates`} did not load as an image and ${dropped === 1 ? 'was' : 'were'} left out.`);
   if (!ranked.length) notes.push('No logo was found on the page. Ask for the logo as an https image URL.');
   else if (!ranked.some((l) => l.https)) notes.push('The logos found are served over http, which an https form page blocks. Ask for an https version.');
+  else if (!logo) notes.push('Only icons too small for a logo were found. Ask for the logo as an https image URL.');
   if (page.svgTooLarge) notes.push('The logo on the page is an inline SVG too large to store as an image URL.');
   if (!primary) notes.push('No brand colour stood out on the page. Ask for the colour as a hex code.');
   if (detected.length && !fontFamily) notes.push(`The site uses ${detected[0]}, which is not one of the typefaces dForms offers.`);
@@ -1071,21 +1504,41 @@ export async function readWebsiteBranding(url: URL, opts: ReadOptions = {}): Pro
     page.manifest ? sub(page.manifest, MAX_MANIFEST_BYTES, 'application/manifest+json,application/json,*/*;q=0.1') : Promise.resolve(null),
   ]);
   // Inline CSS (style elements and attributes) spends the same budget as the
-  // stylesheets, first: a page can hold 1.5 MB of it.
-  const css: string[] = [];
+  // stylesheets, first: a page can hold 1.5 MB of it. A `url()` resolves
+  // against the page for inline CSS and against the stylesheet for a sheet.
+  const css: CssSource[] = [];
   let budget = MAX_TOTAL_CSS_BYTES;
   for (const piece of page.inlineCss) {
     if (budget <= 0) break;
     const text = piece.slice(0, budget);
     budget -= text.length;
-    css.push(text);
+    css.push({ text, base: page.base });
   }
   for (const s of sheets) {
     if (!s || HTML_TYPES.has(s.contentType) || budget <= 0) continue;
     const text = bodyText(s).slice(0, budget);
     budget -= text.length;
-    css.push(text);
+    css.push({ text, base: s.url });
   }
   const manifest = manifestRes && !HTML_TYPES.has(manifestRes.contentType) ? readManifest(bodyText(manifestRes), manifestRes.url) : null;
-  return assembleBranding(page, res.url, analyzeCss(css), manifest, notes);
+  const facts = analyzeCss(css);
+
+  // The logo suggested must be an image that loads: the likeliest candidates
+  // are fetched (their first bytes) before one is offered.
+  const checkOpts = { fetch: fetcher, deadline, now };
+  const checks = await checkLogos(logoCandidates(page, facts, manifest), checkOpts);
+  if (!pickLogo(logoCandidates(page, facts, manifest), checks)) {
+    // Nothing on the page will do: many sites serve an app icon at the
+    // conventional address without linking it.
+    const conventional = absolute('/apple-touch-icon.png', res.url);
+    if (conventional && !page.logos.some((l) => l.url === conventional)) {
+      const check = await checkLogo(conventional, checkOpts);
+      // Only a file that is there and loads: nothing on the page names this address.
+      if (check === 'ok') {
+        page.logos.push({ url: conventional, source: 'apple_touch_icon', confidence: 'medium', https: isHttpsImage(conventional) });
+        checks.set(conventional, check);
+      }
+    }
+  }
+  return assembleBranding(page, res.url, facts, manifest, notes, checks);
 }

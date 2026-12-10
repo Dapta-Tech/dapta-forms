@@ -4020,18 +4020,15 @@ export interface FormsMessages {
           other: string;
         };
       };
+      /**
+       * The wizard's last screen: one button that makes the first form from the
+       * answers (in the chat with Dapti where the home has it, else the use
+       * case's template in the builder). No template to pick.
+       */
       templates: {
         question: string;
         helper: string;
-        /** Badge on the card the previous answer pre-selected. */
-        recommended: string;
         cta: string;
-        /** The way out of the templates when the chat with Dapti is on: the first form is born in the chat. */
-        chatTitle: string;
-        chatDescription: string;
-        chatCta: string;
-        /** Heading over the templates, under the chat option. */
-        orTemplate: string;
         /**
          * `name`/`description` are the CARD; `formName` is what the created form
          * is actually called. They are two strings because they are two jobs —
@@ -7596,14 +7593,9 @@ export const en: FormsMessages = {
         },
       },
       templates: {
-        question: 'Here is your first form',
-        helper: 'Start from one of these: every question is yours to change.',
-        recommended: 'Recommended for you',
+        question: "We'll build you a sample form",
+        helper: 'It shows everything dForms can do. Then you adapt it to your business or publish it as it is.',
         cta: 'Create my form',
-        chatTitle: 'Tell Dapti what you need',
-        chatDescription: 'Describe your form in your own words and watch it come together beside the chat.',
-        chatCta: 'Build it with Dapti',
-        orTemplate: 'Or start from a template',
         options: {
           'lead-qualifier': {
             name: 'Lead qualifier',
@@ -11203,14 +11195,9 @@ export const es: FormsMessages = {
         },
       },
       templates: {
-        question: 'Aquí está tu primer formulario',
-        helper: 'Empieza con uno de estos. Cada pregunta es tuya para cambiarla.',
-        recommended: 'Recomendado para ti',
-        cta: 'Crear mi formulario',
-        chatTitle: 'Cuéntale a Dapti lo que necesitas',
-        chatDescription: 'Describe tu formulario con tus palabras y míralo armarse al lado del chat.',
-        chatCta: 'Armarlo con Dapti',
-        orTemplate: 'O empieza con una plantilla',
+        question: 'Te armamos un form de ejemplo',
+        helper: 'Con todo lo que puede hacer dForms. Después lo adaptas a tu empresa o lo publicas tal cual.',
+        cta: 'Crear mi form',
         options: {
           'lead-qualifier': {
             name: 'Calificador de leads',
