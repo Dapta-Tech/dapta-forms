@@ -1,5 +1,6 @@
 import type { DaptiOnboardingFlow, DaptiOnboardingStart, DaptiOnboardingTurn } from './onboarding-context';
 import type { RecursosContext } from './script-recursos';
+import type { DaptiScriptDemo } from './demo-tour';
 
 /**
  * The scripted onboarding of the Dapti home: fixed steps the page draws by
@@ -19,7 +20,17 @@ import type { RecursosContext } from './script-recursos';
  */
 
 /** The blocks a step can draw. A new script may add its own. */
-export type DaptiScriptBlock = 'url-input' | 'scan-progress' | 'build-progress' | 'next-steps' | (string & {});
+export type DaptiScriptBlock =
+  | 'url-input'
+  | 'scan-progress'
+  | 'build-progress'
+  | 'next-steps'
+  | 'demo-build'
+  | 'demo-tour'
+  | (string & {});
+
+/** What the person chose under the demo: the engine's three buttons. */
+export type DaptiDemoAction = 'adapt' | 'change' | 'publish';
 
 /** Where a step's view sits: above the conversation, as the first turn's answer, or under the conversation. */
 export type DaptiScriptPlace = 'before' | 'turn' | 'after';
@@ -57,6 +68,21 @@ export interface DaptiScriptData {
    * reload never downloads it again). Absent when nobody asked for it.
    */
   pdf?: 'pending' | 'started';
+  /**
+   * The demo form the script opened on (`demo-tour.ts`): shown in the preview,
+   * named on every turn of its conversation (`onboarding_demo=`). Absent when
+   * the wizard made none (a deployment without templates, a failed create),
+   * and dropped when the form is deleted: the script goes on as before demos.
+   */
+  demo?: DaptiScriptDemo;
+  /** What the person chose under the demo. */
+  demoAction?: DaptiDemoAction;
+  /**
+   * The walk through the demo in the preview: `started` once it began (a
+   * reload never plays it again), then how it ended. Absent: never played (a
+   * phone, where it waits for "See the tour").
+   */
+  tour?: 'started' | 'completed' | 'stopped';
 }
 
 /** What the scan shows of a brand: only what was found. */
@@ -118,10 +144,10 @@ export function scriptStep(def: DaptiScriptDefinition, id: string): DaptiScriptS
   return def.steps.find((s) => s.id === id) ?? null;
 }
 
-/** A new script at its first step. */
-export function startScript(def: DaptiScriptDefinition, data: DaptiScriptData, now: number = Date.now()): DaptiScriptState {
-  const first = def.steps[0];
-  if (!first) throw new Error(`The ${def.flow} script has no steps.`);
+/** A new script at its first step, or at `from` (a demo starts at its own). */
+export function startScript(def: DaptiScriptDefinition, data: DaptiScriptData, now: number = Date.now(), from?: string): DaptiScriptState {
+  const first = from ? scriptStep(def, from) : def.steps[0];
+  if (!first) throw new Error(`The ${def.flow} script has no step ${from ?? 'at all'}.`);
   return { v: 1, flow: def.flow, status: 'running', step: first.id, trail: [first.id], data, startedAt: now };
 }
 
@@ -182,7 +208,9 @@ export function scriptOwns(state: DaptiScriptState | null, conversationId: strin
   if (!state) return false;
   if (state.conversationId) return state.conversationId === conversationId;
   if (conversationId !== null) return false;
-  return state.status === 'running' || (state.endedBy === 'cut' && Boolean(state.firstTurnAt));
+  // Ended by a message that went out (typed, or sent by the next steps): its
+  // conversation is the script's, once Dapti names it.
+  return state.status === 'running' || ((state.endedBy === 'cut' || state.endedBy === 'finished') && Boolean(state.firstTurnAt));
 }
 
 /** The `conversationId` of a script that ended with no conversation of its own: it belongs to none. */
@@ -196,6 +224,9 @@ export const NO_CONVERSATION = '-';
  *  - nothing once the first turn went out: the context is in the thread.
  */
 export function scriptTurn(state: DaptiScriptState, kind: 'first' | 'cut'): DaptiOnboardingTurn {
+  // A demo is edited, never built: its turns name it and never ask to build.
+  const demo = demoTurn(state);
+  if (demo) return demo;
   const d = state.data;
   const turn: DaptiOnboardingTurn = { flow: state.flow };
   if (kind === 'first') turn.start = d.start;
@@ -209,6 +240,67 @@ export function scriptTurn(state: DaptiScriptState, kind: 'first' | 'cut'): Dapt
     if (d.adSpend) turn.adSpend = d.adSpend;
   }
   return turn;
+}
+
+/**
+ * What every turn of a demo's conversation tells Dapti: the demo, the website
+ * once it is known and whether its brand was applied (`onboarding_demo=`,
+ * `website=`, `brand=`). Null when the script has no demo.
+ */
+export function demoTurn(state: DaptiScriptState): DaptiOnboardingTurn | null {
+  const d = state.data;
+  if (!d.demo) return null;
+  const turn: DaptiOnboardingTurn = { flow: state.flow, demo: d.demo.formId };
+  if (d.website) {
+    turn.website = d.website;
+    if (d.brandApplied) turn.brand = 'applied';
+  }
+  if (state.flow === 'recursos') {
+    if (d.guide) turn.guide = d.guide;
+    if (d.adSpend) turn.adSpend = d.adSpend;
+  }
+  return turn;
+}
+
+/**
+ * Whether a turn sent now in `conversationId` belongs to the script's
+ * conversation, for the context it carries (`demoTurn`): the one it named, or,
+ * before Dapti named one, the empty chat it runs in. Never a conversation the
+ * person opened or started after it (`left`), nor a script left too long.
+ */
+export function scriptContextOwns(state: DaptiScriptState | null, conversationId: string | null): boolean {
+  if (!state) return false;
+  if (state.conversationId) return state.conversationId === conversationId;
+  if (conversationId !== null) return false;
+  return state.status === 'running' || state.endedBy === 'cut' || state.endedBy === 'finished';
+}
+
+/**
+ * The demo form is gone (deleted in the builder, in another tab): the script
+ * goes on as it did before demos. Before anything went to Dapti it starts over
+ * at the website question, the general script's first step, drawn without the
+ * demo's steps; with the website already asked it keeps its step, and its first
+ * turn builds a form as the general one does. After that the turns just stop
+ * naming it.
+ */
+export function dropDemo(state: DaptiScriptState): DaptiScriptState {
+  const d = state.data;
+  if (!d.demo) return state;
+  const { demo, demoAction: _action, tour: _tour, ...rest } = d;
+  const before = state.status === 'running' && !state.firstTurnAt;
+  if (!before) return { ...state, data: rest.formId === demo.formId ? withoutForm(rest) : rest };
+  const data = withoutForm(rest);
+  if (state.step === 'demo' || state.step === 'tour') {
+    const trail = state.trail.filter((t) => t !== 'demo' && t !== 'tour' && t !== 'website');
+    return { ...state, data, step: 'website', trail: [...trail, 'website'] };
+  }
+  if (state.step === 'next') return { ...state, data, status: 'done', endedBy: 'no_form' };
+  return { ...state, data };
+}
+
+function withoutForm(data: DaptiScriptData): DaptiScriptData {
+  const { formId: _formId, published: _published, ...rest } = data;
+  return rest;
 }
 
 // --- Storage -------------------------------------------------------------------

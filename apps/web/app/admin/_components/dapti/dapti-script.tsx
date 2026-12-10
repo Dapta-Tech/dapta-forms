@@ -12,11 +12,14 @@ import type { DaptiChatMessage, DaptiToolStatus } from '@/lib/dapti/chat-state';
 import type { DaptiBlock } from '@/lib/dapti/dcb';
 import { FONT_DISPLAY_NAMES, fontForName } from '@/lib/dapti/choice-preview';
 import { onboardingStartFor, type DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
+import { DEMO_TOUR_STEP_MS, demoFromConfig, readDemo, type DaptiScriptDemo } from '@/lib/dapti/demo-tour';
 import { normalizeOnboardingWebsite } from '@/lib/dapti/onboarding-website';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { readInflight, readStoredConversation, storeConversation } from '@/lib/dapti/conversation-store';
 import {
   advanceScript,
+  demoTurn,
+  dropDemo,
   endScript,
   markFirstTurn,
   nameScriptConversation,
@@ -25,13 +28,14 @@ import {
   placeOf,
   readScript,
   SCRIPT_MAX_AGE_MS,
+  scriptContextOwns,
   scriptOwns,
   scriptTurn,
   startScript,
   storeScript,
+  type DaptiDemoAction,
   type DaptiScriptBrand,
   type DaptiScriptData,
-  type DaptiScriptEnd,
   type DaptiScriptState,
 } from '@/lib/dapti/script';
 import { DAPTI_SCRIPTS, GENERAL_SCRIPT } from '@/lib/dapti/script-general';
@@ -40,11 +44,12 @@ import { daptiProgressLine, daptiSteps, type DaptiStep } from '@/lib/dapti/tool-
 import { playbookPdfHref } from '@/lib/playbooks';
 import { startDownload } from '@/components/playbooks/playbook-pdf';
 import { publishFormAction } from '../../actions';
-import { readOnboardingBrandAction } from '../../dapti-onboarding-actions';
+import { createOnboardingDemoAction, readOnboardingBrandAction } from '../../dapti-onboarding-actions';
 import { DaptiBlockView, type DaptiMessages } from './dapti-blocks';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 import { ScriptAnswer, ScriptCard, ScriptMessage } from './dapti-script-parts';
 import { RecursosGuideView, RecursosOfferView } from './dapti-script-recursos';
+import { DemoBuildBlock, DemoTourBar, DemoTourMessage, type DemoTourView } from './dapti-script-demo';
 
 /**
  * The scripted onboarding on the Dapti home (`lib/dapti/script.ts`): the views
@@ -214,7 +219,16 @@ function stepPhrase(m: DaptiMessages, step: DaptiStep): string {
  * calls (the same names the chat gives them, `lib/dapti/tool-labels.ts`): what
  * dForms is doing to build the form, while it does it.
  */
-export function BuildProgressBlock({ m, message }: { m: DaptiMessages; message: DaptiChatMessage }) {
+export function BuildProgressBlock({
+  m,
+  message,
+  titles,
+}: {
+  m: DaptiMessages;
+  message: DaptiChatMessage;
+  /** The demo's "Adapting your form" in place of "Building your form". */
+  titles?: { working: string; done: string };
+}) {
   const steps = daptiSteps(message.tools);
   const progress = daptiProgressLine(message);
   const working = message.status === 'streaming' || message.status === 'still_working' || message.status === 'recovering';
@@ -223,7 +237,7 @@ export function BuildProgressBlock({ m, message }: { m: DaptiMessages; message: 
     <div className="w-full rounded-2xl border border-border bg-card p-4" data-testid="dapti-block" data-script-block="build-progress" data-working={working || undefined}>
       <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
         {working ? <i aria-hidden className="pi pi-spinner pi-spin" style={{ fontSize: 12 }} /> : <i aria-hidden className="pi pi-check-circle text-signal" style={{ fontSize: 13 }} />}
-        {working ? m.script.buildTitle : m.script.buildDone}
+        {working ? (titles?.working ?? m.script.buildTitle) : (titles?.done ?? m.script.buildDone)}
       </p>
       <ul className="mt-2 flex flex-col gap-1.5" aria-label={m.steps.label} data-testid="dapti-script-capabilities">
         {steps.map((step) => (
@@ -431,6 +445,19 @@ export interface DaptiScriptHandle {
   onTurnEnd: (finished: boolean, formIds?: readonly string[]) => void;
   /** "New conversation", or another conversation opened: a running script ends there. */
   leave: () => void;
+  /**
+   * The demo form the script shows in the preview while nothing went to Dapti
+   * yet (`lib/dapti/demo-tour.ts`), or null.
+   */
+  demoFormId: string | null;
+  /** The walk through the demo: the screen the preview opens, a new `tick` per move. */
+  tourFocus: { key: string; tick: number } | null;
+  /** The walk's bar, drawn above the preview while it plays. */
+  tourBar: ReactNode;
+  /** The person touched the preview (or its frame took focus): the walk stops there. */
+  onPreviewInteract: () => void;
+  /** A form the preview found deleted: when it is the demo, the script goes on without it. */
+  onFormGone: (formId: string) => void;
 }
 
 /**
@@ -439,14 +466,29 @@ export interface DaptiScriptHandle {
  * (`lib/dapti/recursos-server.ts`).
  */
 export type DaptiScriptArrival =
-  | { flow: 'general'; useCase: OnboardingUseCase }
+  /** `demo`: the demo draft the wizard made (`?demo=<form id>`, read and checked by the server). */
+  | { flow: 'general'; useCase: OnboardingUseCase; demo?: DaptiScriptDemo | null }
   | { flow: 'recursos'; useCase: OnboardingUseCase; recursos: RecursosArrival };
 
-/** The script an arrival starts. */
+/** The script an arrival starts: with a demo, at the demo's own first step (`script-demo.ts`). */
 export function arrivalScript(arrival: DaptiScriptArrival, now: number = Date.now()): DaptiScriptState {
   const start = onboardingStartFor(arrival.useCase);
   if (arrival.flow === 'recursos') return startRecursosScript(recursosData(start, arrival.recursos), now);
+  const demo = arrival.demo ? readDemo(arrival.demo) : null;
+  if (demo) return startScript(GENERAL_SCRIPT, { start, demo, formId: demo.formId }, now, 'demo');
   return startScript(GENERAL_SCRIPT, { start }, now);
+}
+
+/**
+ * The demo for the resource hub's offer: made (or found) by the API, then read
+ * as the preview reads it. Null when there is none: the script goes on as it
+ * did before demos.
+ */
+async function recursosDemo(offer: 'leads' | 'feedback', workspace: string): Promise<DaptiScriptDemo | null> {
+  const res = await callAction(() => createOnboardingDemoAction(offer, workspace), { timeoutMs: 20_000 });
+  if (isTransportError(res) || !res.ok) return null;
+  const form = await fetchPreviewForm(res.formId);
+  return form && form !== 'gone' ? demoFromConfig(form.id, form.config) : null;
 }
 
 /** The PostHog event of a `recursos` step shown for the first time (the general ones only have `onboarding_script_step_shown`). */
@@ -482,6 +524,9 @@ export function useDaptiScript({
   activeFormId,
   eventProps,
   onPublished,
+  phone = false,
+  previewInSight = false,
+  onShowPreview,
 }: {
   /** The workspace's account id: the script is kept under it. */
   workspace: string;
@@ -498,6 +543,12 @@ export function useDaptiScript({
   eventProps: EventProps;
   /** A form was published from the next steps: the preview and the page's figures read again. */
   onPublished: (formId: string) => void;
+  /** The screen is a phone's: the demo's walk never starts by itself, "See the tour" opens it. */
+  phone?: boolean;
+  /** The preview is beside the chat now (a desktop with a form in it): the walk can play there by itself. */
+  previewInSight?: boolean;
+  /** Bring the preview into sight (`true`: the Preview tab on a phone, the preview again where it was closed) or go back to the chat. */
+  onShowPreview?: (show: boolean) => void;
 }): DaptiScriptHandle {
   // An arrival is drawn at once (the server's render too): no empty start page first.
   const [state, setState] = useState<DaptiScriptState | null>(() => (arrival ? arrivalScript(arrival, 0) : null));
@@ -524,6 +575,13 @@ export function useDaptiScript({
       const shown = prev && prev.startedAt === next.startedAt ? prev.trail.length : 0;
       for (const step of next.trail.slice(shown)) {
         capture('onboarding_script_step_shown', { step });
+        if (step === 'demo' && next.data.demo) {
+          capture('onboarding_script_demo_shown', {
+            form_id: next.data.demo.formId,
+            capabilities: next.data.demo.capabilities,
+            stops: next.data.demo.stops.length,
+          });
+        }
         const recursos = next.flow === 'recursos' ? RECURSOS_STEP_EVENTS[step] : undefined;
         if (recursos) {
           const ctx = next.data.recursos;
@@ -564,10 +622,19 @@ export function useDaptiScript({
   // twice); a script that ran too long is closed; a running one whose first
   // turn started a conversation this tab does not keep reopens it (the home's
   // own mount reads it right after).
+  // The demo's build animation plays only for an arrival drawn in this page
+  // life: a reload finds it seen, and draws the whole list at once.
+  const [animateBuild, setAnimateBuild] = useState(() => Boolean(arrival));
+  // The mount effect ran: what the tab kept is read, the views' own effects may move the script on.
+  const [ready, setReady] = useState(false);
+  const conversationRef = useRef(conversationId);
+  conversationRef.current = conversationId;
   useEffect(() => {
     mounted.current = true;
+    setReady(true);
     const kept = keptScript(workspace);
     if (kept) {
+      setAnimateBuild(false);
       const s = kept;
       if (s.status === 'running' && s.conversationId && !readStoredConversation(workspace) && !readInflight(workspace)) {
         storeConversation(workspace, s.conversationId);
@@ -585,7 +652,14 @@ export function useDaptiScript({
     // Once per mount: the home is keyed by workspace.
   }, []);
 
-  const firstTurnText = state ? m.script.firstTurn[state.data.start] : '';
+  // A demo's first turn is the button the person pressed, in the engine's own words.
+  const firstTurnText = state
+    ? state.data.demo
+      ? state.data.demoAction === 'change'
+        ? m.script.demo.change
+        : m.script.demo.adapt
+      : m.script.firstTurn[state.data.start]
+    : '';
   const firstTurnTextRef = useRef(firstTurnText);
   firstTurnTextRef.current = firstTurnText;
 
@@ -647,14 +721,25 @@ export function useDaptiScript({
     recursosEvent('onb_recursos_pdf_downloaded', { trigger: 'auto' });
     startDownload(playbookPdfHref(guide.slug, guide.locale));
   }, [pdfPending, commit, recursosEvent]);
-  const acceptOffer = useCallback(() => {
+  // The form taken is made as the wizard's demo (`recursosDemo`), then shown
+  // the same way; with none (an older API, a failure) the general steps follow.
+  const [offerPending, setOfferPending] = useState(false);
+  const offerPendingRef = useRef(false);
+  const acceptOffer = useCallback(async () => {
     const s = stateRef.current;
-    if (!s || s.status !== 'running' || s.flow !== 'recursos' || s.step !== 'offer') return;
-    const next = recursosOfferAccepted(s);
-    if (next === s) return;
-    recursosEvent('onb_recursos_offer_accepted', { offer: s.data.recursos?.offer ?? null });
-    commit(next);
-  }, [commit, recursosEvent]);
+    const offer = s?.data.recursos?.offer;
+    if (!s || !offer || s.status !== 'running' || s.flow !== 'recursos' || s.step !== 'offer' || offerPendingRef.current) return;
+    recursosEvent('onb_recursos_offer_accepted', { offer });
+    offerPendingRef.current = true;
+    setOfferPending(true);
+    const demo = await recursosDemo(offer, workspace).catch(() => null);
+    offerPendingRef.current = false;
+    setOfferPending(false);
+    const now = stateRef.current;
+    if (!now || now.status !== 'running' || now.step !== 'offer') return;
+    const next = recursosOfferAccepted(now, demo);
+    if (next !== now) commit(next);
+  }, [commit, recursosEvent, workspace]);
 
   // The brand step reads the web once per visit to it; a reload in the middle reads it again.
   const reading = useRef(false);
@@ -707,6 +792,16 @@ export function useDaptiScript({
   const onboardingFor = useCallback(
     (question: string): DaptiOnboardingTurn | null => {
       const s = stateRef.current;
+      // A demo's conversation names it on every turn, the website too once it
+      // is known: the script's own, a message that cuts it, and every one after.
+      if (s?.data.demo) {
+        if (s.status !== 'running') return scriptContextOwns(s, conversationRef.current) ? demoTurn(s) : null;
+        if (s.step === 'build' && question === firstTurnTextRef.current) return demoTurn(s);
+        capture('onboarding_script_cut', { step: s.step });
+        stopTourRef.current();
+        commit({ ...endScript(s, 'cut'), firstTurnAt: s.firstTurnAt ?? Date.now() });
+        return demoTurn(s);
+      }
       if (!s || s.status !== 'running') return null;
       // The script's own first turn (or the person sending it again after it was refused).
       if (s.step === 'build' && question === firstTurnTextRef.current) return scriptTurn(s, 'first');
@@ -762,13 +857,6 @@ export function useDaptiScript({
     commit({ ...endScript(s, 'left'), conversationId: s.conversationId ?? NO_CONVERSATION });
   }, [commit]);
 
-  const end = useCallback(
-    (by: DaptiScriptEnd) => {
-      const s = stateRef.current;
-      if (s) commit(endScript(s, by));
-    },
-    [commit],
-  );
 
   // --- Next steps ---
 
@@ -781,31 +869,52 @@ export function useDaptiScript({
       return false;
     }
   }, []);
+  /** Publish a form with the builder's own action (no Dapti), its link copied. Null when it did not go live. */
+  const publishLive = useCallback(
+    async (formId: string): Promise<{ url: string | null; copied: boolean } | null> => {
+      const res = await callAction(() => publishFormAction(formId));
+      if (isTransportError(res) || !res.ok || !res.live) return null;
+      const form = previewForm?.id === formId ? previewForm : await fetchPreviewForm(formId);
+      const slug = form && form !== 'gone' ? form.slug : null;
+      const url = slug ? `${window.location.origin}${publicFormPath(accountCode, slug)}` : null;
+      const copied = url ? await copy(url) : false;
+      return { url, copied };
+    },
+    [previewForm, accountCode, copy],
+  );
   const publish = useCallback(async () => {
     const s = stateRef.current;
     const formId = s?.data.formId ?? activeFormId;
     if (!s || s.status !== 'running' || !formId) return;
     setNext({ publishing: true, failed: false, copyFailed: false });
-    const res = await callAction(() => publishFormAction(formId));
-    if (isTransportError(res) || !res.ok || !res.live) {
+    const done = await publishLive(formId);
+    if (!done) {
       setNext({ publishing: false, failed: true, copyFailed: false });
       return;
     }
-    const form = previewForm?.id === formId ? previewForm : await fetchPreviewForm(formId);
-    const slug = form && form !== 'gone' ? form.slug : null;
-    const url = slug ? `${window.location.origin}${publicFormPath(accountCode, slug)}` : null;
-    const copied = url ? await copy(url) : false;
+    const { url, copied } = done;
     setNext({ publishing: false, failed: false, copyFailed: !copied });
     capture('onboarding_script_published', { form_id: formId, copied });
     const now = stateRef.current;
     if (now && url) commit(patchScript(now, { published: { formId, url } }));
     onPublished(formId);
-  }, [activeFormId, previewForm, accountCode, copy, commit, capture, onPublished]);
+  }, [activeFormId, publishLive, commit, capture, onPublished]);
 
-  const changeQuestions = useCallback(() => {
-    end('finished');
-    sendRef.current?.(m.script.changeQuestionsMessage);
-  }, [end, sendRef, m.script.changeQuestionsMessage]);
+  /**
+   * End the script on a message the next steps send for the person: it is
+   * the conversation's first turn when nothing went to Dapti before ("Publish
+   * as is", then "Change the questions"), so it is marked as one, and the
+   * conversation it starts is the script's (a demo's context rides on it).
+   */
+  const endAndSend = useCallback(
+    (message: string) => {
+      const s = stateRef.current;
+      if (s) commit({ ...endScript(s, 'finished'), firstTurnAt: s.firstTurnAt ?? Date.now() });
+      sendRef.current?.(message);
+    },
+    [commit, sendRef],
+  );
+  const changeQuestions = useCallback(() => endAndSend(m.script.changeQuestionsMessage), [endAndSend, m.script.changeQuestionsMessage]);
   const openPanel = useCallback(
     (panel: 'layout' | 'design') => {
       const s = stateRef.current;
@@ -815,34 +924,206 @@ export function useDaptiScript({
     },
     [commit, capture],
   );
-  const choose = useCallback(
-    (message: string) => {
-      end('finished');
-      sendRef.current?.(message);
+  const choose = endAndSend;
+
+  // --- The demo (`script-demo.ts`) ---
+
+  const demoBuilt = useCallback(() => {
+    const s = stateRef.current;
+    if (!s || s.status !== 'running' || s.step !== 'demo') return;
+    capture('onboarding_script_demo_build_animation_done', { form_id: s.data.demo?.formId ?? null, animated: animateBuild });
+    commit(advanceScript(def, s, 'demo'));
+  }, [def, commit, capture, animateBuild]);
+
+  // The walk: one screen of the preview every `DEMO_TOUR_STEP_MS`, from the
+  // cover to the reveal, once per demo (`data.tour`), stopped by any touch.
+  const [tourIndex, setTourIndex] = useState<number | null>(null);
+  const [tourPaused, setTourPaused] = useState(false);
+  const [tourTick, setTourTick] = useState(0);
+  const tourIndexRef = useRef(tourIndex);
+  tourIndexRef.current = tourIndex;
+  const stops = state?.data.demo?.stops ?? [];
+  const phoneRef = useRef(phone);
+  phoneRef.current = phone;
+  const showPreviewRef = useRef(onShowPreview);
+  showPreviewRef.current = onShowPreview;
+
+  const startTour = useCallback(
+    (trigger: 'auto' | 'chip' | 'replay') => {
+      const s = stateRef.current;
+      const demo = s?.data.demo;
+      if (!s || !demo || !demo.stops.length || s.status !== 'running' || s.step !== 'tour') return;
+      if (!s.data.tour) commit(patchScript(s, { tour: 'started' }));
+      setTourIndex(0);
+      setTourPaused(false);
+      setTourTick((n) => n + 1);
+      capture('onboarding_script_demo_tour_started', { form_id: demo.formId, trigger, stops: demo.stops.length });
     },
-    [end, sendRef],
+    [commit, capture],
+  );
+  const endTour = useCallback(
+    (how: 'completed' | 'stopped', by: 'interaction' | 'close' | 'action' | 'cut' | 'end') => {
+      const index = tourIndexRef.current;
+      if (index === null) return;
+      tourIndexRef.current = null;
+      setTourIndex(null);
+      setTourPaused(false);
+      const s = stateRef.current;
+      if (s && s.status === 'running' && s.step === 'tour' && s.data.tour !== how) commit(patchScript(s, { tour: how }));
+      capture(how === 'completed' ? 'onboarding_script_demo_tour_completed' : 'onboarding_script_demo_tour_stopped', {
+        form_id: s?.data.demo?.formId ?? null,
+        screen: index,
+        by,
+      });
+      // A phone walked it on the Preview tab: the buttons wait on Chat.
+      if (phoneRef.current && (by === 'end' || by === 'close')) showPreviewRef.current?.(false);
+    },
+    [commit, capture],
+  );
+  const stopTourRef = useRef(() => endTour('stopped', 'cut'));
+  stopTourRef.current = () => endTour('stopped', 'cut');
+  useEffect(() => {
+    if (tourIndex === null || tourPaused) return;
+    const timer = window.setTimeout(() => {
+      if (tourIndex + 1 < stops.length) {
+        setTourIndex(tourIndex + 1);
+        setTourTick((n) => n + 1);
+      } else {
+        endTour('completed', 'end');
+      }
+    }, DEMO_TOUR_STEP_MS);
+    return () => window.clearTimeout(timer);
+  }, [tourIndex, tourPaused, tourTick, stops.length, endTour]);
+
+  const owns = scriptOwns(state, conversationId);
+  const running = state?.status === 'running';
+  // Plays by itself once, where the preview is in sight beside the chat.
+  const autoplay = Boolean(
+    state && owns && running && state.step === 'tour' && stops.length && state.data.tour === undefined && previewInSight && !phone,
+  );
+  useEffect(() => {
+    if (autoplay && tourIndexRef.current === null) startTour('auto');
+  }, [autoplay, startTour]);
+
+  const openTour = useCallback(() => {
+    showPreviewRef.current?.(true);
+    startTour(stateRef.current?.data.tour ? 'replay' : 'chip');
+  }, [startTour]);
+  const onPreviewInteract = useCallback(() => {
+    if (tourIndexRef.current !== null) endTour('stopped', 'interaction');
+  }, [endTour]);
+
+  const [demoPublish, setDemoPublish] = useState({ publishing: false, failed: false });
+  const demoAct = useCallback(
+    async (action: DaptiDemoAction) => {
+      const s = stateRef.current;
+      const demo = s?.data.demo;
+      if (!s || !demo || s.status !== 'running' || s.step !== 'tour' || demoPublish.publishing) return;
+      if (tourIndexRef.current !== null) endTour('stopped', 'action');
+      capture('onboarding_script_demo_action_clicked', { action, form_id: demo.formId });
+      if (action !== 'publish') {
+        commit(advanceScript(def, stateRef.current!, 'tour', { demoAction: action }));
+        return;
+      }
+      setDemoPublish({ publishing: true, failed: false });
+      const done = await publishLive(demo.formId);
+      if (!done) {
+        setDemoPublish({ publishing: false, failed: true });
+        return;
+      }
+      setDemoPublish({ publishing: false, failed: false });
+      setNext({ publishing: false, failed: false, copyFailed: !done.copied });
+      capture('onboarding_script_demo_published', { form_id: demo.formId, copied: done.copied });
+      const now = stateRef.current;
+      if (now && now.status === 'running' && now.step === 'tour') {
+        commit(
+          advanceScript(def, now, 'tour', {
+            demoAction: 'publish',
+            ...(done.url ? { published: { formId: demo.formId, url: done.url } } : {}),
+          }),
+        );
+      }
+      onPublished(demo.formId);
+    },
+    [def, commit, capture, endTour, publishLive, onPublished, demoPublish.publishing],
+  );
+
+  const onFormGone = useCallback(
+    (formId: string) => {
+      const s = current();
+      if (!s?.data.demo || s.data.demo.formId !== formId) return;
+      if (tourIndexRef.current !== null) {
+        tourIndexRef.current = null;
+        setTourIndex(null);
+      }
+      capture('onboarding_script_demo_gone', { form_id: formId, step: s.step });
+      const next = dropDemo(s);
+      commit(next);
+      if (next.status === 'running' && next.step !== s.step) capture('onboarding_script_step_shown', { step: next.step });
+    },
+    [current, commit, capture],
   );
 
   // --- What is drawn ---
 
-  const owns = scriptOwns(state, conversationId);
-  const running = state?.status === 'running';
+  const tourView: DemoTourView = useMemo(() => {
+    const stop = tourIndex !== null ? stops[tourIndex] : undefined;
+    return { on: tourIndex !== null, paused: tourPaused, index: tourIndex ?? 0, total: stops.length, capability: stop?.capability ?? null };
+  }, [tourIndex, tourPaused, stops]);
+
   const before = useMemo(() => {
     if (!state || !owns) return null;
     const views: ReactNode[] = [];
     for (const id of state.trail) {
       if (placeOf(def, id) !== 'before') continue;
       const current = running && state.step === id;
-      if (id === 'guide') {
+      if (id === 'demo' || id === 'tour') {
+        const demo = state.data.demo;
+        if (!demo) continue;
+        if (id === 'demo') {
+          views.push(
+            <ScriptMessage key="demo" step="demo">
+              <DemoBuildBlock m={m.script.demo} demo={demo} animate={animateBuild && current} onDone={current && ready ? demoBuilt : undefined} />
+            </ScriptMessage>,
+          );
+        } else {
+          views.push(
+            <DemoTourMessage
+              key="tour"
+              m={m.script.demo}
+              data={state.data}
+              current={current}
+              tour={tourView}
+              canAutoplay={previewInSight && !phone}
+              publishing={demoPublish.publishing}
+              failed={demoPublish.failed}
+              publishFailedText={m.script.publishFailed}
+              publishingText={m.script.publishing}
+              onAction={(a) => void demoAct(a)}
+              onOpenTour={openTour}
+            />,
+          );
+        }
+      } else if (id === 'guide') {
         views.push(<RecursosGuideView key="guide" m={m.script.recursos} data={state.data} current={current} onRecs={answerRecs} onPdf={pdfDownloaded} />);
       } else if (id === 'offer') {
-        views.push(<RecursosOfferView key="offer" m={m.script.recursos} data={state.data} current={current} onAccept={acceptOffer} />);
+        views.push(
+          <RecursosOfferView
+            key="offer"
+            m={m.script.recursos}
+            data={state.data}
+            current={current}
+            pending={offerPending}
+            pendingText={m.script.demo.preparing}
+            onAccept={() => void acceptOffer()}
+          />,
+        );
       } else if (id === 'website') {
         const d = state.data;
         const answered = d.website !== undefined;
         views.push(
           <ScriptMessage key="website" step="website">
-            <p className="text-base leading-[1.6] text-foreground">{m.script.websiteAsk}</p>
+            <p className="text-base leading-[1.6] text-foreground">{d.demoAction === 'adapt' ? m.script.demo.websiteAsk : m.script.websiteAsk}</p>
             {current ? <UrlInputBlock m={m.script} onSubmit={submitWebsite} onNone={noWebsite} /> : null}
           </ScriptMessage>,
         );
@@ -873,7 +1154,31 @@ export function useDaptiScript({
       );
     }
     return views.length ? <div className="flex flex-col gap-6" data-testid="dapti-script-before">{views}</div> : null;
-  }, [state, owns, running, def, m, submitWebsite, noWebsite, unsent, chatStarted, sendFirstTurn, answerRecs, pdfDownloaded, acceptOffer]);
+  }, [
+    state,
+    owns,
+    running,
+    def,
+    m,
+    submitWebsite,
+    noWebsite,
+    unsent,
+    chatStarted,
+    sendFirstTurn,
+    answerRecs,
+    pdfDownloaded,
+    acceptOffer,
+    offerPending,
+    animateBuild,
+    ready,
+    demoBuilt,
+    tourView,
+    previewInSight,
+    phone,
+    demoPublish,
+    demoAct,
+    openTour,
+  ]);
 
   const after =
     state && owns && running && state.step === 'next' ? (
@@ -892,16 +1197,39 @@ export function useDaptiScript({
       />
     ) : null;
 
+  // The first answer's checklist: the build, or the demo's adaptation. A demo
+  // whose first turn only asked what to change (or came from the next steps)
+  // has none: Dapti answers in its own words.
+  const adapting = state?.data.demo ? state.data.demoAction === 'adapt' : false;
   const scriptedAnswer = useMemo(
     () =>
-      state && owns && state.firstTurnAt && state.endedBy !== 'cut'
+      state && owns && state.firstTurnAt && state.endedBy !== 'cut' && (!state.data.demo || adapting)
         ? {
-            steps: (message: DaptiChatMessage) => <BuildProgressBlock m={m} message={message} />,
+            steps: (message: DaptiChatMessage) => (
+              <BuildProgressBlock
+                m={m}
+                message={message}
+                titles={adapting ? { working: m.script.demo.adaptTitle, done: m.script.demo.adaptDone } : undefined}
+              />
+            ),
             hideClosingSelect: running && state.step === 'next',
           }
         : null,
-    [state, owns, running, m],
+    [state, owns, running, m, adapting],
   );
+
+  const demoFormId = state && owns && running && !state.firstTurnAt && state.data.demo ? state.data.demo.formId : null;
+  const tourStop = tourIndex !== null ? stops[tourIndex] : undefined;
+  const tourFocus = useMemo(() => (tourStop ? { key: tourStop.key, tick: tourTick } : null), [tourStop, tourTick]);
+  const tourBar = tourView.on ? (
+    <DemoTourBar
+      m={m.script.demo}
+      tour={tourView}
+      onPause={() => setTourPaused(true)}
+      onResume={() => setTourPaused(false)}
+      onClose={() => endTour('stopped', 'close')}
+    />
+  ) : null;
 
   return {
     active: owns && (running || Boolean(state?.firstTurnAt)),
@@ -915,5 +1243,10 @@ export function useDaptiScript({
     onConversation,
     onTurnEnd,
     leave,
+    demoFormId,
+    tourFocus,
+    tourBar,
+    onPreviewInteract,
+    onFormGone,
   };
 }

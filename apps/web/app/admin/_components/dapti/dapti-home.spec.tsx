@@ -20,7 +20,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
 import { PREVIEW_CHANNEL } from '@/app/preview/protocol';
-import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
+import { DEMO_LEADS_CONFIG, sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
+import { demoFromConfig } from '@/lib/dapti/demo-tour';
+import type { FormConfig } from '@quill/engine';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { DaptiHome, type DaptiAnalyticsContext } from './dapti-home';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
@@ -2287,5 +2289,144 @@ describe('DaptiHome, the signal an open builder listens to', () => {
     await ask('Tres');
     await ask('Cuatro');
     expect(signals()).toEqual([]);
+  });
+});
+
+describe('DaptiHome, arriving on the onboarding demo', () => {
+  const streamPosts = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream');
+  const DEMO = demoFromConfig('frm_demo', DEMO_LEADS_CONFIG as unknown as FormConfig);
+
+  beforeEach(() => {
+    localStorage.removeItem(scriptKey('acme'));
+    FORMS.frm_demo = { id: 'frm_demo', name: 'Demo: Diagnóstico', slug: 'demo-diagnostico', config: DEMO_LEADS_CONFIG, hasDraft: true, updatedAt: 3 };
+    // Less motion: the whole list at once, so the test needs no clock.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('reduce') ? true : narrow,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    window.matchMedia = globalThis.matchMedia;
+  });
+  afterEach(() => {
+    delete FORMS.frm_demo;
+    localStorage.removeItem(scriptKey('acme'));
+    window.history.replaceState(null, '', '/');
+  });
+
+  async function arrive() {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <DaptiHome
+          m={messages.home.dapti}
+          home={messages.home.daptiHome}
+          previewM={messages.editor.preview}
+          builderHref="/admin/forms"
+          daptaUrl={null}
+          accountId="acme"
+          accountCode="acme-code"
+          locale="es"
+          timeZone="UTC"
+          showAttribution
+          analytics={{ ...analytics, fromOnboarding: true }}
+          onboardingArrival={{ flow: 'general', useCase: 'leads', demo: DEMO }}
+        />,
+      );
+    });
+    await settle();
+  }
+
+  it('opens the demo in the preview, hides the suggestions and spends demo= in the address', async () => {
+    window.history.replaceState(null, '', '/admin?start=chat&use_case=leads&demo=frm_demo');
+    await arrive();
+    expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_demo');
+    expect(q('[data-testid="dapti-demo-capabilities"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-suggestions"]')).toBeNull();
+    expect(q('[data-dapti-script-running]')).not.toBeNull();
+    const params = new URL(window.location.href).searchParams;
+    for (const key of ['start', 'use_case', 'demo']) expect(params.has(key)).toBe(false);
+    // Nothing went to Dapti.
+    expect(streamPosts()).toHaveLength(0);
+  });
+
+  it('a message typed over the script names the demo in its context', async () => {
+    streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_demo' } }, 'c-demo')));
+    await arrive();
+    await ask('Cambia el color a azul');
+    expect(streamPosts()).toHaveLength(1);
+    const body = JSON.parse(String((streamPosts()[0]![1] as RequestInit).body)) as { onboarding?: unknown };
+    expect(body.onboarding).toEqual({ flow: 'general', demo: 'frm_demo' });
+    expect(readScript('acme')).toMatchObject({ status: 'done', endedBy: 'cut' });
+  });
+
+  /** The preview's frame with a document of its own, as the same-origin `/preview` has once it loads. */
+  async function loadFrame(): Promise<{ frame: HTMLIFrameElement; doc: Document }> {
+    const frame = q('[data-testid="preview-iframe"]') as HTMLIFrameElement;
+    const doc = document.implementation.createHTMLDocument('preview');
+    Object.defineProperty(frame, 'contentDocument', { configurable: true, get: () => doc });
+    await act(async () => {
+      frame.dispatchEvent(new Event('load'));
+    });
+    return { frame, doc };
+  }
+
+  it.each(['pointerdown', 'touchstart', 'keydown'])(
+    'a %s inside the preview frame stops the walk, even right after it opened a screen',
+    async (type) => {
+      await arrive();
+      expect(q('[data-testid="dapti-demo-tour-bar"]')).not.toBeNull();
+      const { doc } = await loadFrame();
+      // No blur of this window at all: a tap on iOS Safari on a part of the
+      // form that takes no focus.
+      await act(async () => {
+        doc.body.dispatchEvent(new Event(type, { bubbles: true }));
+      });
+      expect(q('[data-testid="dapti-demo-tour-bar"]')).toBeNull();
+      expect(readScript('acme')!.data.tour).toBe('stopped');
+      expect(q('[data-testid="dapti-demo-actions"]')).not.toBeNull();
+    },
+  );
+
+  it('a field the walk opens focusing itself does not stop it, and the focus goes back', async () => {
+    await arrive();
+    const chatBox = q('textarea') as HTMLTextAreaElement;
+    chatBox.focus();
+    const { frame } = await loadFrame();
+    frame.focus();
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    await settle();
+    expect(q('[data-testid="dapti-demo-tour-bar"]')).not.toBeNull();
+    expect(readScript('acme')!.data.tour).toBe('started');
+    expect(document.activeElement).toBe(chatBox);
+  });
+
+  it('Tab from the page into the preview frame is the person: the walk stops and the focus stays', async () => {
+    await arrive();
+    const { frame } = await loadFrame();
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    });
+    frame.focus();
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    await settle();
+    expect(q('[data-testid="dapti-demo-tour-bar"]')).toBeNull();
+    expect(readScript('acme')!.data.tour).toBe('stopped');
+    expect(document.activeElement).toBe(frame);
+  });
+
+  it('a demo deleted since falls back to the general script', async () => {
+    delete FORMS.frm_demo;
+    await arrive();
+    await settle();
+    expect(readScript('acme')).toMatchObject({ status: 'running', step: 'website' });
+    expect(q('[data-testid="dapti-script-website"]')).not.toBeNull();
+    expect(q('[data-testid="dapti-demo-capabilities"]')).toBeNull();
   });
 });

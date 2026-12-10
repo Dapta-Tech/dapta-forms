@@ -85,3 +85,26 @@ describe('the [dForms] context line', () => {
     expect(text).toContain('- Onboarding: onboarding_start=event onboarding_flow=general');
   });
 });
+
+describe('the onboarding demo (onboarding_demo=)', () => {
+  it('reads the demo with the website and brand, and writes them on the line', () => {
+    const turn = parseOnboardingTurn({ flow: 'general', demo: 'frm_Demo-1', website: 'acme.co', brand: 'applied' });
+    expect(turn).toEqual({ flow: 'general', demo: 'frm_Demo-1', website: 'https://acme.co', brand: 'applied' });
+    expect(onboardingContextLine(turn!)).toBe(
+      '- Onboarding: website=https://acme.co brand=applied onboarding_demo=frm_Demo-1 onboarding_flow=general',
+    );
+  });
+
+  it('a demo alone, on any turn', () => {
+    expect(onboardingContextLine(parseOnboardingTurn({ flow: 'recursos', demo: 'f1', guide: 'hook-de-dolor' })!)).toBe(
+      '- Onboarding: onboarding_demo=f1 onboarding_flow=recursos guide=hook-de-dolor',
+    );
+  });
+
+  it('refuses a demo id that is not one, and a demo with onboarding_start', () => {
+    for (const demo of ['', 'a b', 'x=1', 'a'.repeat(101), 3, null]) {
+      expect(parseOnboardingTurn({ flow: 'general', demo })).toBeUndefined();
+    }
+    expect(parseOnboardingTurn({ flow: 'general', start: 'leads', demo: 'f1' })).toBeUndefined();
+  });
+});

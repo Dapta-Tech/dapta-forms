@@ -390,3 +390,36 @@ describe('what a hub signup leaves behind', () => {
     }
   });
 });
+
+describe("the resource hub's demo (POST /v1/account/onboarding/demo)", () => {
+  it('makes the demo of the offer once, for a hub signup, and hands back the same one after', async () => {
+    const { controller } = wire();
+    await controller.completeOnboarding(as('acc', 'founder'), hubBody());
+    const first = await controller.onboardingDemo(as('acc', 'founder'), { useCase: 'feedback', locale: 'es' });
+    expect(first.formId).toEqual(expect.any(String));
+    expect((await getAccountOnboarding(db, 'acc'))!.onboarding!.formId).toBe(first.formId);
+    const again = await controller.onboardingDemo(as('acc', 'founder'), { useCase: 'leads' });
+    expect(again.formId).toBe(first.formId);
+    // One form born, reported once.
+    expect((await events('forms_form_created')).filter((e) => e.form_id === first.formId)).toHaveLength(1);
+  });
+
+  it('gives nothing to a workspace that did not sign up from the hub, or has not finished its wizard', async () => {
+    const { controller } = wire();
+    expect(await controller.onboardingDemo(as('acc', 'founder'), { useCase: 'leads' })).toEqual({ formId: null });
+    await account('plain');
+    await member('plain-owner', 'plain');
+    await controller.completeOnboarding(as('plain', 'plain-owner'), { template: 'blank' });
+    // Its record names the template form it got: never handed back as a demo.
+    const born = (await events('forms_form_created')).length;
+    expect(await controller.onboardingDemo(as('plain', 'plain-owner'), { useCase: 'leads' })).toEqual({ formId: null });
+    expect(await events('forms_form_created')).toHaveLength(born);
+  });
+
+  it('refuses a use case the offer never proposes, and anything else in the body', async () => {
+    const { controller } = wire();
+    await controller.completeOnboarding(as('acc', 'founder'), hubBody());
+    await expect(controller.onboardingDemo(as('acc', 'founder'), { useCase: 'event' })).rejects.toThrow();
+    await expect(controller.onboardingDemo(as('acc', 'founder'), { useCase: 'leads', accountId: 'other' })).rejects.toThrow();
+  });
+});

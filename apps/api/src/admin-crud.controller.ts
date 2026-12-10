@@ -94,7 +94,7 @@ import {
   workspaceTimezoneSchema,
   type FormConfig,
 } from '@quill/types';
-import { AdminService } from './admin.service';
+import { AdminService, onboardingDemoInputSchema } from './admin.service';
 import { SubmissionService } from './submission.service';
 import { AnalyticsService } from './analytics.service';
 import { AuthService, type ReqLike } from './auth.service';
@@ -476,6 +476,42 @@ export class AdminCrudController {
       }
     }
     return result;
+  }
+
+  /**
+   * The onboarding demo draft for the resource hub's script: a person who
+   * signed up on their way to a playbook and takes the form its offer proposes
+   * (`leads` or `feedback`) gets the same demo the wizard's chat path builds
+   * (`onboarding-demo.ts`), once per workspace. Only for a workspace whose
+   * wizard is done on the hub's flow: every other one already had its chance at
+   * a demo (or a template form) when it finished, and the record it keeps must
+   * never be handed back here as if it were a demo.
+   *
+   * `{ formId: null }` when there is none to give (not that flow, or deleted):
+   * the script then goes on as it did before demos.
+   */
+  @Post('account/onboarding/demo')
+  async onboardingDemo(@Req() req: ReqLike, @Body() body: unknown) {
+    const p = await this.auth.resolveHost(req);
+    assertAdmin(p);
+    const parsed = onboardingDemoInputSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      throw new BadRequestException({ error: 'INVALID_USE_CASE', message: 'Unknown use case.' });
+    }
+    const result = await this.admin.hubOnboardingDemo(p, parsed.data);
+    if (result.created && result.formId && this.productAnalytics?.enabled) {
+      // A form born, like the chat path's demo (see `completeOnboarding`).
+      await this.productAnalytics.captureForMember('form_created', p, {
+        form_id: result.formId,
+        from_onboarding: true,
+        demo: true,
+        demo_version: ONBOARDING_DEMO_VERSION,
+        use_case: parsed.data.useCase,
+        flow: 'hub',
+        via: createdVia(p),
+      });
+    }
+    return { formId: result.formId };
   }
 
   /**

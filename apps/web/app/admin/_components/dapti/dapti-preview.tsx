@@ -82,6 +82,7 @@ export function DaptiPreview({
   showAttribution,
   narrow = false,
   overrideStore = null,
+  tourFocus = null,
   m,
   previewM,
 }: {
@@ -109,6 +110,11 @@ export function DaptiPreview({
    * is saved; null draws the form as read.
    */
   overrideStore?: ChoiceOverrideStore | null;
+  /**
+   * The onboarding demo's walk (`lib/dapti/demo-tour.ts`): the screen to open,
+   * a new `tick` per move. Null: the preview is the person's.
+   */
+  tourFocus?: { key: string; tick: number } | null;
   m: HomeMessages;
   previewM: EditorMessages['preview'];
 }) {
@@ -121,6 +127,14 @@ export function DaptiPreview({
   const [copied, setCopied] = useState(false);
   const edited = useRef(editedFormId);
   edited.current = editedFormId;
+
+  // Each move of the walk opens its screen, as a write opens the step it changed.
+  const tourTick = useRef<number | null>(null);
+  useEffect(() => {
+    if (!tourFocus || tourFocus.tick === tourTick.current) return;
+    tourTick.current = tourFocus.tick;
+    setFocus((f) => ({ key: tourFocus.key, tick: (f?.tick ?? 0) + 1 }));
+  }, [tourFocus]);
 
   useEffect(() => {
     const controller = new AbortController();

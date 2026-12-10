@@ -1,5 +1,6 @@
 import type { DaptiOnboardingFlow } from './onboarding-context';
 import type { DaptiScriptDefinition } from './script';
+import { DEMO_STEPS, buildNext } from './script-demo';
 import { RECURSOS_SCRIPT } from './script-recursos';
 
 /**
@@ -15,14 +16,20 @@ import { RECURSOS_SCRIPT } from './script-recursos';
  *  4. `next`: what to do with it, publishing first (next-steps).
  *
  * After that the conversation goes on freely, the context already in it.
+ *
+ * With a demo form (`?demo=<form id>`, made by the wizard) it starts at the
+ * demo's own steps instead (`script-demo.ts`): the form is shown built, walked
+ * through in the preview, and "Adapt it to my business" comes back to the
+ * website and brand steps above before the first turn, which edits the demo.
  */
 export const GENERAL_SCRIPT: DaptiScriptDefinition = {
   flow: 'general',
   steps: [
     { id: 'website', block: 'url-input', place: 'before', next: (d) => (d.website ? 'brand' : 'build') },
     { id: 'brand', block: 'scan-progress', place: 'before', next: () => 'build' },
-    { id: 'build', block: 'build-progress', place: 'turn', next: (d) => (d.formId ? 'next' : null) },
+    { id: 'build', block: 'build-progress', place: 'turn', next: buildNext },
     { id: 'next', block: 'next-steps', place: 'after', next: () => null },
+    ...DEMO_STEPS,
   ],
 };
 

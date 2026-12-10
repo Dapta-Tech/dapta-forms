@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   advanceScript,
+  demoTurn,
+  dropDemo,
   endScript,
   hasRunningScript,
   markFirstTurn,
@@ -10,6 +12,7 @@ import {
   readScript,
   SCRIPT_MAX_AGE_MS,
   SCRIPT_QUIET_CLASS,
+  scriptContextOwns,
   scriptKey,
   scriptOwns,
   scriptArrival,
@@ -243,5 +246,73 @@ describe('a script in progress, for the shell', () => {
 
   it('the probe escapes the workspace id', () => {
     expect(scriptProbeScript('</script><b>')).not.toContain('</script>');
+  });
+});
+
+describe('the demo (script-demo.ts)', () => {
+  const demo = { formId: 'frm_demo', capabilities: ['cover' as const], stops: [{ key: '__cover__', capability: 'cover' as const }] };
+  const withDemo = () => startScript(GENERAL_SCRIPT, { start: 'leads', demo, formId: 'frm_demo' }, 1000, 'demo');
+
+  it('starts at its own step and walks demo, tour, then where the button leads', () => {
+    const s = advanceScript(GENERAL_SCRIPT, withDemo(), 'demo');
+    expect(s).toMatchObject({ step: 'tour', trail: ['demo', 'tour'] });
+    expect(advanceScript(GENERAL_SCRIPT, s, 'tour', { demoAction: 'adapt' }).step).toBe('website');
+    expect(advanceScript(GENERAL_SCRIPT, s, 'tour', { demoAction: 'change' }).step).toBe('build');
+    expect(advanceScript(GENERAL_SCRIPT, s, 'tour', { demoAction: 'publish' }).step).toBe('next');
+    // A website already known is not asked again; its brand is read when it never was.
+    expect(advanceScript(GENERAL_SCRIPT, { ...s, data: { ...s.data, website: 'https://acme.co' } }, 'tour', { demoAction: 'adapt' }).step).toBe('brand');
+    expect(
+      advanceScript(GENERAL_SCRIPT, { ...s, data: { ...s.data, website: 'https://acme.co', brand: null } }, 'tour', { demoAction: 'adapt' }).step,
+    ).toBe('build');
+    expect(advanceScript(GENERAL_SCRIPT, { ...s, data: { ...s.data, website: null } }, 'tour', { demoAction: 'adapt' }).step).toBe('build');
+  });
+
+  it('adapting ends on the next steps; asking to change the questions ends the script after its turn', () => {
+    const adapt = advanceScript(GENERAL_SCRIPT, { ...withDemo(), step: 'build', data: { ...withDemo().data, demoAction: 'adapt' } }, 'build');
+    expect(adapt.step).toBe('next');
+    const change = advanceScript(GENERAL_SCRIPT, { ...withDemo(), step: 'build', data: { ...withDemo().data, demoAction: 'change' } }, 'build');
+    expect(change).toMatchObject({ status: 'done', endedBy: 'finished' });
+  });
+
+  it('every turn names the demo and never asks to build, the website once known', () => {
+    expect(scriptTurn(withDemo(), 'first')).toEqual({ flow: 'general', demo: 'frm_demo' });
+    expect(scriptTurn(withDemo(), 'cut')).toEqual({ flow: 'general', demo: 'frm_demo' });
+    const known = { ...withDemo(), data: { ...withDemo().data, website: 'https://acme.co', brandApplied: true } };
+    expect(demoTurn(known)).toEqual({ flow: 'general', demo: 'frm_demo', website: 'https://acme.co', brand: 'applied' });
+    expect(demoTurn(start())).toBeNull();
+  });
+
+  it('owns the context in its conversation only: the empty chat before one is named, then that one', () => {
+    const s = withDemo();
+    expect(scriptContextOwns(s, null)).toBe(true);
+    expect(scriptContextOwns(s, 'conv-x')).toBe(false);
+    const named = nameScriptConversation(markFirstTurn(endScript(s, 'finished'), 2000), 'conv-1');
+    expect(scriptContextOwns(named, 'conv-1')).toBe(true);
+    expect(scriptContextOwns(named, null)).toBe(false);
+    expect(scriptContextOwns({ ...endScript(s, 'left'), conversationId: NO_CONVERSATION }, null)).toBe(false);
+    expect(scriptContextOwns(endScript(s, 'expired'), null)).toBe(false);
+  });
+
+  it('a deleted demo: before anything went out the script starts over at the website question', () => {
+    const atTour = advanceScript(GENERAL_SCRIPT, withDemo(), 'demo');
+    const dropped = dropDemo(atTour);
+    expect(dropped).toMatchObject({ status: 'running', step: 'website', trail: ['website'] });
+    expect(dropped.data.demo).toBeUndefined();
+    expect(dropped.data.formId).toBeUndefined();
+    // Then it builds like the general one: onboarding_start on its first turn.
+    const build = advanceScript(GENERAL_SCRIPT, dropped, 'website', { website: null });
+    expect(scriptTurn(build, 'first')).toEqual({ flow: 'general', start: 'leads' });
+  });
+
+  it('a deleted demo after the website was asked keeps the step; after the first turn only the context goes', () => {
+    const atWebsite = advanceScript(GENERAL_SCRIPT, advanceScript(GENERAL_SCRIPT, withDemo(), 'demo'), 'tour', { demoAction: 'adapt' });
+    expect(dropDemo(atWebsite)).toMatchObject({ step: 'website', data: { start: 'leads' } });
+    expect(dropDemo(atWebsite).data.demoAction).toBeUndefined();
+    const sent = markFirstTurn({ ...atWebsite, step: 'build' }, 3000);
+    const after = dropDemo(sent);
+    expect(after.step).toBe('build');
+    expect(after.data.demo).toBeUndefined();
+    expect(demoTurn(after)).toBeNull();
+    expect(dropDemo(start())).toEqual(start());
   });
 });

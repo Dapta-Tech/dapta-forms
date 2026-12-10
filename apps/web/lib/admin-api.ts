@@ -1075,6 +1075,13 @@ export const adminApi = {
       '/v1/account/onboarding/complete',
       b,
     ),
+  /**
+   * The workspace's onboarding demo draft (`POST /v1/account/onboarding/demo`),
+   * for the resource hub's script when the person takes its offer. Idempotent:
+   * the one it already has, else a new one; null once it was deleted.
+   */
+  onboardingDemo: (b: { useCase: 'leads' | 'feedback'; locale?: 'es' | 'en' }, opts?: ReqOptions) =>
+    req<{ formId: string | null }>('POST', '/v1/account/onboarding/demo', b, opts),
 
   vanityStatus: () =>
     req<{ vanitySlug: string | null; shortCode: string; canClaim: boolean }>('GET', '/v1/vanity'),

@@ -12,6 +12,7 @@ import {
   type PreviewConfigMessage,
 } from '@/app/preview/protocol';
 import { getPreviewExtras, type EditorMessages } from './messages';
+import { DEMO_COVER_KEY as PREVIEW_COVER_KEY } from '@/lib/dapti/demo-tour';
 
 export type PreviewDevice = 'mobile' | 'tablet' | 'desktop';
 
@@ -231,9 +232,9 @@ export function PreviewFrame({
    */
   compactToolbar?: boolean;
   /**
-   * Open the screen that holds step `key`. Read when `tick` changes, so the
-   * same key can be focused twice (two edits of the same question). A key off
-   * the default path keeps the screen shown.
+   * Open the screen that holds step `key` (`PREVIEW_COVER_KEY`: the cover).
+   * Read when `tick` changes, so the same key can be focused twice (two edits
+   * of the same question). A key off the default path keeps the screen shown.
    */
   focus?: { key: string; tick: number };
   /**
@@ -297,8 +298,12 @@ export function PreviewFrame({
   const [focusTick, setFocusTick] = useState<number | undefined>(undefined);
   if (focus && focus.tick !== focusTick) {
     setFocusTick(focus.tick);
-    const index = stepIndexForKey(screens, focus.key);
-    if (index !== null) setScreen(index);
+    if (focus.key === PREVIEW_COVER_KEY) {
+      setScreen(hasCover ? 'cover' : 0);
+    } else {
+      const index = stepIndexForKey(screens, focus.key);
+      if (index !== null) setScreen(index);
+    }
   }
 
   const nav = previewNav(screens, screen, hasCover);
