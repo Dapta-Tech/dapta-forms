@@ -61,7 +61,8 @@ export function recursosLines(data: DaptiScriptData, trail: readonly string[], m
   if (trail.includes('guide')) {
     lines.push({ key: 'guide', length: recursosGreeting(ctx, m).length + ctx.guide.summary.length });
     if (recsToShow(ctx).length) lines.push({ key: 'guide-recs', length: recsAsk(ctx, m).length });
-    if (data.recsWanted && recsToShow(ctx).length) lines.push({ key: 'guide-recs-cards', length: m.recsTitle.length + 120 });
+    // A script kept from before Dapti wrote the recommendations still shows the two cards.
+    if (data.recsWanted && !data.recsTurn && recsToShow(ctx).length) lines.push({ key: 'guide-recs-cards', length: m.recsTitle.length + 120 });
   }
   if (trail.includes('offer')) {
     lines.push({ key: 'offer', length: m[OFFER_TEXT[ctx.offer] ?? 'offerLeads'].length });
@@ -80,9 +81,11 @@ export function recursosGreeting(ctx: Pick<RecursosContext, 'name' | 'handle'>, 
 
 /**
  * Step `guide`: the greeting, the guide (its summary) with "Open the guide"
- * and "Download the PDF", then
- * the question about the other guides; with Yes, two of them and "See all
- * playbooks". Opening and downloading never move the script.
+ * and "Download the PDF", then the question about the other guides. A Yes
+ * goes to Dapti as the person's own message ("Recommend me other guides",
+ * the `recs` step), so it shows in the conversation, not here; a script kept
+ * from before that turn shows two guide cards and "See all playbooks"
+ * instead. Opening and downloading never move the script.
  */
 export function RecursosGuideView({
   m,
@@ -106,6 +109,8 @@ export function RecursosGuideView({
   const { guide } = ctx;
   const cards = recsToShow(ctx);
   const answered = typeof data.recsWanted === 'boolean';
+  // Dapti writes the recommendations: the Yes is the message the chat shows.
+  const toDapti = Boolean(data.recsWanted && data.recsTurn);
   if (!shown('guide')) return null;
   // The PDF asked for on the landing started by itself (`useDaptiScript`): a
   // page cannot tell whether the browser let it through (in-app browsers often
@@ -181,8 +186,8 @@ export function RecursosGuideView({
           ) : null}
         </ScriptMessage>
       ) : null}
-      {answered && cards.length ? <ScriptAnswer text={data.recsWanted ? m.yes : m.no} /> : null}
-      {data.recsWanted && cards.length && shown('guide-recs-cards') ? (
+      {answered && cards.length && !toDapti ? <ScriptAnswer text={data.recsWanted ? m.yes : m.no} /> : null}
+      {data.recsWanted && !toDapti && cards.length && shown('guide-recs-cards') ? (
         <ScriptMessage step="guide-recs-cards">
           <p className="text-base leading-[1.6] text-foreground">{m.recsTitle}</p>
           <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="dapti-recursos-recs">

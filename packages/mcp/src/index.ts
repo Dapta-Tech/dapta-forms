@@ -64,5 +64,15 @@ export {
 } from './support';
 export { METRIC_DEFINITIONS, TOOLS, type ToolContext, type ToolDef, type ToolResult } from './tools';
 export { CATALOG } from './catalog';
+export {
+  PLAYBOOK_BODY_MAX_CHARS,
+  PLAYBOOK_TOOLS,
+  capBody,
+  playbookMarkdown,
+  playbookPdfUrl,
+  playbookTools,
+  playbookUrl,
+  type PlaybookToolsOptions,
+} from './playbooks';
 export { describeTools, findTool, parseToolArgs, toolInputSchema, type ToolDescription } from './describe';
 export { API_ROUTE_EXCLUSIONS, API_ROUTE_TOOLS, PARITY_TOOLS, TOOL_ALIASES } from './parity/index';

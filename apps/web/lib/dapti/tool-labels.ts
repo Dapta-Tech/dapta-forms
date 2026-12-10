@@ -84,6 +84,9 @@ export const DFORMS_TOOL_GROUPS = {
   list_my_workspaces: 'readWorkspace',
   get_my_profile: 'readWorkspace',
   get_workspace_link_code: 'readWorkspace',
+  // The dForms guides (playbooks)
+  list_playbooks: 'readPlaybooks',
+  get_playbook: 'readPlaybooks',
   // Read only helpers Dapti uses for itself
   whoami: null,
   get_form_guide: null,

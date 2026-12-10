@@ -60,6 +60,15 @@ export interface DaptiScriptData {
   recursos?: RecursosContext;
   /** `recursos` only: the answer to "do you want me to recommend some?"; null when there was nothing to recommend. */
   recsWanted?: boolean | null;
+  /**
+   * `recursos` only: the recommendations Dapti writes after a Yes (decision 5:
+   * the recommendations come from Dapti's AI, not from fixed cards).
+   * `pending` once the Yes is in, `sent` once the turn went out (stored first,
+   * so a reload never sends it again), `done` once it ended and the script
+   * moved on to the offer. Absent in a script kept from before, which showed
+   * two cards instead.
+   */
+  recsTurn?: 'pending' | 'sent' | 'done';
   /** `recursos` only: the person took the form the offer proposed. */
   offerAccepted?: boolean;
   /**

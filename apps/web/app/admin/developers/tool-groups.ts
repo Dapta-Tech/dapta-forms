@@ -56,6 +56,7 @@ export const TOOL_GROUPS = {
     'list_calendly_event_types',
   ],
   account: ['whoami', 'list_my_workspaces', 'get_my_profile', 'get_workspace_link_code'],
+  playbooks: ['list_playbooks', 'get_playbook'],
 } as const;
 
 export type ToolGroup = keyof typeof TOOL_GROUPS;
@@ -71,6 +72,7 @@ export const TOOL_GROUP_ORDER: readonly ToolGroup[] = [
   'notifications',
   'integrations',
   'account',
+  'playbooks',
 ];
 
 /** PrimeIcons class for each group's tile. */
@@ -84,6 +86,7 @@ export const TOOL_GROUP_ICONS: Record<ToolGroup, string> = {
   notifications: 'pi-envelope',
   integrations: 'pi-share-alt',
   account: 'pi-users',
+  playbooks: 'pi-book',
 };
 
 export const TOOL_COUNT = Object.values(TOOL_GROUPS).reduce((n, names) => n + names.length, 0);

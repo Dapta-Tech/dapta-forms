@@ -1628,6 +1628,7 @@ export function DaptiHome({
             onStayInWorkspace={switchWorkspace ? stayInWorkspace : undefined}
             onReloadWorkspace={reloadInWorkspace}
             scriptBefore={script.before}
+            scriptBetween={script.between}
             scriptAfter={script.after}
             sendRef={sendRef}
             onboardingFor={script.onboardingFor}

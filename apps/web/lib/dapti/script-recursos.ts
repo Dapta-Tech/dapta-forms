@@ -1,5 +1,5 @@
 import type { OnboardingUseCase } from '@quill/types';
-import type { DaptiOnboardingStart } from './onboarding-context';
+import type { DaptiOnboardingStart, DaptiOnboardingTurn } from './onboarding-context';
 import { advanceScript, startScript, type DaptiScriptData, type DaptiScriptDefinition, type DaptiScriptState } from './script';
 import type { DaptiScriptDemo } from './demo-tour';
 import { DEMO_STEPS, buildNext } from './script-demo';
@@ -16,17 +16,22 @@ import { DEMO_STEPS, buildNext } from './script-demo';
  *     the PDF", and, when there are guides they have not read, "I also have
  *     guides on sales, ads and AI agents, do you want me to recommend some?"
  *     (Yes / No): the topics, never the titles the cards then show.
- *  2. `offer`: with Yes, two guide cards and "See every playbook" first.
- *     Then one offer, by the guide's topic (`guideOffer`): a form to qualify
+ *  2. `recs`: with Yes, the page sends Dapti a turn of the person's own
+ *     ("Recommend me other guides"), with the guide in its context line
+ *     (`guide=<slug>`): Dapti picks the guides with its playbook tools and
+ *     writes the recommendations. The script moves on when that turn ends,
+ *     finished or not, so the offer never hangs on it. (A script kept from
+ *     before this step showed two guide cards instead, and still does.)
+ *  3. `offer`: one offer, by the guide's topic (`guideOffer`): a form to qualify
  *     leads unless the guide calls for feedback, an event or applications.
  *     "Yes, build it" goes on with the demo or the general script; "No,
  *     thanks" ends the script there with a goodbye, and the chat is free.
- *  3. `website`, `brand`, `build`, `next`: the general script's steps (the
+ *  4. `website`, `brand`, `build`, `next`: the general script's steps (the
  *     url-input asks for the website as usual), with
  *     `onboarding_flow=recursos` and `guide` in the context.
  *
- * Every step is drawn by the page: none of them spends a free message of the
- * day. Pure (no React, no fetch): the server reads the guide and the
+ * Every step but `recs` is drawn by the page: none of them spends a free
+ * message of the day. The steps after `recs` show under its answer. Pure (no React, no fetch): the server reads the guide and the
  * playbooks once, on arrival (`recursos-server.ts`), and they are kept in the
  * script's state, so a reload draws the same steps without reading again.
  */
@@ -86,7 +91,9 @@ export const RECURSOS_REC_NAMED = 3;
 export const RECURSOS_SCRIPT: DaptiScriptDefinition = {
   flow: 'recursos',
   steps: [
-    { id: 'guide', block: 'guide-summary', place: 'before', next: () => 'offer' },
+    { id: 'guide', block: 'guide-summary', place: 'before', next: (d) => (d.recsTurn ? 'recs' : 'offer') },
+    // Dapti's recommendations: a turn of the conversation, then the offer under it.
+    { id: 'recs', block: 'recs-turn', place: 'turn', next: () => 'offer' },
     // The form taken goes on with its demo (`script-demo.ts`) when one could
     // be made, else with the general script, from its website question.
     { id: 'offer', block: 'offer', place: 'before', next: (d) => (d.offerAccepted ? (d.demo ? 'demo' : 'website') : null) },
@@ -217,4 +224,44 @@ export function recursosOfferAccepted(state: DaptiScriptState, demo: DaptiScript
 export function recursosOfferDeclined(state: DaptiScriptState): DaptiScriptState {
   if (state.status !== 'running' || state.step !== 'offer' || !state.data.recursos) return state;
   return advanceScript(RECURSOS_SCRIPT, state, 'offer', { offerAccepted: false, offerDeclined: true });
+}
+
+/**
+ * "Yes" to the recommendations: Dapti writes them in a turn of the chat
+ * (`recs`). "No": straight to the offer. A script kept from before answers
+ * through `advanceScript` with `recsWanted` alone, and still shows the cards.
+ */
+export function recursosRecsAnswered(state: DaptiScriptState, yes: boolean): DaptiScriptState {
+  if (state.status !== 'running' || state.step !== 'guide' || !state.data.recursos) return state;
+  return advanceScript(RECURSOS_SCRIPT, state, 'guide', { recsWanted: yes, ...(yes ? { recsTurn: 'pending' as const } : {}) });
+}
+
+/** The recommendations' turn is going out now: from here on, nothing sends it again. */
+export function recursosRecsSent(state: DaptiScriptState): DaptiScriptState {
+  if (state.status !== 'running' || state.step !== 'recs' || state.data.recsTurn !== 'pending') return state;
+  return { ...state, data: { ...state.data, recsTurn: 'sent' } };
+}
+
+/** The recommendations' turn ended (or never went out): on to the offer. */
+export function recursosRecsDone(state: DaptiScriptState): DaptiScriptState {
+  if (state.status !== 'running' || state.step !== 'recs') return state;
+  return advanceScript(RECURSOS_SCRIPT, state, 'recs', { recsTurn: 'done' });
+}
+
+/**
+ * What the recommendations' turn tells Dapti: the resource hub and the guide
+ * the person came for (`onboarding_flow=recursos guide=<slug>`), so Dapti
+ * recommends others and never that one. Nothing asks it to build a form.
+ */
+export function recursosRecsTurn(state: DaptiScriptState): DaptiOnboardingTurn {
+  return { flow: 'recursos', ...(state.data.guide ? { guide: state.data.guide } : {}) };
+}
+
+/**
+ * The steps that show under the recommendations' answer instead of above the
+ * conversation: every step after `recs` in the trail. Empty without that turn.
+ */
+export function stepsAfterRecs(trail: readonly string[]): ReadonlySet<string> {
+  const at = trail.indexOf('recs');
+  return new Set(at < 0 ? [] : trail.slice(at + 1));
 }

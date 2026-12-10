@@ -12,7 +12,12 @@ import {
   recursosData,
   recursosOfferAccepted,
   recursosOfferDeclined,
+  recursosRecsAnswered,
+  recursosRecsDone,
+  recursosRecsSent,
+  recursosRecsTurn,
   startRecursosScript,
+  stepsAfterRecs,
   type RecursosArrival,
   type RecursosCandidate,
   type RecursosContext,
@@ -218,5 +223,52 @@ describe('the recursos script', () => {
     const s = startRecursosScript(recursosData('event', arrival()));
     const turn = scriptTurn(endScript(s, 'cut'), 'cut');
     expect(turn).toEqual({ flow: 'recursos', useCase: 'event', guide: 'hook-de-dolor' });
+  });
+});
+
+describe('the recommendations turn (recs)', () => {
+  const started = () => startRecursosScript(recursosData('leads', arrival()));
+
+  it('a Yes moves to recs with a turn pending; a No goes to the offer as before', () => {
+    expect(recursosRecsAnswered(started(), true)).toMatchObject({ step: 'recs', trail: ['guide', 'recs'], data: { recsWanted: true, recsTurn: 'pending' } });
+    const no = recursosRecsAnswered(started(), false);
+    expect(no).toMatchObject({ step: 'offer', trail: ['guide', 'offer'], data: { recsWanted: false } });
+    expect(no.data.recsTurn).toBeUndefined();
+  });
+
+  it('is sent once, and its end (or a send that never went out) goes to the offer', () => {
+    const yes = recursosRecsAnswered(started(), true);
+    const sent = recursosRecsSent(yes);
+    expect(sent.data.recsTurn).toBe('sent');
+    expect(recursosRecsSent(sent)).toBe(sent);
+    const done = recursosRecsDone(sent);
+    expect(done).toMatchObject({ step: 'offer', trail: ['guide', 'recs', 'offer'], data: { recsTurn: 'done' } });
+    expect(recursosRecsDone(done)).toBe(done);
+    expect(recursosRecsDone(yes).step).toBe('offer');
+  });
+
+  it('tells Dapti the resource hub and the guide, never to build', () => {
+    const turn = recursosRecsTurn(recursosRecsAnswered(started(), true));
+    expect(turn).toEqual({ flow: 'recursos', guide: 'hook-de-dolor' });
+    const line = daptiContextFor({ kind: 'home' }, [], null, turn);
+    expect(line).toContain('- Onboarding: onboarding_flow=recursos guide=hook-de-dolor');
+    expect(line).not.toContain('onboarding_start');
+  });
+
+  it('puts the steps after it under its answer, and none without it', () => {
+    expect([...stepsAfterRecs(['guide', 'recs', 'offer', 'website'])]).toEqual(['offer', 'website']);
+    expect(stepsAfterRecs(['guide', 'offer', 'website']).size).toBe(0);
+  });
+
+  it('a script kept from before (recsWanted alone) still goes straight to the offer', () => {
+    const kept = advanceScript(RECURSOS_SCRIPT, started(), 'guide', { recsWanted: true });
+    expect(kept).toMatchObject({ step: 'offer', trail: ['guide', 'offer'] });
+  });
+
+  it('answers nothing off its step', () => {
+    const offer = recursosRecsAnswered(started(), false);
+    expect(recursosRecsAnswered(offer, true)).toBe(offer);
+    expect(recursosRecsSent(offer)).toBe(offer);
+    expect(recursosRecsDone(offer)).toBe(offer);
   });
 });

@@ -866,6 +866,7 @@ export interface FormsMessages {
             deleteLinkPage: { running: string; done: string };
             readIntegrations: { running: string; done: string };
             readWorkspace: { running: string; done: string };
+            readPlaybooks: { running: string; done: string };
             csvFile: { running: string; done: string };
             forms: { running: string; done: string };
           };
@@ -1134,6 +1135,8 @@ export interface FormsMessages {
             yes: string;
             no: string;
             recsTitle: string;
+            /** What the page sends to Dapti for the person after Yes: Dapti writes the recommendations. */
+            recsMessage: string;
             openRec: string;
             allPlaybooks: string;
             /** The offer, by the form the guide's topic calls for (`guideOffer`). */
@@ -3788,6 +3791,7 @@ export interface FormsMessages {
           notifications: { title: string; body: string };
           integrations: { title: string; body: string };
           account: { title: string; body: string };
+          playbooks: { title: string; body: string };
         };
         items: Record<string, { what: string; ask: string }>;
         connectCta: string;
@@ -4724,6 +4728,7 @@ export const en: FormsMessages = {
             deleteLinkPage: { running: 'Deleting the link page', done: 'Deleted the link page' },
             readIntegrations: { running: 'Checking your integrations', done: 'Checked your integrations' },
             readWorkspace: { running: 'Checking your workspace', done: 'Checked your workspace' },
+            readPlaybooks: { running: 'Looking at the guides', done: 'Looked at the guides' },
             csvFile: { running: 'Preparing the CSV file', done: 'Prepared the CSV file' },
             forms: { running: 'Working in dForms', done: 'Worked in dForms' },
           },
@@ -4896,6 +4901,7 @@ export const en: FormsMessages = {
             yes: 'Yes',
             no: 'No',
             recsTitle: 'These are the ones I recommend:',
+            recsMessage: 'Recommend me other guides',
             openRec: 'Open',
             allPlaybooks: 'See all playbooks',
             offerLeads:
@@ -7127,7 +7133,7 @@ export const en: FormsMessages = {
             working: 'Working',
             ocSaved: 'Saved MCP server "dforms" (streamable-http, auth: oauth).',
             ocLogin: 'Opening the browser to sign in to dforms…',
-            ocLoggedIn: 'dforms: authorized. 49 tools available.',
+            ocLoggedIn: 'dforms: authorized. 58 tools available.',
             hmSaved: 'Saved. Run hermes mcp login dforms to sign in.',
             hmLogin: 'Opening your browser to authorize dforms…',
             hmLoggedIn: 'dforms: authorized. Tokens saved.',
@@ -7179,6 +7185,7 @@ export const en: FormsMessages = {
           notifications: { title: 'Emails', body: 'Edit the notification emails of the workspace and of each form.' },
           integrations: { title: 'Integrations', body: 'Webhooks, HubSpot, Google Sheets and Salesforce: where responses go, tests and deliveries, plus Calendly and dCal events.' },
           account: { title: 'Account and workspaces', body: 'Who is connected, the workspaces you can work in and your profile.' },
+          playbooks: { title: 'Guides', body: 'The free dForms guides on sales, marketing, ads and AI agents, to read and put into practice.' },
         },
         items: {
           list_forms: { what: 'See every form in the workspace, with its link and status.', ask: 'Which forms do I have?' },
@@ -7237,6 +7244,8 @@ export const en: FormsMessages = {
           list_my_workspaces: { what: 'See every workspace you can work in.', ask: 'Which workspaces can I use?' },
           get_my_profile: { what: 'Read your profile and public page.', ask: 'What is my public page link?' },
           get_workspace_link_code: { what: 'Get the code that links the workspace to other apps.', ask: 'Give me the workspace link code' },
+          list_playbooks: { what: 'See the published guides, and which ones you have not read yet.', ask: 'Which dForms guides should I read next?' },
+          get_playbook: { what: 'Read a guide in full, to summarize it or build the form it suggests.', ask: 'Summarize the Meta Ads guide and build its form' },
         },
         connectCta: 'Connect your agent',
       },
@@ -8359,6 +8368,7 @@ export const es: FormsMessages = {
             deleteLinkPage: { running: 'Borrando la página de links', done: 'Borré la página de links' },
             readIntegrations: { running: 'Revisando tus integraciones', done: 'Revisé tus integraciones' },
             readWorkspace: { running: 'Revisando tu workspace', done: 'Revisé tu workspace' },
+            readPlaybooks: { running: 'Revisando las guías', done: 'Revisé las guías' },
             csvFile: { running: 'Preparando el archivo CSV', done: 'Preparé el archivo CSV' },
             forms: { running: 'Trabajando en dForms', done: 'Trabajé en dForms' },
           },
@@ -8531,6 +8541,7 @@ export const es: FormsMessages = {
             yes: 'Sí',
             no: 'No',
             recsTitle: 'Estas son las que te recomiendo:',
+            recsMessage: 'Recomiéndame otras guías',
             openRec: 'Abrir',
             allPlaybooks: 'Ver todos los playbooks',
             offerLeads:
@@ -10774,7 +10785,7 @@ export const es: FormsMessages = {
             working: 'Working',
             ocSaved: 'Saved MCP server "dforms" (streamable-http, auth: oauth).',
             ocLogin: 'Opening the browser to sign in to dforms…',
-            ocLoggedIn: 'dforms: authorized. 49 tools available.',
+            ocLoggedIn: 'dforms: authorized. 58 tools available.',
             hmSaved: 'Saved. Run hermes mcp login dforms to sign in.',
             hmLogin: 'Opening your browser to authorize dforms…',
             hmLoggedIn: 'dforms: authorized. Tokens saved.',
@@ -10826,6 +10837,7 @@ export const es: FormsMessages = {
           notifications: { title: 'Correos', body: 'Edita los correos de notificación del workspace y de cada formulario.' },
           integrations: { title: 'Integraciones', body: 'Webhooks, HubSpot, Google Sheets y Salesforce: a dónde van las respuestas, pruebas y entregas, y los eventos de Calendly y dCal.' },
           account: { title: 'Cuenta y workspaces', body: 'Quién está conectado, en qué workspaces puedes trabajar y tu perfil.' },
+          playbooks: { title: 'Guías', body: 'Las guías gratis de dForms sobre ventas, marketing, ads y agentes de IA, para leerlas y ponerlas en práctica.' },
         },
         items: {
           list_forms: { what: 'Ve todos los formularios del workspace, con su enlace y su estado.', ask: '¿Qué formularios tengo?' },
@@ -10884,6 +10896,8 @@ export const es: FormsMessages = {
           list_my_workspaces: { what: 'Ve todos los workspaces en los que puedes trabajar.', ask: '¿Qué workspaces puedo usar?' },
           get_my_profile: { what: 'Lee tu perfil y tu página pública.', ask: '¿Cuál es el enlace de mi página pública?' },
           get_workspace_link_code: { what: 'Obtén el código que vincula el workspace con otras apps.', ask: 'Dame el código de vínculo del workspace' },
+          list_playbooks: { what: 'Mira las guías publicadas y cuáles no has leído todavía.', ask: '¿Qué guías de dForms me recomiendas leer?' },
+          get_playbook: { what: 'Lee una guía completa para resumirla o crear el formulario que sugiere.', ask: 'Resúmeme la guía de Meta Ads y crea su formulario' },
         },
         connectCta: 'Conecta tu agente',
       },
