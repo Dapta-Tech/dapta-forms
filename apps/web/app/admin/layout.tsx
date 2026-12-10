@@ -17,6 +17,7 @@ import { ProductAnalytics } from '@/components/analytics/product-analytics';
 import { PlatformGtm, resolvePlatformGtmId } from '@/components/analytics/platform-gtm';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { restoreProbeScript } from '@/lib/dapti/conversation-store';
+import { scriptProbeScript } from '@/lib/dapti/script';
 import { switchProbeScript } from '@/lib/workspace-switch';
 import { WorkspaceSwitchProvider } from '@/components/workspace-switch';
 
@@ -118,6 +119,10 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           so the script runs while the page loads and is never added by a
           client navigation (where the home knows at once what to draw). */}
       {daptiChatEnabled() ? <script dangerouslySetInnerHTML={{ __html: restoreProbeScript(me.accountId) }} /> : null}
+      {/* A reload in the middle of Dapti's onboarding script: what the shell
+          holds back while it runs (the referral strip) is hidden before the
+          first paint, not once the shell hydrates (`scriptProbeScript`). */}
+      {daptiChatEnabled() ? <script dangerouslySetInnerHTML={{ __html: scriptProbeScript(me.accountId) }} /> : null}
       {/* A page a workspace switch lands on: the "Switching to {name}" overlay
           that covered the old page is up again before the first paint, and
           the provider below takes it over until the new home has rendered

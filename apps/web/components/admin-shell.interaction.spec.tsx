@@ -11,6 +11,7 @@ import { getMessages } from '@quill/shared';
 const nav = vi.hoisted(() => ({ pathname: '/admin' }));
 vi.mock('next/navigation', () => ({
   usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 // No app router is mounted here, so a plain anchor that does not navigate.

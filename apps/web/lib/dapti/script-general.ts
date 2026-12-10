@@ -4,7 +4,7 @@ import { RECURSOS_SCRIPT } from './script-recursos';
 
 /**
  * The general onboarding script: for the person who finished the wizard
- * choosing "Build it with Dapti".
+ * with "Create my form" where the home has the chat with Dapti.
  *
  *  1. `website`: Dapti asks for their web (url-input, with "I have no web").
  *  2. `brand`: with a web, the page reads its brand (scan-progress) and shows

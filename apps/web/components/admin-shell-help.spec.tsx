@@ -14,6 +14,7 @@ import { getMessages, navGroupStorageKey, type AnnouncementRailItem, type Locale
 const nav = vi.hoisted(() => ({ pathname: '/admin' }));
 vi.mock('next/navigation', () => ({
   usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 vi.mock('next/link', () => ({

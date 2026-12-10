@@ -12,6 +12,7 @@ import type { Workspace } from '@/lib/admin-api';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/admin',
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 vi.mock('next/link', () => ({

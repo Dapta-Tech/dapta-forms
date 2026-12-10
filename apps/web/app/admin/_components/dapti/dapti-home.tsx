@@ -1203,6 +1203,10 @@ export function DaptiHome({
       // The empty start page, hidden by globals.css while a reload restores a
       // conversation (`RESTORING_CLASS`).
       data-dapti-start-view={startPage || undefined}
+      // The onboarding script in progress, from the first paint of an arrival
+      // from the wizard: globals.css hides the shell's referral strip before
+      // the script is stored and the shell reads it (`scriptOnScreen`).
+      data-dapti-script-running={script.running || undefined}
       data-loading={loadingConversation || undefined}
       className={cn(
         'flex flex-col gap-3',
