@@ -86,6 +86,7 @@ export function DaptiPreview({
   tourFocus = null,
   veil = null,
   locked = false,
+  guided = false,
   m,
   previewM,
 }: {
@@ -125,6 +126,12 @@ export function DaptiPreview({
   veil?: string | null;
   /** Dapti is building the demo in the preview: the form is shown, not handed to the person yet. */
   locked?: boolean;
+  /**
+   * The onboarding demo's own bar is over the preview (its build or its walk)
+   * and says where it is: the pager keeps its arrows but not its position, so
+   * "2 of 5" over the preview never sits beside a "Step 1 of 6" under it.
+   */
+  guided?: boolean;
   m: HomeMessages;
   previewM: EditorMessages['preview'];
 }) {
@@ -306,6 +313,7 @@ export function DaptiPreview({
               layout={resolveFormLayout(shown.config)}
               showAttribution={showAttribution}
               bar={phoneBar}
+              hidePosition={guided}
               m={previewM}
             />
           </div>
@@ -412,6 +420,7 @@ export function DaptiPreview({
             formLocale={shown.config.language ?? locale}
             layout={resolveFormLayout(shown.config)}
             showAttribution={showAttribution}
+            hidePosition={guided}
             m={previewM}
           />
         </div>

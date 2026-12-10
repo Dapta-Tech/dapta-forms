@@ -1674,6 +1674,7 @@ export function DaptiHome({
               tourFocus={newerFocus(script.tourFocus, script.buildFocus)}
               veil={script.previewVeil}
               locked={script.building}
+              guided={Boolean(script.tourBar)}
               editedFormId={editedFormId}
               touched={touched}
               onSelect={(id) => {

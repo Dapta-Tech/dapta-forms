@@ -194,3 +194,26 @@ describe('PreviewFrame with a host bar', () => {
     expect((q('[data-testid="preview-next"]') as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe('PreviewFrame hidePosition', () => {
+  // The onboarding demo's bar over the preview counts its own stops ("2 of
+  // 5"); the pager under it counted screens ("Step 1 of 6"). While the host
+  // shows its position, the pager's is out of sight, its room kept.
+  for (const fit of ['device', 'panel'] as const) {
+    it(`${fit}: keeps the arrows and the room, hides the position, and brings it back`, async () => {
+      await render({ fit, hidePosition: true });
+      const position = q('[data-testid="preview-position"]')!;
+      expect(position.className).toContain('invisible');
+      expect(position.getAttribute('aria-hidden')).toBe('true');
+      expect(q('[data-testid="preview-next"]')).not.toBeNull();
+      await render({ fit, hidePosition: false });
+      expect(q('[data-testid="preview-position"]')!.className).not.toContain('invisible');
+      expect(q('[data-testid="preview-position"]')!.hasAttribute('aria-hidden')).toBe(false);
+    });
+  }
+
+  it('in a host bar too', async () => {
+    await render({ fit: 'panel', hidePosition: true, bar: (p) => <div data-testid="host-bar">{p.pager}</div> });
+    expect(q('[data-testid="host-bar"] [data-testid="preview-position"]')!.className).toContain('invisible');
+  });
+});

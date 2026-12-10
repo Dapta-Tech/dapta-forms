@@ -185,6 +185,7 @@ export function PreviewFrame({
   focus,
   live = true,
   bar,
+  hidePosition = false,
   m,
 }: {
   device: PreviewDevice;
@@ -248,6 +249,14 @@ export function PreviewFrame({
    * other controls here. Absent, the frame draws its toolbar.
    */
   bar?: (parts: PreviewBarParts) => ReactNode;
+  /**
+   * Keep the pager's position ("Step 2 of 6", "2/6", "Cover") out of sight,
+   * its room kept so nothing moves when it comes back: the host shows its own
+   * position over the preview (the onboarding demo's build and walk, which
+   * count capabilities and stops, never screens), and two counters that count
+   * different things read as one of them being wrong. Absent = shown.
+   */
+  hidePosition?: boolean;
   m: EditorMessages['preview'];
 }) {
   const panel = fit === 'panel';
@@ -418,7 +427,11 @@ export function PreviewFrame({
               <i aria-hidden className="pi pi-chevron-left" style={{ fontSize: 12 }} />
             </button>
             <span
-              className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+              className={cn(
+                'inline-flex h-8 shrink-0 items-center whitespace-nowrap text-xs tabular-nums text-muted-foreground',
+                hidePosition && 'invisible',
+              )}
+              aria-hidden={hidePosition || undefined}
               aria-label={effectiveScreen !== 'cover' ? positionLabel : undefined}
               title={effectiveScreen !== 'cover' ? positionLabel : undefined}
               data-testid="preview-position"
@@ -482,7 +495,9 @@ export function PreviewFrame({
                 className={cn(
                   'inline-flex h-8 items-center text-xs tabular-nums text-muted-foreground',
                   panel ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate',
+                  hidePosition && 'invisible',
                 )}
+                aria-hidden={hidePosition || undefined}
                 aria-label={panel && effectiveScreen !== 'cover' ? positionLabel : undefined}
                 title={panel && effectiveScreen !== 'cover' ? positionLabel : undefined}
                 data-testid="preview-position"
