@@ -67,13 +67,15 @@ type StartMessages = FormsMessages['admin']['home']['daptiStart'];
 function dropOnboardingParam(): void {
   try {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has('start') && !url.searchParams.has('use_case')) return;
+    if (!url.searchParams.has('start') && !url.searchParams.has('use_case') && !url.searchParams.has('demo')) return;
     url.searchParams.delete('start');
     url.searchParams.delete('use_case');
     // The resource hub's arrival (`flow=recursos&guide=`): read once, by the server.
     url.searchParams.delete('flow');
     url.searchParams.delete('guide');
     url.searchParams.delete('pdf');
+    // The wizard's demo draft (`demo=<form id>`): read by the server, kept with the script.
+    url.searchParams.delete('demo');
     window.history.replaceState(null, '', url);
   } catch {
     // The address stays as it was: the one-time claim still holds.
@@ -928,6 +930,8 @@ export function DaptiHome({
   const onGone = useCallback((id: string) => {
     setTouched((list) => list.filter((f) => f.id !== id));
     setActiveFormId((current) => (current === id ? null : current));
+    // The onboarding demo deleted meanwhile: the script goes on without it.
+    scriptRef.current?.onFormGone(id);
   }, []);
 
   // The scripted onboarding (`dapti-script.tsx`). Called before the mount
@@ -941,6 +945,30 @@ export function DaptiHome({
     },
     [router],
   );
+  /**
+   * The script's demo walk asks for the preview ("See the tour") or gives the
+   * phone back to Chat when it ends. A demo the person closed comes back.
+   */
+  const demoShown = useRef<string | null>(null);
+  const onScriptPreview = useCallback(
+    (show: boolean) => {
+      if (!show) {
+        if (narrowNow(narrowRef.current)) setTab('chat');
+        return;
+      }
+      const id = scriptRef.current?.demoFormId ?? activeFormRef.current;
+      if (id && closedRef.current.includes(id)) {
+        const next = closedRef.current.filter((f) => f !== id);
+        closedRef.current = next;
+        setClosedForms(next);
+        storeClosedForms(conversationRef.current, next);
+      }
+      if (id) showForm(id);
+      setPreviewFresh(false);
+      if (narrowNow(narrowRef.current)) setTab('preview');
+    },
+    [showForm],
+  );
   const script = useDaptiScript({
     workspace,
     accountCode,
@@ -953,8 +981,40 @@ export function DaptiHome({
     activeFormId,
     eventProps: props,
     onPublished: onScriptPublished,
+    phone: narrow,
+    previewInSight: !narrow && activeFormId !== null && !previewAside,
+    onShowPreview: onScriptPreview,
   });
   scriptRef.current = script;
+
+  // The onboarding demo opens in the preview, as a form Dapti made would, once
+  // per demo in this page life (the person may close it; "See the tour" brings
+  // it back). A phone marks Preview as new instead of leaving Chat.
+  const scriptDemo = script.demoFormId;
+  useEffect(() => {
+    if (!scriptDemo || demoShown.current === scriptDemo) return;
+    demoShown.current = scriptDemo;
+    if (showForm(scriptDemo) && narrowNow(narrowRef.current)) setPreviewFresh(true);
+  }, [scriptDemo, showForm]);
+
+  // A click into the preview's frame never reaches this page: the frame takes
+  // the focus instead, and this window blurs. Either way the walk stops there.
+  const previewBoxRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    let frame = 0;
+    const onBlur = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const el = document.activeElement;
+        if (el && el.tagName === 'IFRAME' && previewBoxRef.current?.contains(el)) scriptRef.current?.onPreviewInteract();
+      });
+    };
+    window.addEventListener('blur', onBlur);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   const reset = (next: Resumed | null) => {
     // Another conversation (or none): a turn still running in the one going
@@ -1494,10 +1554,19 @@ export function DaptiHome({
                 </button>
               </div>
             ) : null}
-            <div className="min-h-0 flex-1">
+            {script.tourBar}
+            <div
+              ref={previewBoxRef}
+              className="min-h-0 flex-1"
+              // The person's own hand on the preview (its bar, its pager, the
+              // form): the onboarding demo's walk stops and leaves it to them.
+              onPointerDownCapture={script.onPreviewInteract}
+              onKeyDownCapture={script.onPreviewInteract}
+            >
               <DaptiPreview
               formId={activeFormId}
               version={version}
+              tourFocus={script.tourFocus}
               editedFormId={editedFormId}
               touched={touched}
               onSelect={(id) => {

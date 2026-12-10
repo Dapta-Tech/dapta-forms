@@ -32,7 +32,17 @@ import { DisabledEntitlementsProvider, type EntitlementsProvider } from './entit
 import { DaptaSyncEffects } from './dapta-sync-effects';
 import { EmailEffects } from './email-effects';
 import { DB, ENTITLEMENTS, ENV, ONBOARDING_ENABLED, PREMIUM_MODE } from './tokens';
+import { z } from 'zod';
 import { createOnboardingDemoForm } from './onboarding-demo';
+
+/**
+ * `POST /v1/account/onboarding/demo`: the form the resource hub's offer
+ * proposes, and the interface's language. Strict: nothing else is read.
+ */
+export const onboardingDemoInputSchema = z
+  .object({ useCase: z.enum(['leads', 'feedback']), locale: z.enum(['es', 'en']).optional() })
+  .strict();
+export type OnboardingDemoInput = z.infer<typeof onboardingDemoInputSchema>;
 
 /** How long a cached Dapta AI entitlement verdict stays fresh before re-asking upstream. */
 const ENTITLEMENT_TTL_MS = 6 * 3600_000;
@@ -322,6 +332,32 @@ export class AdminService {
 
     await recordOnboardingFormId(this.db, p.accountId, created.value.id);
     return { completed: true, formId: created.value.id };
+  }
+
+  /**
+   * The resource hub's demo (`POST /v1/account/onboarding/demo`): the workspace's
+   * demo draft when its wizard finished on the hub's flow, made now if it has
+   * none. `created` says this call made it (for the `form_created` event).
+   * Null for every other workspace: its onboarding record may name a template
+   * form, which is not a demo to hand back.
+   */
+  async hubOnboardingDemo(p: HostPrincipal, input: OnboardingDemoInput): Promise<{ formId: string | null; created: boolean }> {
+    const state = await getAccountOnboarding(this.db, p.accountId);
+    if (!state?.completedAt || state.onboarding?.flow !== 'hub') return { formId: null, created: false };
+    const had = state.onboarding.formId ?? null;
+    try {
+      const formId = await createOnboardingDemoForm(this.db, {
+        accountId: p.accountId,
+        memberId: p.memberId,
+        useCase: input.useCase,
+        locale: input.locale,
+        appUrl: this.env?.PUBLIC_APP_URL,
+      });
+      return { formId, created: formId !== null && formId !== had };
+    } catch (err) {
+      this.log.error(`failed to create the hub onboarding demo of ${p.accountId}: ${String(err)}`);
+      return { formId: null, created: false };
+    }
   }
 
   /**

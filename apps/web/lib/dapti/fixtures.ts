@@ -242,3 +242,77 @@ export const HANDOFF_ANSWER = [
 export function handoffTurn(conversationId = 'conv-1'): SseFrame[] {
   return shortTurn(USAGE_FREE, HANDOFF_ANSWER, conversationId);
 }
+
+/**
+ * The shapes of the onboarding demo forms (`packages/db/src/templates/onboarding-demo.ts`),
+ * trimmed to what `lib/dapti/demo-tour.ts` reads: the leads one (cover, logo,
+ * background, cards with emoji, a slider, contact, a reveal and outcomes) and
+ * the feedback one (pictures as options, a long answer, no reveal).
+ */
+export const DEMO_LEADS_CONFIG = {
+  version: 1 as const,
+  language: 'es',
+  layout: 'slides' as const,
+  scoring: { enabled: true },
+  branding: { logo: 'https://app.example.test/onboarding-demo/logo-es.png', backgroundImage: 'https://app.example.test/onboarding-demo/leads-bg.jpg' },
+  cover: { enabled: true, headline: '¿Listo para conseguir más clientes?', logo: 'https://app.example.test/onboarding-demo/logo-es.png' },
+  steps: [
+    {
+      key: 'servicio',
+      type: 'multiple_choice' as const,
+      question: '¿Qué necesitas resolver primero?',
+      showIcons: true,
+      options: [
+        { icon: '🎯', label: 'Conseguir más leads', value: 'mas_leads' },
+        { icon: '🔍', label: 'Calificar mejor', value: 'calificar' },
+      ],
+    },
+    {
+      key: 'equipo',
+      type: 'multiple_choice' as const,
+      question: '¿Cuántas personas hay en tu equipo comercial?',
+      showIcons: true,
+      options: [
+        { icon: '🙋', label: 'Solo yo', value: 'solo' },
+        { icon: '👥', label: '2 a 5', value: '2_5' },
+      ],
+    },
+    { key: 'presupuesto', type: 'slider' as const, question: '¿Cuánto inviertes al mes?', min: 0, max: 10000, step: 500 },
+    {
+      key: 'urgencia',
+      type: 'multiple_choice' as const,
+      question: '¿Para cuándo?',
+      options: [
+        { label: 'Este mes', value: 'este_mes' },
+        { label: 'Explorando', value: 'explorando' },
+      ],
+    },
+    { key: 'nombre', type: 'name' as const, question: '¿Cómo te llamas?', screenGroup: 'contacto' },
+    { key: 'email', type: 'email' as const, question: '¿Tu correo?', screenGroup: 'contacto' },
+    { key: 'analizando', type: 'reveal' as const, reveal: { headline: 'Armando tu diagnóstico…' } },
+  ],
+  outcomes: [
+    { id: 'explorando', label: 'Explorando', message: 'Gracias.', minScore: 0, maxScore: 8 },
+    { id: 'listo', label: 'Listo', message: 'Listo.', minScore: 9, maxScore: 100 },
+  ],
+};
+
+export const DEMO_FEEDBACK_CONFIG = {
+  version: 1 as const,
+  language: 'es',
+  cover: { enabled: true, headline: '¿Cómo fue tu experiencia?' },
+  steps: [
+    {
+      key: 'gusto',
+      type: 'multiple_choice' as const,
+      question: '¿Qué te gustó?',
+      showIcons: true,
+      options: [
+        { icon: 'https://app.example.test/onboarding-demo/feedback-food.jpg', label: 'La comida', value: 'comida' },
+        { icon: 'https://app.example.test/onboarding-demo/feedback-coffee.jpg', label: 'El café', value: 'cafe' },
+      ],
+    },
+    { key: 'mejorar', type: 'textarea' as const, question: '¿Qué podemos mejorar?' },
+    { key: 'email', type: 'email' as const, question: '¿Te escribimos?' },
+  ],
+};

@@ -1,6 +1,8 @@
 import type { OnboardingUseCase } from '@quill/types';
 import type { DaptiOnboardingStart } from './onboarding-context';
 import { advanceScript, startScript, type DaptiScriptData, type DaptiScriptDefinition, type DaptiScriptState } from './script';
+import type { DaptiScriptDemo } from './demo-tour';
+import { DEMO_STEPS, buildNext } from './script-demo';
 
 /**
  * The resource hub's onboarding script (`onboarding_flow=recursos`): for a
@@ -81,12 +83,14 @@ export const RECURSOS_SCRIPT: DaptiScriptDefinition = {
   flow: 'recursos',
   steps: [
     { id: 'guide', block: 'guide-summary', place: 'before', next: () => 'offer' },
-    // The form taken goes on with the general script, from its website question.
-    { id: 'offer', block: 'offer', place: 'before', next: (d) => (d.offerAccepted ? 'website' : null) },
+    // The form taken goes on with its demo (`script-demo.ts`) when one could
+    // be made, else with the general script, from its website question.
+    { id: 'offer', block: 'offer', place: 'before', next: (d) => (d.offerAccepted ? (d.demo ? 'demo' : 'website') : null) },
     { id: 'website', block: 'url-input', place: 'before', next: (d) => (d.website ? 'brand' : 'build') },
     { id: 'brand', block: 'scan-progress', place: 'before', next: () => 'build' },
-    { id: 'build', block: 'build-progress', place: 'turn', next: (d) => (d.formId ? 'next' : null) },
+    { id: 'build', block: 'build-progress', place: 'turn', next: buildNext },
     { id: 'next', block: 'next-steps', place: 'after', next: () => null },
+    ...DEMO_STEPS,
   ],
 };
 
@@ -154,10 +158,17 @@ export function startRecursosScript(data: DaptiScriptData, now: number = Date.no
   return data.recursos?.recs.length ? s : advanceScript(RECURSOS_SCRIPT, s, 'guide', { recsWanted: null });
 }
 
-/** The person took the form the offer proposed: the general script's steps follow. */
-export function recursosOfferAccepted(state: DaptiScriptState): DaptiScriptState {
+/**
+ * The person took the form the offer proposed: its demo follows when one was
+ * made for it (`demo`), else the general script's steps.
+ */
+export function recursosOfferAccepted(state: DaptiScriptState, demo: DaptiScriptDemo | null = null): DaptiScriptState {
   const start = state.data.recursos?.offer;
   if (!start || state.status !== 'running' || state.step !== 'offer') return state;
-  // The form taken is what the first turn builds: its `onboarding_start`.
-  return advanceScript(RECURSOS_SCRIPT, state, 'offer', { offerAccepted: true, start });
+  // The form taken is what the first turn builds (its `onboarding_start`), or the demo it edits.
+  return advanceScript(RECURSOS_SCRIPT, state, 'offer', {
+    offerAccepted: true,
+    start,
+    ...(demo ? { demo, formId: demo.formId } : {}),
+  });
 }

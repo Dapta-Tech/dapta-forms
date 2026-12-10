@@ -170,11 +170,16 @@ export function RecursosOfferView({
   data,
   current,
   onAccept,
+  pending = false,
+  pendingText,
 }: {
   m: RecursosMessages;
   data: DaptiScriptData;
   current: boolean;
   onAccept: () => void;
+  /** The form taken is being prepared (its demo): the button waits and says so. */
+  pending?: boolean;
+  pendingText?: string;
 }) {
   const ctx = data.recursos;
   if (!ctx) return null;
@@ -188,9 +193,9 @@ export function RecursosOfferView({
         </p>
         {current && !data.offerAccepted ? (
           <div className={DAPTI_ACTIONS}>
-            <button type="button" onClick={onAccept} className={daptiButton('primary')} data-testid="dapti-recursos-accept">
-              <i aria-hidden className="pi pi-sparkles" style={{ fontSize: 12 }} />
-              {cta}
+            <button type="button" onClick={onAccept} disabled={pending} aria-busy={pending || undefined} className={daptiButton('primary')} data-testid="dapti-recursos-accept">
+              <i aria-hidden className={pending ? 'pi pi-spinner pi-spin' : 'pi pi-sparkles'} style={{ fontSize: 12 }} />
+              {pending && pendingText ? pendingText : cta}
             </button>
           </div>
         ) : null}

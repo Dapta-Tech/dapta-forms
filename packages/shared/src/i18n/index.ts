@@ -1043,6 +1043,55 @@ export interface FormsMessages {
            * its way to a playbook lands on the home with its guide, guides to
            * recommend, and one offer.
            */
+          /**
+           * The script that opens on a demo form (`lib/dapti/script-demo.ts`):
+           * Dapti "building" it, a walk through it in the preview, and the
+           * engine's three buttons. `adapt`, `change` and `publish` are the
+           * exact words Dapti's skill reads: never reword them alone.
+           */
+          demo: {
+            /** Over the list of what the demo has, while it comes in. */
+            buildTitle: string;
+            buildDone: string;
+            /** What the demo has, by `DemoCapability`: also the walk's label of each screen. */
+            capabilities: {
+              cover: string;
+              logo: string;
+              background: string;
+              emoji_options: string;
+              image_options: string;
+              slider: string;
+              dropdown: string;
+              long_text: string;
+              file: string;
+              contact: string;
+              reveal: string;
+              scoring: string;
+            };
+            shown: string;
+            /** Under `shown` while the walk plays by itself. */
+            touring: string;
+            /** The walk's bar over the preview: `{n}` of `{total}` screens. */
+            tourLabel: string;
+            tourPosition: string; // {n} {total}
+            tourPause: string;
+            tourPlay: string;
+            tourReplay: string;
+            tourClose: string;
+            /** A phone (or no preview in sight): the walk waits for this chip. */
+            tourOpen: string;
+            /** The buttons: the engine's own labels. Each is also the message it sends. */
+            adapt: string;
+            change: string;
+            publish: string;
+            /** The website step after "Adapt it to my business". */
+            websiteAsk: string;
+            /** Over the steps of the turn that adapts the demo. */
+            adaptTitle: string;
+            adaptDone: string;
+            /** The resource hub's offer while its demo is made. */
+            preparing: string;
+          };
           recursos: {
             /** The greeting, by what is known: `{name}` the first name, `{handle}` the guide's account without `@`. */
             greetingNameHandle: string; // {name} {handle}
@@ -4765,6 +4814,40 @@ export const en: FormsMessages = {
           backgroundGradientMessage: 'Use a gradient background',
           coverWithMessage: 'Add a cover with a banner',
           coverWithoutMessage: 'Remove the cover',
+          demo: {
+            buildTitle: 'Building your form',
+            buildDone: 'Your form is ready',
+            capabilities: {
+              cover: 'Cover',
+              logo: 'Logo',
+              background: 'Background image',
+              emoji_options: 'Options with emoji',
+              image_options: 'Options with images',
+              slider: 'Slider',
+              dropdown: 'Dropdown',
+              long_text: 'Open answer',
+              file: 'File upload',
+              contact: 'Contact details',
+              reveal: 'Reveal',
+              scoring: 'Score and results',
+            },
+            shown: 'Take a look at the form I built for you.',
+            touring: 'I am walking you through it on the right, screen by screen.',
+            tourLabel: 'Tour',
+            tourPosition: '{n} of {total}',
+            tourPause: 'Pause the tour',
+            tourPlay: 'Resume the tour',
+            tourReplay: 'Replay the tour',
+            tourClose: 'Close the tour',
+            tourOpen: 'See the tour',
+            adapt: 'Adapt it to my business',
+            change: 'Change the questions',
+            publish: 'Publish as is',
+            websiteAsk: 'To adapt it, paste your company website and I will read your logo, colors and font.',
+            adaptTitle: 'Adapting your form',
+            adaptDone: 'Your form is adapted',
+            preparing: 'Preparing your form…',
+          },
           recursos: {
             greetingNameHandle: 'Hi {name}, I see you came for the guide by @{handle}.',
             greetingName: 'Hi {name}, I see you came for this guide.',
@@ -8355,6 +8438,40 @@ export const es: FormsMessages = {
           backgroundGradientMessage: 'Pon un fondo degradado',
           coverWithMessage: 'Ponle una portada con banner',
           coverWithoutMessage: 'Quítale la portada',
+          demo: {
+            buildTitle: 'Armando tu form',
+            buildDone: 'Tu form está listo',
+            capabilities: {
+              cover: 'Portada',
+              logo: 'Logo',
+              background: 'Fondo con imagen',
+              emoji_options: 'Opciones con emoji',
+              image_options: 'Opciones con imagen',
+              slider: 'Slider',
+              dropdown: 'Lista desplegable',
+              long_text: 'Respuesta abierta',
+              file: 'Subida de archivos',
+              contact: 'Datos de contacto',
+              reveal: 'Reveal',
+              scoring: 'Puntaje y resultados',
+            },
+            shown: 'Mira el form que te armé.',
+            touring: 'Te lo muestro a la derecha, pantalla por pantalla.',
+            tourLabel: 'Recorrido',
+            tourPosition: '{n} de {total}',
+            tourPause: 'Pausar el recorrido',
+            tourPlay: 'Seguir el recorrido',
+            tourReplay: 'Repetir el recorrido',
+            tourClose: 'Cerrar el recorrido',
+            tourOpen: 'Ver recorrido',
+            adapt: 'Adaptarlo a mi empresa',
+            change: 'Cambiar preguntas',
+            publish: 'Publicar así',
+            websiteAsk: 'Para adaptarlo, pega la web de tu empresa y leo tu logo, tus colores y tu fuente.',
+            adaptTitle: 'Adaptando tu form',
+            adaptDone: 'Tu form quedó adaptado',
+            preparing: 'Preparando tu form…',
+          },
           recursos: {
             greetingNameHandle: 'Hola {name}, vi que llegaste por la guía de @{handle}.',
             greetingName: 'Hola {name}, vi que llegaste por esta guía.',

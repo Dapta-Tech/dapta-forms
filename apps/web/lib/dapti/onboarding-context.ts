@@ -9,7 +9,10 @@ import { normalizeOnboardingWebsite } from './onboarding-website';
  * (`onboardingContextLine`), so nothing a person typed reaches the context.
  *
  * Only the FIRST turn of a script carries `onboarding_start`: with it, Dapti
- * creates the draft in that same turn without asking anything first. A turn
+ * creates the draft in that same turn without asking anything first. A script
+ * that opened on a demo form never does: every turn of its conversation
+ * carries `onboarding_demo=<form id>` (and `website=` once it is known), and
+ * Dapti edits that form. A turn
  * the person typed in the middle of the script (it cuts the script) carries
  * what the script gathered so far, without `onboarding_start`, so Dapti knows
  * the context but answers what was asked.
@@ -53,6 +56,12 @@ export interface DaptiOnboardingTurn {
   website?: string;
   /** dForms already applied the brand read from the website (the workspace brand kit). */
   brand?: 'applied';
+  /**
+   * The onboarding demo the conversation is about (`onboarding_demo=<form id>`):
+   * on every turn of it, so "Adapt it to my business" and anything typed after
+   * edit THAT form instead of building another (`lib/dapti/demo-tour.ts`).
+   */
+  demo?: string;
   /** `recursos` only: the guide the person came for. */
   guide?: string;
   /** `recursos` only: what the person answered about their ad spend. */
@@ -60,6 +69,8 @@ export interface DaptiOnboardingTurn {
 }
 
 const GUIDE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** A form id as the routes take it: never a space, never a `=`, so the line stays `key=value` pairs. */
+const FORM_ID = /^[A-Za-z0-9_-]{1,100}$/;
 /** An ad spend answer as a form option value: a short token, never prose. */
 const AD_SPEND = /^[A-Za-z0-9_+.-]{1,40}$/;
 
@@ -94,6 +105,12 @@ export function parseOnboardingTurn(raw: unknown): DaptiOnboardingTurn | null | 
     if (b.brand !== 'applied' || !turn.website) return undefined;
     turn.brand = 'applied';
   }
+  if (b.demo !== undefined) {
+    if (typeof b.demo !== 'string' || !FORM_ID.test(b.demo)) return undefined;
+    // The demo is edited, never built again: a turn that asks Dapti to build one is a contradiction.
+    if (turn.start) return undefined;
+    turn.demo = b.demo;
+  }
   if (b.guide !== undefined) {
     if (turn.flow !== 'recursos' || typeof b.guide !== 'string' || b.guide.length > 100 || !GUIDE_SLUG.test(b.guide)) return undefined;
     turn.guide = b.guide;
@@ -116,6 +133,7 @@ export function onboardingContextLine(turn: DaptiOnboardingTurn): string {
   if (turn.useCase) pairs.push(`use_case=${turn.useCase}`);
   if (turn.website) pairs.push(`website=${turn.website}`);
   if (turn.brand) pairs.push(`brand=${turn.brand}`);
+  if (turn.demo) pairs.push(`onboarding_demo=${turn.demo}`);
   pairs.push(`onboarding_flow=${turn.flow}`);
   if (turn.flow === 'recursos') {
     if (turn.guide) pairs.push(`guide=${turn.guide}`);

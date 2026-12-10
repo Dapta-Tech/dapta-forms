@@ -4,6 +4,7 @@ import { unstable_rethrow } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { brandKitSchema, type BrandKit } from '@quill/types';
 import { adminApi } from '@/lib/admin-api';
+import { getLocale } from '@/lib/locale';
 import { brandLogoUrl, normalizeOnboardingWebsite } from '@/lib/dapti/onboarding-website';
 import type { DaptiScriptBrand } from '@/lib/dapti/script';
 
@@ -70,5 +71,28 @@ export async function readOnboardingBrandAction(website: string, workspace: stri
     unstable_rethrow(e);
     // Not an admin, or the save failed: what was read still shows.
     return { ok: true, brand, applied: false };
+  }
+}
+
+/** What the resource hub's offer gets back: its demo draft, or nothing (the script goes on without one). */
+export type OnboardingDemoResult = { ok: true; formId: string } | { ok: false };
+
+/**
+ * The demo draft for the form the resource hub's offer proposed (`leads` or
+ * `feedback`), in the interface's language: the same template and the same
+ * once-per-workspace record as the wizard's chat path
+ * (`apps/api/src/onboarding-demo.ts`), so a second click, a reload or another
+ * tab gets the same form. Never throws into the script: without a demo it
+ * goes on as it did before demos.
+ */
+export async function createOnboardingDemoAction(offer: 'leads' | 'feedback', workspace: string): Promise<OnboardingDemoResult> {
+  if ((offer !== 'leads' && offer !== 'feedback') || !/^[A-Za-z0-9_-]{1,100}$/.test(workspace)) return { ok: false };
+  try {
+    const locale = (await getLocale()) === 'es' ? 'es' : 'en';
+    const res = await adminApi.onboardingDemo({ useCase: offer, locale }, { workspace });
+    return res.formId ? { ok: true, formId: res.formId } : { ok: false };
+  } catch (e) {
+    unstable_rethrow(e);
+    return { ok: false };
   }
 }
