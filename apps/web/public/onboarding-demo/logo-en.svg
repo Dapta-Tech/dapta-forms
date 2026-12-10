@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="160" viewBox="0 0 480 160">
+  <rect x="4" y="4" width="472" height="152" rx="28" fill="#FFFFFF" fill-opacity="0.94" stroke="#94A3B8" stroke-width="4" stroke-dasharray="14 10"/>
+  <g transform="translate(64 46)" fill="none" stroke="#64748B" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="0" y="0" width="68" height="68" rx="14"/>
+    <circle cx="22" cy="22" r="7"/>
+    <path d="M68 46 L48 28 L6 66"/>
+  </g>
+  <text x="164" y="98" font-family="Helvetica, Arial, sans-serif" font-size="46" font-weight="700" fill="#475569">Your logo</text>
+</svg>

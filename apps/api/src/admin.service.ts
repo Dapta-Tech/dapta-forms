@@ -24,13 +24,15 @@ import type {
   OnboardingCompleteInput,
   OnboardingProgressInput,
 } from '@quill/types';
+import type { ServerEnv } from '@quill/config/env';
 import type { HostPrincipal } from './auth.service';
 import { isAdmin } from './permissions';
 import { upstreamWorkspaceIdOf } from './staff';
 import { DisabledEntitlementsProvider, type EntitlementsProvider } from './entitlements.provider';
 import { DaptaSyncEffects } from './dapta-sync-effects';
 import { EmailEffects } from './email-effects';
-import { DB, ENTITLEMENTS, ONBOARDING_ENABLED, PREMIUM_MODE } from './tokens';
+import { DB, ENTITLEMENTS, ENV, ONBOARDING_ENABLED, PREMIUM_MODE } from './tokens';
+import { createOnboardingDemoForm } from './onboarding-demo';
 
 /** How long a cached Dapta AI entitlement verdict stays fresh before re-asking upstream. */
 const ENTITLEMENT_TTL_MS = 6 * 3600_000;
@@ -52,6 +54,17 @@ const ANSWER_FIELDS = [
 /** How many wizard questions this blob has a stored answer for. */
 function answerCount(blob: AccountOnboarding): number {
   return ANSWER_FIELDS.reduce((n, field) => (blob[field] != null ? n + 1 : n), 0);
+}
+
+/**
+ * What finishing the wizard answers. `formId` is the form the template path
+ * made (the wizard opens it in the builder); `demoFormId`, only on the chat
+ * path, is the demo draft the home opens on.
+ */
+export interface OnboardingCompletion {
+  completed: boolean;
+  formId: string | null;
+  demoFormId?: string | null;
 }
 
 /** Authed host/dashboard operations. All are scoped to the caller's account. */
@@ -76,6 +89,9 @@ export class AdminService {
     @Optional() @Inject(DaptaSyncEffects) private readonly daptaSync?: DaptaSyncEffects,
     // Optional and last for the same reason: without it no signup email is queued.
     @Optional() @Inject(EmailEffects) private readonly email?: EmailEffects,
+    // Optional and last too: only `PUBLIC_APP_URL` is read, for the onboarding
+    // demo's images. Without it the demo is built without images.
+    @Optional() @Inject(ENV) private readonly env?: Pick<ServerEnv, 'PUBLIC_APP_URL'>,
   ) {}
 
   /**
@@ -214,7 +230,7 @@ export class AdminService {
   async completeOnboarding(
     p: HostPrincipal,
     body: OnboardingCompleteInput,
-  ): Promise<{ completed: boolean; formId: string | null }> {
+  ): Promise<OnboardingCompletion> {
     if (!this.onboardingEnabled) return { completed: false, formId: null };
     const input = await this.honorHubFlow(p, body);
 
@@ -249,7 +265,11 @@ export class AdminService {
       // toggled the flag) the oldest form is an unrelated one, and the loser
       // would land in it with the first-run tour armed.
       const state = await getAccountOnboarding(this.db, p.accountId);
-      return { completed: false, formId: state?.onboarding?.formId ?? null };
+      const recorded = state?.onboarding?.formId ?? null;
+      // A loser on the chat path goes where the winner went: the home, with
+      // the demo the winner made (never into the builder with the tour).
+      if (input.start === 'chat') return { completed: false, formId: null, demoFormId: recorded };
+      return { completed: false, formId: recorded };
     }
 
     // The claim is won — the answers are stored — so the estate sync fires
@@ -260,8 +280,17 @@ export class AdminService {
     await this.sendHubPlaybook(p, input);
 
     // The first form is born in the chat with Dapti: the wizard is done, the
-    // answers are stored and synced, and nothing is created here.
-    if (input.start === 'chat') return { completed: true, formId: null };
+    // answers are stored and synced, and the home opens on a demo DRAFT built
+    // by code from the use case's template, in the wizard's language (see
+    // `onboarding-demo.ts`). `formId` stays null on this path: it is what
+    // sends the wizard into the builder with the tour, and the demo is shown
+    // on the home instead. The resource hub's flow gets no demo: its arrival
+    // is the playbook's script, which never shows one.
+    if (input.start === 'chat') {
+      if (input.flow === 'hub') return { completed: true, formId: null };
+      const demoFormId = await this.createDemo(p, input);
+      return { completed: true, formId: null, demoFormId };
+    }
 
     // Not guarded by `hasExtraHubspotDestination`, unlike POST /v1/forms: the
     // config here is a static server-authored template from the registry, never
@@ -293,6 +322,26 @@ export class AdminService {
 
     await recordOnboardingFormId(this.db, p.accountId, created.value.id);
     return { completed: true, formId: created.value.id };
+  }
+
+  /**
+   * The workspace's onboarding demo. Never rejects: the claim is already spent,
+   * so a failure here costs the demo, never the completion (the home then opens
+   * on the chat alone, as it did before demos existed).
+   */
+  private async createDemo(p: HostPrincipal, input: OnboardingCompleteInput): Promise<string | null> {
+    try {
+      return await createOnboardingDemoForm(this.db, {
+        accountId: p.accountId,
+        memberId: p.memberId,
+        useCase: input.useCase,
+        locale: input.locale,
+        appUrl: this.env?.PUBLIC_APP_URL,
+      });
+    } catch (err) {
+      this.log.error(`failed to create the onboarding demo of ${p.accountId}: ${String(err)}`);
+      return null;
+    }
   }
 
   /**

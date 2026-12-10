@@ -1069,7 +1069,8 @@ export const adminApi = {
       b,
     ),
   completeOnboarding: (b: OnboardingComplete) =>
-    req<{ completed: boolean; formId: string | null }>(
+    // `demoFormId`: on the chat path, the demo draft the home opens on.
+    req<{ completed: boolean; formId: string | null; demoFormId?: string | null }>(
       'POST',
       '/v1/account/onboarding/complete',
       b,

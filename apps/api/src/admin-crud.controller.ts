@@ -50,6 +50,7 @@ import {
   upsertNotificationSetting,
   withoutOwnedMirrorState,
   unpublishedShell,
+  ONBOARDING_DEMO_VERSION,
   type CrudResult,
   getMemberProfileRaw,
   setMemberLocale,
@@ -434,6 +435,8 @@ export class AdminCrudController {
         ...(input.flow ? { flow: input.flow } : {}),
         // Only when the first form is left to the chat with Dapti.
         ...(input.start === 'chat' ? { start: 'chat' } : {}),
+        // Only when the chat path made its demo draft.
+        ...(result.demoFormId ? { demo_form_id: result.demoFormId } : {}),
       });
       // The wizard is the THIRD way a form is born, alongside `createForm` and
       // `duplicateForm`, and it has to announce itself the same way they do.
@@ -455,6 +458,19 @@ export class AdminCrudController {
           form_id: result.formId,
           from_onboarding: true,
           template: parsed.data.template,
+          via: createdVia(p),
+        });
+      }
+      // The chat path's demo draft is a form born too, for the same reason: a
+      // person who publishes it as it is must still reach the funnel's later
+      // stages. `demo` tells it apart from a form the person asked for.
+      if (result.demoFormId) {
+        await this.productAnalytics.captureForMember('form_created', p, {
+          form_id: result.demoFormId,
+          from_onboarding: true,
+          demo: true,
+          demo_version: ONBOARDING_DEMO_VERSION,
+          use_case: input.useCase ?? null,
           via: createdVia(p),
         });
       }
