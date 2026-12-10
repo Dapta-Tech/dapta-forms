@@ -194,6 +194,7 @@ export function VerticalFormRenderer({
   visitCapture,
   resume,
   showAttribution = true,
+  dryRun = false,
 }: {
   accountCode: string;
   slug: string;
@@ -227,6 +228,17 @@ export function VerticalFormRenderer({
    * legacy-markup snapshot. The deployment rule (`signupHref`) applies on top.
    */
   showAttribution?: boolean;
+  /**
+   * Finish without sending: the last step (its button, a reveal that ends the
+   * form, a terminal answer) shows the ending the answers lead to, scored
+   * here, and nothing goes to the server. No submit, no booking screen, no
+   * redirect. Only the builder preview passes it: its network fence parks
+   * every submit forever, so without this a preview that reached the end sat
+   * on "Submitting..." until the retries ran out (~25 s), and a reveal ends
+   * by itself, so the onboarding demo's walk got there with no click.
+   * Absent = the real submit, as ever.
+   */
+  dryRun?: boolean;
 }) {
   const m = getMessages(locale).renderer;
   // The form's button copy: author overrides, else the stock copy of `locale`.
@@ -504,6 +516,14 @@ export function VerticalFormRenderer({
 
   const finalize = useCallback(
     async (finalAnswers: Answers) => {
+      if (dryRun) {
+        // The builder preview (see `dryRun`): the ending, scored here, at once.
+        ++finalizeRun.current;
+        markSending(false);
+        setDone({ score: computeScore(engineConfig, finalAnswers), outcome: null });
+        setPhase('done');
+        return;
+      }
       // With spam protection on and the footer on the page, the whole submit
       // happens at the button: the check sits right above it, the button reads
       // "Submitting…", and the page stays where the person is. Otherwise (no
@@ -627,7 +647,7 @@ export function VerticalFormRenderer({
       setDone({ score, outcome: res.outcome ?? null });
       setPhase('done');
     },
-    [accountCode, slug, sessionKey, sessionId, analyticsId, engineConfig, markSending, resolveVisit],
+    [accountCode, slug, sessionKey, sessionId, analyticsId, engineConfig, markSending, resolveVisit, dryRun],
   );
   const finalizeRef = useRef(finalize);
   finalizeRef.current = finalize;

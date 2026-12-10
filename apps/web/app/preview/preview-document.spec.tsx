@@ -95,6 +95,17 @@ describe('the builder preview and the workspace attribution setting', () => {
   }
 });
 
+describe('the builder preview never submits', () => {
+  // A preview that reaches the end shows the ending instead of a submit the
+  // fence parks forever ("Submitting..." for ~25 s after the onboarding walk).
+  for (const layout of ['slides', 'vertical'] as const) {
+    it(`${layout}: hands the renderer dryRun`, async () => {
+      await preview(layout);
+      expect((layout === 'slides' ? seen.slides : seen.vertical).at(-1)!.dryRun).toBe(true);
+    });
+  }
+});
+
 describe('the ready handshake', () => {
   it('announces ready on load and again on every ping, so a lost first ready is recovered', async () => {
     const post = vi.spyOn(window.parent, 'postMessage');
