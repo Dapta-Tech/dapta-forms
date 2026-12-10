@@ -364,7 +364,9 @@ export function FormRenderer({
   // re-render cannot schedule a second one, and the timer is cleared on unmount
   // so leaving early never yanks the page out from under a later screen.
   useEffect(() => {
-    if (phase !== 'done' || !done || redirected.current) return;
+    // The builder preview never leaves: its frame is same-origin, so a
+    // redirect there would take the whole builder page with it.
+    if (dryRun || phase !== 'done' || !done || redirected.current) return;
     const outcome = resolveOutcome(engineConfig, done.score, answers);
     const ending = resolveEnding(engineConfig, outcome, answers, {
       embedded: isEmbeddedRender(),
@@ -378,7 +380,7 @@ export function FormRenderer({
       navigateTop(stitchRedirect(url, analyticsId));
     }, ending.redirectDelayMs);
     return () => clearTimeout(timer);
-  }, [phase, done, engineConfig, answers, analyticsId]);
+  }, [phase, done, engineConfig, answers, analyticsId, dryRun]);
 
   // The engine decides the ordered, visible, display-resolved steps.
   const steps = useMemo<FormStep[]>(

@@ -36,6 +36,11 @@ const actions = vi.hoisted(() => ({
   presignUpload: vi.fn(async () => ({ ok: false })),
 }));
 vi.mock('./transport', () => actions);
+const nav = vi.hoisted(() => ({ navigateTop: vi.fn() }));
+vi.mock('@/lib/top-navigate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/top-navigate')>()),
+  navigateTop: nav.navigateTop,
+}));
 
 import { FormRenderer } from './form-renderer';
 import { VerticalFormRenderer } from './vertical-form-renderer';
@@ -48,6 +53,7 @@ let el: HTMLDivElement;
 beforeEach(() => {
   window.sessionStorage.clear();
   actions.submitForm.mockReset();
+  nav.navigateTop.mockReset();
   // The fence's answer: a submit that never settles.
   actions.submitForm.mockImplementation(() => new Promise(() => {}));
   vi.stubGlobal(
@@ -132,6 +138,44 @@ describe('the builder preview finishes without sending (dryRun)', () => {
     await wait(0);
     expect(el.querySelector('.pf-done__inner')).not.toBeNull();
     expect(actions.submitForm).not.toHaveBeenCalled();
+  });
+
+  // The preview frame is same-origin and unsandboxed, so a deferred redirect
+  // there would send the whole builder (or Dapti's home) to the form's URL.
+  const delayed = {
+    version: 1,
+    steps: [{ key: 'email', type: 'email', question: 'Email?' }],
+    ending: { redirectUrl: 'https://example.com/thanks', redirectDelayMs: 50 },
+  } as never;
+  const delayedVertical = { ...(delayed as object), layout: 'vertical' } as never;
+
+  it('a deferred redirect on the slides never leaves the preview', async () => {
+    await mount(<FormRenderer accountCode="acme" slug="demo" name="Demo" config={delayed} dryRun />);
+    await act(async () => typeInto(el.querySelector<HTMLInputElement>('.pf__fields input')!, 'laura@example.com'));
+    await act(async () => button().click());
+    await wait(250);
+    expect(el.querySelector('.pf-done__inner')).not.toBeNull();
+    expect(nav.navigateTop).not.toHaveBeenCalled();
+    expect(actions.submitForm).not.toHaveBeenCalled();
+  });
+
+  it('a deferred redirect on the one-page layout never leaves the preview', async () => {
+    await mount(<VerticalFormRenderer accountCode="acme" slug="demo" name="Demo" config={delayedVertical} dryRun />);
+    await act(async () => typeInto(el.querySelector<HTMLInputElement>('.pf-v__question input')!, 'laura@example.com'));
+    await act(async () => button().click());
+    await wait(250);
+    expect(el.querySelector('.pf-done__inner')).not.toBeNull();
+    expect(nav.navigateTop).not.toHaveBeenCalled();
+  });
+
+  it('without dryRun the same deferred redirect still leaves after its delay', async () => {
+    actions.submitForm.mockImplementation(async () => ({ ok: true, score: 0, outcome: null }) as never);
+    await mount(<FormRenderer accountCode="acme" slug="demo" name="Demo" config={delayed} />);
+    await act(async () => typeInto(el.querySelector<HTMLInputElement>('.pf__fields input')!, 'laura@example.com'));
+    await act(async () => button().click());
+    for (let i = 0; i < 40 && nav.navigateTop.mock.calls.length === 0; i++) await wait(50);
+    expect(nav.navigateTop).toHaveBeenCalledTimes(1);
+    expect(String(nav.navigateTop.mock.calls[0]![0])).toContain('https://example.com/thanks');
   });
 
   it('without dryRun (the public page) the reveal still submits for real', async () => {

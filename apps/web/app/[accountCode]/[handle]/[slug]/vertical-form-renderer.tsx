@@ -654,7 +654,9 @@ export function VerticalFormRenderer({
 
   // Deferred redirect (V5-B1): show the thank-you for N ms, then leave.
   useEffect(() => {
-    if (phase !== 'done' || !done || redirected.current) return;
+    // The builder preview never leaves: its frame is same-origin, so a
+    // redirect there would take the whole builder page with it.
+    if (dryRun || phase !== 'done' || !done || redirected.current) return;
     const outcome = resolveOutcome(engineConfig, done.score, answersRef.current);
     const ending = resolveEnding(engineConfig, outcome, answersRef.current, {
       embedded: isEmbeddedRender(),
@@ -668,7 +670,7 @@ export function VerticalFormRenderer({
       navigateTop(stitchRedirect(url, analyticsId));
     }, ending.redirectDelayMs);
     return () => clearTimeout(timer);
-  }, [phase, done, engineConfig, analyticsId]);
+  }, [phase, done, engineConfig, analyticsId, dryRun]);
 
   // Pre-warm the booking embed while the interstitial plays (reveal.prewarm).
   useEffect(() => {
