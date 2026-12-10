@@ -58,6 +58,9 @@ import { useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle } from 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
 
+/** How long after the demo's walk opens a screen a focus moving into the preview is the screen's own (an autofocused field), not the person. */
+const TOUR_AUTOFOCUS_MS = 1500;
+
 /**
  * Take the wizard's `?start=chat` out of the address once the home has read
  * it, so a reload does not arrive from the wizard again. `null` as the state,
@@ -999,14 +1002,27 @@ export function DaptiHome({
 
   // A click into the preview's frame never reaches this page: the frame takes
   // the focus instead, and this window blurs. Either way the walk stops there.
+  // Not when the walk itself just opened a screen: a screen with a field
+  // focuses it on its own (the contact step does), which is no one's hand.
+  // That focus is handed back, so the person's own click blurs the page again.
   const previewBoxRef = useRef<HTMLDivElement | null>(null);
+  const tourMovedAt = useRef(0);
+  const tourFocus = script.tourFocus;
+  useEffect(() => {
+    if (tourFocus) tourMovedAt.current = Date.now();
+  }, [tourFocus]);
   useEffect(() => {
     let frame = 0;
     const onBlur = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const el = document.activeElement;
-        if (el && el.tagName === 'IFRAME' && previewBoxRef.current?.contains(el)) scriptRef.current?.onPreviewInteract();
+        if (!el || el.tagName !== 'IFRAME' || !previewBoxRef.current?.contains(el)) return;
+        if (Date.now() - tourMovedAt.current < TOUR_AUTOFOCUS_MS) {
+          (el as HTMLIFrameElement).blur();
+          return;
+        }
+        scriptRef.current?.onPreviewInteract();
       });
     };
     window.addEventListener('blur', onBlur);
