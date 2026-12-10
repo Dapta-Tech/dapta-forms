@@ -4,6 +4,7 @@ import type { DaptiSuggestionTurn } from './suggestions';
 import { usageFromJson } from './usage';
 import { isNotInWorkspaceEvent } from './workspace-pin';
 import { bareDformsTool, isDformsWriteTool } from './write-tools';
+import { segmentJoin, withoutJoins } from './answer-text';
 
 /**
  * The chat's state, as plain data, and how each stream event changes it. Pure,
@@ -128,6 +129,13 @@ export interface DaptiChatMessage {
    * full request. Never set on an answer, nor on a stored conversation.
    */
   suggestion?: DaptiSuggestionTurn;
+  /**
+   * While the answer streams: a tool ran since the last word, so the next
+   * word starts a new piece of the text (`segmentJoin`).
+   */
+  segmentBreak?: boolean;
+  /** While the answer streams: where a paragraph break was put between two pieces (`withoutJoins`). */
+  joins?: number[];
 }
 
 /** Why a person is never charged on dForms (contract C5): staff, a plan Dapti does not bill, or the Dapta team. */
@@ -265,6 +273,11 @@ export function readUsage(event: DaptiStreamEvent): DaptiUsage | null {
   return usageFromJson(event);
 }
 
+/** A tool ran: the next word of the answer starts a new piece of it (only once there is text before). */
+function withSegmentBreak(message: DaptiChatMessage): DaptiChatMessage {
+  return message.text && !message.segmentBreak ? { ...message, segmentBreak: true } : message;
+}
+
 /**
  * Apply one stream event to the assistant message it belongs to. Unknown
  * types change nothing. `now` stamps the start of a new tool chip.
@@ -274,28 +287,49 @@ export function applyDaptiEvent(message: DaptiChatMessage, event: DaptiStreamEve
     typeof event.conversation_id === 'string' && event.conversation_id ? event.conversation_id : undefined;
   const base = { conversationId };
   switch (event.type) {
-    case 'llm_token':
-      return { ...base, message: { ...message, text: message.text + (event.data?.token ?? '') }, finished: false };
+    case 'llm_token': {
+      const token = event.data?.token ?? '';
+      // The first word after a tool starts a new piece: a paragraph of its
+      // own when it would touch the text before ("draft.I added").
+      const join = message.segmentBreak && token ? segmentJoin(message.text, token) : '';
+      const { segmentBreak: _break, ...rest } = message;
+      const next: DaptiChatMessage = token ? rest : message;
+      return {
+        ...base,
+        message: {
+          ...next,
+          text: message.text + join + token,
+          ...(join ? { joins: [...(message.joins ?? []), message.text.length] } : {}),
+        },
+        finished: false,
+      };
+    }
     case 'tool_pending':
     case 'tool_started':
-      return { ...base, message: { ...message, tools: upsertTool(message.tools, event, 'running', now) }, finished: false };
+      return { ...base, message: { ...withSegmentBreak(message), tools: upsertTool(message.tools, event, 'running', now) }, finished: false };
     case 'tool_result':
       return {
         ...base,
-        message: { ...message, tools: upsertTool(message.tools, event, event.data?.success === false ? 'failed' : 'done', now) },
+        message: { ...withSegmentBreak(message), tools: upsertTool(message.tools, event, event.data?.success === false ? 'failed' : 'done', now) },
         finished: false,
       };
     case 'tool_error':
-      return { ...base, message: { ...message, tools: upsertTool(message.tools, event, 'failed', now) }, finished: false };
+      return { ...base, message: { ...withSegmentBreak(message), tools: upsertTool(message.tools, event, 'failed', now) }, finished: false };
     case 'final_response': {
-      const content = typeof event.content === 'string' && event.content ? event.content : message.text;
+      const { segmentBreak: _b, joins, ...settled } = message;
+      const streamed = message.text;
+      // The final text is the streamed one without its breaks (upstream glues
+      // the pieces): keep the streamed one, so the answer does not change as
+      // it ends. Any other text is drawn as sent (`separateGlued` at render).
+      const sent = typeof event.content === 'string' && event.content ? event.content : null;
+      const content = sent === null || sent === withoutJoins(streamed, joins) ? streamed : sent;
       const docs = Array.isArray(event.research_docs) && event.research_docs.length ? event.research_docs : event.research_doc_data;
       const documents = readDaptiDocuments(docs);
       const artifacts = readDaptiArtifacts(event.artifact_data);
       return {
         ...base,
         message: {
-          ...message,
+          ...settled,
           text: content,
           status: 'done',
           tools: closeOpenTools(message.tools),

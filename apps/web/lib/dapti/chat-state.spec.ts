@@ -108,6 +108,59 @@ describe('applyDaptiEvent', () => {
     expect(r).toEqual({ message: blank(), finished: false });
   });
 
+  it('starts the text after a tool on a paragraph of its own, and keeps it when the final answer glues it', () => {
+    const tool = (type: string) => ({ data: { type, data: { tool: 'dforms_update_form', tool_call_id: 't1', success: true } } });
+    const { message } = play(
+      sseText([
+        { data: { type: 'llm_token', data: { token: 'I will add it to the draft.' } } },
+        tool('tool_started'),
+        tool('tool_result'),
+        { data: { type: 'llm_token', data: { token: 'I added' } } },
+        { data: { type: 'llm_token', data: { token: ' a Dapta logo.' } } },
+        // Upstream sends the pieces back to back.
+        { data: { type: 'final_response', content: 'I will add it to the draft.I added a Dapta logo.' } },
+        { data: { type: 'done' } },
+      ]),
+    );
+    expect(message.text).toBe('I will add it to the draft.\n\nI added a Dapta logo.');
+    expect(message.segmentBreak).toBeUndefined();
+    expect(message.joins).toBeUndefined();
+  });
+
+  it('joins nothing when the pieces already have a space, and takes a final answer that says something else', () => {
+    const tool = { data: { type: 'tool_result', data: { tool: 'dforms_get_form', tool_call_id: 't1', success: true } } };
+    const spaced = play(
+      sseText([
+        { data: { type: 'llm_token', data: { token: 'Reading it.' } } },
+        tool,
+        { data: { type: 'llm_token', data: { token: ' Done.' } } },
+        { data: { type: 'done' } },
+      ]),
+    ).message;
+    expect(spaced.text).toBe('Reading it. Done.');
+    const rewritten = play(
+      sseText([
+        { data: { type: 'llm_token', data: { token: 'Reading it.' } } },
+        tool,
+        { data: { type: 'llm_token', data: { token: 'Done.' } } },
+        { data: { type: 'final_response', content: 'All done.' } },
+        { data: { type: 'done' } },
+      ]),
+    ).message;
+    expect(rewritten.text).toBe('All done.');
+  });
+
+  it('a tool before any text starts no paragraph', () => {
+    const { message } = play(
+      sseText([
+        { data: { type: 'tool_result', data: { tool: 'dforms_get_form', tool_call_id: 't1', success: true } } },
+        { data: { type: 'llm_token', data: { token: 'Here it is.' } } },
+        { data: { type: 'done' } },
+      ]),
+    );
+    expect(message.text).toBe('Here it is.');
+  });
+
   it('marks a stream that ended without done as cut off', () => {
     const { message } = play(sseText([{ data: { type: 'llm_token', data: { token: 'Hola' } } }]));
     expect(message.status).toBe('interrupted');

@@ -2397,6 +2397,19 @@ describe('DaptiHome, arriving on the onboarding demo', () => {
     },
   );
 
+  it('while the walk bar counts its stops, the preview pager shows no position of its own', async () => {
+    await arrive();
+    expect(q('[data-testid="dapti-demo-tour-bar"]')).not.toBeNull();
+    expect(q('[data-testid="preview-position"]')!.className).toContain('invisible');
+    const { doc } = await loadFrame();
+    await act(async () => {
+      doc.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    // The walk stopped: the bar is gone and the pager says where it is again.
+    expect(q('[data-testid="dapti-demo-tour-bar"]')).toBeNull();
+    expect(q('[data-testid="preview-position"]')!.className).not.toContain('invisible');
+  });
+
   it('a field the walk opens focusing itself does not stop it, and the focus goes back', async () => {
     await arrive();
     const chatBox = q('textarea') as HTMLTextAreaElement;

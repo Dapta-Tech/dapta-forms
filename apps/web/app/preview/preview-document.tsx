@@ -81,6 +81,7 @@ export function PreviewDocument() {
               config={input.config as unknown as PublicFormConfig}
               locale={input.locale}
               showAttribution={input.showAttribution}
+              dryRun
             />
           ) : (
             <FormRenderer
@@ -92,6 +93,7 @@ export function PreviewDocument() {
               locale={input.locale}
               startAt={input.screen}
               showAttribution={input.showAttribution}
+              dryRun
             />
           )
         ) : null}
@@ -134,9 +136,14 @@ const SCROLLBAR_RESET = `
  * rejects: nothing in the renderer catches, so a rejection would be an unhandled
  * rejection in the console, and a synthetic Response would be unparseable Flight
  * that makes Next fall back to a hard navigation — which would reload the frame
- * and throw away the posted config. Never-settling leaves the form parked on its
- * own "Submitting…" screen, which is a real screen of the author's form, and the
- * frame's Restart button takes it back to the cover.
+ * and throw away the posted config.
+ *
+ * The submit itself never reaches the fence: the renderers are handed
+ * `dryRun`, so a preview that gets to the end shows the form's ending, scored
+ * in the frame, without calling the server. Before that, the never-settling
+ * submit parked the form on "Submitting…" until its retries ran out (about
+ * 25 s), and the onboarding demo's walk got there by itself: it ends on a
+ * reveal, which finishes the form with no click.
  */
 const FENCE_FLAG = '__daptaFormsPreviewFenced';
 

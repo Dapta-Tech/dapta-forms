@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { parseInline, parseMarkdown, type Block, type Inline } from '@/lib/markdown';
 import { publicLinkOf, type DaptiPublicLink } from '@/lib/dapti/public-link';
+import { closeStreamingMarks, separateGlued } from '@/lib/dapti/answer-text';
 import { fontForName } from '@/lib/dapti/choice-preview';
 import { formFontStack } from '@/lib/font-stacks';
 import {
@@ -387,7 +388,8 @@ function BlockView({ block, nested = false, growing = false }: { block: Block; n
 /**
  * `links`: draw public forms and pages of this app as such (a link with a copy
  * icon in the text, a card alone on its line); without it every link is plain.
- * `growing`: the text is still arriving (its last paragraph may get more words).
+ * `growing`: the text is still arriving (its last paragraph may get more words,
+ * and the marks it opened are closed for now: `closeStreamingMarks`).
  */
 export function DaptiMarkdown({
   text,
@@ -398,7 +400,11 @@ export function DaptiMarkdown({
   links?: DaptiLinkChipSetup | null;
   growing?: boolean;
 }) {
-  const blocks = parseMarkdown(text, { breaks: true });
+  // Two pieces of the turn stored back to back ("draft.I added") are set
+  // apart; while it grows, the marks its last paragraph opened are closed
+  // ("**Instant" shows "Instant" in bold, never its asterisks).
+  const separated = separateGlued(text);
+  const blocks = parseMarkdown(growing ? closeStreamingMarks(separated) : separated, { breaks: true });
   return (
     <DaptiLinksProvider value={links}>
       {/* On a touch screen only, clipped side to side, never up and down: the

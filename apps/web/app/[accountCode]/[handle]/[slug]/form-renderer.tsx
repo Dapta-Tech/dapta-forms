@@ -152,6 +152,7 @@ export function FormRenderer({
   startAt,
   resume,
   showAttribution = true,
+  dryRun = false,
 }: {
   accountCode: string;
   slug: string;
@@ -192,6 +193,17 @@ export function FormRenderer({
    * legacy-markup snapshot. The deployment rule (`signupHref`) applies on top.
    */
   showAttribution?: boolean;
+  /**
+   * Finish without sending: the last step (its button, a reveal that ends the
+   * form, a terminal answer) shows the ending the answers lead to, scored
+   * here, and nothing goes to the server. No submit, no booking screen, no
+   * redirect. Only the builder preview passes it: its network fence parks
+   * every submit forever, so without this a preview that reached the end sat
+   * on "Submitting..." until the retries ran out (~25 s), and a reveal ends
+   * by itself, so the onboarding demo's walk got there with no click.
+   * Absent = the real submit, as ever.
+   */
+  dryRun?: boolean;
 }) {
   const m = getMessages(locale).renderer;
   // The form's button copy: author overrides, else the stock copy of `locale`.
@@ -352,7 +364,9 @@ export function FormRenderer({
   // re-render cannot schedule a second one, and the timer is cleared on unmount
   // so leaving early never yanks the page out from under a later screen.
   useEffect(() => {
-    if (phase !== 'done' || !done || redirected.current) return;
+    // The builder preview never leaves: its frame is same-origin, so a
+    // redirect there would take the whole builder page with it.
+    if (dryRun || phase !== 'done' || !done || redirected.current) return;
     const outcome = resolveOutcome(engineConfig, done.score, answers);
     const ending = resolveEnding(engineConfig, outcome, answers, {
       embedded: isEmbeddedRender(),
@@ -366,7 +380,7 @@ export function FormRenderer({
       navigateTop(stitchRedirect(url, analyticsId));
     }, ending.redirectDelayMs);
     return () => clearTimeout(timer);
-  }, [phase, done, engineConfig, answers, analyticsId]);
+  }, [phase, done, engineConfig, answers, analyticsId, dryRun]);
 
   // The engine decides the ordered, visible, display-resolved steps.
   const steps = useMemo<FormStep[]>(
@@ -594,6 +608,14 @@ export function FormRenderer({
 
   const finalize = useCallback(
     async (finalAnswers: Answers) => {
+      if (dryRun) {
+        // The builder preview (see `dryRun`): the ending, scored here, at once.
+        ++finalizeRun.current;
+        markSending(false);
+        setDone({ score: computeScore(engineConfig, finalAnswers), outcome: null });
+        setPhase('done');
+        return;
+      }
       setSubmitFailure(null);
       // A finish through the step's own button, with spam protection on,
       // happens right on that step: the check sits above the button, which
@@ -735,7 +757,7 @@ export function FormRenderer({
       setDone({ score, outcome: res.outcome ?? null });
       setPhase('done');
     },
-    [accountCode, slug, sessionKey, sessionId, analyticsId, engineConfig, markSending, resolveVisit],
+    [accountCode, slug, sessionKey, sessionId, analyticsId, engineConfig, markSending, resolveVisit, dryRun],
   );
 
   // Report the booked meeting to the API (best-effort), THEN redirect/finish.

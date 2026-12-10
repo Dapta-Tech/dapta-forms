@@ -15,6 +15,7 @@ import {
 } from '@/lib/dapti/choice-preview';
 import type { DaptiMessages } from './dapti-blocks';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
+import { LOGO_BACKDROP, useLogoTone } from './logo-backdrop';
 
 /**
  * A choice card whose options are fonts, colors or logos, drawn as what each
@@ -360,20 +361,27 @@ export function ChoiceGrid({
   );
 }
 
-/** One logo: its image on a checkerboard (transparent and light logos show), or the site's name when it cannot be drawn. */
+/**
+ * One logo: its image on a checkerboard (transparency shows), a dark one when
+ * the logo is light (`useLogoTone`: a white logo vanished on the light one),
+ * or the site's name when it cannot be drawn.
+ */
 function LogoThumb({ option, m }: { option: ChoiceOption; m: DaptiMessages }) {
   const [broken, setBroken] = useState(false);
   const image = option.previewImage;
   const src = image && 'src' in image ? image.src : null;
   const host = image ? ('host' in image ? image.host : imageHost(image.src)) : '';
+  const tone = useLogoTone(src && !broken ? src : null);
+  const shown = src && !broken;
   return (
     <span
       aria-hidden
       data-testid="dapti-choice-thumb"
-      className={cn(PREVIEW, 'justify-center bg-[repeating-conic-gradient(#d4d4d8_0_25%,#ffffff_0_50%)] bg-[length:12px_12px]')}
+      data-tone={shown ? tone : undefined}
+      className={cn(PREVIEW, 'justify-center', LOGO_BACKDROP[shown ? tone : 'dark'])}
     >
       {/* A third party's image, drawn as it is: an img, never markup and never proxied. */}
-      {src && !broken ? (
+      {shown ? (
         <img
           src={src}
           alt=""

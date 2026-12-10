@@ -15,11 +15,11 @@ import { DaptiMarkdown, numericColumns, scrollFade } from './dapti-markdown';
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 
-async function render(text: string) {
+async function render(text: string, growing = false) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => root!.render(<DaptiMarkdown text={text} />));
+  await act(async () => root!.render(<DaptiMarkdown text={text} growing={growing} />));
   return host;
 }
 
@@ -232,5 +232,29 @@ describe('a dForms face named in bold', () => {
   it('leaves any other bold text in the chat font', async () => {
     const el = await render('Edité **Formulario de contacto**, **Inter y Poppins** y **Interior**.');
     expect([...el.querySelectorAll('strong')].map((b) => b.style.fontFamily)).toEqual(['', '', '']);
+  });
+});
+
+describe('DaptiMarkdown: the words as they stream', () => {
+  it('two pieces of a turn stored back to back are two paragraphs', async () => {
+    const el = await render('I will add it to the draft.I added a Dapta logo.');
+    expect([...el.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['I will add it to the draft.', 'I added a Dapta logo.']);
+  });
+
+  it('while it grows, an open bold shows in bold, never its asterisks', async () => {
+    const el = await render('Your form: **Instant', true);
+    expect(el.textContent).toBe('Your form: Instant');
+    expect(el.querySelector('strong')?.textContent).toBe('Instant');
+  });
+
+  it('a mark or a link with nothing after it yet shows nothing bare', async () => {
+    expect((await render('Your form: **', true)).textContent).toBe('Your form:');
+    await act(async () => root?.unmount());
+    host?.remove();
+    expect((await render('Open [the form](https://app.dfo', true)).textContent).toBe('Open the form');
+  });
+
+  it('a finished answer is drawn as written', async () => {
+    expect((await render('Price: 2 **', false)).textContent).toBe('Price: 2 **');
   });
 });
