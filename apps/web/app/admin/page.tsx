@@ -25,6 +25,7 @@ import { demoFromConfig } from '@/lib/dapti/demo-tour';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 import { WorkspaceReady } from '@/components/workspace-switch';
+import { hasPublishedForm, onboardingQuiet } from '@/lib/onboarding-quiet';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,8 +76,15 @@ export default async function AdminHome({
     // so it is laid out on first paint; a failure just means no announcement.
     adminApi.announcement().catch(() => null),
   ]);
+  // A new workspace's quiet start shows no announcement, its banner included
+  // (`lib/onboarding-quiet.ts`, the same answer the layout gives the shell).
+  const quietStart = onboardingQuiet({
+    completedAt: me.onboardingCompletedAt,
+    hasPublishedForm: hasPublishedForm(forms),
+    now: Date.now(),
+  });
   const bannerCopy =
-    announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
+    !quietStart && announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
 
   // Null when `displayName` is really the address: the full one for local signup,
   // the local part for an invite. The email has to be passed to catch the second

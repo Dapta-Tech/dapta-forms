@@ -40,6 +40,7 @@ import {
   type DaptiRecoveryTarget,
 } from '@/lib/dapti/recovery';
 import { DaptiLiveTurn, keepLiveTurn, releaseLiveTurn, type DaptiTurnView } from '@/lib/dapti/live-turn';
+import { markDaptiTurn } from '@/lib/dapti/turn-activity';
 import { resumedChatMessages } from '@/lib/dapti/resume';
 import type { DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
 import { nameInflight } from '@/lib/dapti/conversation-store';
@@ -446,6 +447,13 @@ export function DaptiChat({
   const recoveries = useRef(new Map<string, Recovery>());
   const recoveryAbort = useRef<AbortController | null>(null);
   const [recovering, setRecovering] = useState(false);
+  // Looking for an answer that was cut off is Dapti still answering, for the
+  // shell's pop-up (`lib/dapti/turn-activity.ts`).
+  const recoveryKey = useId();
+  useEffect(() => {
+    markDaptiTurn(recoveryKey, recovering);
+    return () => markDaptiTurn(recoveryKey, false);
+  }, [recoveryKey, recovering]);
   /** The answer whose turn has sent nothing for a while (`DAPTI_STALL_TIMING.quietMs`). */
   const [quietId, setQuietId] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -848,6 +856,9 @@ export function DaptiChat({
       turnRef.current = turn;
       turn.attach(view);
       keepLiveTurn(turn);
+      // Dapti is answering until the stream ends, here or on another page:
+      // the shell's pop-up waits for it (`lib/dapti/turn-activity.ts`).
+      markDaptiTurn(assistantId, true);
       setStreaming(true);
       const sentAt = Date.now();
       let finished = false;
@@ -1049,6 +1060,7 @@ export function DaptiChat({
         // The chat on screen ends the turn now; with none, the next chat on
         // the home does when it picks the turn up (`ChatTurnView.end`).
         turn.ended = true;
+        markDaptiTurn(assistantId, false);
         const end: ChatTurnEnd = { turn, assistantId, outcome, waiting, lost, empty };
         turn.run((v) => v.end(end));
       }
