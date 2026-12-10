@@ -12,6 +12,7 @@ import type { DaptiChatMessage, DaptiToolStatus } from '@/lib/dapti/chat-state';
 import { isDformsWriteTool } from '@/lib/dapti/write-tools';
 import type { DaptiBlock } from '@/lib/dapti/dcb';
 import { FONT_DISPLAY_NAMES, fontForName } from '@/lib/dapti/choice-preview';
+import { LOGO_BACKDROP, useLogoTone } from './logo-backdrop';
 import { onboardingStartFor, type DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
 import { DEMO_TOUR_STEP_MS, demoBuildScreen, demoBuildTiming, demoFromConfig, readDemo, type DaptiScriptDemo } from '@/lib/dapti/demo-tour';
 import { normalizeOnboardingWebsite } from '@/lib/dapti/onboarding-website';
@@ -154,6 +155,8 @@ export function ScanProgressBlock({
   brand: DaptiScriptBrand | null | undefined;
   applied: boolean;
 }) {
+  // A light logo (white on transparent, like dapta.ai's) vanished on the light checkerboard.
+  const logoTone = useLogoTone(brand?.logo ?? null);
   if (brand === undefined) {
     return (
       <ScriptCard block="scan-progress">
@@ -179,7 +182,7 @@ export function ScanProgressBlock({
         {brand.logo ? (
           <div className="flex min-w-0 flex-col gap-1">
             <dt className="text-xs text-muted-foreground">{m.brandLogo}</dt>
-            <dd className="flex h-12 items-center justify-center rounded-lg bg-[repeating-conic-gradient(#d4d4d8_0_25%,#ffffff_0_50%)] bg-[length:12px_12px] p-1.5">
+            <dd className={cn('flex h-12 items-center justify-center rounded-lg p-1.5', LOGO_BACKDROP[logoTone])} data-logo-tone={logoTone}>
               {/* The site's own image, drawn as an image: never markup, never proxied. */}
               <img src={brand.logo} alt={brand.siteName ?? ''} referrerPolicy="no-referrer" className="max-h-9 max-w-full object-contain" data-testid="dapti-script-brand-logo" />
             </dd>
