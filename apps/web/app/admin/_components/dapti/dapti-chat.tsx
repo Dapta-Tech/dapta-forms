@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { getMessages, t, type Locale } from '@quill/shared';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -203,6 +204,11 @@ export interface DaptiScriptedAnswer {
   steps: (message: DaptiChatMessage) => ReactNode | undefined;
   hideClosingSelect: boolean;
   replacesSelectIds?: readonly string[];
+  /**
+   * Which of Dapti's answers it is, counted from 0: the first by default, the
+   * second after the resource hub's recommendations (a turn of their own).
+   */
+  answerIndex?: number;
 }
 
 /** The person asked the system for less motion: scrolls jump instead of gliding. */
@@ -320,6 +326,7 @@ export function DaptiChat({
   onReloadWorkspace,
   greeting,
   scriptBefore = null,
+  scriptBetween = null,
   scriptAfter = null,
   sendRef,
   onboardingFor,
@@ -419,6 +426,12 @@ export function DaptiChat({
    * is not empty while it is there), `scriptAfter` under it.
    */
   scriptBefore?: ReactNode;
+  /**
+   * The script's steps after Dapti's first answer (the resource hub's
+   * recommendations), drawn right under it, before anything sent after.
+   * Under the conversation when that answer is not in it.
+   */
+  scriptBetween?: ReactNode;
   scriptAfter?: ReactNode;
   /** Where the chat leaves its `send`, for the script's first turn (sent as if typed). */
   sendRef?: MutableRefObject<((text: string) => void) | null>;
@@ -1349,7 +1362,10 @@ export function DaptiChat({
   // A conversation still loading is drawn as one (its placeholders), not as the empty chat.
   const restoringView = loading && messages.length === 0 && !scriptBefore;
   const empty = messages.length === 0 && !loading && !scriptBefore;
-  const firstAnswer = scriptedAnswer ? messages.findIndex((msg) => msg.role === 'assistant') : -1;
+  const answerIndexes = messages.flatMap((msg, i) => (msg.role === 'assistant' ? [i] : []));
+  const firstAnswer = scriptedAnswer ? (answerIndexes[scriptedAnswer.answerIndex ?? 0] ?? -1) : -1;
+  // The steps after the recommendations go under Dapti's first answer, or at the end without one.
+  const betweenAt = scriptBetween ? (answerIndexes[0] ?? -1) : -1;
   // The composer counts like the server (trimmed): a counter from 2,000
   // characters, and past the limit Send is off with a line that says why.
   const draftLength = questionLength(draft);
@@ -1638,8 +1654,8 @@ export function DaptiChat({
                   </div>
                 </div>
               ) : (
+                <Fragment key={msg.id}>
                 <AssistantMessage
-                  key={msg.id}
                   message={msg}
                   m={m}
                   answer={answerAfter(messages, i)}
@@ -1668,8 +1684,11 @@ export function DaptiChat({
                   }
                   scripted={i === firstAnswer ? scriptedAnswer : null}
                 />
+                {i === betweenAt ? scriptBetween : null}
+                </Fragment>
               ),
             )}
+            {betweenAt < 0 ? scriptBetween : null}
             {scriptAfter}
             </>
           )}

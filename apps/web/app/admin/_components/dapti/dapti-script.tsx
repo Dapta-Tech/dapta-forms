@@ -46,7 +46,12 @@ import {
   recursosData,
   recursosOfferAccepted,
   recursosOfferDeclined,
+  recursosRecsAnswered,
+  recursosRecsDone,
+  recursosRecsSent,
+  recursosRecsTurn,
   startRecursosScript,
+  stepsAfterRecs,
   type RecursosArrival,
   type RecursosOffer,
 } from '@/lib/dapti/script-recursos';
@@ -443,6 +448,11 @@ export interface DaptiScriptHandle {
   running: boolean;
   /** Above the conversation: the steps before the first turn. */
   before: ReactNode;
+  /**
+   * Under the resource hub's recommendations (`recs`, Dapti's first answer in
+   * the conversation): the steps that come after them, so they read in order.
+   */
+  between: ReactNode;
   /** Under the conversation: the next steps. */
   after: ReactNode;
   /** The first answer's view (`DaptiChat`'s `scriptedAnswer`). */
@@ -699,6 +709,13 @@ export function useDaptiScript({
       if (s.status === 'running' && s.conversationId && !readStoredConversation(workspace) && !readInflight(workspace)) {
         storeConversation(workspace, s.conversationId);
       }
+      // The recommendations went out and nothing of them is in flight any
+      // more (answered while the page was away, or lost): on to the offer,
+      // never a script stuck waiting for a turn that will not end here.
+      if (s.status === 'running' && s.step === 'recs' && s.data.recsTurn === 'sent' && !readInflight(workspace)) {
+        commit(recursosRecsDone(s));
+        return;
+      }
       stateRef.current = s;
       setState(s);
       return;
@@ -765,9 +782,9 @@ export function useDaptiScript({
       const s = stateRef.current;
       if (!s || s.status !== 'running' || s.flow !== 'recursos' || s.step !== 'guide') return;
       recursosEvent('onb_recursos_recs_answered', { answer: yes ? 'yes' : 'no', recs: s.data.recursos?.recs.length ?? 0 });
-      commit(advanceScript(def, s, 'guide', { recsWanted: yes }));
+      commit(recursosRecsAnswered(s, yes));
     },
-    [def, commit, recursosEvent],
+    [commit, recursosEvent],
   );
   const pdfDownloaded = useCallback(() => recursosEvent('onb_recursos_pdf_downloaded', { trigger: 'button' }), [recursosEvent]);
   // The PDF asked for on the landing (`?pdf=1`): its download starts once, as
@@ -888,6 +905,34 @@ export function useDaptiScript({
     if (step === 'build' && !firstTurnAt && !stateRef.current?.firstTurnAt) sendFirstTurn();
   }, [step, firstTurnAt, sendFirstTurn]);
 
+  // The resource hub's recommendations (decision 5: Dapti writes them, with
+  // its playbook tools): after the Yes, the page sends "Recommend me other
+  // guides" for the person, once (marked and stored before it goes out, like
+  // the first turn). Its end moves the script to the offer (`onTurnEnd`); a
+  // send the chat refused goes straight there.
+  const recsSentRef = useRef(false);
+  const recsMessage = m.script.recursos.recsMessage;
+  const recsMessageRef = useRef(recsMessage);
+  recsMessageRef.current = recsMessage;
+  const recsTurn = state?.data.recsTurn;
+  useEffect(() => {
+    const s = stateRef.current;
+    if (!ready || step !== 'recs' || !s || s.step !== 'recs' || s.data.recsTurn !== 'pending') return;
+    const send = sendRef.current;
+    const sent = recursosRecsSent(s);
+    commit(sent);
+    if (!send) {
+      commit(recursosRecsDone(sent));
+      return;
+    }
+    recsSentRef.current = false;
+    send(recsMessageRef.current);
+    if (!recsSentRef.current) {
+      const now = stateRef.current;
+      if (now) commit(recursosRecsDone(now));
+    }
+  }, [ready, step, recsTurn, sendRef, commit]);
+
   const onboardingFor = useCallback(
     (question: string): DaptiOnboardingTurn | null => {
       const s = stateRef.current;
@@ -904,13 +949,20 @@ export function useDaptiScript({
       if (!s || s.status !== 'running') {
         // The first message after "No, thanks": it carries the guide (Dapti
         // ties its answer to it), and its conversation keeps the script's
-        // steps above it.
-        if (s?.flow === 'recursos' && declinedOnScreen(s) && conversationRef.current === null) {
+        // steps above it. After the recommendations, that conversation is
+        // theirs already: the message goes on in it, with the guide too.
+        if (
+          s?.flow === 'recursos' &&
+          declinedOnScreen(s) &&
+          (conversationRef.current === null || (s.data.recsTurn !== undefined && scriptContextOwns(s, conversationRef.current)))
+        ) {
           commit(markFirstTurn(s));
-          return { flow: 'recursos', ...(s.data.guide ? { guide: s.data.guide } : {}) };
+          return recursosRecsTurn(s);
         }
         return null;
       }
+      // The recommendations' turn, sent by the page for the person.
+      if (s.step === 'recs' && s.data.recsTurn === 'sent' && question === recsMessageRef.current) return recursosRecsTurn(s);
       // The script's own first turn (or the person sending it again after it was refused).
       if (s.step === 'build' && question === firstTurnTextRef.current) return scriptTurn(s, 'first');
       // A message of their own: it cuts the script. Before the first answer it
@@ -925,6 +977,7 @@ export function useDaptiScript({
 
   const onQuestion = useCallback((question: string) => {
     if (question === firstTurnTextRef.current) sentRef.current = true;
+    if (question === recsMessageRef.current) recsSentRef.current = true;
     setUnsent(false);
   }, []);
 
@@ -941,7 +994,8 @@ export function useDaptiScript({
   const onConversation = useCallback(
     (id: string) => {
       const s = current();
-      if (!s || s.conversationId || !s.firstTurnAt) return;
+      // The recommendations' turn starts the script's conversation too.
+      if (!s || s.conversationId || (!s.firstTurnAt && s.data.recsTurn === undefined)) return;
       commit(nameScriptConversation(s, id));
     },
     [current, commit],
@@ -950,6 +1004,11 @@ export function useDaptiScript({
   const onTurnEnd = useCallback(
     (finished: boolean, formIds: readonly string[] = [], end: DaptiScriptTurnEnd = {}) => {
       const s = current();
+      // The recommendations ended, finished or not: the offer comes under them.
+      if (s && s.status === 'running' && s.step === 'recs' && s.data.recsTurn === 'sent') {
+        commit(recursosRecsDone(s));
+        return;
+      }
       if (!s || s.status !== 'running' || s.step !== 'build' || !s.firstTurnAt || !finished) return;
       const formId = s.data.formId ?? formIds[0] ?? null;
       if (formId && !s.data.formId) capture('onboarding_script_form_created', { form_id: formId, recovered: true });
@@ -1264,11 +1323,16 @@ export function useDaptiScript({
     return { on: tourIndex !== null, paused: tourPaused, index: tourIndex ?? 0, total: stops.length, capability: stop?.capability ?? null };
   }, [tourIndex, tourPaused, stops]);
 
-  const before = useMemo(() => {
+  // Above the conversation, and (after the resource hub's recommendations)
+  // under Dapti's answer to them: the steps after `recs` read in order.
+  const scriptViews = useMemo(() => {
     if (!state || !owns) return null;
-    const views: ReactNode[] = [];
+    const early: ReactNode[] = [];
+    const late: ReactNode[] = [];
+    const afterRecs = stepsAfterRecs(state.trail);
     for (const id of state.trail) {
       if (placeOf(def, id) !== 'before') continue;
+      const views = afterRecs.has(id) ? late : early;
       const current = running && state.step === id;
       if (id === 'demo' || id === 'tour') {
         const demo = state.data.demo;
@@ -1342,7 +1406,7 @@ export function useDaptiScript({
     }
     // The first turn did not go out (or the chat lost it before it showed): the person sends it.
     if (running && state.step === 'build' && state.firstTurnAt && (unsent || !chatStarted)) {
-      views.push(
+      (afterRecs.size ? late : early).push(
         <ScriptMessage key="build-send" step="build">
           <div className={DAPTI_ACTIONS}>
             <button type="button" onClick={sendFirstTurn} data-testid="dapti-script-send-first" className={daptiButton('primary')}>
@@ -1352,7 +1416,10 @@ export function useDaptiScript({
         </ScriptMessage>,
       );
     }
-    return views.length ? <div className="flex flex-col gap-6" data-testid="dapti-script-before">{views}</div> : null;
+    return {
+      before: early.length ? <div className="flex flex-col gap-6" data-testid="dapti-script-before">{early}</div> : null,
+      between: late.length ? <div className="flex flex-col gap-6" data-testid="dapti-script-between">{late}</div> : null,
+    };
   }, [
     state,
     owns,
@@ -1380,6 +1447,9 @@ export function useDaptiScript({
     demoAct,
     openTour,
   ]);
+
+  const before = scriptViews?.before ?? null;
+  const between = scriptViews?.between ?? null;
 
   const after =
     state && owns && running && state.step === 'next' ? (
@@ -1424,6 +1494,8 @@ export function useDaptiScript({
             // Only the closing they replace: the demo's extras stay.
             hideClosingSelect: running && (state.step === 'build' || state.step === 'next'),
             replacesSelectIds: [ONBOARDING_CLOSING_ID],
+            // After the resource hub's recommendations, the build is Dapti's second answer.
+            ...(state.data.recsTurn ? { answerIndex: 1 } : {}),
           }
         : null,
     [state, owns, running, m, adapting],
@@ -1458,6 +1530,7 @@ export function useDaptiScript({
     active: owns && (running || Boolean(state?.firstTurnAt) || (state ? declinedOnScreen(state) : false)),
     running,
     before,
+    between,
     after,
     scriptedAnswer,
     onboardingFor,

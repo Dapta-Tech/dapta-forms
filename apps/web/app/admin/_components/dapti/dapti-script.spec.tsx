@@ -86,6 +86,7 @@ function Harness({
   return (
     <div>
       {h.before}
+      {h.between}
       {h.after}
       {childMount ? <ChildMount run={childMount} /> : null}
     </div>
@@ -598,15 +599,85 @@ describe('the resource hub script (recursos)', () => {
     expect(q('dapti-recursos-offer')).not.toBeNull();
   });
 
-  it('Yes: two guide cards and every playbook, then the offer', async () => {
+  it('Yes: Dapti writes the recommendations in a turn with the guide, then the offer comes under its answer', async () => {
     await mount({ arrival: recursos() });
     await click('dapti-recursos-recs-yes');
-    expect(host!.querySelectorAll('[data-testid="dapti-recursos-rec"]')).toHaveLength(2);
-    expect(q('dapti-recursos-all-playbooks')!.getAttribute('href')).toBe('/admin/playbooks');
-    expect(q('dapti-recursos-offer')!.dataset.offer).toBe('leads');
-    expect(q('dapti-recursos-offer')!.textContent).toBe(r.offerLeads);
+    // The person's own words go to Dapti, with the guide in the context line; no fixed cards.
+    expect(sent).toEqual([{ text: r.recsMessage, onboarding: { flow: 'recursos', guide: 'hook-de-dolor' } }]);
+    const line = daptiContextFor({ kind: 'home' }, [], null, sent[0]!.onboarding);
+    expect(line).toContain('- Onboarding: onboarding_flow=recursos guide=hook-de-dolor');
+    expect(line).not.toContain('onboarding_start');
+    expect(q('dapti-recursos-recs')).toBeNull();
+    expect(q('dapti-recursos-recs-yes')).toBeNull();
     expect(ofKind('onb_recursos_recs_answered')[0]!.props).toMatchObject({ answer: 'yes' });
+    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'recs', data: { recsWanted: true, recsTurn: 'sent' } });
+    // While Dapti writes, no offer yet.
+    expect(q('dapti-recursos-offer')).toBeNull();
+    act(() => handle.onTurnEnd(true));
+    expect(readScript(WS)).toMatchObject({ step: 'offer', data: { recsTurn: 'done' } });
+    // Once, under the recommendations (never above the conversation).
+    expect(host!.querySelectorAll('[data-testid="dapti-recursos-offer"]')).toHaveLength(1);
+    expect(q('dapti-script-between')!.querySelector('[data-testid="dapti-recursos-offer"]')).not.toBeNull();
+    expect(q('dapti-script-before')!.querySelector('[data-testid="dapti-recursos-offer"]')).toBeNull();
+    expect(q('dapti-recursos-offer')!.textContent).toBe(r.offerLeads);
     expect(ofKind('onb_recursos_offer_shown')[0]!.props).toMatchObject({ offer: 'leads' });
+    // Sent once: nothing sends it again.
+    expect(sent).toHaveLength(1);
+    // The recommendations started the script's conversation: its steps stay in it.
+    act(() => handle.onConversation('conv-recs'));
+    expect(readScript(WS)!.conversationId).toBe('conv-recs');
+  });
+
+  it('after the recommendations, a form taken goes on as before, and its build is Dapti\'s second answer', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-yes');
+    act(() => handle.onTurnEnd(true));
+    await click('dapti-recursos-accept');
+    expect(q('dapti-script-between')!.textContent).toContain(es.script.websiteAsk);
+    await click('dapti-script-no-website');
+    expect(sent[1]).toEqual({ text: es.script.firstTurn.leads, onboarding: { flow: 'recursos', start: 'leads', noWebsite: true, guide: 'hook-de-dolor' } });
+    expect(handle.scriptedAnswer?.answerIndex).toBe(1);
+  });
+
+  it('a recommendations turn that did not finish still moves on to the offer', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-yes');
+    act(() => handle.onTurnEnd(false));
+    expect(readScript(WS)!.step).toBe('offer');
+    expect(q('dapti-recursos-accept')).not.toBeNull();
+  });
+
+  it('a reload after the recommendations went out, with nothing in flight, shows the offer', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-yes');
+    await mount({ arrival: null });
+    expect(readScript(WS)).toMatchObject({ step: 'offer', data: { recsTurn: 'done' } });
+    expect(host!.querySelectorAll('[data-testid="dapti-recursos-offer"]')).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('a question typed at the offer after the recommendations cuts the script and still carries the guide', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-yes');
+    act(() => handle.onTurnEnd(true));
+    let turn: DaptiOnboardingTurn | null = null;
+    act(() => void (turn = handle.onboardingFor('¿Y la guía de Meta Ads de qué trata?')));
+    expect(turn).toEqual({ flow: 'recursos', useCase: 'leads', guide: 'hook-de-dolor' });
+  });
+
+  it('"No, thanks" after the recommendations: the next message in that conversation carries the guide', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-yes');
+    act(() => handle.onConversation('conv-recs'));
+    act(() => handle.onTurnEnd(true));
+    await mount({ arrival: null, conversationId: 'conv-recs', chatStarted: true });
+    await click('dapti-recursos-decline');
+    expect(q('dapti-recursos-declined')).not.toBeNull();
+    let turn: DaptiOnboardingTurn | null = null;
+    act(() => void (turn = handle.onboardingFor('Gracias, ¿cuál leo primero?')));
+    expect(turn).toEqual({ flow: 'recursos', guide: 'hook-de-dolor' });
+    act(() => void (turn = handle.onboardingFor('Otra')));
+    expect(turn).toBeNull();
   });
 
   it('No: straight to the offer, no cards', async () => {
@@ -662,14 +733,14 @@ describe('the resource hub script (recursos)', () => {
     expect(sent[0]).toMatchObject({ text: es.script.firstTurn.feedback, onboarding: { start: 'feedback', flow: 'recursos' } });
   });
 
-  it('its steps call no stream, so they spend no free message', async () => {
+  it('its steps call no stream, so they spend no free message (only a Yes to the recommendations asks Dapti)', async () => {
     await mount({ arrival: recursos() });
-    await click('dapti-recursos-recs-yes');
+    await click('dapti-recursos-recs-no');
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(sent).toHaveLength(0);
   });
 
-  it('a reload in the middle comes back on the same step, with the guide', async () => {
+  it('a script kept from before the recommendations turn (a Yes with no turn) still shows its two cards', async () => {
     storeScript(WS, advanceScript(RECURSOS_SCRIPT, startRecursosScript(recursosData('leads', (recursos() as { recursos: RecursosArrival }).recursos)), 'guide', { recsWanted: true }));
     await mount({ arrival: null });
     expect(q('dapti-recursos-guide-title')).not.toBeNull();

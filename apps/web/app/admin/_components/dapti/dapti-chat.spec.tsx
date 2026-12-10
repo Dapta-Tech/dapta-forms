@@ -3056,3 +3056,56 @@ describe('DaptiChat composer and progress line', () => {
     expect(dots.children).toHaveLength(3);
   });
 });
+
+describe('DaptiChat, the resource hub script around its recommendations', () => {
+  const msg = (id: string, role: 'user' | 'assistant', text: string) => ({ id, role, text, tools: [], status: 'done' as const });
+
+  it('draws the steps after the recommendations right under them, and the scripted answer on the build', async () => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <DaptiChat
+          m={es}
+          builderHref="/admin/forms"
+          daptaUrl={null}
+          initialConversationId="conv-recs"
+          initialMessages={[
+            msg('1', 'user', 'Recomiéndame otras guías'),
+            msg('2', 'assistant', 'Te recomiendo Meta Ads.'),
+            msg('3', 'user', 'Créame un formulario para calificar leads'),
+            msg('4', 'assistant', 'Listo, tu form está armado.'),
+          ]}
+          scriptBefore={<div data-testid="spec-before" />}
+          scriptBetween={<div data-testid="spec-between" />}
+          scriptedAnswer={{ steps: (m) => <span data-testid="spec-steps">{m.id}</span>, hideClosingSelect: true, answerIndex: 1 }}
+        />,
+      );
+    });
+    const order = qa('[data-testid="spec-before"], [data-testid="dapti-user-message"], [data-testid="dapti-assistant-message"], [data-testid="spec-between"]').map(
+      (el) => el.getAttribute('data-testid'),
+    );
+    expect(order).toEqual([
+      'spec-before',
+      'dapti-user-message',
+      'dapti-assistant-message',
+      'spec-between',
+      'dapti-user-message',
+      'dapti-assistant-message',
+    ]);
+    expect(qa('[data-testid="spec-steps"]').map((el) => el.textContent)).toEqual(['4']);
+  });
+
+  it('draws them at the end when the recommendations are not in the conversation', async () => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} scriptBefore={<div data-testid="spec-before" />} scriptBetween={<div data-testid="spec-between" />} />,
+      );
+    });
+    expect(q('[data-testid="spec-between"]')).not.toBeNull();
+  });
+});
