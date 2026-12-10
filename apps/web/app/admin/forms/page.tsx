@@ -11,6 +11,7 @@ import { getClosedHomeCards } from '@/lib/home-cards.server';
 import { CreateForm } from './create-form';
 import { FormsExplorer } from './forms-explorer';
 import { NewFolderButton } from './new-folder-button';
+import { hasPublishedForm, onboardingQuiet } from '@/lib/onboarding-quiet';
 
 export const dynamic = 'force-dynamic';
 
@@ -94,8 +95,15 @@ export default async function FormsList() {
       {publicUrl ? <PublicPagePill h={h} path={publicUrl} className="mt-3 w-fit" /> : null}
     </FormsGreeting>
   ) : null;
+  // A new workspace's quiet start shows no announcement, its banner included
+  // (`lib/onboarding-quiet.ts`, the same answer the layout gives the shell).
+  const quietStart = onboardingQuiet({
+    completedAt: me.onboardingCompletedAt,
+    hasPublishedForm: hasPublishedForm(forms),
+    now: Date.now(),
+  });
   const bannerCopy =
-    announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
+    !quietStart && announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
   const stats = summary ? (
     <>
       <FormsStatsBand

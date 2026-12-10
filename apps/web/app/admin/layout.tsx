@@ -19,6 +19,7 @@ import { daptiChatEnabled } from '@/lib/dapti/config';
 import { restoreProbeScript } from '@/lib/dapti/conversation-store';
 import { scriptProbeScript } from '@/lib/dapti/script';
 import { switchProbeScript } from '@/lib/workspace-switch';
+import { onboardingQuietFor } from '@/lib/onboarding-quiet';
 import { WorkspaceSwitchProvider } from '@/components/workspace-switch';
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
@@ -63,10 +64,15 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   //
   // So are the playbooks: only their `newCount` is read here, for the rail's
   // "New" on Playbooks. Reading the list records nothing.
-  const [workspaces, announcement, playbooks] = await Promise.all([
+  //
+  // And so is the quiet start of a new workspace (`lib/onboarding-quiet.ts`):
+  // the forms are read only in the 24 hours after the wizard, to learn whether
+  // one is published yet; an older workspace costs no request.
+  const [workspaces, announcement, playbooks, onboardingQuiet] = await Promise.all([
     adminApi.listWorkspaces().catch(() => []),
     adminApi.announcement().catch(() => null),
     adminApi.playbooks().catch(() => null),
+    onboardingQuietFor(me.onboardingCompletedAt, Date.now(), () => adminApi.listForms()),
   ]);
 
   // Product analytics is scoped to the dashboard on purpose — mounting it here
@@ -143,6 +149,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       <AdminShell
         initialCollapsed={initialCollapsed}
         dapti={daptiChatEnabled()}
+        onboardingQuiet={onboardingQuiet}
         themePref={await getThemePref()}
         messages={chrome}
         accountNav={adminMessages.account.nav}

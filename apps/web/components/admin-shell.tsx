@@ -62,6 +62,7 @@ import type { ReferralSurface } from '@/components/referral/use-referral-copy';
 import type { Workspace } from '@/lib/admin-api';
 import { captureEvent } from '@/lib/product-analytics';
 import { markQuiet, SCRIPT_HOME_PATH, scriptArrival, scriptOnScreen, subscribeScripts } from '@/lib/dapti/script';
+import { daptiTurnHolds } from '@/lib/dapti/turn-activity';
 import { IS_DAPTA_BRAND } from '@/lib/product-name';
 import { PLATFORM_URL, suiteHref } from '@/lib/suite';
 import type { ThemePref } from '@/lib/theme';
@@ -1080,6 +1081,7 @@ export function AdminShell({
   referral = null,
   productHunt = IS_DAPTA_BRAND,
   dapti = false,
+  onboardingQuiet = false,
   children,
 }: {
   user: ShellUser | null;
@@ -1120,6 +1122,14 @@ export function AdminShell({
    * Absent or false, "Home" with the house, as before.
    */
   dapti?: boolean;
+  /**
+   * The workspace's quiet start (`lib/onboarding-quiet.ts`): finished the
+   * wizard less than 24 hours ago and has no published form yet. Read by the
+   * layout. While on, nothing the dashboard shows on its own appears on any
+   * page: no announcement (pop-up or "New"), no referral strip, no referral
+   * toast or celebration. Absent or false, as before.
+   */
+  onboardingQuiet?: boolean;
   children: ReactNode;
 }) {
   // Tagged once for both rails (desktop and drawer), like the other suite doors.
@@ -1136,6 +1146,14 @@ export function AdminShell({
     setDrawerAccount(currentAccountId);
     setDrawerOpen(false);
   }
+  // The quiet start, as this load first saw it for this workspace. A later
+  // server render of the same workspace (a refresh after the first form is
+  // published from the chat) does not end it: what it lets through waits for
+  // the next load, so nothing pops up or pushes the page down at that moment.
+  // Another workspace (a switch) is read again from its own answer.
+  const [quietStart, setQuietStart] = useState({ account: currentAccountId, quiet: onboardingQuiet });
+  if (quietStart.account !== currentAccountId) setQuietStart({ account: currentAccountId, quiet: onboardingQuiet });
+  const newAccountQuiet = quietStart.account === currentAccountId ? quietStart.quiet : onboardingQuiet;
   const navGroups = useNavGroupsOpen(pathname);
   const listedWorkspace = currentAccountId ? workspaces.find((w) => w.accountId === currentAccountId) : undefined;
   // From the list, or from the session when the list failed to load: staff in
@@ -1208,7 +1226,7 @@ export function AdminShell({
     captureAnnouncementClicked(annId, takeAnnouncementSurface());
   }, [annId, followed, onAnnouncementRoute]);
   const badgeItem =
-    announcement && announcement.badge && !followed && !studio && !onAnnouncementRoute
+    announcement && announcement.badge && !followed && !studio && !onAnnouncementRoute && !newAccountQuiet
       ? announcement.railBadge
       : null;
   // Playbooks' "New": read by the layout at load, which is not re-rendered on
@@ -1266,7 +1284,10 @@ export function AdminShell({
   // asked for (the referral moments), which come back when it ends or once
   // the person leaves the home.
   const editor = studio || /^\/admin\/account\/public-page\/[^/]+/.test(pathname);
-  const quiet = editor || onboardingScript;
+  // A new workspace's quiet start holds all of it on every page, not only
+  // while the script is on the home (`onboardingQuiet`).
+  const holdInterruptions = onboardingScript || newAccountQuiet;
+  const quiet = editor || holdInterruptions;
   const modalDue =
     !!announcement?.modal && !!announcement.copy && !quiet && !onAnnouncementRoute && !followed && !drawerOpen;
   // Back or a swipe can take the page somewhere it must not be shown while it
@@ -1286,9 +1307,12 @@ export function AdminShell({
       // Another dialog, or a full-screen surface that holds the scroll (the
       // submissions sheet opened from a notification link is a dialog without
       // aria-modal): wait for it to close.
+      // And Dapti answering (or just done): never over an answer being
+      // written, nor right after the person sent a message.
       if (
         document.querySelector('[aria-modal="true"], [role="alertdialog"]') ||
-        document.body.style.overflow === 'hidden'
+        document.body.style.overflow === 'hidden' ||
+        daptiTurnHolds()
       ) {
         timer = setTimeout(tryOpen, 1000);
         return;
@@ -1787,7 +1811,7 @@ export function AdminShell({
         {/* The referral banner, at the top of the main area, the form builder
             included: there <main> is a column and the builder fills what the
             strip leaves it (see the shell's root above). */}
-        {referral?.banner && !onboardingScript ? (
+        {referral?.banner && !holdInterruptions ? (
           <ReferralBanner
             count={referral.count}
             goal={referral.goal}
@@ -1817,10 +1841,11 @@ export function AdminShell({
       {/* The toast on a new referral and the celebration at the goal. On
           every page, the form builder included: the banner is gone at the
           goal, so the celebration stands on its own. Held while the
-          onboarding script runs, and shown when it ends. */}
+          onboarding script runs or the workspace is in its quiet start, and
+          shown when that ends. */}
       {referral ? (
         <ReferralMoments
-          held={onboardingScript}
+          held={holdInterruptions}
           link={referral.link}
           count={referral.count}
           goal={referral.goal}
