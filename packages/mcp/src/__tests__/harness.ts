@@ -121,6 +121,7 @@ export function fakeBackend(over: Partial<FormsBackend> = {}) {
     listResponses: async () => page,
     formAnalytics: async () => analytics(),
     formsAnalytics: async (_c, q) => formsAnalytics(q.limit, q.offset),
+    playbookState: async () => ({ locale: null, opened: [] }),
     ...parityFakes(),
   };
   const merged = { ...base, ...over };
@@ -143,6 +144,7 @@ export function fakeBackend(over: Partial<FormsBackend> = {}) {
     listResponses: record('listResponses', merged.listResponses),
     formAnalytics: record('formAnalytics', merged.formAnalytics),
     formsAnalytics: record('formsAnalytics', merged.formsAnalytics),
+    ...(merged.playbookState ? { playbookState: record('playbookState', merged.playbookState) } : {}),
   };
   return { backend, calls };
 }

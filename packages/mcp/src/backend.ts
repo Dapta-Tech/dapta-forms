@@ -423,6 +423,19 @@ export interface FormAnalytics {
 }
 
 /**
+ * What the playbook tools know about the member a call acts as: the language
+ * they chose for the dForms admin, and the playbooks they have opened (by
+ * slug, in any language). The host keys the opened ones per person, as the
+ * in-app gallery does, so the same guides read as opened in every workspace.
+ */
+export interface PlaybookReaderState {
+  /** `en` or `es`, or null when the member never chose one. */
+  locale: string | null;
+  /** The slugs of the playbooks this person has opened at least once. */
+  opened: string[];
+}
+
+/**
  * Everything the tools need. Every method acts as `caller` and is scoped to
  * `caller.accountId`; a form outside it is a `BackendError` 404, never a leak.
  * The routes of the API reference beyond these are in `ApiParityBackend`.
@@ -448,6 +461,13 @@ export interface FormsBackend extends ApiParityBackend {
    * workspace is a 404; ids outside it come back in `missing`.
    */
   formsAnalytics(caller: McpCaller, query: FormsScopeQuery & AnalyticsQuery): Promise<FormsAnalyticsResponse>;
+  /**
+   * The member's language and the playbooks they have opened, for
+   * `list_playbooks` and `get_playbook`. Optional: a host without per-person
+   * playbook state leaves it out, and those tools then default the language to
+   * Spanish and say nothing about what was read.
+   */
+  playbookState?(caller: McpCaller): Promise<PlaybookReaderState>;
 }
 
 /** The methods of `FormsBackend` declared here, without the rest of the API reference. */

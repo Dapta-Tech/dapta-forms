@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
 import { HttpException, Logger } from '@nestjs/common';
 import {
+  PLAYBOOK_GALLERY_SLUG,
+  announcementUserKey,
   findApiKeyPrincipal,
   getFormById,
+  getMemberLocale,
+  listPlaybookStates,
   grantStaffAccess,
   listFormCreators,
   membershipsBySubject,
@@ -38,6 +42,7 @@ import {
   type McpCaller,
   type McpConnection,
   type McpStaffAccess,
+  type PlaybookReaderState,
   type ResponseAnswer,
   type ResponsesPage,
   type ResponsesQuery,
@@ -742,6 +747,22 @@ export class ApiFormsBackend implements CoreFormsBackend {
         timezone: me.timezone,
         locale: me.locale ?? null,
       };
+    });
+  }
+
+  /**
+   * The member's dForms language and the playbooks this person opened, as the
+   * in-app gallery keys them (per person, `announcementUserKey`; ADR 0006).
+   * Read only: the MCP never marks a playbook opened.
+   */
+  playbookState(caller: McpCaller): Promise<PlaybookReaderState> {
+    return run(async () => {
+      const [locale, userId] = await Promise.all([
+        getMemberLocale(this.db, caller.accountId, caller.memberId),
+        announcementUserKey(this.db, caller.accountId, caller.memberId),
+      ]);
+      const rows = await listPlaybookStates(this.db, userId);
+      return { locale, opened: rows.filter((r) => r.playbookSlug !== PLAYBOOK_GALLERY_SLUG).map((r) => r.playbookSlug) };
     });
   }
 

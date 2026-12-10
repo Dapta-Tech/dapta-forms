@@ -45,6 +45,8 @@ const CLASSES: Record<string, 'WRITE' | 'NOT_WRITE' | 'READ'> = {
   list_my_workspaces: 'NOT_WRITE',
   get_form_guide: 'NOT_WRITE',
   get_website_branding: 'NOT_WRITE',
+  list_playbooks: 'NOT_WRITE',
+  get_playbook: 'NOT_WRITE',
   list_forms: 'READ',
   get_form: 'READ',
   list_responses: 'READ',
@@ -104,6 +106,19 @@ describe('the manifest', () => {
 
   it('lists exactly the tools of CATALOG, in its order', () => {
     expect(manifest.tools.map((t) => t.name)).toEqual(CATALOG.map((t) => t.name));
+  });
+
+  it('lists the playbook tools for Dapti, read only, with an optional locale and the slug get_playbook needs', () => {
+    const byName = new Map(manifest.tools.map((t) => [t.name, t]));
+    for (const name of ['list_playbooks', 'get_playbook']) {
+      const t = byName.get(name)!;
+      expect(t, name).toBeDefined();
+      expect(t.dapti_class).toBe('NOT_WRITE');
+      expect(t.reads_responses).toBe(false);
+      expect(t.annotations.readOnlyHint).toBe(true);
+      expect(Object.keys((t.inputSchema.properties ?? {}) as object)).toEqual(expect.arrayContaining(['locale', 'workspace_id']));
+    }
+    expect((byName.get('get_playbook')!.inputSchema as { required?: string[] }).required).toEqual(['slug']);
   });
 
   it('classes every tool as the table says', () => {
