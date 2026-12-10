@@ -108,3 +108,22 @@ describe('the onboarding demo (onboarding_demo=)', () => {
     expect(parseOnboardingTurn({ flow: 'general', start: 'leads', demo: 'f1' })).toBeUndefined();
   });
 });
+
+describe('no website (no_website=1)', () => {
+  it('reads it, and writes it on the line after the website slot', () => {
+    const turn = parseOnboardingTurn({ flow: 'general', demo: 'f1', noWebsite: true });
+    expect(turn).toEqual({ flow: 'general', demo: 'f1', noWebsite: true });
+    expect(onboardingContextLine(turn!)).toBe('- Onboarding: no_website=1 onboarding_demo=f1 onboarding_flow=general');
+  });
+
+  it('refuses it with a website, or as anything but true', () => {
+    expect(parseOnboardingTurn({ flow: 'general', website: 'acme.co', noWebsite: true })).toBeUndefined();
+    for (const noWebsite of [false, 1, '1', 'yes', null]) {
+      expect(parseOnboardingTurn({ flow: 'general', noWebsite })).toBeUndefined();
+    }
+  });
+
+  it('is left out when absent', () => {
+    expect(onboardingContextLine({ flow: 'general', start: 'leads' })).not.toContain('no_website');
+  });
+});

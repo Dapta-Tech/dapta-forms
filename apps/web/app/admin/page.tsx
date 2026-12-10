@@ -108,7 +108,8 @@ export default async function AdminHome({
       fromOnboarding && params.flow === 'recursos' && typeof params.guide === 'string'
         ? await loadRecursosArrival({
             guide: params.guide,
-            // The hub's wizard asks the use case; a completion without one still gets the script.
+            // The hub's wizard asks nothing where the home leads with Dapti: the
+            // offer follows the guide's topic (`guideOffer`), not this.
             useCase: useCase ?? 'other',
             locale,
             utmSource: me.attribution?.utmSource,

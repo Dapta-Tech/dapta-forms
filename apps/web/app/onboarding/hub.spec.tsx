@@ -88,6 +88,14 @@ describe('the wizard', () => {
       <OnboardingWizard messages={messages} locale="en" cohort="cold" hub={hub ?? null} />,
     );
 
+  it('asks a hub signup nothing where the home leads with Dapti: only the creating screen', () => {
+    const html = renderToStaticMarkup(
+      <OnboardingWizard messages={messages} locale="en" cohort="cold" chat hub={{ playbook: 'hook-de-dolor', playbookLocale: null }} />,
+    );
+    expect(html).not.toContain('Question 1 of');
+    expect(html).toContain(messages.creating);
+  });
+
   it('opens on the first of two questions for a hub signup', () => {
     const html = render({ playbook: 'hook-de-dolor', playbookLocale: null });
     expect(html).toContain('Question 1 of 2');

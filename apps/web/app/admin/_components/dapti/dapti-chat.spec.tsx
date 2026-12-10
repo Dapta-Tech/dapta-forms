@@ -1743,6 +1743,50 @@ describe('DaptiChat, following what comes in', () => {
     expect(q('[data-testid="dapti-block-pending"]')).toBeNull();
   });
 
+  it.each([
+    ['dforms-demo-extras', true],
+    ['dforms-onboarding', false],
+    [null, false],
+  ] as const)("the script's first answer closing on a select with id %s: in sight %s, and the home learns the id", async (id, shown) => {
+    const onTurnEnd = vi.fn();
+    fetchMock.mockResolvedValueOnce(
+      sseResponse(
+        sseText([
+          USAGE_FREE,
+          {
+            data: {
+              type: 'final_response',
+              conversation_id: 'conv-1',
+              content: `Listo, lo adapté.\n\n\`\`\`dcb-select\n${id ? `id: ${id}\n` : ''}question: ¿Algo más?\nmultiple: true\noptions:\n  - label: Conectar mi CRM\n  - label: Agendar con dCal\n  - label: Nada por ahora\n\`\`\``,
+            },
+          },
+          { data: { type: 'done' } },
+        ]),
+      ),
+    );
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <DaptiChat
+          m={es}
+          builderHref="/admin/forms"
+          daptaUrl={null}
+          onTurnEnd={onTurnEnd}
+          scriptedAnswer={{ steps: () => null, hideClosingSelect: true, replacesSelectIds: ['dforms-onboarding'] }}
+        />,
+      );
+    });
+    await send('Adaptarlo a mi empresa');
+    await settle();
+    expect(host!.textContent).toContain('Listo, lo adapté.');
+    // The demo's extras stay, as the card with several options; the closing the next steps replace does not.
+    expect(q('[data-testid="dapti-multi-select"]') !== null).toBe(shown);
+    expect(onTurnEnd).toHaveBeenCalledWith('finished', expect.objectContaining({ waiting: true, ...(id ? { closingId: id } : {}) }));
+    if (!id) expect(onTurnEnd.mock.calls[0]![1]).not.toHaveProperty('closingId');
+  });
+
   it('a card stays the same card when the turn ends on it and when the next message goes out', async () => {
     const PUBLISH_TURN = 'Listo.\n\n```dcb-confirm\ntitle: "Publicar los cambios"\ndescription: "Color nuevo."\nconfirm: Publicar\ncancel: Descartar cambios\n```';
     const form = {

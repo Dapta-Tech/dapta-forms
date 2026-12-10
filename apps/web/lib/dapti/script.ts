@@ -63,6 +63,12 @@ export interface DaptiScriptData {
   /** `recursos` only: the person took the form the offer proposed. */
   offerAccepted?: boolean;
   /**
+   * `recursos` only: the person said "No, thanks" to the offer. The script
+   * ends there (`finished`) with a goodbye line, and its views stay above
+   * the free chat until a conversation starts elsewhere (`scriptOwns`).
+   */
+  offerDeclined?: boolean;
+  /**
    * `recursos` only: the PDF asked for on the landing. `pending` until the
    * page starts its download, `started` from then on (stored first, so a
    * reload never downloads it again). Absent when nobody asked for it.
@@ -210,7 +216,19 @@ export function scriptOwns(state: DaptiScriptState | null, conversationId: strin
   if (conversationId !== null) return false;
   // Ended by a message that went out (typed, or sent by the next steps): its
   // conversation is the script's, once Dapti names it.
-  return state.status === 'running' || ((state.endedBy === 'cut' || state.endedBy === 'finished') && Boolean(state.firstTurnAt));
+  if (state.status === 'running') return true;
+  if (state.endedBy !== 'cut' && state.endedBy !== 'finished') return false;
+  return Boolean(state.firstTurnAt) || declinedOnScreen(state);
+}
+
+/**
+ * A resource hub script the person ended with "No, thanks" before anything
+ * went to Dapti: its steps and Dapti's goodbye stay above the free chat, for
+ * as long as a running script would (`SCRIPT_MAX_AGE_MS`), then the home is
+ * the start page again.
+ */
+export function declinedOnScreen(state: DaptiScriptState, now: number = Date.now()): boolean {
+  return Boolean(state.data.offerDeclined) && !state.firstTurnAt && now - state.startedAt <= SCRIPT_MAX_AGE_MS;
 }
 
 /** The `conversationId` of a script that ended with no conversation of its own: it belongs to none. */
@@ -231,15 +249,23 @@ export function scriptTurn(state: DaptiScriptState, kind: 'first' | 'cut'): Dapt
   const turn: DaptiOnboardingTurn = { flow: state.flow };
   if (kind === 'first') turn.start = d.start;
   else turn.useCase = d.start;
-  if (d.website) {
-    turn.website = d.website;
-    if (d.brandApplied) turn.brand = 'applied';
-  }
+  withWebsite(turn, d);
   if (state.flow === 'recursos') {
     if (d.guide) turn.guide = d.guide;
     if (d.adSpend) turn.adSpend = d.adSpend;
   }
   return turn;
+}
+
+/** The website the script knows, its brand applied, or that the person has none (`no_website=1`). */
+function withWebsite(turn: DaptiOnboardingTurn, d: DaptiScriptData): void {
+  if (d.website) {
+    turn.website = d.website;
+    if (d.brandApplied) turn.brand = 'applied';
+  } else if (d.website === null) {
+    // "I don't have a website", a placeholder or a social profile: none to ask for.
+    turn.noWebsite = true;
+  }
 }
 
 /**
@@ -251,10 +277,7 @@ export function demoTurn(state: DaptiScriptState): DaptiOnboardingTurn | null {
   const d = state.data;
   if (!d.demo) return null;
   const turn: DaptiOnboardingTurn = { flow: state.flow, demo: d.demo.formId };
-  if (d.website) {
-    turn.website = d.website;
-    if (d.brandApplied) turn.brand = 'applied';
-  }
+  withWebsite(turn, d);
   if (state.flow === 'recursos') {
     if (d.guide) turn.guide = d.guide;
     if (d.adSpend) turn.adSpend = d.adSpend;
@@ -366,7 +389,10 @@ export function storeScript(workspace: string, state: DaptiScriptState): void {
  */
 export function hasRunningScript(workspace: string): boolean {
   const s = readScript(workspace);
-  return !!s && s.status === 'running' && !s.conversationId && Date.now() - s.startedAt <= SCRIPT_MAX_AGE_MS;
+  if (!s || s.conversationId) return false;
+  // A resource hub script ended with "No, thanks" keeps its steps on the home too (`declinedOnScreen`).
+  if (s.status !== 'running') return declinedOnScreen(s);
+  return Date.now() - s.startedAt <= SCRIPT_MAX_AGE_MS;
 }
 
 // --- A script on screen, for the shell -------------------------------------------

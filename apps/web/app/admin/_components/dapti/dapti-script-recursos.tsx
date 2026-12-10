@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { t } from '@quill/shared';
 import type { DaptiScriptData } from '@/lib/dapti/script';
-import { RECURSOS_REC_CARDS, type RecursosContext, type RecursosOffer } from '@/lib/dapti/script-recursos';
+import { recsTopics, recsToShow, type RecursosContext, type RecursosOffer } from '@/lib/dapti/script-recursos';
+import type { ScriptLine } from '@/lib/dapti/script-typing';
 import { playbookPdfHref } from '@/lib/playbooks';
 import type { DaptiMessages } from './dapti-blocks';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
@@ -13,6 +14,10 @@ import { ScriptAnswer, ScriptCard, ScriptMessage } from './dapti-script-parts';
  * The views of the resource hub's script (`lib/dapti/script-recursos.ts`):
  * the guide the person came for with the recommendations, and the one offer.
  * The steps after the offer are the general script's (`dapti-script.tsx`).
+ *
+ * Dapti's messages here show one after another, each after its dots
+ * (`recursosLines`, `useDaptiScript`): a view draws a message only once
+ * `shown` says so. The person's answers show at once.
  */
 
 type RecursosMessages = DaptiMessages['script']['recursos'];
@@ -20,11 +25,49 @@ type RecursosMessages = DaptiMessages['script']['recursos'];
 /** The playbook reader in the app (the gallery's own link). */
 const playbookHref = (slug: string) => `/admin/playbooks/${encodeURIComponent(slug)}`;
 
-/** Titles as one phrase: "«a», «b» y «c»". */
-export function joinTitles(titles: readonly string[], m: RecursosMessages): string {
-  const quoted = titles.map((title) => `«${title}»`);
-  if (quoted.length <= 1) return quoted[0] ?? '';
-  return `${quoted.slice(0, -1).join(m.listSeparator)}${m.listLast}${quoted[quoted.length - 1]}`;
+/** Words as one phrase: "a, b y c". */
+export function joinList(words: readonly string[], m: RecursosMessages): string {
+  if (words.length <= 1) return words[0] ?? '';
+  return `${words.slice(0, -1).join(m.listSeparator)}${m.listLast}${words[words.length - 1]}`;
+}
+
+/**
+ * "I also have guides on ads and sales": the topics of the guides the cards
+ * would show, never their titles (the cards after a Yes would only repeat
+ * them). A script kept from before knows no topics: the question names none.
+ */
+export function recsAsk(ctx: Pick<RecursosContext, 'recs' | 'guide'>, m: RecursosMessages): string {
+  const topics = recsTopics(recsToShow(ctx))
+    .map((c) => (c in m.topics ? m.topics[c as keyof RecursosMessages['topics']] : null))
+    .filter((w): w is string => Boolean(w));
+  return topics.length ? t(m.recsAskTopics, { topics: joinList(topics, m) }) : m.recsAskOther;
+}
+
+const OFFER_TEXT: Record<RecursosOffer, 'offerLeads' | 'offerFeedback' | 'offerEvent' | 'offerApplications'> = {
+  leads: 'offerLeads',
+  feedback: 'offerFeedback',
+  event: 'offerEvent',
+  applications: 'offerApplications',
+};
+
+/**
+ * Dapti's messages of the script so far, in order, for the dots before each
+ * (`scriptTypingMs` reads the length). Keys match what the views gate on.
+ */
+export function recursosLines(data: DaptiScriptData, trail: readonly string[], m: RecursosMessages): ScriptLine[] {
+  const ctx = data.recursos;
+  if (!ctx) return [];
+  const lines: ScriptLine[] = [];
+  if (trail.includes('guide')) {
+    lines.push({ key: 'guide', length: recursosGreeting(ctx, m).length + ctx.guide.summary.length });
+    if (recsToShow(ctx).length) lines.push({ key: 'guide-recs', length: recsAsk(ctx, m).length });
+    if (data.recsWanted && recsToShow(ctx).length) lines.push({ key: 'guide-recs-cards', length: m.recsTitle.length + 120 });
+  }
+  if (trail.includes('offer')) {
+    lines.push({ key: 'offer', length: m[OFFER_TEXT[ctx.offer] ?? 'offerLeads'].length });
+    if (data.offerDeclined) lines.push({ key: 'offer-declined', length: m.offerDeclined.length });
+  }
+  return lines;
 }
 
 /** The greeting, with whatever is known of the person and the guide's account. */
@@ -47,6 +90,7 @@ export function RecursosGuideView({
   current,
   onRecs,
   onPdf,
+  shown = () => true,
 }: {
   m: RecursosMessages;
   data: DaptiScriptData;
@@ -54,11 +98,15 @@ export function RecursosGuideView({
   current: boolean;
   onRecs: (yes: boolean) => void;
   onPdf: () => void;
+  /** Whether Dapti's message of this key is out (`recursosLines`); all of them when absent. */
+  shown?: (key: string) => boolean;
 }) {
   const ctx = data.recursos;
   if (!ctx) return null;
-  const { guide, recs } = ctx;
+  const { guide } = ctx;
+  const cards = recsToShow(ctx);
   const answered = typeof data.recsWanted === 'boolean';
+  if (!shown('guide')) return null;
   // The PDF asked for on the landing started by itself (`useDaptiScript`): a
   // page cannot tell whether the browser let it through (in-app browsers often
   // do not), so the button becomes a notice with a large one, as in the reader.
@@ -116,10 +164,10 @@ export function RecursosGuideView({
           </div>
         </ScriptCard>
       </ScriptMessage>
-      {recs.length ? (
+      {cards.length && shown('guide-recs') ? (
         <ScriptMessage step="guide-recs">
           <p className="text-base leading-[1.6] text-foreground" data-testid="dapti-recursos-recs-ask">
-            {t(m.recsAsk, { titles: joinTitles(recs.map((r) => r.title), m) })}
+            {recsAsk(ctx, m)}
           </p>
           {current && !answered ? (
             <div className={DAPTI_ACTIONS}>
@@ -133,12 +181,12 @@ export function RecursosGuideView({
           ) : null}
         </ScriptMessage>
       ) : null}
-      {answered ? <ScriptAnswer text={data.recsWanted ? m.yes : m.no} /> : null}
-      {data.recsWanted && recs.length ? (
+      {answered && cards.length ? <ScriptAnswer text={data.recsWanted ? m.yes : m.no} /> : null}
+      {data.recsWanted && cards.length && shown('guide-recs-cards') ? (
         <ScriptMessage step="guide-recs-cards">
           <p className="text-base leading-[1.6] text-foreground">{m.recsTitle}</p>
           <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="dapti-recursos-recs">
-            {recs.slice(0, RECURSOS_REC_CARDS).map((rec) => (
+            {cards.map((rec) => (
               <li key={rec.slug} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-border bg-card p-4" data-testid="dapti-recursos-rec">
                 <p className="font-semibold leading-snug text-foreground">{rec.title}</p>
                 <p className="line-clamp-3 text-sm leading-[1.5] text-muted-foreground">{rec.summary}</p>
@@ -159,48 +207,78 @@ export function RecursosGuideView({
   );
 }
 
-const OFFER_COPY: Record<RecursosOffer, { text: keyof RecursosMessages; cta: keyof RecursosMessages }> = {
-  leads: { text: 'offerLeads', cta: 'offerLeadsCta' },
-  feedback: { text: 'offerFeedback', cta: 'offerFeedbackCta' },
-};
-
-/** Step `offer`: one form offer, a button that goes on with the general script. */
+/**
+ * Step `offer`: one form offer with "Yes, build it" (on with the demo or the
+ * general script) and "No, thanks" (the script ends with Dapti's goodbye, and
+ * the chat is free).
+ */
 export function RecursosOfferView({
   m,
   data,
   current,
   onAccept,
+  onDecline,
   pending = false,
   pendingText,
+  shown = () => true,
 }: {
   m: RecursosMessages;
   data: DaptiScriptData;
   current: boolean;
   onAccept: () => void;
+  onDecline: () => void;
   /** The form taken is being prepared (its demo): the button waits and says so. */
   pending?: boolean;
   pendingText?: string;
+  /** Whether Dapti's message of this key is out (`recursosLines`); all of them when absent. */
+  shown?: (key: string) => boolean;
 }) {
   const ctx = data.recursos;
-  if (!ctx) return null;
-  const copy = OFFER_COPY[ctx.offer];
-  const cta = m[copy.cta];
+  if (!ctx || !shown('offer')) return null;
+  const answered = data.offerAccepted || data.offerDeclined;
   return (
     <>
       <ScriptMessage step="offer">
         <p className="text-base leading-[1.6] text-foreground" data-testid="dapti-recursos-offer" data-offer={ctx.offer}>
-          {m[copy.text]}
+          {m[OFFER_TEXT[ctx.offer] ?? 'offerLeads']}
         </p>
-        {current && !data.offerAccepted ? (
+        {current && !answered ? (
           <div className={DAPTI_ACTIONS}>
             <button type="button" onClick={onAccept} disabled={pending} aria-busy={pending || undefined} className={daptiButton('primary')} data-testid="dapti-recursos-accept">
               <i aria-hidden className={pending ? 'pi pi-spinner pi-spin' : 'pi pi-sparkles'} style={{ fontSize: 12 }} />
-              {pending && pendingText ? pendingText : cta}
+              {pending && pendingText ? pendingText : m.offerYes}
+            </button>
+            <button type="button" onClick={onDecline} disabled={pending} className={daptiButton('secondary')} data-testid="dapti-recursos-decline">
+              {m.offerNo}
             </button>
           </div>
         ) : null}
       </ScriptMessage>
-      {data.offerAccepted ? <ScriptAnswer text={cta} /> : null}
+      {data.offerAccepted ? <ScriptAnswer text={m.offerYes} /> : null}
+      {data.offerDeclined ? <ScriptAnswer text={m.offerNo} /> : null}
+      {data.offerDeclined && shown('offer-declined') ? (
+        <ScriptMessage step="offer-declined">
+          <p className="text-base leading-[1.6] text-foreground" data-testid="dapti-recursos-declined">
+            {m.offerDeclined}
+          </p>
+        </ScriptMessage>
+      ) : null}
     </>
+  );
+}
+
+/** Dapti writing the script's next message: the dots of a turn. */
+export function ScriptTyping({ label }: { label: string }) {
+  return (
+    <ScriptMessage step="typing">
+      <p className="flex min-h-6 items-center gap-2.5 py-0.5 text-sm leading-6 text-muted-foreground" role="status" data-testid="dapti-script-typing">
+        <span className="sr-only">{label}</span>
+        <span aria-hidden className="dapti-dots inline-flex translate-y-px items-center gap-1">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current [animation-delay:200ms]" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current [animation-delay:400ms]" />
+        </span>
+      </p>
+    </ScriptMessage>
   );
 }

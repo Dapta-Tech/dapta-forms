@@ -281,7 +281,9 @@ function allQuestions(m: OnboardingMessages): WizardQuestion[] {
  * not about what someone wants a FORM for.
  *
  * A `flow` overrides the cohort's list: someone from the resource hub answers
- * two questions whoever they are (`ONBOARDING_HUB_STEPS`).
+ * two questions whoever they are (`ONBOARDING_HUB_STEPS`), and none at all
+ * where the home leads with Dapti (`chat`): they go straight to Dapti, which
+ * walks them through their guide and picks the form to offer from its topic.
  *
  * Everything downstream — the counter, `lastStep`, the drop-off buckets — reads
  * the length of THIS list rather than a constant, so the two cohorts cannot end
@@ -291,7 +293,9 @@ export function wizardQuestions(
   m: OnboardingMessages,
   cohort: OnboardingCohort,
   flow?: OnboardingFlow,
+  { chat = false }: { chat?: boolean } = {},
 ): WizardQuestion[] {
+  if (flow === 'hub' && chat) return [];
   const wanted = onboardingSteps(cohort, flow);
   return allQuestions(m).filter((q) => wanted.includes(q.key));
 }

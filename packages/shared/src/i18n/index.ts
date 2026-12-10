@@ -1086,6 +1086,12 @@ export interface FormsMessages {
             adapt: string;
             change: string;
             publish: string;
+            /**
+             * "Adapt it to my business" after "I don't have a website": the
+             * same request (it starts with `adapt`), and that there is no
+             * website, so Dapti adapts it without asking for one.
+             */
+            adaptNoWebsite: string;
             /** The website step after "Adapt it to my business". */
             websiteAsk: string;
             /** Over the steps of the turn that adapts the demo. */
@@ -1113,8 +1119,16 @@ export interface FormsMessages {
             pdfNoticeTitle: string;
             pdfNoticeBody: string;
             pdfNoticeButton: string;
-            /** `{titles}`: up to three guide titles, joined with `listSeparator` and `listLast`. */
-            recsAsk: string; // {titles}
+            /**
+             * `{topics}`: the topics of the guides to recommend (`topics`),
+             * joined with `listSeparator` and `listLast`. Never their titles:
+             * the cards after a Yes would only repeat them.
+             */
+            recsAskTopics: string; // {topics}
+            /** The same question for guides whose topic is unknown (a script kept from before). */
+            recsAskOther: string;
+            /** A playbook category as a topic inside a sentence (lowercase where the language wants it). */
+            topics: { ventas: string; marketing: string; ads: string; agentes: string };
             listSeparator: string;
             listLast: string;
             yes: string;
@@ -1122,10 +1136,16 @@ export interface FormsMessages {
             recsTitle: string;
             openRec: string;
             allPlaybooks: string;
+            /** The offer, by the form the guide's topic calls for (`guideOffer`). */
             offerLeads: string;
-            offerLeadsCta: string;
             offerFeedback: string;
-            offerFeedbackCta: string;
+            offerEvent: string;
+            offerApplications: string;
+            /** The offer's two buttons; each is also the person's answer. */
+            offerYes: string;
+            offerNo: string;
+            /** Dapti's goodbye after "No, thanks": one line, the chat is free from there. */
+            offerDeclined: string;
           };
         };
         confirmDefault: string;
@@ -4850,6 +4870,7 @@ export const en: FormsMessages = {
             adapt: 'Adapt it to my business',
             change: 'Change the questions',
             publish: 'Publish as is',
+            adaptNoWebsite: "Adapt it to my business. I don't have a website: adapt it with what you know about my business.",
             websiteAsk: 'To adapt it, paste your company website and I will read your logo, colors and font.',
             adaptTitle: 'Adapting your form',
             adaptDone: 'Your form is adapted',
@@ -4867,7 +4888,9 @@ export const en: FormsMessages = {
             pdfNoticeTitle: 'Your PDF is downloading',
             pdfNoticeBody: 'If it did not start, tap the button.',
             pdfNoticeButton: 'Download your PDF',
-            recsAsk: 'I also have guides on {titles}. Do you want me to recommend some?',
+            recsAskTopics: 'I also have guides on {topics}. Do you want me to recommend some?',
+            recsAskOther: 'I also have other guides. Do you want me to recommend some?',
+            topics: { ventas: 'sales', marketing: 'marketing', ads: 'ads', agentes: 'AI agents' },
             listSeparator: ', ',
             listLast: ' and ',
             yes: 'Yes',
@@ -4877,10 +4900,15 @@ export const en: FormsMessages = {
             allPlaybooks: 'See all playbooks',
             offerLeads:
               'A good next step is a form that qualifies your leads: it tells you who is ready to buy and who is not. Shall I build it with your brand?',
-            offerLeadsCta: 'Build my lead qualification form',
             offerFeedback:
               'A good next step is a feedback form: it tells you what your customers think and who would recommend you. Shall I build it with your brand?',
-            offerFeedbackCta: 'Build my feedback form',
+            offerEvent:
+              'A good next step is a registration form for your event: it collects who is coming and what they need. Shall I build it with your brand?',
+            offerApplications:
+              'A good next step is a form to receive applications: it collects each candidate with their CV in one place. Shall I build it with your brand?',
+            offerYes: 'Yes, build it',
+            offerNo: 'No, thanks',
+            offerDeclined: 'Sure. Whenever you want a form, write to me here.',
           },
         },
         confirmDefault: 'Confirm',
@@ -8477,6 +8505,7 @@ export const es: FormsMessages = {
             adapt: 'Adaptarlo a mi empresa',
             change: 'Cambiar preguntas',
             publish: 'Publicar así',
+            adaptNoWebsite: 'Adaptarlo a mi empresa. No tengo sitio web: adáptalo con lo que sabes de mi negocio.',
             websiteAsk: 'Para adaptarlo, pega la web de tu empresa y leo tu logo, tus colores y tu fuente.',
             adaptTitle: 'Adaptando tu form',
             adaptDone: 'Tu form quedó adaptado',
@@ -8494,7 +8523,9 @@ export const es: FormsMessages = {
             pdfNoticeTitle: 'Tu PDF se está descargando',
             pdfNoticeBody: 'Si no empezó, toca el botón.',
             pdfNoticeButton: 'Descargar tu PDF',
-            recsAsk: 'También tengo guías sobre {titles}. ¿Quieres que te recomiende algunas?',
+            recsAskTopics: 'También tengo guías de {topics}. ¿Quieres que te recomiende algunas?',
+            recsAskOther: 'También tengo otras guías. ¿Quieres que te recomiende algunas?',
+            topics: { ventas: 'ventas', marketing: 'marketing', ads: 'anuncios', agentes: 'agentes de IA' },
             listSeparator: ', ',
             listLast: ' y ',
             yes: 'Sí',
@@ -8504,10 +8535,15 @@ export const es: FormsMessages = {
             allPlaybooks: 'Ver todos los playbooks',
             offerLeads:
               'Un buen siguiente paso es un form que califique a tus leads: te dice quién está listo para comprar y quién no. ¿Te lo armo con tu marca?',
-            offerLeadsCta: 'Crear mi form para calificar leads',
             offerFeedback:
               'Un buen siguiente paso es un form de feedback: te dice qué piensan tus clientes y quién te recomendaría. ¿Te lo armo con tu marca?',
-            offerFeedbackCta: 'Crear mi form de feedback',
+            offerEvent:
+              'Un buen siguiente paso es un form de registro para tu evento: te dice quién viene y qué necesita. ¿Te lo armo con tu marca?',
+            offerApplications:
+              'Un buen siguiente paso es un form para recibir postulaciones: junta a cada candidato con su hoja de vida en un solo lugar. ¿Te lo armo con tu marca?',
+            offerYes: 'Sí, ármalo',
+            offerNo: 'No, gracias',
+            offerDeclined: 'Listo. Cuando quieras un form, escríbeme aquí.',
           },
         },
         confirmDefault: 'Confirmar',

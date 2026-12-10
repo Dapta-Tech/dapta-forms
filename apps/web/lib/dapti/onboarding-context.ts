@@ -54,6 +54,11 @@ export interface DaptiOnboardingTurn {
   useCase?: DaptiOnboardingStart;
   /** A website the script validated (`normalizeOnboardingWebsite`); absent when there is none. */
   website?: string;
+  /**
+   * The person said they have no website ("I don't have a website"): Dapti
+   * must not ask for it again (`no_website=1`). Never with `website`.
+   */
+  noWebsite?: true;
   /** dForms already applied the brand read from the website (the workspace brand kit). */
   brand?: 'applied';
   /**
@@ -101,6 +106,10 @@ export function parseOnboardingTurn(raw: unknown): DaptiOnboardingTurn | null | 
     if (website.kind !== 'website') return undefined;
     turn.website = website.url;
   }
+  if (b.noWebsite !== undefined) {
+    if (b.noWebsite !== true || turn.website) return undefined;
+    turn.noWebsite = true;
+  }
   if (b.brand !== undefined) {
     if (b.brand !== 'applied' || !turn.website) return undefined;
     turn.brand = 'applied';
@@ -132,6 +141,7 @@ export function onboardingContextLine(turn: DaptiOnboardingTurn): string {
   if (turn.start) pairs.push(`onboarding_start=${turn.start}`);
   if (turn.useCase) pairs.push(`use_case=${turn.useCase}`);
   if (turn.website) pairs.push(`website=${turn.website}`);
+  if (turn.noWebsite) pairs.push('no_website=1');
   if (turn.brand) pairs.push(`brand=${turn.brand}`);
   if (turn.demo) pairs.push(`onboarding_demo=${turn.demo}`);
   pairs.push(`onboarding_flow=${turn.flow}`);
