@@ -25,7 +25,8 @@ const claimKey = (accountId: string) => `forms.timezone.claimed:${accountId}`;
  * arrival from the wizard, read from the address before the page has even
  * loaded, or with the script in progress) the zone is still kept, silently.
  * It is not shown later either: out of its moment it would read as coming
- * from nowhere.
+ * from nowhere. Nor is the page refreshed then: on the arrival from the wizard
+ * a refresh turns into a full page reload.
  */
 export function WorkspaceTimezoneBootstrap({
   accountId,
@@ -54,7 +55,13 @@ export function WorkspaceTimezoneBootstrap({
     let cancelled = false;
     void callAction(() => claimWorkspaceTimezoneAction(zone)).then((res) => {
       if (cancelled || !res || !('applied' in res) || !res.applied) return;
-      if (!shellQuiet()) toast.success(t(message, { zone }));
+      // While the shell is quiet (the arrival from the wizard and Dapti's
+      // script) the zone is kept silently and nothing is redrawn: a refresh
+      // there reloads the whole page (see claimWorkspaceTimezoneAction), and a
+      // brand-new workspace has no dates to show yet. The next navigation
+      // renders with the zone.
+      if (shellQuiet()) return;
+      toast.success(t(message, { zone }));
       router.refresh();
     });
     return () => {

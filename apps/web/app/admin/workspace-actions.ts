@@ -213,7 +213,12 @@ export async function claimWorkspaceTimezoneAction(
 ): Promise<{ applied: boolean; timezone: string | null }> {
   try {
     const res = await adminApi.setWorkspaceTimezone({ timezone, onlyIfUnset: true });
-    if (res.applied) revalidatePath('/admin', 'layout');
+    // No revalidatePath here: the caller decides when to redraw. This claim
+    // lands on the first dashboard load after the wizard, where the onboarding
+    // script has already dropped its parameters from the address with
+    // history.replaceState. A revalidation sent from that page carries the old
+    // address, Next cannot match the tree it gets back, and it falls back to a
+    // full page reload in the middle of the script.
     return { applied: res.applied, timezone: res.timezone };
   } catch (e) {
     unstable_rethrow(e);
