@@ -351,6 +351,12 @@ export interface Me {
   /** Epoch-ms the wizard was finished; null while still owed. */
   onboardingCompletedAt: number | null;
   /**
+   * The workspace's onboarding demo draft (built by code when the wizard ends
+   * on Dapti), or null when it has none. Kept out of "has this workspace made
+   * its first form". Optional so an older API reads as no demo.
+   */
+  onboardingDemoFormId?: string | null;
+  /**
    * First-touch acquisition tags, so the browser can attach them as analytics
    * GROUP properties. Without them the onboarding funnel cannot be sliced by
    * campaign, which is most of the reason to measure it.

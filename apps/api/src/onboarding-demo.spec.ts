@@ -17,7 +17,7 @@ import {
   type Db,
 } from '@quill/db';
 import { formConfigSchema } from '@quill/types';
-import { createOnboardingDemoForm } from './onboarding-demo';
+import { createOnboardingDemoForm, ensureOnboardingDemoForm } from './onboarding-demo';
 import { strictConfigIssues } from './strict-config';
 
 let db: Db;
@@ -100,6 +100,17 @@ describe('createOnboardingDemoForm', () => {
     const [a, b] = await Promise.all([demoFor('leads'), demoFor('leads')]);
     expect(a).toBe(b);
     expect(await formCount()).toBe(1);
+  });
+
+  it('says only one racing call made it, so `form_created` fires once', async () => {
+    const input = { accountId, memberId, useCase: 'leads' as const, locale: 'es' as const, appUrl: APP };
+    const [a, b] = await Promise.all([ensureOnboardingDemoForm(db, input), ensureOnboardingDemoForm(db, input)]);
+    expect(a.formId).toBe(b.formId);
+    expect([a.created, b.created].filter(Boolean)).toHaveLength(1);
+    expect(await formCount()).toBe(1);
+    // Asked again later: the same demo, not made by this call.
+    expect(await ensureOnboardingDemoForm(db, input)).toEqual({ formId: a.formId, created: false });
+    expect((await getAccountOnboarding(db, accountId))?.onboarding).toMatchObject({ formId: a.formId, formIsDemo: true });
   });
 
   it('does not bring back a demo the person deleted', async () => {
