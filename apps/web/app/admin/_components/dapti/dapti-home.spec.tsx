@@ -713,6 +713,13 @@ describe('DaptiHome', () => {
     expect(q('[data-testid="dapti-preview"]')!.getAttribute('data-form-id')).toBe('frm_1');
     // Its pending draft, said as such.
     expect(q('[data-testid="dapti-preview-status"]')!.textContent).toBe(messages.home.daptiHome.draftPending);
+    // The header stays one line whatever the status says (the name gives
+    // way, the status is kept whole): a row that wraps for a longer status
+    // moves the phone under it and changes its scale.
+    const header = q('[data-testid="dapti-preview-header"]')!;
+    expect(header.className).not.toContain('flex-wrap');
+    expect(q('[data-testid="dapti-preview-status"]')!.className).toContain('shrink-0');
+    expect(q('[data-testid="dapti-preview-name"]')!.className).toContain('truncate');
   });
 
   it('opens nothing when a turn read two different forms', async () => {

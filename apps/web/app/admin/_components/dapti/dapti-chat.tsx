@@ -583,35 +583,81 @@ export function DaptiChat({
     };
   }, [refreshUsage]);
 
-  // Follow the answer as it streams in.
+  // Whether the person is at the bottom of the list (`PINNED_SLACK_PX`). There,
+  // the list follows what comes in: the answer as it streams, a card that
+  // grows on its own after it is drawn (a publish card's pictures arriving, an
+  // image loading), so the buttons of the newest card never end up under the
+  // composer. Scrolled up to read, nothing moves: "New messages" appears and
+  // takes them down when they want.
+  const pinned = useRef(true);
+  const [unseen, setUnseen] = useState(false);
+  /** Until when the list is moving down by itself (a smooth scroll): the scroll events of the way down do not unpin it. */
+  const autoUntil = useRef(0);
+  /** The list's height when last seen, to tell content that came in from a box that only changed size. */
+  const lastHeight = useRef(0);
+  const toBottom = useCallback((smooth: boolean) => {
+    const el = scroller.current;
+    if (!el) return;
+    pinned.current = true;
+    setUnseen(false);
+    if (smooth && !reducedMotion() && typeof el.scrollTo === 'function') {
+      autoUntil.current = Date.now() + 800;
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+    lastHeight.current = el.scrollHeight;
+  }, []);
+  // Follow the answer as it streams in, only from the bottom.
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (pinned.current) {
+      el.scrollTop = el.scrollHeight;
+    } else if (el.scrollHeight > lastHeight.current) {
+      setUnseen(true);
+    }
+    lastHeight.current = el.scrollHeight;
   }, [messages]);
-
-  // Whether the person is at the bottom of the list. Content that grows on
-  // its own after it is drawn (a publish card's pictures arriving, an image
-  // loading) keeps them there, so the buttons of the newest card never end
-  // up under the composer. Scrolled up to read, nothing moves.
-  const pinned = useRef(true);
   /** Until when a question that waits is kept in sight as it grows (`waitingScroll`). */
   const stickUntil = useRef(0);
   const column = useRef<HTMLDivElement | null>(null);
   const releaseStick = useCallback(() => {
     stickUntil.current = 0;
   }, []);
+  /** Where the list was at its last scroll, to tell the person going up from the list moving down. */
+  const lastTop = useRef(0);
   const onListScroll = useCallback(() => {
     const el = scroller.current;
-    if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight <= PINNED_SLACK_PX;
+    if (!el) return;
+    const up = el.scrollTop < lastTop.current - 2;
+    lastTop.current = el.scrollTop;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= PINNED_SLACK_PX;
+    // On its own way down: only the arrival counts.
+    if (!atBottom && !up && Date.now() < autoUntil.current) return;
+    // Going up to read lets go of a question kept in sight too: nothing
+    // takes them back down while they read.
+    if (up) {
+      stickUntil.current = 0;
+      autoUntil.current = 0;
+    }
+    pinned.current = atBottom;
+    if (atBottom) {
+      autoUntil.current = 0;
+      setUnseen(false);
+    }
   }, []);
   useEffect(() => {
     const el = scroller.current;
     const inner = column.current;
     if (!el || !inner || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
+      const grew = el.scrollHeight > lastHeight.current;
+      lastHeight.current = el.scrollHeight;
       const waiting = Date.now() < stickUntil.current ? el.querySelector<HTMLElement>('[data-dapti-waiting]') : null;
       if (waiting) waiting.scrollIntoView({ block: 'end', behavior: 'auto' });
       else if (pinned.current) el.scrollTop = el.scrollHeight;
+      else if (grew) setUnseen(true);
     });
     observer.observe(inner);
     return () => observer.disconnect();
@@ -645,6 +691,11 @@ export function DaptiChat({
     if (!waitingScroll) return;
     const el = scroller.current?.querySelector<HTMLElement>('[data-dapti-waiting]');
     if (!el) return;
+    // Scrolled up to read: they are not taken away from it, "New messages" says it is there.
+    if (!pinned.current) {
+      setUnseen(true);
+      return;
+    }
     stickUntil.current = Date.now() + WAITING_STICK_MS;
     el.scrollIntoView({ block: 'end', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }, [waitingScroll]);
@@ -841,6 +892,9 @@ export function DaptiChat({
       const whatIsDapta = whatIsDaptaTurn.current;
       whatIsDaptaTurn.current = whatIsDapta === 1 ? 2 : 0;
       const assistantId = newId();
+      // The person's own message: the list goes down to it, wherever they were.
+      pinned.current = true;
+      setUnseen(false);
       setMessages((list) => [
         ...list,
         { id: newId(), role: 'user', text: question, tools: [], status: 'done', ...(suggestion ? { suggestion } : {}) },
@@ -1596,6 +1650,20 @@ export function DaptiChat({
           )}
         </div>
       </div>
+      {unseen && !collapsed ? (
+        // Over the bottom of the list, in a box of no height: nothing moves when it comes or goes.
+        <div className="relative z-10 h-0" data-testid="dapti-new-messages-anchor">
+          <button
+            type="button"
+            onClick={() => toBottom(true)}
+            data-testid="dapti-new-messages"
+            className="absolute bottom-3 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs font-semibold text-foreground shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11"
+          >
+            <i aria-hidden className="pi pi-arrow-down" style={{ fontSize: 11 }} />
+            {m.newMessages}
+          </button>
+        </div>
+      ) : null}
       {dock ? (
         <div
           ref={dockRef}
@@ -1735,12 +1803,16 @@ function AssistantMessage({
   scripted?: { steps: (message: DaptiChatMessage) => ReactNode; hideClosingSelect: boolean } | null;
 }) {
   const all = splitDaptiSegments(message.text);
-  // The closing choice card of the script's first answer: the next steps under it stand in for it.
-  const closing = scripted?.hideClosingSelect && message.status === 'done' ? lastFenceIndex(all) : -1;
-  const segments =
-    closing >= 0 && closing === all.length - 1 && all[closing]!.kind === 'block' && (all[closing] as { block: { type: string } }).block.type === 'dcb-select'
-      ? all.slice(0, closing)
-      : all;
+  // The closing choice card of the script's first answer: the next steps under
+  // it stand in for it. Left out while it streams too (its "Preparing options"
+  // outline included), so the card that stays is drawn once: never the
+  // choice first and the next steps in its place a moment later.
+  const closing = scripted?.hideClosingSelect ? (message.status === 'done' ? lastFenceIndex(all) : all.length - 1) : -1;
+  const closingSeg = closing >= 0 && closing === all.length - 1 ? all[closing]! : null;
+  const closingSelect =
+    closingSeg !== null &&
+    ((closingSeg.kind === 'block' && closingSeg.block.type === 'dcb-select') || (closingSeg.kind === 'pending' && closingSeg.type === 'dcb-select'));
+  const segments = closingSelect ? all.slice(0, closing) : all;
   // The language Dapti answered in, read from its text: the cards and files
   // that carry no words of their own (figures, rows, a CSV) speak it too.
   const answerLocale = answerWordsLocale(message.text);
@@ -1808,13 +1880,19 @@ function AssistantMessage({
                     />
                   );
                   // On a phone the docked composer covers the bottom of the
-                  // screen: the block stops above it.
-                  return i === waitingAt ? (
-                    <div key={i} data-dapti-waiting="" className="mt-3 scroll-mb-[calc(var(--dapti-dock-h,0px)+0.75rem)] first:mt-0">
+                  // screen: the block stops above it. Every block sits in the
+                  // same box, the one the turn waits on marked: a card that
+                  // becomes (or stops being) the one that waits keeps its
+                  // place in the tree, so it is never drawn again from the
+                  // start (a publish card's pictures back to their outline).
+                  return (
+                    <div
+                      key={i}
+                      data-dapti-waiting={i === waitingAt ? '' : undefined}
+                      className={cn('mt-3 first:mt-0 empty:hidden', i === waitingAt && 'scroll-mb-[calc(var(--dapti-dock-h,0px)+0.75rem)]')}
+                    >
                       {view}
                     </div>
-                  ) : (
-                    view
                   );
                 }
               }

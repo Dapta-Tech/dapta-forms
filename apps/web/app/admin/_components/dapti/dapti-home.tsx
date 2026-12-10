@@ -49,6 +49,7 @@ import { DaptiChoiceProvider, createChoiceOverrideStore } from './dapti-choice';
 import { DaptiRecent } from './dapti-recent';
 import { DAPTI_COLUMN } from './dapti-layout';
 import { rearmRailAutoCollapse, setRailAutoCollapse } from '@/lib/rail-auto-collapse';
+import { readDemo } from '@/lib/dapti/demo-tour';
 import { useWorkspaceSwitch } from '@/components/workspace-switch';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
 import { hasRunningScript } from '@/lib/dapti/script';
@@ -581,7 +582,15 @@ export function DaptiHome({
   const startedRef = useRef(started);
   startedRef.current = started;
   const [touched, setTouched] = useState<TouchedForm[]>(() => (first?.formIds ?? []).map((id) => ({ id, name: null })));
-  const [activeFormId, setActiveFormId] = useState<string | null>(first?.formIds[first.formIds.length - 1] ?? null);
+  // The wizard's arrival with its demo: the preview is drawn with it from the
+  // server's markup, the build's empty canvas first (`useDaptiScript`), so the
+  // page does not change its columns once it runs.
+  const [arrivalDemoId] = useState<string | null>(() =>
+    !first && analytics.fromOnboarding && onboardingArrival?.flow === 'general' && onboardingArrival.demo
+      ? (readDemo(onboardingArrival.demo)?.formId ?? null)
+      : null,
+  );
+  const [activeFormId, setActiveFormId] = useState<string | null>(first?.formIds[first.formIds.length - 1] ?? arrivalDemoId);
   /** The form Dapti edited (not created) in the running turn: its first read opens on what the draft changed. */
   const [editedFormId, setEditedFormId] = useState<string | null>(null);
   const activeFormRef = useRef(activeFormId);
@@ -1001,8 +1010,11 @@ export function DaptiHome({
   useEffect(() => {
     if (!scriptDemo || demoShown.current === scriptDemo) return;
     demoShown.current = scriptDemo;
-    if (showForm(scriptDemo) && narrowNow(narrowRef.current)) setPreviewFresh(true);
-  }, [scriptDemo, showForm]);
+    // Already drawn from the server's markup: it is not read a second time.
+    const drawn = scriptDemo === arrivalDemoId && activeFormRef.current === scriptDemo;
+    if (drawn) setTouched((list) => (list.some((f) => f.id === scriptDemo) ? list : [...list, { id: scriptDemo, name: null }]));
+    if ((drawn || showForm(scriptDemo)) && narrowNow(narrowRef.current)) setPreviewFresh(true);
+  }, [scriptDemo, showForm, arrivalDemoId]);
 
   // The person's hand inside the preview's frame stops the demo's walk. A tap
   // or a key in there never reaches this page (the frame is its own document),
@@ -1016,7 +1028,7 @@ export function DaptiHome({
   // one's hand. While the walk plays, that focus goes back where it was.
   const previewBoxRef = useRef<HTMLDivElement | null>(null);
   const tourOnRef = useRef(false);
-  tourOnRef.current = script.tourFocus !== null;
+  tourOnRef.current = script.tourFocus !== null || script.building;
   useEffect(() => {
     let inputAt = 0;
     let frame = 0;
@@ -1317,10 +1329,16 @@ export function DaptiHome({
   // On a reload with a conversation kept in the tab, the hydration render is
   // the server's (no conversation yet): the rail is asked from here, in the
   // hydration commit and before its first paint, by reading the tab directly.
+  // The wizard's arrival is asked for the same way from the hydration commit
+  // (the server drew the rail collapsed for it, `lib/rail-arrival.ts`), until
+  // the conversation it opens fills the screen and asks by itself.
+  const arrivingRef = useRef(analytics.fromOnboarding);
+  if (desktopFull) arrivingRef.current = false;
   useLayoutEffect(() => {
     const restoringNow =
       restoring && !resumed && !started && !analytics.fromOnboarding && !narrowNow(narrow) && hasConversationToRestore(workspace);
-    setRailAutoCollapse(desktopFull || restoringNow);
+    const arrivingNow = arrivingRef.current && !narrowNow(narrow);
+    setRailAutoCollapse(desktopFull || restoringNow || arrivingNow);
   }, [desktopFull, restoring]);
   useLayoutEffect(() => () => setRailAutoCollapse(false), []);
 
@@ -1631,7 +1649,17 @@ export function DaptiHome({
                 </button>
               </div>
             ) : null}
-            {script.tourBar}
+            {script.tourBarSlot ? (
+              // The bar's room is kept while the script's demo is in the
+              // preview (build, walk, the three buttons and what follows):
+              // the preview under it never moves or changes its scale when the
+              // bar comes or goes.
+              <div className="flex h-[38px] shrink-0 max-md:h-[50px]" data-testid="dapti-demo-bar-slot">
+                {script.tourBar}
+              </div>
+            ) : (
+              script.tourBar
+            )}
             <div
               ref={previewBoxRef}
               className="min-h-0 flex-1"
@@ -1643,7 +1671,9 @@ export function DaptiHome({
               <DaptiPreview
               formId={activeFormId}
               version={version}
-              tourFocus={script.tourFocus}
+              tourFocus={newerFocus(script.tourFocus, script.buildFocus)}
+              veil={script.previewVeil}
+              locked={script.building}
               editedFormId={editedFormId}
               touched={touched}
               onSelect={(id) => {
@@ -1725,4 +1755,14 @@ export function DaptiHome({
       ) : null}
     </section>
   );
+}
+
+/** Of the walk's and the build's requests to open a screen, the newer one (their ticks are counted together). */
+function newerFocus(
+  a: { key: string; tick: number } | null,
+  b: { key: string; tick: number } | null,
+): { key: string; tick: number } | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a.tick >= b.tick ? a : b;
 }

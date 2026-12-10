@@ -369,6 +369,8 @@ describe('the first turn', () => {
   it('a form it creates moves to the next steps when the turn ends', async () => {
     await mount({ arrival: 'leads' });
     await click('dapti-script-no-website');
+    // From the turn's first token: its closing choice never shows, the next steps take its place once.
+    expect(handle.scriptedAnswer?.hideClosingSelect).toBe(true);
     act(() => handle.onConversation('c1'));
     act(() => handle.onFormCreated('f1'));
     expect(events()).toContain('onboarding_script_form_created');
@@ -377,6 +379,15 @@ describe('the first turn', () => {
     expect(readScript(WS)).toMatchObject({ step: 'next', data: { formId: 'f1' } });
     expect(q('dapti-script-next')).not.toBeNull();
     expect(handle.scriptedAnswer?.hideClosingSelect).toBe(true);
+  });
+
+  it('a build that makes no form ends the script and leaves Dapti\'s closing choice in sight', async () => {
+    await mount({ arrival: 'leads' });
+    await click('dapti-script-no-website');
+    act(() => handle.onConversation('c1'));
+    act(() => handle.onTurnEnd(true));
+    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'no_form' });
+    expect(handle.scriptedAnswer?.hideClosingSelect ?? false).toBe(false);
   });
 
   it('a turn replayed before the hook mounted (the person came back to the home) keeps its form and its end', async () => {

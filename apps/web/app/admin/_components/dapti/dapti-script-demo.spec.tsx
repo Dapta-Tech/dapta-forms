@@ -60,11 +60,13 @@ function Harness({
   conversationId = null,
   phone = false,
   previewInSight = false,
+  activeFormId = null,
 }: {
   arrival: DaptiScriptArrival | null;
   conversationId?: string | null;
   phone?: boolean;
   previewInSight?: boolean;
+  activeFormId?: string | null;
 }) {
   const sendRef = useRef<((text: string) => void) | null>(null);
   const h = useDaptiScript({
@@ -76,7 +78,7 @@ function Harness({
     chatStarted: false,
     sendRef,
     previewForm: null,
-    activeFormId: null,
+    activeFormId,
     eventProps: () => ({ surface: 'home' }),
     onPublished: () => {},
     phone,
@@ -178,46 +180,127 @@ afterEach(async () => {
 });
 
 describe('arriving with a demo', () => {
-  it('shows Dapti building it, naming what it has one by one, then the form and the three buttons', async () => {
+  it('shows Dapti writing, then building it one capability at a time, then the form and the three buttons', async () => {
     vi.useFakeTimers();
     await mount({ arrival: ARRIVAL });
     expect(handle.demoFormId).toBe('frm_demo');
+    // Dapti writes first, with the dots of a turn; the preview is covered: nothing is built yet.
+    expect(q('dapti-demo-typing')!.textContent).toContain(es.thinking);
+    expect(q('dapti-demo-build-title')).toBeNull();
+    expect(handle.building).toBe(true);
+    expect(handle.previewVeil).toBe(d.previewBuilding);
+    expect(handle.buildFocus).toBeNull();
+    expect(handle.tourBarSlot).toBe(true);
+    expect(q('dapti-demo-build-bar')!.textContent).toContain(d.previewBuilding);
+    const { typingMs, itemMs, settleMs, totalMs } = demoBuildTiming(DEMO.capabilities.length);
+    expect(totalMs - typingMs - settleMs).toBeGreaterThanOrEqual(6000);
+    expect(totalMs - typingMs - settleMs).toBeLessThanOrEqual(10_000);
+    await advance(typingMs);
+    // The card: the first line in progress, nothing built, the rest laid out but not shown.
     expect(q('dapti-demo-build-title')!.textContent).toContain(d.buildTitle);
+    const states = () => qa('dapti-demo-capabilities').flatMap((ul) => [...ul.querySelectorAll('li')].map((li) => li.dataset.state));
+    expect(states()).toEqual(['working', ...DEMO.capabilities.slice(1).map(() => 'later')]);
     expect(qa('dapti-demo-capability')).toHaveLength(1);
     expect(qa('dapti-demo-capability')[0]!.textContent).toBe(d.capabilities.cover);
-    const { itemMs, totalMs } = demoBuildTiming(DEMO.capabilities.length);
-    expect(totalMs).toBeGreaterThanOrEqual(4000);
-    expect(totalMs).toBeLessThanOrEqual(6100);
-    await advance(itemMs * 2);
-    expect(qa('dapti-demo-capability')).toHaveLength(3);
+    expect(handle.previewVeil).toBe(d.previewBuilding);
+    // The cover is built: its check, the cover in the preview, the next line in progress.
+    await advance(itemMs);
+    expect(states().slice(0, 3)).toEqual(['done', 'working', 'later']);
+    expect(handle.previewVeil).toBeNull();
+    expect(handle.buildFocus).toEqual({ key: DEMO_COVER_KEY, tick: expect.any(Number) });
+    expect(q('dapti-demo-build-bar')!.textContent).toContain(d.capabilities.logo);
+    // One line in progress at a time, each screen opened as it is built.
+    const seen: (string | null)[] = [];
+    for (let k = 2; k <= DEMO.capabilities.length; k++) {
+      await advance(itemMs);
+      expect(states().filter((x) => x === 'working').length).toBe(k < DEMO.capabilities.length ? 1 : 0);
+      expect(states().filter((x) => x === 'done').length).toBe(k);
+      seen.push(handle.buildFocus?.key ?? null);
+    }
+    expect(seen).toContain('servicio');
+    expect(seen).toContain('presupuesto');
+    expect(seen).toContain('analizando');
     expect(q('dapti-demo-shown')).toBeNull();
-    await advance(totalMs);
+    // A short beat, then the form is ready and the preview rests on its first screen.
+    await advance(settleMs);
     expect(qa('dapti-demo-capability').map((li) => li.dataset.capability)).toEqual(DEMO.capabilities);
     expect(q('dapti-demo-build-title')!.textContent).toContain(d.buildDone);
+    expect(handle.building).toBe(false);
+    expect(handle.buildFocus!.key).toBe(DEMO_COVER_KEY);
     expect(q('dapti-demo-shown')!.textContent).toBe(d.shown);
     expect(q('dapti-demo-adapt')!.textContent).toBe(d.adapt);
     expect(q('dapti-demo-change')!.textContent).toBe(d.change);
     expect(q('dapti-demo-publish')!.textContent).toBe(d.publish);
     expect(readScript(WS)).toMatchObject({ status: 'running', step: 'tour', data: { demo: DEMO, formId: 'frm_demo' } });
+    expect(ofKind('onboarding_script_demo_shown')).toHaveLength(1);
     expect(ofKind('onboarding_script_demo_shown')[0]!.props).toMatchObject({ form_id: 'frm_demo', capabilities: DEMO.capabilities });
-    expect(ofKind('onboarding_script_demo_build_animation_done')[0]!.props).toMatchObject({ animated: true });
+    expect(ofKind('onboarding_script_demo_build_animation_done')).toHaveLength(1);
+    expect(ofKind('onboarding_script_demo_build_animation_done')[0]!.props).toMatchObject({ animated: true, walked: false });
     // Nothing reached Dapti.
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(sent).toHaveLength(0);
+  });
+
+  it('has no way to skip the build: no button and nothing to click while it runs', async () => {
+    vi.useFakeTimers();
+    await mount({ arrival: ARRIVAL });
+    const { typingMs, itemMs } = demoBuildTiming(DEMO.capabilities.length);
+    await advance(typingMs + itemMs * 2);
+    expect(host!.querySelectorAll('button')).toHaveLength(0);
+    expect(host!.textContent).not.toMatch(/saltar|skip/i);
+  });
+
+  it('watched beside the chat, the build was the walk: it does not play again by itself, "Replay the tour" stays', async () => {
+    vi.useFakeTimers();
+    await mount({ arrival: ARRIVAL, previewInSight: true });
+    const { totalMs } = demoBuildTiming(DEMO.capabilities.length);
+    // While it builds, the walk does not start over it.
+    await advance(totalMs - 1);
+    expect(handle.tourFocus).toBeNull();
+    expect(ofKind('onboarding_script_demo_tour_started')).toHaveLength(0);
+    await advance(1);
+    expect(readScript(WS)).toMatchObject({ step: 'tour', data: { tour: 'completed' } });
+    expect(ofKind('onboarding_script_demo_build_animation_done')[0]!.props).toMatchObject({ animated: true, walked: true });
+    await advance(DEMO_TOUR_STEP_MS * 2);
+    expect(handle.tourFocus).toBeNull();
+    expect(ofKind('onboarding_script_demo_tour_started')).toHaveLength(0);
+    expect(q('dapti-demo-actions')).not.toBeNull();
+    expect(q('dapti-demo-tour-open')!.textContent).toBe(d.tourReplay);
+    // The replay is newer than every screen the build opened.
+    const last = handle.buildFocus!.tick;
+    await click('dapti-demo-tour-open');
+    expect(handle.tourFocus!.tick).toBeGreaterThan(last);
+    expect(ofKind('onboarding_script_demo_tour_started')[0]!.props).toMatchObject({ trigger: 'replay' });
+  });
+
+  it('on a phone builds in the chat and leaves "See the tour" for the Preview tab', async () => {
+    vi.useFakeTimers();
+    await mount({ arrival: ARRIVAL, phone: true });
+    await advance(demoBuildTiming(DEMO.capabilities.length).totalMs);
+    expect(readScript(WS)!.step).toBe('tour');
+    expect(readScript(WS)!.data.tour).toBeUndefined();
+    expect(q('dapti-demo-tour-open')!.textContent).toBe(d.tourOpen);
   });
 
   it('with reduced motion draws the whole list at once', async () => {
     reducedMotion = true;
     await mount({ arrival: ARRIVAL });
     expect(qa('dapti-demo-capability')).toHaveLength(DEMO.capabilities.length);
+    expect(q('dapti-demo-typing')).toBeNull();
     expect(q('dapti-demo-shown')).not.toBeNull();
+    expect(handle.building).toBe(false);
+    expect(handle.previewVeil).toBeNull();
     expect(readScript(WS)!.step).toBe('tour');
+    expect(ofKind('onboarding_script_demo_build_animation_done')).toHaveLength(1);
+    expect(ofKind('onboarding_script_demo_build_animation_done')[0]!.props).toMatchObject({ animated: false, walked: false });
   });
 
-  it('is drawn on the server render already, with nothing named yet', () => {
+  it('is drawn on the server render already: Dapti writing, the preview covered', () => {
     const html = renderToStaticMarkup(<Harness arrival={ARRIVAL} />);
-    expect(html).toContain(d.buildTitle);
+    expect(html).toContain('dapti-demo-typing');
+    expect(html).toContain(es.thinking);
     expect(handle.running).toBe(true);
+    expect(handle.previewVeil).toBe(d.previewBuilding);
   });
 
   it('without a demo the general script starts as before', async () => {
@@ -403,6 +486,60 @@ describe('the three buttons', () => {
   });
 });
 
+describe('the bar\'s room over the preview', () => {
+  beforeEach(() => {
+    reducedMotion = true;
+  });
+
+  // The preview keeps its place and the phone its scale on each of the three
+  // buttons: the bar's room does not go away while the demo is still shown.
+  it('stays on "Adapt it to my business", through the website step and the turn that edits the demo', async () => {
+    await mount({ arrival: ARRIVAL, activeFormId: 'frm_demo' });
+    expect(handle.tourBarSlot).toBe(true);
+    await click('dapti-demo-adapt');
+    expect(readScript(WS)).toMatchObject({ step: 'website' });
+    expect(handle.tourBarSlot).toBe(true);
+    await click('dapti-script-no-website');
+    expect(readScript(WS)).toMatchObject({ step: 'build' });
+    expect(handle.tourBarSlot).toBe(true);
+    act(() => handle.onConversation('conv-1'));
+    await mount({ arrival: null, conversationId: 'conv-1', activeFormId: 'frm_demo' });
+    act(() => handle.onTurnEnd(true));
+    expect(readScript(WS)).toMatchObject({ step: 'next' });
+    expect(handle.tourBarSlot).toBe(true);
+  });
+
+  it('stays on "Change the questions", while Dapti answers and after the script ends', async () => {
+    await mount({ arrival: ARRIVAL, activeFormId: 'frm_demo' });
+    await click('dapti-demo-change');
+    expect(handle.tourBarSlot).toBe(true);
+    act(() => handle.onConversation('conv-1'));
+    await mount({ arrival: null, conversationId: 'conv-1', activeFormId: 'frm_demo' });
+    act(() => handle.onTurnEnd(true));
+    expect(readScript(WS)).toMatchObject({ status: 'done' });
+    expect(handle.tourBarSlot).toBe(true);
+  });
+
+  it('stays on "Publish as is" and its next steps', async () => {
+    publishAction.mockResolvedValue({ ok: true, live: true });
+    previewFetch.mockResolvedValue({ id: 'frm_demo', slug: 'diagnostico', name: 'Diagnóstico', config: DEMO_LEADS_CONFIG, hasDraft: false, updatedAt: 1 });
+    await mount({ arrival: ARRIVAL, activeFormId: 'frm_demo' });
+    await click('dapti-demo-publish');
+    await flush();
+    expect(readScript(WS)).toMatchObject({ step: 'next' });
+    expect(handle.tourBarSlot).toBe(true);
+  });
+
+  it('is not kept once another form is in the preview, nor in another conversation', async () => {
+    await mount({ arrival: ARRIVAL, activeFormId: 'frm_other' });
+    await click('dapti-demo-change');
+    expect(handle.tourBarSlot).toBe(false);
+    act(() => handle.onConversation('conv-1'));
+    await mount({ arrival: null, conversationId: 'conv-2', activeFormId: 'frm_demo' });
+    expect(handle.tourBarSlot).toBe(false);
+  });
+});
+
 describe('the context on every turn', () => {
   beforeEach(() => {
     reducedMotion = true;
@@ -457,9 +594,34 @@ describe('a reload', () => {
     storeScript(WS, startScript(GENERAL_SCRIPT, { start: 'leads', demo: DEMO, formId: DEMO.formId }, Date.now(), 'demo'));
     await mount({ arrival: null });
     expect(qa('dapti-demo-capability')).toHaveLength(DEMO.capabilities.length);
+    expect(q('dapti-demo-typing')).toBeNull();
+    expect(handle.building).toBe(false);
+    expect(handle.previewVeil).toBeNull();
     expect(readScript(WS)!.step).toBe('tour');
     expect(ofKind('onboarding_script_demo_shown')).toHaveLength(0);
+    expect(ofKind('onboarding_script_demo_build_animation_done')).toHaveLength(1);
     expect(ofKind('onboarding_script_demo_build_animation_done')[0]!.props).toMatchObject({ animated: false });
+    expect(ofKind('onboarding_script_step_shown')).toHaveLength(1);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('in the middle of the build, with the arrival still in the address, never builds it again', async () => {
+    vi.useFakeTimers();
+    await mount({ arrival: ARRIVAL });
+    const { typingMs, itemMs } = demoBuildTiming(DEMO.capabilities.length);
+    await advance(typingMs + itemMs * 3);
+    expect(readScript(WS)!.step).toBe('demo');
+    captured.length = 0;
+    // The page loads again with `?start=chat` still on it: the kept script wins.
+    await mount({ arrival: ARRIVAL });
+    expect(qa('dapti-demo-capability')).toHaveLength(DEMO.capabilities.length);
+    expect(handle.building).toBe(false);
+    expect(readScript(WS)!.step).toBe('tour');
+    await advance(10_000);
+    expect(ofKind('onboarding_script_demo_shown')).toHaveLength(0);
+    expect(ofKind('onboarding_script_demo_build_animation_done')).toHaveLength(1);
+    expect(ofKind('onboarding_script_demo_build_animation_done')[0]!.props).toMatchObject({ animated: false });
+    expect(sent).toHaveLength(0);
   });
 
   it('on the tour after the walk started never plays it again', async () => {

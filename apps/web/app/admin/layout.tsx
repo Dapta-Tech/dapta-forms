@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMessages, localizedAnnouncementVideo } from '@quill/shared';
 import { adminApi, ApiError, isAdminRole } from '@/lib/admin-api';
@@ -7,6 +7,7 @@ import { WorkspaceTimeZoneProvider } from '@/components/workspace-timezone';
 import { WorkspaceAttributionProvider } from '@/components/workspace-attribution';
 import { WorkspaceTimezoneBootstrap } from './_components/workspace-timezone-bootstrap';
 import { AdminShell } from '@/components/admin-shell';
+import { RAIL_ARRIVAL_HEADER } from '@/lib/rail-arrival';
 import { getLocale } from '@/lib/locale';
 import { getThemePref } from '@/lib/theme.server';
 import { ToastProvider } from '@/components/toast';
@@ -50,6 +51,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   // Server-read the collapse pref so the sidebar renders at the right width on
   // first paint (no rail FOUC).
   const initialCollapsed = jar.get('forms.nav.collapsed')?.value === '1';
+  // The wizard's arrival in the chat with Dapti: the rail is drawn resting
+  // collapsed from the first paint (`lib/rail-arrival.ts`).
+  const railArrival = (await headers()).get(RAIL_ARRIVAL_HEADER) === '1';
   const locale = await getLocale();
   const messages = getMessages(locale);
   const adminMessages = messages.admin;
@@ -148,6 +152,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       >
       <AdminShell
         initialCollapsed={initialCollapsed}
+        railArrival={railArrival}
         dapti={daptiChatEnabled()}
         onboardingQuiet={onboardingQuiet}
         themePref={await getThemePref()}

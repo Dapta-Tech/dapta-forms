@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
   declineRailAutoCollapse,
+  holdRailAutoCollapseForArrival,
   railAutoCollapsed,
   railAutoCollapsedOnServer,
   subscribeRailAutoCollapse,
@@ -1071,6 +1072,7 @@ export function AdminShell({
   messages,
   accountNav,
   initialCollapsed = false,
+  railArrival = false,
   themePref = 'light',
   workspaces = [],
   currentAccountId,
@@ -1091,6 +1093,12 @@ export function AdminShell({
   accountNav: FormsMessages['admin']['account']['nav'];
   /** Server-read cookie value → no collapse-rail FOUC on reload. */
   initialCollapsed?: boolean;
+  /**
+   * The wizard's arrival in the chat with Dapti (`lib/rail-arrival.ts`): the
+   * rail is drawn resting collapsed from the server's markup, as the home asks
+   * once it runs, so it never opens and folds as the person arrives.
+   */
+  railArrival?: boolean;
   /** Server-read colour-scheme choice, so the toggle's icon matches the paint. */
   themePref?: ThemePref;
   /** Every account the caller can enter. Fewer than two renders no switcher. */
@@ -1196,7 +1204,20 @@ export function AdminShell({
   // chat with Dapti in a conversation, `lib/rail-auto-collapse.ts`): the same
   // 64px, and the saved preference is neither read nor written for it. The
   // server never asks, so the first paint is still the cookie's.
-  const autoCollapsed = useSyncExternalStore(subscribeRailAutoCollapse, railAutoCollapsed, railAutoCollapsedOnServer);
+  //
+  // The wizard's arrival in that chat is the one load the server knows about
+  // (`railArrival`): its markup and the hydration render draw the rail
+  // collapsed, and the home's own request holds it from its hydration commit.
+  const arrivalRests = railArrival && dapti;
+  useState(() => {
+    if (arrivalRests && typeof window !== 'undefined') holdRailAutoCollapseForArrival();
+    return null;
+  });
+  const autoCollapsed = useSyncExternalStore(
+    subscribeRailAutoCollapse,
+    railAutoCollapsed,
+    arrivalRests ? () => true : railAutoCollapsedOnServer,
+  );
   const railCollapsed = studio ? !peeking : collapsed || autoCollapsed;
 
   // ── In-app announcement ──────────────────────────────────────────────────

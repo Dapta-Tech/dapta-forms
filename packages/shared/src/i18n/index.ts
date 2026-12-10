@@ -822,6 +822,8 @@ export interface FormsMessages {
         stop: string;
         you: string;
         thinking: string;
+        /** The chat's button back down to what arrived while the person read further up. */
+        newMessages: string;
         toolRunning: string; // {tool}
         toolDone: string; // {tool}
         toolFailed: string; // {tool}
@@ -1091,6 +1093,10 @@ export interface FormsMessages {
             adaptDone: string;
             /** The resource hub's offer while its demo is made. */
             preparing: string;
+            /** The preview while Dapti has built nothing of the demo yet. */
+            previewBuilding: string;
+            /** The preview's row while the demo is being built: what is being built now. */
+            buildingLabel: string;
           };
           recursos: {
             /** The greeting, by what is known: `{name}` the first name, `{handle}` the guide's account without `@`. */
@@ -4663,6 +4669,7 @@ export const en: FormsMessages = {
         stop: 'Stop',
         you: 'You',
         thinking: 'Thinking',
+        newMessages: 'New messages',
         toolRunning: 'Using {tool}',
         toolDone: 'Done: {tool}',
         toolFailed: 'Failed: {tool}',
@@ -4847,6 +4854,8 @@ export const en: FormsMessages = {
             adaptTitle: 'Adapting your form',
             adaptDone: 'Your form is adapted',
             preparing: 'Preparing your form…',
+            previewBuilding: 'Dapti is building your form',
+            buildingLabel: 'Building: {capability}',
           },
           recursos: {
             greetingNameHandle: 'Hi {name}, I see you came for the guide by @{handle}.',
@@ -8287,6 +8296,7 @@ export const es: FormsMessages = {
         stop: 'Detener',
         you: 'Tú',
         thinking: 'Pensando',
+        newMessages: 'Mensajes nuevos',
         toolRunning: 'Usando {tool}',
         toolDone: 'Listo: {tool}',
         toolFailed: 'Falló: {tool}',
@@ -8471,6 +8481,8 @@ export const es: FormsMessages = {
             adaptTitle: 'Adaptando tu form',
             adaptDone: 'Tu form quedó adaptado',
             preparing: 'Preparando tu form…',
+            previewBuilding: 'Dapti está armando tu form',
+            buildingLabel: 'Armando: {capability}',
           },
           recursos: {
             greetingNameHandle: 'Hola {name}, vi que llegaste por la guía de @{handle}.',

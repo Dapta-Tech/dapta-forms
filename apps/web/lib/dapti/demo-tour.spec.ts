@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FormConfig } from '@quill/engine';
-import { DEMO_COVER_KEY, DEMO_TOUR_MAX_STOPS, demoBuildTiming, demoFromConfig, readDemo } from './demo-tour';
+import { DEMO_COVER_KEY, DEMO_TOUR_MAX_STOPS, demoBuildScreen, demoBuildTiming, demoFromConfig, readDemo } from './demo-tour';
 import { DEMO_FEEDBACK_CONFIG, DEMO_LEADS_CONFIG } from './fixtures';
 
 const leads = DEMO_LEADS_CONFIG as unknown as FormConfig;
@@ -64,13 +64,40 @@ describe('demoFromConfig', () => {
 });
 
 describe('demoBuildTiming', () => {
-  it('names a list of any length in about 4 to 6 seconds', () => {
-    for (const n of [1, 4, 8, 12]) {
-      const { totalMs } = demoBuildTiming(n);
-      expect(totalMs).toBeGreaterThanOrEqual(1000);
-      expect(totalMs).toBeLessThanOrEqual(6100);
+  it('builds a list of any length in 6 to 10 seconds, about a second per capability', () => {
+    for (const n of [1, 4, 6, 8, 10, 12]) {
+      const { typingMs, itemMs, settleMs, totalMs } = demoBuildTiming(n);
+      const listMs = n * itemMs;
+      expect(listMs).toBeGreaterThanOrEqual(5990);
+      expect(listMs).toBeLessThanOrEqual(10_010);
+      expect(totalMs).toBe(typingMs + listMs + settleMs);
+      expect(typingMs).toBeGreaterThan(0);
     }
-    expect(demoBuildTiming(8).totalMs).toBeGreaterThanOrEqual(4000);
+    expect(demoBuildTiming(8).itemMs).toBe(1000);
+    expect(demoBuildTiming(4).itemMs).toBe(1500);
+    expect(demoBuildTiming(12).itemMs).toBe(833);
+  });
+});
+
+describe('demoBuildScreen', () => {
+  const demo = demoFromConfig('frm_demo', leads);
+
+  it('opens the screen each capability shows on once it is built', () => {
+    expect(demoBuildScreen(demo, 'cover')).toBe(DEMO_COVER_KEY);
+    expect(demoBuildScreen(demo, 'emoji_options')).toBe('servicio');
+    expect(demoBuildScreen(demo, 'slider')).toBe('presupuesto');
+    expect(demoBuildScreen(demo, 'reveal')).toBe('analizando');
+  });
+
+  it('shows the logo and the background on the cover, and the score on the reveal', () => {
+    expect(demoBuildScreen(demo, 'logo')).toBe(DEMO_COVER_KEY);
+    expect(demoBuildScreen(demo, 'background')).toBe(DEMO_COVER_KEY);
+    expect(demoBuildScreen(demo, 'scoring')).toBe('analizando');
+  });
+
+  it('keeps the screen before it for what has no screen of its own', () => {
+    expect(demoBuildScreen(demoFromConfig('f', feedback), 'long_text')).toBeNull();
+    expect(demoBuildScreen({ formId: 'f', capabilities: ['logo'], stops: [] }, 'logo')).toBeNull();
   });
 });
 

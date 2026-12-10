@@ -70,6 +70,20 @@ export function setRailAutoCollapse(on: boolean): void {
 }
 
 /**
+ * The wizard's arrival in the chat with Dapti (`lib/rail-arrival.ts`): the
+ * server drew the rail collapsed, and the request is taken from the shell's
+ * first render in the browser, before the home that will ask for it has
+ * streamed in. Without it the rail would open between the two and fold again.
+ * The home takes it over from there (and lets go of it when it leaves).
+ * Silent: it is called while rendering, and it only states what is drawn.
+ */
+export function holdRailAutoCollapseForArrival(): void {
+  if (requested) return;
+  requested = true;
+  declined = false;
+}
+
+/**
  * A new conversation while the request already holds (one opened from the
  * history over another): it asks again, as a first message would.
  */

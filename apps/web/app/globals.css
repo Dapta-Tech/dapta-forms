@@ -776,3 +776,20 @@ html.ws-switching body::after {
     animation: none;
   }
 }
+
+/* Something Dapti's onboarding script puts on screen as the next beat of the
+   conversation (the demo's "Take a look at the form I built for you" after the
+   build): it fades in where it already sits, nothing moves to make room. */
+.dapti-fade-in {
+  animation: dapti-fade-in 320ms ease-out both;
+}
+@keyframes dapti-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dapti-fade-in {
+    animation: none;
+  }
+}

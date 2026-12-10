@@ -61,14 +61,36 @@ export const DEMO_TOUR_STEP_MS = 3000;
 export const DEMO_TOUR_MAX_STOPS = 6;
 
 /**
- * The build animation's pace: each capability comes in after the one before,
- * the whole list in about 4 to 6 seconds whatever its length, then a short
- * beat before it says the form is ready.
+ * The build's pace (`useDaptiScript`): Dapti writes for a moment (`typingMs`,
+ * the same dots as a turn), then names what the demo has one capability at a
+ * time, each first in progress and then done (`itemMs`), about a second each
+ * and the whole list in 6 to 10 seconds whatever its length, then a short
+ * beat (`settleMs`) before it says the form is ready.
  */
-export function demoBuildTiming(count: number): { itemMs: number; totalMs: number } {
+export const DEMO_BUILD_MIN_MS = 6000;
+export const DEMO_BUILD_MAX_MS = 10_000;
+export function demoBuildTiming(count: number): { typingMs: number; itemMs: number; settleMs: number; totalMs: number } {
   const n = Math.max(1, count);
-  const itemMs = Math.min(900, Math.max(450, Math.round(4800 / n)));
-  return { itemMs, totalMs: n * itemMs + 600 };
+  const listMs = Math.min(DEMO_BUILD_MAX_MS, Math.max(DEMO_BUILD_MIN_MS, n * 1000));
+  const itemMs = Math.round(listMs / n);
+  const typingMs = 900;
+  const settleMs = 600;
+  return { typingMs, itemMs, settleMs, totalMs: typingMs + n * itemMs + settleMs };
+}
+
+/**
+ * The screen of the preview a capability opens once it is built: its own stop
+ * of the walk; the logo and the background on the cover, where they show; the
+ * score on the reveal, which shows its result. Null keeps the screen before it
+ * (an open answer, which the walk never stops on).
+ */
+export function demoBuildScreen(demo: DaptiScriptDemo, capability: DemoCapability): string | null {
+  const stop = (c: DemoCapability) => demo.stops.find((s) => s.capability === c)?.key ?? null;
+  const own = stop(capability);
+  if (own) return own;
+  if (capability === 'logo' || capability === 'background') return stop('cover');
+  if (capability === 'scoring') return stop('reveal');
+  return null;
 }
 
 /** An option's icon that is a picture (a URL), not an emoji. */
