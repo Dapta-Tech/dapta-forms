@@ -52,6 +52,7 @@ import { rearmRailAutoCollapse, setRailAutoCollapse } from '@/lib/rail-auto-coll
 import { useWorkspaceSwitch } from '@/components/workspace-switch';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
 import { hasRunningScript } from '@/lib/dapti/script';
+import { claimEmptyTurn, emptyTurnKey, emptyTurnProperties, NO_TURN_FACTS, type DaptiEmptyTurn } from '@/lib/dapti/empty-turn';
 import { useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle } from './dapti-script';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
@@ -673,6 +674,22 @@ export function DaptiHome({
     [analytics],
   );
 
+  /**
+   * `forms_dapti_turn_empty`: a turn Dapti finished with no text. Once per
+   * turn in this tab (`claimEmptyTurn`): a reload, or the same turn found
+   * again after a drop, never reports it twice.
+   */
+  const reportEmptyTurn = useCallback(
+    (empty: DaptiEmptyTurn, key: { messageId: string | null; at: number | null }, recovered: boolean) => {
+      if (!claimEmptyTurn(emptyTurnKey({ conversationId: empty.conversationId, messageId: key.messageId, at: key.at }))) return;
+      captureEvent('dapti_turn_empty', {
+        ...props(),
+        ...emptyTurnProperties(empty, { surface: 'home', inScript: scriptRef.current?.active === true, recovered }),
+      });
+    },
+    [props],
+  );
+
   /** Show a form in the preview; false when it stays out of sight (the person closed it). */
   const showForm = useCallback((id: string): boolean => {
     setTouched((list) => (list.some((f) => f.id === id) ? list : [...list, { id, name: null }]));
@@ -796,6 +813,9 @@ export function DaptiHome({
     (outcome: DaptiTurnOutcome, turn: DaptiTurnEnd) => {
       if (outcome === 'dropped' || outcome === 'detached') return;
       storeInflight(workspace, null);
+      // Dapti finished with nothing to read (after a tool, often): reported
+      // once, before the script moves on, so it says whether the script ran it.
+      if (turn.empty) reportEmptyTurn(turn.empty, { messageId: turn.empty.messageId, at: null }, false);
       scriptRef.current?.onTurnEnd(outcome === 'finished');
       // The page's figures follow what Dapti wrote; the open history lists
       // the conversation it may have just started.
@@ -820,7 +840,7 @@ export function DaptiHome({
       setTab('chat');
       if (changed && outcome === 'finished') setPreviewFresh(true);
     },
-    [workspace, router, showForm],
+    [workspace, router, showForm, reportEmptyTurn],
   );
 
   // A stored answer stands in for a turn whose stream was lost: what the
@@ -830,7 +850,21 @@ export function DaptiHome({
   // The stored trace keeps no tool output: the form id is the answer's one
   // form when it has exactly one, and null otherwise.
   const endRecoveredTurn = useCallback(
-    (reply: DaptiStoredAssistantMessage, reported: number) => {
+    (reply: DaptiStoredAssistantMessage, reported: number, conversationId: string | null) => {
+      // A stored answer with no text, no files and no reports: the turn ended empty upstream.
+      if (!reply.text.trim()) {
+        const lastTool = reply.tools.length ? reply.tools[reply.tools.length - 1]!.name : null;
+        reportEmptyTurn(
+          {
+            ...NO_TURN_FACTS,
+            lastTool,
+            conversationId,
+            hasFiles: reply.documents.length > 0 || reply.artifacts.length > 0,
+          },
+          { messageId: null, at: reply.createdAt },
+          true,
+        );
+      }
       const created = reply.tools.filter((t) => t.status === 'done' && bareDformsTool(t.name) === 'create_form').length;
       const formId = reply.formIds.length === 1 ? reply.formIds[0]! : null;
       for (let i = reported; i < created; i++) captureEvent('form_created_in_chat', { ...props(), form_id: formId, recovered: true });
@@ -849,7 +883,7 @@ export function DaptiHome({
       setTab('chat');
       if (reply.formIds.some((id) => !closedRef.current.includes(id))) setPreviewFresh(true);
     },
-    [props, router],
+    [props, router, reportEmptyTurn],
   );
 
   // A lost turn was found again (or not in time): the marker goes, and the
@@ -867,7 +901,7 @@ export function DaptiHome({
       if (found.conversationId !== conversationRef.current) keepConversation(found.conversationId);
       found.reply.formIds.forEach(showForm);
       if (found.reply.previewAside && !found.reply.formIds.length) setPreviewAside(true);
-      endRecoveredTurn(found.reply, reported);
+      endRecoveredTurn(found.reply, reported, found.conversationId);
     },
     [workspace, keepConversation, showForm, endRecoveredTurn, router],
   );
@@ -1055,7 +1089,7 @@ export function DaptiHome({
       resetRef.current(resumedInFlight(flight, conversation));
       // Its answer landed before the page came back: the turn ends here.
       const found = conversation ? storedReplyFor(conversation.messages, flight.question, flight.sentAt) : null;
-      if (found?.kind === 'reply') endRecoveredRef.current(found.reply, flight.created ?? 0);
+      if (found?.kind === 'reply') endRecoveredRef.current(found.reply, flight.created ?? 0, conversation?.conversationId ?? flight.conversationId ?? null);
     })();
     return () => {
       live = false;

@@ -52,6 +52,13 @@ export type DaptiBlock =
       allowOther: boolean;
       /** What the options are (`font`, `color`, `logo`, `layout`, `background`, `cover`), as Dapti wrote it; absent when not written. */
       kind?: string;
+      /**
+       * `multiple: true`: the person ticks several options and confirms with
+       * a button; the message is their labels joined by `, `
+       * (`DCB_MULTI_SEPARATOR`). Present only when true: a card without it
+       * takes one option, as always.
+       */
+      multiple?: true;
     }
   | { type: 'dcb-template-select'; question: string; options: DcbOption[] }
   | {
@@ -577,7 +584,14 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
       const opts = options(data.options);
       if (!opts.length) return null;
       const kind = str(data.kind).toLowerCase();
-      return { type, question: str(data.question), options: opts, allowOther: flag(data.allow_other) !== false, ...(kind ? { kind } : {}) };
+      return {
+        type,
+        question: str(data.question),
+        options: opts,
+        allowOther: flag(data.allow_other) !== false,
+        ...(kind ? { kind } : {}),
+        ...(flag(data.multiple) === true ? { multiple: true as const } : {}),
+      };
     }
     case 'dcb-template-select': {
       const opts = options(data.options);
@@ -749,3 +763,56 @@ function appPath(url: URL): string | null {
 
 /** A placeholder origin to resolve app paths against; only its sameness matters. */
 const IN_APP_BASE = 'https://in-app.invalid';
+
+/** What joins the labels a multiple `dcb-select` sends (contract shared with Dapti). */
+export const DCB_MULTI_SEPARATOR = ', ';
+
+/** A label as the "none" test reads it: lower case, no accents, no emoji or punctuation. */
+function bareLabel(label: string): string {
+  return label
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The words an option that means "none of these" starts with, once bare
+ * (`bareLabel`): "Ninguno", "No extras", "Sin extras", "Nada", "None of the
+ * above", "No, thanks". Whole words only: "Notificaciones" or "Nadar" never
+ * count.
+ */
+const NONE_LABEL =
+  /^(ningun[oa]?|nada|none|nothing|no extras?|sin extras?|no gracias|no thanks|no quiero extras?|no quiero ninguno|ninguno de los anteriores|none of the above|no necesito extras?|i don t need extras?|no need)( |$)/;
+
+/**
+ * Whether an option of a multiple `dcb-select` means "none of these": ticking
+ * it clears the others, and ticking another clears it.
+ */
+export function isNoneOption(label: string): boolean {
+  return NONE_LABEL.test(bareLabel(label));
+}
+
+/**
+ * The options a reply to a multiple `dcb-select` names, in the card's order,
+ * or null when the reply is not a list of its labels joined by `, ` (a typed
+ * answer). A label may itself hold a comma: the longest label that fits is
+ * read first.
+ */
+export function multiSelectLabels(options: readonly DcbOption[], reply: string): string[] | null {
+  const v = reply.trim();
+  if (!v) return null;
+  const labels = [...new Set(options.map((o) => o.label))].sort((a, b) => b.length - a.length);
+  const found = new Set<string>();
+  let at = 0;
+  while (at < v.length) {
+    const hit = labels.find((l) => v.startsWith(l, at) && (at + l.length === v.length || v.startsWith(DCB_MULTI_SEPARATOR, at + l.length)));
+    if (!hit) return null;
+    found.add(hit);
+    at += hit.length;
+    if (at < v.length) at += DCB_MULTI_SEPARATOR.length;
+  }
+  return options.map((o) => o.label).filter((l, i, all) => found.has(l) && all.indexOf(l) === i);
+}

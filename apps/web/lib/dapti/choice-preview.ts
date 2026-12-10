@@ -334,6 +334,8 @@ export function motionVariant(kind: MotionKind, o: DcbOption): MotionVariant | n
  * fields and labels decide.
  */
 export function resolveChoice(block: Extract<DaptiBlock, { type: 'dcb-select' }>): ResolvedChoice | null {
+  // A card that takes several options is a checklist: the tiles pick one.
+  if (block.multiple) return null;
   const named = KINDS.find((k) => k === KIND_ALIASES[block.kind ?? ''] || k === block.kind);
   const drawable = (kind: ChoiceKind, explicit = false) => {
     const options = withPreviews(block.options, kind, explicit);

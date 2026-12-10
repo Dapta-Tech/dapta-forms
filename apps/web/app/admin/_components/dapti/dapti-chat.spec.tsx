@@ -119,8 +119,13 @@ describe('DaptiChat', () => {
   it('opens empty with the form suggestions, in the person\'s language', async () => {
     await mount();
     const chips = qa('[data-testid="dapti-suggestions"] button').map((b) => b.textContent);
-    expect(chips).toEqual(es.suggestions);
-    expect(chips).toContain('Crea un form de leads para mi negocio');
+    expect(chips).toEqual(es.suggestions.map((s) => s.label));
+    expect(chips).toContain('Crea un form de feedback');
+    // Each chip is one short line, never the full request it stands for.
+    for (const s of es.suggestions) {
+      expect(s.label.length).toBeLessThan(60);
+      expect(s.prompt.length).toBeGreaterThan(s.label.length * 3);
+    }
   });
 
   it('sends a suggestion and draws the streamed answer with its blocks', async () => {
@@ -132,9 +137,12 @@ describe('DaptiChat', () => {
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe('/api/dapti/stream');
     const sent = JSON.parse(init.body);
-    expect(sent).toMatchObject({ question: 'Crea un form de leads para mi negocio', conversationId: null, formId: null });
-    // The browser sends the message and where it is, nothing else.
-    expect(Object.keys(sent).sort()).toEqual(['conversationId', 'formId', 'liteUpgradeAck', 'question', 'timezone']);
+    expect(sent).toMatchObject({ question: 'Crea un form de leads', conversationId: null, formId: null });
+    // The browser sends the chip's short line and which chip it was, never the
+    // full request: the server reads that from the catalog.
+    expect(Object.keys(sent).sort()).toEqual(['conversationId', 'formId', 'liteUpgradeAck', 'question', 'suggestion', 'timezone']);
+    expect(sent.suggestion).toEqual({ id: 'leads', locale: 'es' });
+    expect(init.body).not.toContain(es.suggestions[0]!.prompt.slice(0, 40));
     expect(JSON.stringify(init.headers).toLowerCase()).not.toContain('authorization');
 
     expect(q('[data-testid="dapti-user-message"]')?.textContent).toContain('Crea un form de leads');
@@ -212,7 +220,8 @@ describe('DaptiChat', () => {
     const retry = screen.querySelector('[data-testid="dapti-limit-retry"]') as HTMLButtonElement;
     await act(async () => retry.click());
     await settle();
-    expect(JSON.parse(fetchMock.mock.calls[1]![1].body).question).toBe('Crea un form de leads para mi negocio');
+    // Sent again, it still says which chip it came from.
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({ question: 'Crea un form de leads', suggestion: { id: 'leads', locale: 'es' } });
   });
 
   it('confirms with the protocol words and marks a cut-off answer', async () => {
@@ -1167,7 +1176,7 @@ describe('DaptiChat confirm cards', () => {
 });
 
 describe('DaptiChat, a dropped connection', () => {
-  const QUESTION = es.suggestions[0]!;
+  const QUESTION = es.suggestions[0]!.label;
   const timing = { ...DAPTI_RECOVERY_TIMING };
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -1400,7 +1409,7 @@ describe('DaptiChat, a dropped connection', () => {
   ])('says Dapti ended the turn, not the connection, when its side %s, and looks for the answer the same way', async (_name, extra) => {
     const onTurnEnd = vi.fn();
     await startAndEnd(extra, onTurnEnd);
-    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false });
+    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false, empty: null });
     expect(status()).toBe('recovering');
     const checking = q('[data-testid="dapti-recovering"]')!.textContent;
     expect(checking).toContain(es.recovery.checkingEnded);
@@ -1445,7 +1454,7 @@ describe('DaptiChat, a dropped connection', () => {
     await settle();
     await act(async () => stream.cut());
     await settle();
-    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false });
+    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false, empty: null });
 
     fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Listo.', 'conv-9'))));
     await waitFor(() => status() === 'done');
@@ -1457,7 +1466,7 @@ describe('DaptiChat, a dropped connection', () => {
     });
     await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
     await settle();
-    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: false });
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: false, empty: null });
   });
 });
 
@@ -1514,11 +1523,33 @@ describe('DaptiChat, the end of a turn', () => {
     await settle();
     // The answer ends on "publish it?": a select that waits for the person.
     expect(onTurnEnd).toHaveBeenCalledTimes(1);
-    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: true });
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: true, empty: null });
 
     await type('Publícalo');
     expect(onTurnEnd).toHaveBeenCalledTimes(2);
-    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: false });
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: false, empty: null });
+  });
+
+  it('says a turn Dapti finished with no text is empty, with its last tool and model', async () => {
+    const onTurnEnd = vi.fn();
+    fetchMock.mockResolvedValueOnce(
+      sseResponse(
+        sseText([
+          USAGE_FREE,
+          { data: { type: 'tool_started', conversation_id: 'conv-3', data: { tool: 'dforms_get_form' } } },
+          { data: { type: 'tool_result', data: { tool: 'dforms_get_form', success: true } } },
+          { data: { type: 'final_response', conversation_id: 'conv-3', content: '', agent: 'dapti-lite', model_variant: 'lite-a', message_id: 'm-1' } },
+          { data: { type: 'done' } },
+        ]),
+      ),
+    );
+    await mountWith({ onTurnEnd });
+    await type('Revisa mi form');
+    expect(onTurnEnd).toHaveBeenCalledTimes(1);
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', {
+      waiting: false,
+      empty: { lastTool: 'dforms_get_form', agent: 'dapti-lite', modelVariant: 'lite-a', messageId: 'm-1', conversationId: 'conv-3', hasFiles: false },
+    });
   });
 
   it('never says a turn waits when it did not finish', async () => {
@@ -1532,7 +1563,7 @@ describe('DaptiChat, the end of a turn', () => {
     await settle();
     expect(onTurnEnd).toHaveBeenCalledTimes(1);
     // Dapti named the conversation: the chat looks for the stored answer.
-    expect(onTurnEnd).toHaveBeenLastCalledWith('dropped', { waiting: false });
+    expect(onTurnEnd).toHaveBeenLastCalledWith('dropped', { waiting: false, empty: null });
     expect(scrolled).toHaveLength(0);
   });
 
@@ -1912,7 +1943,7 @@ describe('DaptiChat, the workspace the tab shows', () => {
     expect(stay).toHaveBeenCalledTimes(1);
     expect(q('[data-testid="dapti-workspace-changed"]')).toBeNull();
     expect(q('[data-testid="dapti-assistant-message"]')?.textContent).toContain(es.workspace.sendAgain.replace('{tab}', 'dapta'));
-    expect((q('[data-testid="dapti-input"]') as HTMLTextAreaElement).value).toBe(es.suggestions[0]);
+    expect((q('[data-testid="dapti-input"]') as HTMLTextAreaElement).value).toBe(es.suggestions[0]!.label);
     expect((q('[data-testid="dapti-send"]') as HTMLButtonElement).disabled).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -2327,7 +2358,7 @@ describe('DaptiChat, links in an answer', () => {
 });
 
 describe('DaptiChat, a turn that goes silent', () => {
-  const QUESTION = es.suggestions[0]!;
+  const QUESTION = es.suggestions[0]!.label;
   const timing = { ...DAPTI_RECOVERY_TIMING };
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -2607,7 +2638,7 @@ describe('DaptiChat, a turn the person leaves', () => {
     await settle();
     expect(status()).toBe('done');
     expect(q('[data-testid="dapti-assistant-message"]')!.textContent).toContain('Va listo.');
-    expect(onTurnEnd).toHaveBeenCalledWith('finished', { waiting: false });
+    expect(onTurnEnd).toHaveBeenCalledWith('finished', { waiting: false, empty: null });
     expect(firstEnd).not.toHaveBeenCalled();
     expect(streamPosts()).toHaveLength(1);
     // Seen to its end: nothing is left to pick up.

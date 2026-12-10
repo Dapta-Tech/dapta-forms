@@ -1520,6 +1520,73 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
     expect(createdEvents()).toHaveLength(1);
   });
 
+  const emptyEvents = () => capture.mock.calls.filter(([name]) => name === 'forms_dapti_turn_empty');
+
+  it('reports a turn Dapti ended with no text once, and never again after a reload', async () => {
+    streams.push(
+      sse([
+        USAGE_FREE,
+        { data: { type: 'tool_started', conversation_id: 'c-old', data: { tool: 'dforms_update_form' } } },
+        { data: { type: 'tool_result', data: { tool: 'dforms_update_form', success: true, input: { form_id: 'frm_1' } } } },
+        { data: { type: 'final_response', conversation_id: 'c-old', content: '', agent: 'dapti-lite', model_variant: 'lite-a', message_id: 'msg-7' } },
+        { data: { type: 'done' } },
+      ]),
+    );
+    streams.push(sse(writeTurn('dforms_list_forms', {}, 'c-old', 'Tienes 2 forms.')));
+    await mountIn();
+    await ask('Agrega una pregunta');
+    expect(emptyEvents()).toEqual([
+      [
+        'forms_dapti_turn_empty',
+        {
+          device: 'desktop',
+          signup_cohort: '2026-11',
+          first_form: true,
+          from_onboarding: false,
+          conversation_id: 'c-old',
+          last_tool: 'dforms_update_form',
+          agent: 'dapti-lite',
+          model_variant: 'lite-a',
+          has_files: false,
+          surface: 'home',
+          in_script: false,
+        },
+      ],
+    ]);
+    // A turn with text says nothing.
+    await ask('¿Cuántos forms tengo?');
+    expect(emptyEvents()).toHaveLength(1);
+    await remount();
+    await settle();
+    expect(emptyEvents()).toHaveLength(1);
+  });
+
+  it('reports an empty answer found after a reload once, as recovered', async () => {
+    const at = Date.now();
+    const conversation = {
+      conversationId: 'c-fly',
+      messages: [
+        { role: 'user', text: QUESTION, createdAt: at },
+        { role: 'assistant', text: '', createdAt: at + 1, tools: [{ name: 'dforms_create_form', status: 'done' }], formIds: [], documents: [], artifacts: [] },
+      ],
+    };
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: unknown) =>
+      url === '/api/dapti/conversations/c-fly' ? json(conversation) : base(url, init),
+    );
+    sessionStorage.setItem('dapti:conv:acme', 'c-fly');
+    inflight('c-fly');
+    await mountIn();
+    await waitFor(() => emptyEvents().length > 0);
+    expect(emptyEvents()).toHaveLength(1);
+    expect(emptyEvents()[0]![1]).toMatchObject({ conversation_id: 'c-fly', last_tool: 'dforms_create_form', recovered: true, surface: 'home' });
+    // The same answer read again (the marker gone, or back after a drop) is not a new report.
+    inflight('c-fly');
+    await remount();
+    await settle();
+    expect(emptyEvents()).toHaveLength(1);
+  });
+
   it('spends the resource hub arrival in the address, the PDF asked for included', async () => {
     window.history.replaceState(null, '', '/admin?start=chat&flow=recursos&guide=hook-de-dolor&use_case=leads&pdf=1&tab=x');
     await mountIn('acme', { fromOnboarding: true });

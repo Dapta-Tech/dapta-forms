@@ -1,5 +1,6 @@
-import { splitDaptiSegments, type DaptiBlock } from './dcb';
+import { multiSelectLabels, splitDaptiSegments, type DaptiBlock } from './dcb';
 import type { DaptiStreamEvent } from './sse';
+import type { DaptiSuggestionTurn } from './suggestions';
 import { usageFromJson } from './usage';
 import { isNotInWorkspaceEvent } from './workspace-pin';
 import { bareDformsTool, isDformsWriteTool } from './write-tools';
@@ -121,6 +122,12 @@ export interface DaptiChatMessage {
    * failure ("not available right now").
    */
   unavailableReason?: 'workspace';
+  /**
+   * A question sent from a chip of the empty chat (`lib/dapti/suggestions.ts`):
+   * which one, so sending it again (Try again, credits) still carries the
+   * full request. Never set on an answer, nor on a stored conversation.
+   */
+  suggestion?: DaptiSuggestionTurn;
 }
 
 /** Why a person is never charged on dForms (contract C5): staff, a plan Dapti does not bill, or the Dapta team. */
@@ -395,6 +402,8 @@ export function answeredBlock(blocks: readonly DaptiBlock[], reply: string | nul
   const own = (b: DaptiBlock): boolean => {
     switch (b.type) {
       case 'dcb-select':
+        // A card that takes several: its confirm button sends their labels joined.
+        return b.options.some((o) => o.label === v) || (b.multiple === true && multiSelectLabels(b.options, v) !== null);
       case 'dcb-template-select':
         return b.options.some((o) => o.label === v);
       case 'dcb-phone-input':
