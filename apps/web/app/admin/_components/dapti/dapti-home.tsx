@@ -834,7 +834,13 @@ export function DaptiHome({
       // Dapti finished with nothing to read (after a tool, often): reported
       // once, before the script moves on, so it says whether the script ran it.
       if (turn.empty) reportEmptyTurn(turn.empty, { messageId: turn.empty.messageId, at: null }, false);
-      scriptRef.current?.onTurnEnd(outcome === 'finished');
+      // Whether it wrote and which card it closed on: the script shows its
+      // next steps only under a form Dapti really built or adapted, and never
+      // over a closing card of the engine's own (the demo's extras).
+      scriptRef.current?.onTurnEnd(outcome === 'finished', undefined, {
+        wrote: wroteThisTurn.current,
+        ...(turn.closingId ? { closingId: turn.closingId } : {}),
+      });
       // The page's figures follow what Dapti wrote; the open history lists
       // the conversation it may have just started.
       if (wroteThisTurn.current) router.refresh();
@@ -887,7 +893,11 @@ export function DaptiHome({
       const formId = reply.formIds.length === 1 ? reply.formIds[0]! : null;
       for (let i = reported; i < created; i++) captureEvent('form_created_in_chat', { ...props(), form_id: formId, recovered: true });
       // The script's first turn ends here too, found late or on a reload: its next steps show.
-      scriptRef.current?.onTurnEnd(true, reply.formIds);
+      const closing = waitingBlock(reply.text);
+      scriptRef.current?.onTurnEnd(true, reply.formIds, {
+        wrote: wroteThisTurn.current || replyWroteDforms(reply),
+        ...(closing?.type === 'dcb-select' && closing.id ? { closingId: closing.id } : {}),
+      });
       changedThisTurn.current = false;
       // What the live stream would have done at its end: the page's figures
       // follow a write, and the open history reads again.
@@ -895,7 +905,7 @@ export function DaptiHome({
       wroteThisTurn.current = false;
       setHistoryVersion((n) => n + 1);
       // The same rule as a turn that ended live (`onTurnEnd`).
-      const asks = waitingBlock(reply.text) !== null;
+      const asks = closing !== null;
       setWaiting(asks);
       if (!narrowNow(narrowRef.current)) return;
       setTab('chat');

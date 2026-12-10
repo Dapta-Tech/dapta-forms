@@ -50,6 +50,13 @@ export type DaptiBlock =
       question: string;
       options: DcbOption[];
       allowOther: boolean;
+      /**
+       * Which card of Dapti's skill this is (`dforms-onboarding`,
+       * `dforms-demo-extras`), as Dapti wrote it; absent when not written. The
+       * onboarding script reads it to tell the closing it replaces from one it
+       * must leave in sight.
+       */
+      id?: string;
       /** What the options are (`font`, `color`, `logo`, `layout`, `background`, `cover`), as Dapti wrote it; absent when not written. */
       kind?: string;
       /**
@@ -584,11 +591,13 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
       const opts = options(data.options);
       if (!opts.length) return null;
       const kind = str(data.kind).toLowerCase();
+      const id = str(data.id);
       return {
         type,
         question: str(data.question),
         options: opts,
         allowOther: flag(data.allow_other) !== false,
+        ...(id ? { id } : {}),
         ...(kind ? { kind } : {}),
         ...(flag(data.multiple) === true ? { multiple: true as const } : {}),
       };

@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { PLAYBOOKS } from '@quill/shared/playbooks';
 import { daptiContextFor } from './context';
-import { advanceScript, endScript, scriptTurn } from './script';
+import { advanceScript, declinedOnScreen, endScript, scriptOwns, scriptTurn, SCRIPT_MAX_AGE_MS } from './script';
 import {
+  guideOffer,
   handleOfSource,
   pickRecommendations,
+  recsTopics,
+  recsToShow,
   RECURSOS_SCRIPT,
   recursosData,
-  recursosOffer,
   recursosOfferAccepted,
+  recursosOfferDeclined,
   startRecursosScript,
   type RecursosArrival,
   type RecursosCandidate,
@@ -34,12 +38,28 @@ const arrival = (over: Partial<RecursosArrival> = {}): RecursosArrival => ({
   ...over,
 });
 
-describe('the offer', () => {
-  it('is the feedback form for the feedback use case, and the leads form for every other', () => {
-    expect(recursosOffer('feedback')).toBe('feedback');
-    for (const start of ['leads', 'event', 'applications', 'other'] as const) {
-      expect(recursosOffer(start)).toBe('leads');
-    }
+describe('the offer, by the guide', () => {
+  it.each([
+    ['Calificador de leads (plantilla `lead` del builder)', 'leads'],
+    ['Encuesta de opinión (plantilla `feedback` del builder)', 'feedback'],
+    ['Registro (builder template `event`)', 'event'],
+    ['Postulaciones (builder template `application`)', 'applications'],
+    // The first template it names wins.
+    ['Lead qualifier + Feedback survey (builder templates `lead` and `feedback`)', 'leads'],
+    ['Encuesta (plantilla `feedback`) y calificador (`lead`)', 'feedback'],
+  ] as const)('reads the builder template the front matter names: %s', (template, offer) => {
+    expect(guideOffer({ template })).toBe(offer);
+  });
+
+  it.each([undefined, null, '', 'Desde cero: 3 preguntas con deslizadores', 'Usa `algo` raro'])(
+    'is a form to qualify leads when the guide names no template (%s)',
+    (template) => {
+      expect(guideOffer({ template })).toBe('leads');
+    },
+  );
+
+  it('maps every published playbook to a form, in both languages alike', () => {
+    for (const p of PLAYBOOKS) expect(['leads', 'feedback', 'event', 'applications']).toContain(guideOffer(p));
   });
 });
 
@@ -68,6 +88,33 @@ describe('the recommendations', () => {
 
   it('is empty when everything else was read', () => {
     expect(pickRecommendations([c('guide', 'ads'), c('x', 'ads', true)], { slug: 'guide', category: 'ads' })).toEqual([]);
+  });
+
+  it('keeps each guide category, for the topics the question names', () => {
+    expect(pickRecommendations(list, guide).map((r) => r.category)).toEqual(['marketing', 'marketing', 'ventas']);
+  });
+});
+
+describe('the cards after a Yes', () => {
+  const ctx = (recs: RecursosContext['recs']) => context({ recs });
+  const rec = (slug: string, category?: string) => ({ slug, title: slug, summary: '', ...(category ? { category } : {}) });
+
+  it('are two at most, never the guide itself nor one the message before named', () => {
+    const c = ctx([rec('hook-de-dolor', 'ads'), rec('a', 'ads'), rec('b', 'ventas'), rec('c', 'agentes')]);
+    expect(recsToShow(c).map((r) => r.slug)).toEqual(['a', 'b']);
+    expect(recsToShow(c, ['a']).map((r) => r.slug)).toEqual(['b', 'c']);
+  });
+
+  it('are none when every guide left was named: the question is not asked', () => {
+    const c = ctx([rec('a', 'ads')]);
+    expect(recsToShow(c, ['a'])).toEqual([]);
+    const s = startRecursosScript(recursosData('leads', arrival({ context: ctx([rec('hook-de-dolor', 'ads')]) })), 1);
+    expect(s).toMatchObject({ step: 'offer', data: { recsWanted: null } });
+  });
+
+  it('name their topics once each, in order, and none for a kept script that knows none', () => {
+    expect(recsTopics([rec('a', 'ads'), rec('b', 'ads'), rec('c', 'ventas')])).toEqual(['ads', 'ventas']);
+    expect(recsTopics([rec('a'), rec('b')])).toEqual([]);
   });
 });
 
@@ -137,9 +184,34 @@ describe('the recursos script', () => {
     );
   });
 
-  it('with no website typed, the first turn carries no website and no ad spend', () => {
+  it('with no website, the first turn says there is none (no_website=1) and carries no ad spend', () => {
     const s = advanceScript(RECURSOS_SCRIPT, recursosOfferAccepted(atOffer(arrival())), 'website', { website: null, noWebsite: 'skipped' });
-    expect(scriptTurn(s, 'first')).toEqual({ flow: 'recursos', start: 'leads', guide: 'hook-de-dolor' });
+    const turn = scriptTurn(s, 'first');
+    expect(turn).toEqual({ flow: 'recursos', start: 'leads', noWebsite: true, guide: 'hook-de-dolor' });
+    expect(daptiContextFor({ kind: 'home' }, [], null, turn)).toContain(
+      '- Onboarding: onboarding_start=leads no_website=1 onboarding_flow=recursos guide=hook-de-dolor',
+    );
+  });
+
+  it('an event or applications offer builds that form, from the general steps (no demo for them)', () => {
+    expect(recursosOfferAccepted(atOffer(arrival({ context: context({ offer: 'event' }) })))).toMatchObject({
+      step: 'website',
+      data: { start: 'event' },
+    });
+    expect(recursosOfferAccepted(atOffer(arrival({ context: context({ offer: 'applications' }) }))).data.start).toBe('applications');
+  });
+
+  it('"No, thanks" ends the script cleanly at the offer, nothing left waiting', () => {
+    const s = recursosOfferDeclined(atOffer(arrival()));
+    expect(s).toMatchObject({ status: 'done', endedBy: 'finished', step: 'offer', data: { offerDeclined: true, offerAccepted: false } });
+    expect(s.firstTurnAt).toBeUndefined();
+    // Its steps and the goodbye stay on the empty home, for a day at most.
+    expect(scriptOwns(s, null)).toBe(true);
+    expect(scriptOwns(s, 'c1')).toBe(false);
+    expect(declinedOnScreen(s, s.startedAt + SCRIPT_MAX_AGE_MS + 1)).toBe(false);
+    // Only on its own step.
+    const atGuide = startRecursosScript(recursosData('leads', arrival()));
+    expect(recursosOfferDeclined(atGuide)).toBe(atGuide);
   });
 
   it('a message typed before the offer carries the use case and the guide, never onboarding_start', () => {

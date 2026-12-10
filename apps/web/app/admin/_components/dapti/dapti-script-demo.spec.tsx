@@ -420,11 +420,64 @@ describe('the three buttons', () => {
     expect(readScript(WS)).toMatchObject({ step: 'next', data: { formId: 'frm_demo', demoAction: 'adapt' } });
   });
 
+  it("an adaptation that closes on the demo's extras (dforms-demo-extras) leaves them alone: no next steps under them", async () => {
+    brandAction.mockResolvedValue({ ok: true, brand: { primaryColor: '#123456' }, applied: true });
+    await mount({ arrival: ARRIVAL });
+    await click('dapti-demo-adapt');
+    await typeWebsite('dapta.ai');
+    await flush();
+    act(() => handle.onConversation('conv-1'));
+    await mount({ arrival: null, conversationId: 'conv-1' });
+    // Only the closing the next steps replace is hidden; the extras are not.
+    expect(handle.scriptedAnswer).toMatchObject({ hideClosingSelect: true, replacesSelectIds: ['dforms-onboarding'] });
+    act(() => handle.onTurnEnd(true, undefined, { wrote: true, closingId: 'dforms-demo-extras' }));
+    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'finished', data: { formId: 'frm_demo' } });
+    expect(q('dapti-script-next')).toBeNull();
+    expect(ofKind('onboarding_script_engine_closing')[0]!.props).toMatchObject({ closing_id: 'dforms-demo-extras' });
+  });
+
+  it('an adaptation that closes on dforms-onboarding moves to the next steps as before', async () => {
+    brandAction.mockResolvedValue({ ok: true, brand: { primaryColor: '#123456' }, applied: true });
+    await mount({ arrival: ARRIVAL });
+    await click('dapti-demo-adapt');
+    await typeWebsite('dapta.ai');
+    await flush();
+    act(() => handle.onConversation('conv-1'));
+    await mount({ arrival: null, conversationId: 'conv-1' });
+    act(() => handle.onTurnEnd(true, undefined, { wrote: true, closingId: 'dforms-onboarding' }));
+    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'next' });
+    expect(q('dapti-script-next')).not.toBeNull();
+  });
+
+  it('"I don\'t have a website" answered with a question (nothing written): no next steps, no "Your form is adapted"', async () => {
+    await mount({ arrival: ARRIVAL });
+    await click('dapti-demo-adapt');
+    await click('dapti-script-no-website');
+    act(() => handle.onConversation('conv-1'));
+    await mount({ arrival: null, conversationId: 'conv-1' });
+    const asked = { id: 'a1', role: 'assistant', text: '¿A qué se dedica tu negocio?', tools: [], status: 'done' } as unknown as Parameters<
+      NonNullable<typeof handle.scriptedAnswer>['steps']
+    >[0];
+    // The chat's own steps under a question, never the adaptation's checklist.
+    expect(handle.scriptedAnswer!.steps(asked)).toBeUndefined();
+    act(() => handle.onTurnEnd(true, undefined, { wrote: false }));
+    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'finished' });
+    expect(q('dapti-script-next')).toBeNull();
+    // A turn that did write still draws the checklist.
+    const adapted = { ...asked, tools: [{ name: 'dforms_update_form', status: 'done' }] } as typeof asked;
+    expect(handle.scriptedAnswer?.steps(adapted) ?? 'gone').not.toBeUndefined();
+  });
+
   it('"Adapt it to my business" with no website goes with the demo alone', async () => {
     await mount({ arrival: ARRIVAL });
     await click('dapti-demo-adapt');
     await click('dapti-script-no-website');
-    expect(sent).toEqual([{ text: d.adapt, onboarding: { flow: 'general', demo: 'frm_demo' } }]);
+    // In words too: the engine in production asks for the website unless told there is none.
+    expect(sent).toEqual([{ text: d.adaptNoWebsite, onboarding: { flow: 'general', demo: 'frm_demo', noWebsite: true } }]);
+    expect(d.adaptNoWebsite.startsWith(d.adapt)).toBe(true);
+    expect(daptiContextFor({ kind: 'home' }, [], null, sent[0]!.onboarding)).toContain(
+      '- Onboarding: no_website=1 onboarding_demo=frm_demo onboarding_flow=general',
+    );
   });
 
   it('"Adapt it to my business" with the website known skips the question', async () => {
@@ -675,7 +728,7 @@ describe('a demo that is gone', () => {
     expect(host!.textContent).toContain(es.script.websiteAsk);
     expect(handle.demoFormId).toBeNull();
     await click('dapti-script-no-website');
-    expect(sent).toEqual([{ text: es.script.firstTurn.leads, onboarding: { flow: 'general', start: 'leads' } }]);
+    expect(sent).toEqual([{ text: es.script.firstTurn.leads, onboarding: { flow: 'general', start: 'leads', noWebsite: true } }]);
   });
 });
 

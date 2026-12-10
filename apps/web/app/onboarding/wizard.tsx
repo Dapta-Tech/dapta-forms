@@ -28,7 +28,9 @@
  * Dapta AI already gave Dapta their industry, CRM, lead volume and phone number,
  * so they see two screens where a cold signup sees six. Nothing here hardcodes a
  * count (see `cohort`). Someone who came for a playbook from the resource hub
- * sees two whatever their cohort (see `hub`).
+ * sees two whatever their cohort, and none where the home leads with Dapti:
+ * the wizard completes by itself and Dapti takes them through the guide (see
+ * `hub`).
  *
  * Every advance patches the server. That is deliberate and is the difference
  * between a funnel and a completion count: the person who quits on question two
@@ -132,7 +134,15 @@ export function OnboardingWizard({
   // Spread into every event and write: absent on the ordinary path, which keeps
   // those exactly as they were.
   const flowProps = useMemo(() => (flow ? { flow } : {}), [flow]);
-  const questions = useMemo(() => wizardQuestions(m, cohort, flow), [m, cohort, flow]);
+  /**
+   * From the resource hub where the home leads with Dapti: no questions at
+   * all. The wizard completes on its own and the person lands on Dapti, which
+   * walks them through their guide (`lib/dapti/script-recursos.ts`). Nothing
+   * is answered, so nothing is sent for the answers (`buildFlowPayload` leaves
+   * absent fields out, never empty).
+   */
+  const hubToChat = Boolean(hub) && chat;
+  const questions = useMemo(() => wizardQuestions(m, cohort, flow, { chat }), [m, cohort, flow, chat]);
 
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -312,16 +322,6 @@ export function OnboardingWizard({
     [questions, save, syncStepUrl, flowProps],
   );
 
-  /** `finish`, for the answer that ends the hub's wizard (declared below it). */
-  const finishRef = useRef<((id: string, start: 'template' | 'chat', given?: Record<string, string>) => void) | null>(null);
-  /**
-   * A signup on its way to a playbook, where the home leads with Dapti: the
-   * last of the two questions finishes the wizard on the chat path, with no
-   * template screen. The home's resource hub script walks them through the
-   * guide and offers the first form (`lib/dapti/script-recursos.ts`).
-   */
-  const hubToChat = Boolean(hub) && chat;
-
   /** Answer the current question and advance. Choosing IS continuing — one tap. */
   const answer = useCallback(
     (value: string) => {
@@ -343,14 +343,9 @@ export function OnboardingWizard({
       // action swallows its failures by design — is repaired by the next advance
       // instead of leaving a permanent hole in the column, and the merge ignores
       // fields it already has, so re-sending them costs nothing.
-      if (hubToChat && index === questions.length - 1) {
-        save({ ...next, lastStep: 'template', ...flowProps });
-        finishRef.current?.('blank', 'chat', next);
-        return;
-      }
       advanceTo(index, next);
     },
-    [advanceTo, answers, cohort, current, index, flowProps, hubToChat, questions.length, save],
+    [advanceTo, answers, cohort, current, index, flowProps],
   );
 
   const back = useCallback(() => {
@@ -428,7 +423,16 @@ export function OnboardingWizard({
     [answers, cohort, locale, recommended, hub, flowProps],
   );
 
-  finishRef.current = finish;
+  // The resource hub's door where the home leads with Dapti: nothing to ask,
+  // so the wizard completes as soon as it opens (once, a strict-mode second
+  // run included) and the person lands on Dapti with their guide.
+  const autoFinished = useRef(false);
+  useEffect(() => {
+    if (!hubToChat || autoFinished.current) return;
+    autoFinished.current = true;
+    save({ lastStep: 'template', ...flowProps });
+    finish('blank', 'chat', {});
+  }, [hubToChat, finish, save, flowProps]);
 
   const stage = onTemplates ? TEMPLATE_STAGE : QUESTION_STAGE;
 
@@ -436,7 +440,8 @@ export function OnboardingWizard({
   // actionable any more, so the screen becomes an interstitial rather than a
   // disabled copy of itself — a frozen page with a greyed-out button reads as a
   // hang, and this is the last thing before a screen they have never seen.
-  if (submitting) return <CreatingScreen m={m} />;
+  // No question on the hub's door to Dapti: the wizard is only its creating screen.
+  if (submitting || (hubToChat && !failed)) return <CreatingScreen m={m} />;
   // The completion did not go through. The answers are still in state, so
   // retrying is one button and nothing has to be re-answered.
   if (failed) {

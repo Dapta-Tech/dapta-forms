@@ -50,14 +50,13 @@ describe('loadRecursosArrival', () => {
     expect((await load())!.context.handle).toBeNull();
   });
 
-  it('the leads form for every use case but feedback', async () => {
-    for (const useCase of ['leads', 'event', 'application', 'other'] as const) {
+  it("offers the form the guide's topic calls for, whatever the wizard's use case (it asks none on this route)", async () => {
+    // hook-de-dolor names no builder template: a form to qualify leads.
+    for (const useCase of ['leads', 'feedback', 'event', 'application', 'other'] as const) {
       expect((await load({ useCase }))!.context.offer).toBe('leads');
     }
-  });
-
-  it('the feedback use case offers the feedback form', async () => {
-    expect((await load({ useCase: 'feedback' }))!.context.offer).toBe('feedback');
+    // A guide that names the `lead` template first.
+    expect((await load({ guide: 'chatgpt-recomiende-tu-marca', useCase: 'feedback' }))!.context.offer).toBe('leads');
   });
 
   it('carries nothing of a campaign form: no website and no ad spend', async () => {

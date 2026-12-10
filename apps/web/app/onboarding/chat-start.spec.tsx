@@ -164,16 +164,26 @@ describe('a signup from the resource hub', () => {
     }
   }
 
-  it('where the home leads with Dapti, finishes on the chat path after the two questions, with no template screen', async () => {
+  it('where the home leads with Dapti, asks nothing: it finishes on the chat path at once, with no template screen', async () => {
     await mount(true, hub);
-    await answerBoth();
     expect(completeOnboardingAction).toHaveBeenCalledTimes(1);
     const input = completeOnboardingAction.mock.calls[0]![0];
     expect(input).toMatchObject({ template: 'blank', start: 'chat', flow: 'hub', playbook: 'hook-de-dolor' });
-    // Both answers ride along, the last one included.
-    expect(input.leadSource).toBeTruthy();
-    expect(input.useCase).toBeTruthy();
+    // Nothing was asked: every answer goes as null (absent in the sync), never ''.
+    for (const key of ['role', 'industry', 'useCase', 'crm', 'leadVolume', 'leadSource', 'phone']) {
+      expect(input[key], key).toBeNull();
+    }
     expect(host!.querySelector(CREATE)).toBeNull();
+    expect(host!.querySelector('.pf__question')).toBeNull();
+  });
+
+  it('where the home leads with Dapti, a failed completion offers the retry, on the chat path again', async () => {
+    await mount(true, hub);
+    const retry = host!.querySelector('[role="alert"] button') as HTMLButtonElement;
+    expect(retry).not.toBeNull();
+    await act(async () => retry.click());
+    expect(completeOnboardingAction).toHaveBeenCalledTimes(2);
+    expect(completeOnboardingAction.mock.calls[1]![0]).toMatchObject({ template: 'blank', start: 'chat', flow: 'hub' });
   });
 
   it('without the chat, keeps the last screen with its one button (and lands on the playbook, as before)', async () => {

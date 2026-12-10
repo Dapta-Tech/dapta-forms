@@ -301,7 +301,7 @@ describe('the demo (script-demo.ts)', () => {
     expect(dropped.data.formId).toBeUndefined();
     // Then it builds like the general one: onboarding_start on its first turn.
     const build = advanceScript(GENERAL_SCRIPT, dropped, 'website', { website: null });
-    expect(scriptTurn(build, 'first')).toEqual({ flow: 'general', start: 'leads' });
+    expect(scriptTurn(build, 'first')).toEqual({ flow: 'general', start: 'leads', noWebsite: true });
   });
 
   it('a deleted demo after the website was asked keeps the step; after the first turn only the context goes', () => {

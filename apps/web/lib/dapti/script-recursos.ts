@@ -14,11 +14,13 @@ import { DEMO_STEPS, buildNext } from './script-demo';
  *     (`@homerovende`, from the sign-up's `utm_source=ig_homerovende`, when
  *     it names one), the guide's summary with "Open the guide" and "Download
  *     the PDF", and, when there are guides they have not read, "I also have
- *     guides on x, y and z, do you want me to recommend some?" (Yes / No).
+ *     guides on sales, ads and AI agents, do you want me to recommend some?"
+ *     (Yes / No): the topics, never the titles the cards then show.
  *  2. `offer`: with Yes, two guide cards and "See every playbook" first.
- *     Then one offer, by the wizard's use case only: a feedback form for
- *     `feedback`, a form to qualify leads for every other. Taking it goes on
- *     with the general script.
+ *     Then one offer, by the guide's topic (`guideOffer`): a form to qualify
+ *     leads unless the guide calls for feedback, an event or applications.
+ *     "Yes, build it" goes on with the demo or the general script; "No,
+ *     thanks" ends the script there with a goodbye, and the chat is free.
  *  3. `website`, `brand`, `build`, `next`: the general script's steps (the
  *     url-input asks for the website as usual), with
  *     `onboarding_flow=recursos` and `guide` in the context.
@@ -44,10 +46,12 @@ export interface RecursosRec {
   slug: string;
   title: string;
   summary: string;
+  /** Its playbook category, for the topics the question names. Absent in a script kept from before. */
+  category?: string;
 }
 
-/** The one offer of the script: a form, by the wizard's use case. */
-export type RecursosOffer = 'leads' | 'feedback';
+/** The one offer of the script: a form, in the contract's words (`onboarding_start`), by the guide's topic. */
+export type RecursosOffer = 'leads' | 'feedback' | 'event' | 'applications';
 
 /** What the page shows in the script, read once on arrival and kept with the state. */
 export interface RecursosContext {
@@ -94,9 +98,45 @@ export const RECURSOS_SCRIPT: DaptiScriptDefinition = {
   ],
 };
 
-/** The one offer: a feedback form for the feedback use case, a form to qualify leads for every other. */
-export function recursosOffer(start: DaptiOnboardingStart): RecursosOffer {
-  return start === 'feedback' ? 'feedback' : 'leads';
+/** The builder templates a playbook's `template` line names (`plantilla \`lead\``), as offers. */
+const TEMPLATE_OFFER: Readonly<Record<string, RecursosOffer>> = {
+  lead: 'leads',
+  leads: 'leads',
+  feedback: 'feedback',
+  event: 'event',
+  application: 'applications',
+  applications: 'applications',
+};
+
+/**
+ * The form the offer proposes for a guide: the first builder template its
+ * front matter's `template` line names in backticks (`` `lead` ``,
+ * `` `feedback` ``, `` `event` ``, `` `application` ``), else a form to
+ * qualify leads, the dForms form every playbook topic (sales, marketing, ads,
+ * agents) puts into practice. Never the wizard's answer: this route asks none.
+ */
+export function guideOffer(guide: { template?: string | null }): RecursosOffer {
+  const named = /`([a-z]+)`/gi;
+  for (const match of (guide.template ?? '').matchAll(named)) {
+    const offer = TEMPLATE_OFFER[match[1]!.toLowerCase()];
+    if (offer) return offer;
+  }
+  return 'leads';
+}
+
+/**
+ * The guides the cards recommend after a Yes: never the one the person came
+ * for, never one named in the message before (`named`, the guide's slug
+ * included), at most `RECURSOS_REC_CARDS`. Empty: the question is not asked.
+ */
+export function recsToShow(ctx: Pick<RecursosContext, 'recs' | 'guide'>, named: readonly string[] = []): RecursosRec[] {
+  const skip = new Set([ctx.guide.slug, ...named]);
+  return ctx.recs.filter((r) => !skip.has(r.slug)).slice(0, RECURSOS_REC_CARDS);
+}
+
+/** The topics (playbook categories) of the guides to recommend, in order, once each; empty when none is known. */
+export function recsTopics(recs: readonly RecursosRec[]): string[] {
+  return [...new Set(recs.map((r) => r.category).filter((c): c is string => Boolean(c)))];
 }
 
 /** A playbook card as the recommendations read it (`GET /v1/me/playbooks`, or the catalog). */
@@ -125,7 +165,7 @@ export function pickRecommendations(
     .map((c, i) => ({ c, i }))
     .sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i)
     .slice(0, Math.max(0, count))
-    .map(({ c }) => ({ slug: c.slug, title: c.title, summary: c.summary }));
+    .map(({ c }) => ({ slug: c.slug, title: c.title, summary: c.summary, category: c.category }));
 }
 
 /** An Instagram account as the guides' links name it in `utm_source` (`ig_homerovende`). */
@@ -155,7 +195,7 @@ export function recursosData(start: DaptiOnboardingStart, arrival: RecursosArriv
  */
 export function startRecursosScript(data: DaptiScriptData, now: number = Date.now()): DaptiScriptState {
   const s = startScript(RECURSOS_SCRIPT, data, now);
-  return data.recursos?.recs.length ? s : advanceScript(RECURSOS_SCRIPT, s, 'guide', { recsWanted: null });
+  return data.recursos && recsToShow(data.recursos).length ? s : advanceScript(RECURSOS_SCRIPT, s, 'guide', { recsWanted: null });
 }
 
 /**
@@ -171,4 +211,10 @@ export function recursosOfferAccepted(state: DaptiScriptState, demo: DaptiScript
     start,
     ...(demo ? { demo, formId: demo.formId } : {}),
   });
+}
+
+/** "No, thanks": the script ends at the offer (`finished`), with Dapti's goodbye under it. */
+export function recursosOfferDeclined(state: DaptiScriptState): DaptiScriptState {
+  if (state.status !== 'running' || state.step !== 'offer' || !state.data.recursos) return state;
+  return advanceScript(RECURSOS_SCRIPT, state, 'offer', { offerAccepted: false, offerDeclined: true });
 }

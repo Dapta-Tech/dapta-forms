@@ -2,15 +2,14 @@ import 'server-only';
 import { findPlaybook, isPlaybookLocale, isPlaybookPublished, localizedPlaybook, PLAYBOOKS, publishedPlaybooks } from '@quill/shared/playbooks';
 import type { OnboardingUseCase } from '@quill/types';
 import { adminApi, type PlaybookCard } from '../admin-api';
-import { onboardingStartFor } from './onboarding-context';
-import { handleOfSource, pickRecommendations, recursosOffer, type RecursosArrival, type RecursosCandidate } from './script-recursos';
+import { guideOffer, handleOfSource, pickRecommendations, type RecursosArrival, type RecursosCandidate } from './script-recursos';
 
 /**
  * What the resource hub's onboarding script (`script-recursos.ts`) reads once,
  * on arrival, on the server: the guide in the account's language and the
  * guides the person has not read. Everything else comes from what the app
  * already has: the account behind the guide from the sign-up's `utm_source`
- * (`ig_<account>`) and the offer from the wizard's use case. A list that
+ * (`ig_<account>`) and the offer from the guide's topic (`guideOffer`). A list that
  * cannot be read is left out: the script runs with what there is.
  */
 
@@ -66,7 +65,8 @@ export async function loadRecursosArrival({
       recs: pickRecommendations(candidates, { slug: base.slug, category: base.category }),
       handle: handleOfSource(utmSource),
       name,
-      offer: recursosOffer(onboardingStartFor(useCase)),
+      // By the guide's topic, never the wizard's answer: this route asks none.
+      offer: guideOffer(base),
     },
   };
 }

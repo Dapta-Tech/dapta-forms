@@ -9,6 +9,7 @@ import { callAction, isTransportError } from '@/lib/call-action';
 import { captureEvent } from '@/lib/product-analytics';
 import { formFontStack } from '@/lib/font-stacks';
 import type { DaptiChatMessage, DaptiToolStatus } from '@/lib/dapti/chat-state';
+import { isDformsWriteTool } from '@/lib/dapti/write-tools';
 import type { DaptiBlock } from '@/lib/dapti/dcb';
 import { FONT_DISPLAY_NAMES, fontForName } from '@/lib/dapti/choice-preview';
 import { onboardingStartFor, type DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
@@ -18,6 +19,7 @@ import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-for
 import { readInflight, readStoredConversation, storeConversation } from '@/lib/dapti/conversation-store';
 import {
   advanceScript,
+  declinedOnScreen,
   demoTurn,
   dropDemo,
   endScript,
@@ -39,16 +41,25 @@ import {
   type DaptiScriptState,
 } from '@/lib/dapti/script';
 import { DAPTI_SCRIPTS, GENERAL_SCRIPT } from '@/lib/dapti/script-general';
-import { recursosData, recursosOfferAccepted, startRecursosScript, type RecursosArrival } from '@/lib/dapti/script-recursos';
+import {
+  recursosData,
+  recursosOfferAccepted,
+  recursosOfferDeclined,
+  startRecursosScript,
+  type RecursosArrival,
+  type RecursosOffer,
+} from '@/lib/dapti/script-recursos';
+import { nextScriptLine, scriptTypingMs } from '@/lib/dapti/script-typing';
 import { daptiProgressLine, daptiSteps, type DaptiStep } from '@/lib/dapti/tool-labels';
 import { playbookPdfHref } from '@/lib/playbooks';
 import { startDownload } from '@/components/playbooks/playbook-pdf';
 import { publishFormAction } from '../../actions';
 import { createOnboardingDemoAction, readOnboardingBrandAction } from '../../dapti-onboarding-actions';
 import { DaptiBlockView, type DaptiMessages } from './dapti-blocks';
+import type { DaptiScriptedAnswer } from './dapti-chat';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 import { ScriptAnswer, ScriptCard, ScriptMessage } from './dapti-script-parts';
-import { RecursosGuideView, RecursosOfferView } from './dapti-script-recursos';
+import { RecursosGuideView, RecursosOfferView, ScriptTyping, recursosLines } from './dapti-script-recursos';
 import { DemoBuildBar, DemoBuildBlock, DemoTourBar, DemoTourMessage, prefersReducedMotion, type DemoBuildView, type DemoTourView } from './dapti-script-demo';
 
 /**
@@ -432,7 +443,7 @@ export interface DaptiScriptHandle {
   /** Under the conversation: the next steps. */
   after: ReactNode;
   /** The first answer's view (`DaptiChat`'s `scriptedAnswer`). */
-  scriptedAnswer: { steps: (message: DaptiChatMessage) => ReactNode; hideClosingSelect: boolean } | null;
+  scriptedAnswer: DaptiScriptedAnswer | null;
   /** `DaptiChat`'s `onboardingFor`: what a turn going out tells Dapti, and the cut. */
   onboardingFor: (question: string) => DaptiOnboardingTurn | null;
   /** The person sent a message (the chat's `onQuestion`). */
@@ -441,8 +452,12 @@ export interface DaptiScriptHandle {
   onFormCreated: (formId: string) => void;
   /** Dapti named the conversation. */
   onConversation: (conversationId: string) => void;
-  /** A turn ended: `finished`, or found again after a drop with the forms it touched. */
-  onTurnEnd: (finished: boolean, formIds?: readonly string[]) => void;
+  /**
+   * A turn ended: `finished`, or found again after a drop with the forms it
+   * touched. `end` says whether it wrote to a dForms form and which select of
+   * Dapti's skill it closed on (`closingId`), when the home knows.
+   */
+  onTurnEnd: (finished: boolean, formIds?: readonly string[], end?: DaptiScriptTurnEnd) => void;
   /** "New conversation", or another conversation opened: a running script ends there. */
   leave: () => void;
   /**
@@ -476,6 +491,28 @@ export interface DaptiScriptHandle {
   onFormGone: (formId: string) => void;
 }
 
+/** What the home knows of a turn that ended, for the script (`DaptiScriptHandle.onTurnEnd`). */
+export interface DaptiScriptTurnEnd {
+  /** The turn wrote to a dForms form. Absent: unknown, read as written. */
+  wrote?: boolean;
+  /** The `id` of the select it closed on (`DaptiTurnEnd.closingId`). */
+  closingId?: string;
+}
+
+/**
+ * The closing select of Dapti's first onboarding answer that the script's
+ * next steps stand in for ("Publish and copy the link", "Change the
+ * questions", "Use another format"). Any other closing select (the demo's
+ * extras, `dforms-demo-extras`) stays in sight, and the next steps do not
+ * show under it.
+ */
+export const ONBOARDING_CLOSING_ID = 'dforms-onboarding';
+
+/** A message in which Dapti wrote to a dForms form (its draft, its brand). */
+function wroteForm(message: DaptiChatMessage): boolean {
+  return message.tools.some((tool) => tool.status === 'done' && isDformsWriteTool(tool.name));
+}
+
 /**
  * How the person arrived from the wizard: the general script for its use
  * case, or the resource hub's with what the server read on arrival
@@ -500,7 +537,9 @@ export function arrivalScript(arrival: DaptiScriptArrival, now: number = Date.no
  * as the preview reads it. Null when there is none: the script goes on as it
  * did before demos.
  */
-async function recursosDemo(offer: 'leads' | 'feedback', workspace: string): Promise<DaptiScriptDemo | null> {
+async function recursosDemo(offer: RecursosOffer, workspace: string): Promise<DaptiScriptDemo | null> {
+  // The API makes demos for these two; Dapti builds the others from the general steps.
+  if (offer !== 'leads' && offer !== 'feedback') return null;
   const res = await callAction(() => createOnboardingDemoAction(offer, workspace), { timeoutMs: 20_000 });
   if (isTransportError(res) || !res.ok) return null;
   const form = await fetchPreviewForm(res.formId);
@@ -651,6 +690,8 @@ export function useDaptiScript({
     const kept = keptScript(workspace);
     if (kept) {
       setAnimateBuild(false);
+      // What the kept script had out shows at once; what comes after waits its dots.
+      instantLines.current = true;
       const s = kept;
       if (s.status === 'running' && s.conversationId && !readStoredConversation(workspace) && !readInflight(workspace)) {
         storeConversation(workspace, s.conversationId);
@@ -669,11 +710,15 @@ export function useDaptiScript({
   }, []);
 
   // A demo's first turn is the button the person pressed, in the engine's own words.
+  // With no website, the demo's "Adapt it to my business" says so in words:
+  // the engine in production reads no `no_website=1` yet, and would ask again.
   const firstTurnText = state
     ? state.data.demo
       ? state.data.demoAction === 'change'
         ? m.script.demo.change
-        : m.script.demo.adapt
+        : state.data.website === null
+          ? m.script.demo.adaptNoWebsite
+          : m.script.demo.adapt
       : m.script.firstTurn[state.data.start]
     : '';
   const firstTurnTextRef = useRef(firstTurnText);
@@ -756,6 +801,41 @@ export function useDaptiScript({
     const next = recursosOfferAccepted(now, demo);
     if (next !== now) commit(next);
   }, [commit, recursosEvent, workspace]);
+  // "No, thanks": the script ends there with Dapti's goodbye; the chat is free.
+  const declineOffer = useCallback(() => {
+    const s = stateRef.current;
+    if (!s || s.status !== 'running' || s.flow !== 'recursos' || s.step !== 'offer' || offerPendingRef.current) return;
+    recursosEvent('onb_recursos_offer_declined', { offer: s.data.recursos?.offer ?? null });
+    const next = recursosOfferDeclined(s);
+    if (next !== s) commit(next);
+  }, [commit, recursosEvent]);
+
+  // Dapti's messages of the resource hub's steps come one after another, each
+  // after its dots (`scriptTypingMs`), never as a wall at once. Only what this
+  // page life brings: a reload shows what was out already at once (`instant`),
+  // and reduced motion never waits.
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => setReduced(prefersReducedMotion()), []);
+  const [linesShown, setLinesShown] = useState<ReadonlySet<string>>(() => new Set());
+  const instantLines = useRef(false);
+  const lines = useMemo(() => (state?.flow === 'recursos' ? recursosLines(state.data, state.trail, m.script.recursos) : []), [state, m]);
+  const linesKey = lines.map((l) => l.key).join(' ');
+  useEffect(() => {
+    if (!ready) return;
+    if (instantLines.current || prefersReducedMotion()) {
+      instantLines.current = false;
+      const all = new Set(lines.map((l) => l.key));
+      setLinesShown((prev) => (lines.every((l) => prev.has(l.key)) ? prev : all));
+      return;
+    }
+    const next = nextScriptLine(lines, linesShown);
+    if (!next) return;
+    const timer = window.setTimeout(() => setLinesShown((prev) => new Set(prev).add(next.key)), scriptTypingMs(next.length));
+    return () => window.clearTimeout(timer);
+    // `lines` is read through its keys: a new state with the same messages waits on.
+  }, [ready, linesKey, linesShown]);
+  const lineShown = useCallback((key: string) => instantLines.current || reduced || linesShown.has(key), [linesShown, reduced]);
+  const typingLine = !instantLines.current && !reduced ? nextScriptLine(lines, linesShown) : null;
 
   // The brand step reads the web once per visit to it; a reload in the middle reads it again.
   const reading = useRef(false);
@@ -818,7 +898,16 @@ export function useDaptiScript({
         commit({ ...endScript(s, 'cut'), firstTurnAt: s.firstTurnAt ?? Date.now() });
         return demoTurn(s);
       }
-      if (!s || s.status !== 'running') return null;
+      if (!s || s.status !== 'running') {
+        // The first message after "No, thanks": it carries the guide (Dapti
+        // ties its answer to it), and its conversation keeps the script's
+        // steps above it.
+        if (s?.flow === 'recursos' && declinedOnScreen(s) && conversationRef.current === null) {
+          commit(markFirstTurn(s));
+          return { flow: 'recursos', ...(s.data.guide ? { guide: s.data.guide } : {}) };
+        }
+        return null;
+      }
       // The script's own first turn (or the person sending it again after it was refused).
       if (s.step === 'build' && question === firstTurnTextRef.current) return scriptTurn(s, 'first');
       // A message of their own: it cuts the script. Before the first answer it
@@ -856,12 +945,30 @@ export function useDaptiScript({
   );
 
   const onTurnEnd = useCallback(
-    (finished: boolean, formIds: readonly string[] = []) => {
+    (finished: boolean, formIds: readonly string[] = [], end: DaptiScriptTurnEnd = {}) => {
       const s = current();
       if (!s || s.status !== 'running' || s.step !== 'build' || !s.firstTurnAt || !finished) return;
       const formId = s.data.formId ?? formIds[0] ?? null;
       if (formId && !s.data.formId) capture('onboarding_script_form_created', { form_id: formId, recovered: true });
-      commit(formId ? advanceScript(def, s, 'build', { formId }) : endScript(s, 'no_form'));
+      if (!formId) {
+        commit(endScript(s, 'no_form'));
+        return;
+      }
+      // Dapti closed on a card of its own that the next steps do not replace
+      // (the demo's extras): it stays in sight, alone, and the script ends.
+      if (end.closingId && end.closingId !== ONBOARDING_CLOSING_ID) {
+        capture('onboarding_script_engine_closing', { closing_id: end.closingId, form_id: formId });
+        commit(endScript(patchScript(s, { formId }), 'finished'));
+        return;
+      }
+      // "Adapt it to my business" answered with a question (no website, what
+      // the business does): nothing was adapted yet, so no next steps under it.
+      if (s.data.demo && s.data.demoAction === 'adapt' && end.wrote === false) {
+        capture('onboarding_script_adapt_asked', { form_id: formId });
+        commit(endScript(s, 'finished'));
+        return;
+      }
+      commit(advanceScript(def, s, 'build', { formId }));
     },
     [def, current, commit, capture],
   );
@@ -991,8 +1098,6 @@ export function useDaptiScript({
   // (`animateBuild`): a reload in the middle of it finds it seen and draws it
   // built at once, never twice; reduced motion too. No skip: the build is
   // Dapti making the form, and it is short.
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => setReduced(prefersReducedMotion()), []);
   const animating = animateBuild && !reduced;
   const [buildAt, setBuildAt] = useState(-1);
   const [buildFocus, setBuildFocus] = useState<{ key: string; tick: number } | null>(null);
@@ -1190,7 +1295,10 @@ export function useDaptiScript({
           );
         }
       } else if (id === 'guide') {
-        views.push(<RecursosGuideView key="guide" m={m.script.recursos} data={state.data} current={current} onRecs={answerRecs} onPdf={pdfDownloaded} />);
+        views.push(
+          <RecursosGuideView key="guide" m={m.script.recursos} data={state.data} current={current} onRecs={answerRecs} onPdf={pdfDownloaded} shown={lineShown} />,
+        );
+        if (typingLine && !state.trail.includes('offer')) views.push(<ScriptTyping key="typing" label={m.thinking} />);
       } else if (id === 'offer') {
         views.push(
           <RecursosOfferView
@@ -1201,8 +1309,11 @@ export function useDaptiScript({
             pending={offerPending}
             pendingText={m.script.demo.preparing}
             onAccept={() => void acceptOffer()}
+            onDecline={declineOffer}
+            shown={lineShown}
           />,
         );
+        if (typingLine) views.push(<ScriptTyping key="typing" label={m.thinking} />);
       } else if (id === 'website') {
         const d = state.data;
         const answered = d.website !== undefined;
@@ -1253,7 +1364,10 @@ export function useDaptiScript({
     answerRecs,
     pdfDownloaded,
     acceptOffer,
+    declineOffer,
     offerPending,
+    lineShown,
+    typingLine,
     animating,
     buildAt,
     tourView,
@@ -1285,22 +1399,28 @@ export function useDaptiScript({
   // whose first turn only asked what to change (or came from the next steps)
   // has none: Dapti answers in its own words.
   const adapting = state?.data.demo ? state.data.demoAction === 'adapt' : false;
-  const scriptedAnswer = useMemo(
+  const scriptedAnswer = useMemo<DaptiScriptedAnswer | null>(
     () =>
-      state && owns && state.firstTurnAt && state.endedBy !== 'cut' && (!state.data.demo || adapting)
+      state && owns && state.firstTurnAt && state.endedBy !== 'cut' && !state.data.offerDeclined && (!state.data.demo || adapting)
         ? {
-            steps: (message: DaptiChatMessage) => (
-              <BuildProgressBlock
-                m={m}
-                message={message}
-                titles={adapting ? { working: m.script.demo.adaptTitle, done: m.script.demo.adaptDone } : undefined}
-              />
-            ),
+            steps: (message: DaptiChatMessage) =>
+              // An adaptation that wrote nothing was a question (the website,
+              // the business): no "Your form is adapted" under it, the chat's
+              // own steps instead.
+              adapting && message.status === 'done' && !wroteForm(message) ? undefined : (
+                <BuildProgressBlock
+                  m={m}
+                  message={message}
+                  titles={adapting ? { working: m.script.demo.adaptTitle, done: m.script.demo.adaptDone } : undefined}
+                />
+              ),
             // From the first token of the turn that builds: its closing
             // choice ("Want to add anything?") would be replaced by the next
             // steps ("What do you want to do now?") as soon as it ends. A
             // build that makes no form ends the script, and the choice shows.
+            // Only the closing they replace: the demo's extras stay.
             hideClosingSelect: running && (state.step === 'build' || state.step === 'next'),
+            replacesSelectIds: [ONBOARDING_CLOSING_ID],
           }
         : null,
     [state, owns, running, m, adapting],
@@ -1332,7 +1452,7 @@ export function useDaptiScript({
   ) : null;
 
   return {
-    active: owns && (running || Boolean(state?.firstTurnAt)),
+    active: owns && (running || Boolean(state?.firstTurnAt) || (state ? declinedOnScreen(state) : false)),
     running,
     before,
     after,

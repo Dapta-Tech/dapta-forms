@@ -203,7 +203,7 @@ describe('the website step', () => {
     await click('dapti-script-no-website');
     expect(captured.find((c) => c.event === 'onboarding_script_website_skipped')?.props).toMatchObject({ reason: 'skipped' });
     expect(brandAction).not.toHaveBeenCalled();
-    expect(sent).toEqual([{ text: es.script.firstTurn.leads, onboarding: { flow: 'general', start: 'leads' } }]);
+    expect(sent).toEqual([{ text: es.script.firstTurn.leads, onboarding: { flow: 'general', start: 'leads', noWebsite: true } }]);
     expect(host!.querySelector('[data-testid="dapti-script-answer"]')?.textContent).toBe(es.script.websiteNone);
   });
 
@@ -218,7 +218,7 @@ describe('the website step', () => {
     expect(captured.find((c) => c.event === 'onboarding_script_website_skipped')?.props).toMatchObject({ reason });
     expect(brandAction).not.toHaveBeenCalled();
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.onboarding).toEqual({ flow: 'general', start: 'event' });
+    expect(sent[0]!.onboarding).toEqual({ flow: 'general', start: 'event', noWebsite: true });
   });
 
   it('something that is not an address asks again', async () => {
@@ -318,7 +318,7 @@ describe('a reload in the middle of the script', () => {
     await mount({ arrival: null, chatStarted: false });
     expect(sent).toHaveLength(0);
     await click('dapti-script-send-first');
-    expect(sent).toEqual([{ text: es.script.firstTurn.other, onboarding: { flow: 'general', start: 'other' } }]);
+    expect(sent).toEqual([{ text: es.script.firstTurn.other, onboarding: { flow: 'general', start: 'other', noWebsite: true } }]);
   });
 
   it('on the next steps: they show again in the conversation the script started', async () => {
@@ -361,7 +361,7 @@ describe('the first turn', () => {
     await mount({ arrival: 'leads' });
     await click('dapti-script-no-website');
     const context = daptiContextFor({ kind: 'home' }, [], null, sent[0]!.onboarding);
-    expect(context).toContain('- Onboarding: onboarding_start=leads onboarding_flow=general');
+    expect(context).toContain('- Onboarding: onboarding_start=leads no_website=1 onboarding_flow=general');
     // The message on screen is short: the recipe lives in the engine's skill.
     expect(sent[0]!.text.length).toBeLessThan(120);
   });
@@ -479,9 +479,9 @@ describe('the resource hub script (recursos)', () => {
       locale: 'es',
     },
     recs: [
-      { slug: 'meta-ads-leads-calificados', title: 'Meta Ads con leads calificados', summary: 'a' },
-      { slug: 'manual-del-vendedor', title: 'Manual del vendedor', summary: 'b' },
-      { slug: 'calificador-claude', title: 'Calificador con Claude', summary: 'c' },
+      { slug: 'meta-ads-leads-calificados', title: 'Meta Ads con leads calificados', summary: 'a', category: 'ads' },
+      { slug: 'manual-del-vendedor', title: 'Manual del vendedor', summary: 'b', category: 'ventas' },
+      { slug: 'calificador-claude', title: 'Calificador con Claude', summary: 'c', category: 'agentes' },
     ],
     handle: 'homerovende',
     name: 'Ana',
@@ -495,6 +495,20 @@ describe('the resource hub script (recursos)', () => {
   });
   const ofKind = (event: string) => captured.filter((c) => c.event === event);
 
+  // Dapti's messages here come after their dots; with reduced motion they show
+  // at once, which is what every test but the typing ones below reads.
+  let reducedMotion = true;
+  beforeEach(() => {
+    reducedMotion = true;
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('reduce') ? reducedMotion : false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    window.matchMedia = globalThis.matchMedia;
+  });
+
   it('greets with the name and the guide account, and shows the guide with its summary', async () => {
     await mount({ arrival: recursos() });
     expect(q('dapti-recursos-greeting')!.textContent).toBe('Hola Ana, vi que llegaste por la guía de @homerovende.');
@@ -503,7 +517,8 @@ describe('the resource hub script (recursos)', () => {
     expect(q('dapti-recursos-open-guide')!.getAttribute('href')).toBe('/admin/playbooks/hook-de-dolor');
     expect(q('dapti-recursos-pdf')!.getAttribute('href')).toBe('/api/playbooks/hook-de-dolor/pdf?lang=es');
     expect(q('dapti-recursos-recs-ask')!.textContent).toBe(
-      'También tengo guías sobre «Meta Ads con leads calificados», «Manual del vendedor» y «Calificador con Claude». ¿Quieres que te recomiende algunas?',
+      // The topics of the guides the cards would show, never their titles.
+      'También tengo guías de anuncios y ventas. ¿Quieres que te recomiende algunas?',
     );
     expect(ofKind('onb_recursos_guide_shown')).toHaveLength(1);
     expect(ofKind('onb_recursos_guide_shown')[0]!.props).toMatchObject({ guide: 'hook-de-dolor', recs: 3, persona: true });
@@ -603,11 +618,11 @@ describe('the resource hub script (recursos)', () => {
     expect(sent).toEqual([
       {
         text: es.script.firstTurn.leads,
-        onboarding: { flow: 'recursos', start: 'leads', guide: 'hook-de-dolor' },
+        onboarding: { flow: 'recursos', start: 'leads', noWebsite: true, guide: 'hook-de-dolor' },
       },
     ]);
     const line = daptiContextFor({ kind: 'home' }, [], null, sent[0]!.onboarding);
-    expect(line).toContain('- Onboarding: onboarding_start=leads onboarding_flow=recursos guide=hook-de-dolor');
+    expect(line).toContain('- Onboarding: onboarding_start=leads no_website=1 onboarding_flow=recursos guide=hook-de-dolor');
     expect(line).not.toContain('ad_spend');
   });
 
@@ -661,6 +676,42 @@ describe('the resource hub script (recursos)', () => {
     expect(readScript(WS)).toBeNull();
   });
 
+  it('the offer has two buttons: "Yes, build it" and "No, thanks"', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-no');
+    expect(q('dapti-recursos-accept')!.textContent).toBe(r.offerYes);
+    expect(q('dapti-recursos-decline')!.textContent).toBe(r.offerNo);
+  });
+
+  it('"No, thanks" ends the script cleanly: a goodbye, no offer left waiting, the chat free', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-no');
+    await click('dapti-recursos-decline');
+    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'finished', data: { offerDeclined: true } });
+    expect(ofKind('onb_recursos_offer_declined')[0]!.props).toMatchObject({ offer: 'leads' });
+    // No button left to press, the goodbye under the answer.
+    expect(q('dapti-recursos-accept')).toBeNull();
+    expect(q('dapti-recursos-decline')).toBeNull();
+    expect(q('dapti-recursos-declined')!.textContent).toBe(r.offerDeclined);
+    expect(q('dapti-script-website')).toBeNull();
+    expect(handle.running).toBe(false);
+    expect(handle.active).toBe(true);
+    expect(sent).toHaveLength(0);
+    // A reload keeps it as it was, the goodbye included.
+    await mount({ arrival: null });
+    expect(q('dapti-recursos-declined')).not.toBeNull();
+    expect(q('dapti-recursos-accept')).toBeNull();
+    // The person writes: a normal turn that names the guide, never a build.
+    let turn: DaptiOnboardingTurn | null = null;
+    act(() => void (turn = handle.onboardingFor('¿Qué otra guía me sirve?')));
+    expect(turn).toEqual({ flow: 'recursos', guide: 'hook-de-dolor' });
+    expect(readScript(WS)!.firstTurnAt).toBeTypeOf('number');
+    // Only that first message: the next ones carry nothing of the script.
+    act(() => handle.onConversation('c9'));
+    act(() => void (turn = handle.onboardingFor('Gracias')));
+    expect(turn).toBeNull();
+  });
+
   it('free text cuts it and goes with guide and use case', async () => {
     await mount({ arrival: recursos({ useCase: 'event' }) });
     let turn: DaptiOnboardingTurn | null = null;
@@ -668,5 +719,95 @@ describe('the resource hub script (recursos)', () => {
     expect(turn).toEqual({ flow: 'recursos', useCase: 'event', guide: 'hook-de-dolor' });
     expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'cut' });
     expect(q('dapti-recursos-recs-yes')).toBeNull();
+  });
+});
+
+describe("the resource hub script's messages, one after another", () => {
+  const r = es.script.recursos;
+  const arrival = (): DaptiScriptArrival => ({
+    flow: 'recursos',
+    useCase: 'leads',
+    recursos: {
+      guide: 'hook-de-dolor',
+      useCase: 'leads',
+      pdf: false,
+      context: {
+        guide: { slug: 'hook-de-dolor', title: 'El hook de dolor', summary: 'Resumen.', category: 'ads', locale: 'es' },
+        recs: [
+          { slug: 'a', title: 'A', summary: 'a', category: 'ventas' },
+          { slug: 'b', title: 'B', summary: 'b', category: 'ads' },
+        ],
+        handle: null,
+        name: 'Ana',
+        offer: 'leads',
+      },
+    },
+  });
+  let reducedMotion = false;
+  beforeEach(() => {
+    reducedMotion = false;
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('reduce') ? reducedMotion : false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    window.matchMedia = globalThis.matchMedia;
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const advance = async (ms: number) => {
+    await act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+
+  it('each message waits for its dots, then the next one starts', async () => {
+    await mount({ arrival: arrival() });
+    // Nothing yet but Dapti writing.
+    expect(q('dapti-recursos-greeting')).toBeNull();
+    expect(q('dapti-script-typing')).not.toBeNull();
+    await advance(1200);
+    expect(q('dapti-recursos-greeting')).not.toBeNull();
+    // The question comes after its own dots, never with the guide.
+    expect(q('dapti-recursos-recs-ask')).toBeNull();
+    expect(q('dapti-script-typing')).not.toBeNull();
+    await advance(1200);
+    expect(q('dapti-recursos-recs-ask')).not.toBeNull();
+    expect(q('dapti-script-typing')).toBeNull();
+    // An answer shows at once; Dapti's next message waits again.
+    await act(async () => q('dapti-recursos-recs-no')!.click());
+    expect(q('dapti-recursos-offer')).toBeNull();
+    expect(q('dapti-script-typing')).not.toBeNull();
+    await advance(1200);
+    expect(q('dapti-recursos-offer')!.textContent).toBe(r.offerLeads);
+    expect(q('dapti-script-typing')).toBeNull();
+  });
+
+  it('a short message waits less than a long one, within 600 to 1200 ms', async () => {
+    await mount({ arrival: arrival() });
+    await advance(599);
+    expect(q('dapti-recursos-greeting')).toBeNull();
+    await advance(601);
+    expect(q('dapti-recursos-greeting')).not.toBeNull();
+  });
+
+  it('with reduced motion nothing waits: every message at once, no dots', async () => {
+    reducedMotion = true;
+    await mount({ arrival: arrival() });
+    expect(q('dapti-recursos-greeting')).not.toBeNull();
+    expect(q('dapti-recursos-recs-ask')).not.toBeNull();
+    expect(q('dapti-script-typing')).toBeNull();
+  });
+
+  it('a reload shows what was out already at once, with no dots', async () => {
+    await mount({ arrival: arrival() });
+    await advance(2400);
+    await mount({ arrival: null });
+    expect(q('dapti-recursos-greeting')).not.toBeNull();
+    expect(q('dapti-recursos-recs-ask')).not.toBeNull();
+    expect(q('dapti-script-typing')).toBeNull();
   });
 });

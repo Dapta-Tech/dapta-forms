@@ -121,6 +121,16 @@ describe('toDaptiBlock: the preview fields of a select', () => {
     });
   });
 
+  it("reads the card's id (dforms-onboarding, dforms-demo-extras) with its multiple flag", () => {
+    const block = toDaptiBlock(
+      'dcb-select',
+      parseDcbYaml('id: dforms-demo-extras\nquestion: ¿Algo más?\nmultiple: true\noptions:\n  - label: Agendar con dCal\n  - label: Nada por ahora'),
+    );
+    expect(block).toMatchObject({ type: 'dcb-select', id: 'dforms-demo-extras', multiple: true });
+    const closing = waitingBlock('Listo.\n```dcb-select\nid: dforms-onboarding\nquestion: ¿Cómo lo ves?\noptions:\n  - label: Publicar y copiar el link\n```');
+    expect(closing).toMatchObject({ type: 'dcb-select', id: 'dforms-onboarding' });
+  });
+
   it('parses a card without them exactly as before: no kind, no extra keys', () => {
     const block = toDaptiBlock('dcb-select', parseDcbYaml('question: Q\noptions:\n  - label: A\n  - label: B'));
     expect(block).toEqual({ type: 'dcb-select', question: 'Q', allowOther: true, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] });
