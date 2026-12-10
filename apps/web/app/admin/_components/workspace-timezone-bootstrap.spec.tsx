@@ -75,11 +75,18 @@ describe('WorkspaceTimezoneBootstrap', () => {
     expect(toasts().some((t) => t?.includes('Time zone set to America/Bogota'))).toBe(true);
   });
 
-  it('keeps the zone silently while the shell is quiet for the onboarding script', async () => {
+  it('keeps the zone and refreshes the page outside the onboarding arrival', async () => {
+    await mount();
+    expect(calls.refreshed).toBe(1);
+  });
+
+  it('keeps the zone silently, without a refresh, while the shell is quiet for the onboarding script', async () => {
+    // A refresh on the arrival from the wizard reloads the whole page in the
+    // middle of Dapti's build animation.
     markQuiet(true);
     await mount();
     expect(calls.claimed).toEqual(['America/Bogota']);
-    expect(calls.refreshed).toBe(1);
+    expect(calls.refreshed).toBe(0);
     expect(toasts()).toEqual([]);
   });
 
