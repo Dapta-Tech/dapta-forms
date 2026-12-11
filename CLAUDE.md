@@ -428,7 +428,11 @@ retryable failures) → `src/factory.ts` (add the switch case + graceful fallbac
 `admin.announcements.items[<id>]` in **both** locales of
 `packages/shared/src/i18n/index.ts`; put the animation in
 `apps/web/public/announcements/` as `{src}-{light,dark}.{webm,mp4}` and
-`{src}-{light,dark}-poster.png`. Nothing else changes: the API picks one per
+`{src}-{light,dark}-poster.png`. A narrated video watched with sound
+(`narrated: true`) is one file for both themes instead, `{src}.mp4` and
+`{src}-poster.jpg` (after the locale when `localized`), played by the person
+with the native controls; an optional `docsHref` in its copy adds a "Read the
+docs" link. Nothing else changes: the API picks one per
 person (`pickAnnouncement`) and stores what they did in `announcement_state`.
 
 **Publish a playbook** (the in-app gallery at `/admin/playbooks` and the
