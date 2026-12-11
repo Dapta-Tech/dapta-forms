@@ -8,8 +8,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ANNOUNCEMENTS } from '@quill/shared';
-import { AnnouncementMedia } from './announcement-modal';
+import { ANNOUNCEMENTS, DAPTI_ANNOUNCEMENT_ID, localizedAnnouncementVideo } from '@quill/shared';
+import { AnnouncementMedia, NarratedMedia } from './announcement-modal';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -115,5 +115,49 @@ describe('AnnouncementMedia', () => {
     await showAndIdle();
     expect($('video')).toBeNull();
     expect($('[data-testid="announcement-media"] img')).not.toBeNull();
+  });
+});
+
+describe('NarratedMedia (Dapti’s narrated video)', () => {
+  const dapti = ANNOUNCEMENTS.find((x) => x.id === DAPTI_ANNOUNCEMENT_ID)!;
+
+  it('is the player itself: poster, native controls, sound, no loop, no autoplay, nothing loaded until play', async () => {
+    for (const reduce of [false, true]) {
+      motion(reduce);
+      await mount(<NarratedMedia visual={localizedAnnouncementVideo(dapti.visual, 'es')} label="Dapti" />);
+      await showAndIdle();
+      const video = $('video') as HTMLVideoElement;
+      expect(video.hasAttribute('controls')).toBe(true);
+      expect(video.hasAttribute('autoplay')).toBe(false);
+      expect(video.hasAttribute('loop')).toBe(false);
+      expect(video.muted).toBe(false);
+      expect(video.getAttribute('preload')).toBe('none');
+      expect(video.getAttribute('playsinline')).not.toBeNull();
+      expect(video.getAttribute('aria-label')).toBe('Dapti');
+      expect(video.getAttribute('poster')).toBe('/announcements/dapti-video-es-poster.jpg');
+      expect([...video.querySelectorAll('source')].map((x) => x.getAttribute('src'))).toEqual([
+        '/announcements/dapti-video-es.mp4',
+      ]);
+      expect($('[data-testid="announcement-media"]')!.getAttribute('aria-hidden')).toBeNull();
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('uses the same file in the dark theme', () => {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    const html = renderToStaticMarkup(<NarratedMedia visual={localizedAnnouncementVideo(dapti.visual, 'en')} label="Dapti" />);
+    expect(html).toContain('/announcements/dapti-video-en.mp4');
+    expect(html).not.toContain('dark');
+  });
+
+  it('leaves the integrations loop as it was: muted, looping, by theme', async () => {
+    expect(a.visual.narrated).toBeUndefined();
+    await mount(media());
+    await showAndIdle();
+    const video = $('video') as HTMLVideoElement;
+    expect(video.muted).toBe(true);
+    expect(video.loop).toBe(true);
+    expect(video.hasAttribute('controls')).toBe(false);
   });
 });

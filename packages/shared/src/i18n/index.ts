@@ -24,6 +24,12 @@ export interface AnnouncementCopy {
   body: string;
   /** The button, which goes to the announcement's `cta` route. */
   cta: string;
+  /**
+   * The documentation the pop-up links to ("Read the docs"), in this
+   * language, opened in a new tab. Absent: no link. The only place the URL
+   * lives: change it here when the docs move.
+   */
+  docsHref?: string;
 }
 
 export interface FormsMessages {
@@ -1436,6 +1442,12 @@ export interface FormsMessages {
     announcements: {
       /** Accessible name of the card's close button. */
       close: string;
+      /** The pop-up's secondary link to the announcement's documentation (new tab). */
+      docs: string;
+      /** Said after the docs link's name by a screen reader: it opens a new tab. */
+      docsNewTab: string;
+      /** The info button in Dapti's chat that reopens Dapti's pop-up: its name and tooltip. */
+      whatIsDapti: string;
       items: {
         'integrations-2026-11': AnnouncementCopy;
         'dapti-2026-12': AnnouncementCopy;
@@ -5070,6 +5082,9 @@ export const en: FormsMessages = {
     },
     announcements: {
       close: 'Close announcement',
+      docs: 'Read the docs',
+      docsNewTab: '(opens in a new tab)',
+      whatIsDapti: 'What is Dapti?',
       items: {
         'integrations-2026-11': {
           title: 'Send responses to HighLevel, Salesforce and Google Sheets',
@@ -5080,6 +5095,7 @@ export const en: FormsMessages = {
           title: 'Meet Dapti: build your forms by chatting',
           body: 'Tell Dapti what you need and it builds the form, applies your brand and publishes it. It also sums up your responses for you.',
           cta: 'Chat with Dapti',
+          docsHref: 'https://docs.dapta.ai/dforms/dapti',
         },
       },
     },
@@ -8710,6 +8726,9 @@ export const es: FormsMessages = {
     },
     announcements: {
       close: 'Cerrar anuncio',
+      docs: 'Leer la documentación',
+      docsNewTab: '(se abre en una pestaña nueva)',
+      whatIsDapti: '¿Qué es Dapti?',
       items: {
         'integrations-2026-11': {
           title: 'Manda tus respuestas a HighLevel, Salesforce y Google Sheets',
@@ -8720,6 +8739,7 @@ export const es: FormsMessages = {
           title: 'Conoce a Dapti: arma tus forms conversando',
           body: 'Dile qué necesitas y Dapti crea el form, le pone tu marca y lo publica. También te resume tus respuestas.',
           cta: 'Hablar con Dapti',
+          docsHref: 'https://docs.dapta.ai/dapta-docs-es/dforms/dapti',
         },
       },
     },

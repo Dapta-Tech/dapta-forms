@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -49,12 +50,14 @@ import {
   captureAnnouncementSeen,
   isAnnouncementFollowed,
   markAnnouncementFollowed,
+  markAnnouncementShownThisSession,
   markAnnouncementSurface,
   reportAnnouncement,
   subscribeAnnouncements,
   takeAnnouncementSurface,
 } from '@/components/announcement/announcement-client';
 import { AnnouncementModal } from '@/components/announcement/announcement-modal';
+import { captureDaptiInfoOpened, DaptiInfoContext, type DaptiInfo } from '@/components/announcement/dapti-info';
 import { ReferralShareModal, fillReferral } from '@/components/referral/referral-share-modal';
 import { RaceFlag, ReferralBanner } from '@/components/referral/referral-banner';
 import { ReferralDialogContext } from '@/components/referral/referral-dialog-context';
@@ -1040,6 +1043,25 @@ export interface ShellAnnouncement {
   /** The pop-up's close button name. */
   closeLabel: string;
   visual: AnnouncementVideo;
+  /** The pop-up's "Read the docs" link in the reader's language, or null for none. */
+  docs?: { href: string; label: string; newTab: string } | null;
+}
+
+/**
+ * The pop-up that introduces Dapti, for the "What is Dapti?" button in Dapti's
+ * chat: always available while this deployment has Dapti, whatever the
+ * announcement's dates, what the person did with it, or the new workspace's
+ * quiet start, because the person asked for it.
+ */
+export interface ShellDaptiInfo {
+  id: string;
+  copy: AnnouncementCopy;
+  cta: string;
+  closeLabel: string;
+  visual: AnnouncementVideo;
+  docs: { href: string; label: string; newTab: string } | null;
+  /** The button's name and tooltip. */
+  label: string;
 }
 
 /** The referral program's entry, from `/v1/me.referral` while it is on. */
@@ -1079,6 +1101,7 @@ export function AdminShell({
   currentWorkspace: sessionWorkspace,
   staff = false,
   announcement = null,
+  daptiInfo = null,
   playbooksNew = 0,
   referral = null,
   productHunt = IS_DAPTA_BRAND,
@@ -1114,6 +1137,8 @@ export function AdminShell({
   currentWorkspace?: { accountName: string; accessGrant: 'staff' | null };
   /** The announcement this person gets, or null (see `ShellAnnouncement`). */
   announcement?: ShellAnnouncement | null;
+  /** Dapti's pop-up on demand (`ShellDaptiInfo`), or null where there is no Dapti. */
+  daptiInfo?: ShellDaptiInfo | null;
   /**
    * How many playbooks are new to this person (`newCount` of
    * `GET /v1/me/playbooks`). Above zero, Playbooks carries "New" until the
@@ -1227,6 +1252,8 @@ export function AdminShell({
   // there reports nothing either. What this load learned lives in
   // announcement-client.ts, keyed by id.
   const annId = announcement?.id ?? null;
+  const daptiInfoId = daptiInfo?.id ?? null;
+  const daptiInfoLabel = daptiInfo?.label ?? null;
   const annCta = announcement?.cta ?? null;
   // An announcement whose route everyone lands on (the home) is not "on its
   // route" anywhere: a visit there neither completes it nor hides the pop-up.
@@ -1325,6 +1352,12 @@ export function AdminShell({
     }
     let timer: ReturnType<typeof setTimeout>;
     const tryOpen = () => {
+      // Opened on demand meanwhile (Dapti's info button): that was this
+      // session's showing, so it does not open again after it.
+      if (announcementShownThisSession(annId)) {
+        modalHandled.current = annId;
+        return;
+      }
       // Another dialog, or a full-screen surface that holds the scroll (the
       // submissions sheet opened from a notification link is a dialog without
       // aria-modal): wait for it to close.
@@ -1340,11 +1373,44 @@ export function AdminShell({
       }
       modalHandled.current = annId;
       setModalOpen(true);
+      if (annId === daptiInfoId) captureDaptiInfoOpened(annId, 'announcement');
     };
     // A beat after the page settles, so it arrives over a finished page.
     timer = setTimeout(tryOpen, 350);
     return () => clearTimeout(timer);
-  }, [annId, modalDue]);
+  }, [annId, modalDue, daptiInfoId]);
+
+  // Dapti's pop-up on demand ("What is Dapti?" in the chat's header). Its own
+  // dialog, apart from the announcement's: nothing it does is reported
+  // against the announcement, and none of what holds the announcement back
+  // (the quiet start, the onboarding script, Dapti answering) holds it: the
+  // person asked. It counts as this session's showing, so the announcement
+  // does not open again right after it. Focus goes back to the button.
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoOpener = useRef<HTMLElement | null>(null);
+  const daptiInfoCtx = useMemo<DaptiInfo | null>(
+    () =>
+      daptiInfoId && daptiInfoLabel
+        ? {
+            label: daptiInfoLabel,
+            open: (opener) => {
+              infoOpener.current = opener;
+              markAnnouncementShownThisSession(daptiInfoId);
+              captureDaptiInfoOpened(daptiInfoId, 'info_button');
+              setInfoOpen(true);
+            },
+          }
+        : null,
+    [daptiInfoId, daptiInfoLabel],
+  );
+  const closeInfo = useCallback(() => {
+    setInfoOpen(false);
+    const opener = infoOpener.current;
+    infoOpener.current = null;
+    // After the dialog's own restore, which a browser that does not focus a
+    // clicked button (Safari) would leave on <body>.
+    if (opener?.isConnected) setTimeout(() => opener.focus(), 0);
+  }, []);
 
   // Persist the desktop rail preference to a cookie so the SERVER renders the
   // correct width on the next load (no flash) — see AdminLayout.
@@ -1843,7 +1909,7 @@ export function AdminShell({
         ) : null}
         {/* The badge switch opens the same dialog, from Brand kit or the Design panel. */}
         <ReferralDialogContext.Provider value={referral ? openReferralDialog : null}>
-          {children}
+          <DaptiInfoContext.Provider value={daptiInfoCtx}>{children}</DaptiInfoContext.Provider>
         </ReferralDialogContext.Provider>
       </main>
       {announcement?.copy ? (
@@ -1856,7 +1922,22 @@ export function AdminShell({
           completesOnVisit={announcement.completesOnVisit !== false}
           visual={announcement.visual}
           closeLabel={announcement.closeLabel}
+          docs={announcement.docs ?? null}
           theme={themePref}
+        />
+      ) : null}
+      {daptiInfo ? (
+        <AnnouncementModal
+          open={infoOpen}
+          onClosed={closeInfo}
+          id={daptiInfo.id}
+          copy={daptiInfo.copy}
+          cta={daptiInfo.cta}
+          visual={daptiInfo.visual}
+          closeLabel={daptiInfo.closeLabel}
+          docs={daptiInfo.docs}
+          theme={themePref}
+          onDemand
         />
       ) : null}
       {/* The toast on a new referral and the celebration at the goal. On
