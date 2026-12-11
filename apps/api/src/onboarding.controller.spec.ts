@@ -380,6 +380,24 @@ describe('POST /v1/account/onboarding/complete', () => {
     expect(born[0]?.properties).toMatchObject({ form_id: a.demoFormId, demo: true });
   });
 
+  it('makes no demo for a signup on its way elsewhere (`demo: false`), and announces none', async () => {
+    // The landing's «Connect your agent»: the wizard ends on the API keys, so a
+    // demo would sit unseen in Forms and count as a created form.
+    const analytics = new AnalyticsEffects(db, ANALYTICS_ON as never);
+    const c = controllerWith(true, analytics);
+    const body = { template: 'blank', start: 'chat', useCase: 'leads', demo: false } as const;
+    const res = await c.completeOnboarding(asOwner(), body);
+    expect(res).toEqual({ completed: true, formId: null, demoFormId: null });
+    expect(await formCount()).toBe(0);
+    expect((await getAccountOnboarding(db, accountId))?.completedAt).toBeTruthy();
+    expect((await capturedPayloads()).filter((e) => e.event === 'forms_form_created')).toHaveLength(0);
+    // A double submit does not wait for a demo that will never be recorded.
+    const started = Date.now();
+    expect(await c.completeOnboarding(asOwner(), body)).toEqual({ completed: false, formId: null, demoFormId: null });
+    expect(Date.now() - started).toBeLessThan(500);
+    expect((await c.me(asOwner()))?.onboardingDemoFormId).toBeNull();
+  });
+
   it('makes no demo for the resource hub\'s flow, whose arrival is the playbook', async () => {
     const res = await controllerWith(true).completeOnboarding(asOwner(), {
       template: 'blank',
