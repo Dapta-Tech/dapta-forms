@@ -450,6 +450,8 @@ export interface OnboardingComplete {
   playbookLocale?: 'es' | 'en';
   /** `chat`: the first form is born in the chat with Dapti, so the completion creates none. */
   start?: 'template' | 'chat';
+  /** `false` when the signup goes to a `next` destination: the chat path builds no demo. */
+  demo?: boolean;
 }
 
 export interface FormSummary {
