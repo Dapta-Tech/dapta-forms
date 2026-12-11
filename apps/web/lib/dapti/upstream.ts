@@ -1,6 +1,8 @@
 import 'server-only';
 import type { DaptiChatConfig } from './config';
 import { DAPTI_MAX_QUESTION_CHARS } from './long-message';
+import { parseOnboardingTurn, type DaptiOnboardingTurn } from './onboarding-context';
+import { parseSuggestionTurn, type DaptiSuggestionTurn } from './suggestions';
 
 /**
  * The request the dForms server sends to Dapti for one chat message, and the
@@ -22,6 +24,18 @@ export interface DaptiChatInput {
    * turn when dForms is on another one now. Absent when the tab pinned none.
    */
   workspaceId?: string;
+  /**
+   * A turn of the scripted onboarding (`onboarding-context.ts`): typed and
+   * validated fields the route writes into the context line. Absent on every
+   * other turn.
+   */
+  onboarding?: DaptiOnboardingTurn;
+  /**
+   * A turn sent from a chip of the empty chat (`suggestions.ts`): which one,
+   * and the language it was shown in. The route reads the full request from
+   * the catalog into the context. Absent on every other turn.
+   */
+  suggestion?: DaptiSuggestionTurn;
 }
 
 /** Long enough for a pasted brief; past it a message is refused, not cut (the composer counts to the same number). */
@@ -56,10 +70,17 @@ export function parseDaptiChatInput(body: unknown): DaptiChatInput | null {
   const formId = optionalId(b.formId);
   const workspaceId = optionalId(b.workspaceId);
   if (conversationId === undefined || formId === undefined || workspaceId === undefined) return null;
+  // Half a contract is no contract: a malformed onboarding refuses the turn.
+  const onboarding = parseOnboardingTurn(b.onboarding);
+  if (onboarding === undefined) return null;
+  const suggestion = parseSuggestionTurn(b.suggestion);
+  if (suggestion === undefined) return null;
   const timezone = typeof b.timezone === 'string' && TIMEZONE.test(b.timezone) ? b.timezone : null;
   const input: DaptiChatInput = { question, conversationId, formId, timezone, liteUpgradeAck: b.liteUpgradeAck === true };
   if (b.whatIsDapta === 1 || b.whatIsDapta === 2) input.whatIsDapta = b.whatIsDapta;
   if (workspaceId) input.workspaceId = workspaceId;
+  if (onboarding) input.onboarding = onboarding;
+  if (suggestion) input.suggestion = suggestion;
   return input;
 }
 

@@ -9,6 +9,7 @@ import { publishedWorkspacePagePath } from '@/lib/public-page';
 import { CreateForm } from './forms/create-form';
 import { FormsGreeting, FormsStatsBand, PublicPagePill, formsTotals } from './_components/forms-summary';
 import { StartBanners } from './_components/start-banners';
+import { getClosedHomeCards } from '@/lib/home-cards.server';
 import { AgentBanner } from './_components/agent-banner';
 import { AgentCard } from './_components/agent-card';
 import { HomeTopRow } from './_components/home-banner';
@@ -18,11 +19,19 @@ import { DAPTI_COLUMN } from './_components/dapti/dapti-layout';
 import { HOME_EYEBROW } from './_components/home-eyebrow';
 import { switchWorkspaceAction } from './workspace-actions';
 import { daptiChatEnabled } from '@/lib/dapti/config';
+import { onboardingUseCase } from '@/lib/dapti/onboarding-context';
+import { loadRecursosArrival } from '@/lib/dapti/recursos-server';
+import { demoFromConfig } from '@/lib/dapti/demo-tour';
+import { hasNoOwnForm } from '@/lib/dapti/first-form';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 import { WorkspaceReady } from '@/components/workspace-switch';
+import { hasPublishedForm, onboardingQuiet } from '@/lib/onboarding-quiet';
 
 export const dynamic = 'force-dynamic';
+
+/** A form id as the API takes it: anything else in `demo=` is not looked up. */
+const DEMO_FORM_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 /**
  * The home only: on a phone the chat with Dapti docks its composer to the
@@ -40,7 +49,14 @@ export const viewport: Viewport = {
 export default async function AdminHome({
   searchParams,
 }: {
-  searchParams?: Promise<{ start?: string | string[] }>;
+  searchParams?: Promise<{
+    start?: string | string[];
+    use_case?: string | string[];
+    flow?: string | string[];
+    guide?: string | string[];
+    pdf?: string | string[];
+    demo?: string | string[];
+  }>;
 }) {
   const locale = await getLocale();
   const messages = getMessages(locale).admin;
@@ -61,8 +77,15 @@ export default async function AdminHome({
     // so it is laid out on first paint; a failure just means no announcement.
     adminApi.announcement().catch(() => null),
   ]);
+  // A new workspace's quiet start shows no announcement, its banner included
+  // (`lib/onboarding-quiet.ts`, the same answer the layout gives the shell).
+  const quietStart = onboardingQuiet({
+    completedAt: me.onboardingCompletedAt,
+    hasPublishedForm: hasPublishedForm(forms),
+    now: Date.now(),
+  });
   const bannerCopy =
-    announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
+    !quietStart && announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
 
   // Null when `displayName` is really the address: the full one for local signup,
   // the local part for an invite. The email has to be passed to catch the second
@@ -75,6 +98,42 @@ export default async function AdminHome({
     // when Dapti answers, so a slow or down Dapti never delays the home.
     const daptiAllowance = loadDaptiUsageSetup({ workspaceId: me.daptaWorkspaceId, locale }).catch(() => null);
     const start = h.daptiStart;
+    const params = (await searchParams) ?? {};
+    const fromOnboarding = params.start === 'chat';
+    // The wizard's answer starts Dapti's onboarding script: the general one,
+    // or the resource hub's (`flow=recursos`, a signup on its way to a
+    // playbook), which reads the guide and the person's playbooks here, once.
+    const useCase = onboardingUseCase(params.use_case);
+    const recursos =
+      fromOnboarding && params.flow === 'recursos' && typeof params.guide === 'string'
+        ? await loadRecursosArrival({
+            guide: params.guide,
+            // The hub's wizard asks nothing where the home leads with Dapti: the
+            // offer follows the guide's topic (`guideOffer`), not this.
+            useCase: useCase ?? 'other',
+            locale,
+            utmSource: me.attribution?.utmSource,
+            name: firstName,
+            // Asked for on the landing (`?pdf=1`, lib/hub-entry.ts): the script downloads it once.
+            pdf: params.pdf === '1',
+          })
+        : null;
+    // The demo draft the wizard made for the chat path (`demo=<form id>`),
+    // read here once: what it has and the walk through it ride with the
+    // arrival. Gone (deleted since), unreadable or absent: the general script
+    // of before demos.
+    const demo =
+      !recursos && fromOnboarding && useCase && typeof params.demo === 'string' && DEMO_FORM_ID.test(params.demo)
+        ? await adminApi
+            .getForm(params.demo)
+            .then((form) => (form?.id ? demoFromConfig(form.id, form.draftConfig ?? form.config) : null))
+            .catch(() => null)
+        : null;
+    const arrival = recursos
+      ? ({ flow: 'recursos', useCase: recursos.useCase, recursos } as const)
+      : fromOnboarding && useCase
+        ? ({ flow: 'general', useCase, demo } as const)
+        : null;
     return (
       // From `md` up the home is one screen that never scrolls as a document
       // (`data-dapti-home`, read by the shell in admin-shell.tsx): this box
@@ -106,6 +165,7 @@ export default async function AdminHome({
             <StartBanners
               accountId={me.accountId}
               m={start}
+              closed={await getClosedHomeCards(me.accountId)}
               announcement={
                 announcement?.banner && bannerCopy
                   ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
@@ -126,10 +186,19 @@ export default async function AdminHome({
           showAttribution={me.attributionBadge?.showing !== false}
           analytics={{
             signupCohort: signupCohort(me.onboardingCompletedAt),
-            firstForm: forms.length === 0,
+            // The onboarding demo is not the person's first form: it exists
+            // before they made anything (`lib/dapti/first-form.ts`). An API
+            // older than `onboardingDemoFormId` leaves the `demo=` it landed with.
+            firstForm: hasNoOwnForm(
+              forms,
+              me.onboardingDemoFormId !== undefined ? me.onboardingDemoFormId : demo?.formId,
+            ),
             // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
-            fromOnboarding: (await searchParams)?.start === 'chat',
+            fromOnboarding,
           }}
+          // What the wizard's person wants the form for: it starts Dapti's
+          // onboarding script. Anything not in the enum starts nothing.
+          onboardingArrival={arrival}
           allowance={daptiAllowance}
         />
         {/* The docked composer's height, kept free at the end of the page so the

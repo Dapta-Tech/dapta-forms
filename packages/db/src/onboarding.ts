@@ -303,22 +303,40 @@ export async function claimOnboardingComplete(
  *
  * A second write rather than part of the claim, because the ordering is not
  * negotiable: only the claim's winner may create anything, so the form does not
- * exist yet when the claim is made. It is uncontended all the same —
- * `onboarding_completed_at` is set by the time this runs, which is precisely the
- * condition under which `saveOnboardingProgress` refuses to write.
+ * exist yet when the claim is made. `onboarding_completed_at` is set by the time
+ * this runs, which is precisely the condition under which
+ * `saveOnboardingProgress` refuses to write.
  *
  * Guarded on the field still being empty so a retry cannot repoint a workspace's
- * recorded first form at something built later.
+ * recorded first form at something built later. The guard is IN the statement,
+ * not only in the read before it: the resource hub's demo
+ * (`POST /v1/account/onboarding/demo`) can be asked for by two tabs at once,
+ * and both may read an empty field. Only one write matches; the other learns
+ * it lost and must not keep the form it built.
+ *
+ * `demo` marks the form as the onboarding demo draft (`formIsDemo`), which
+ * analytics keep out of "the workspace's first form".
+ *
+ * True when this call recorded `formId`; false when the field was already set
+ * (by an earlier call or a concurrent one) or the account has no blob.
  */
 export async function recordOnboardingFormId(
   db: Db,
   accountId: string,
   formId: string,
-): Promise<void> {
+  opts: { demo?: boolean } = {},
+): Promise<boolean> {
   const current = await getAccountOnboarding(db, accountId);
-  if (!current?.onboarding || current.onboarding.formId) return;
-  const next: AccountOnboarding = { ...current.onboarding, formId };
-  await db.run(
-    sql`UPDATE account SET onboarding = ${jsonParam(next)} WHERE id = ${accountId}`,
+  if (!current?.onboarding || current.onboarding.formId) return false;
+  const next: AccountOnboarding = { ...current.onboarding, formId, ...(opts.demo ? { formIsDemo: true } : {}) };
+  const unset =
+    db.dialect === 'postgres'
+      ? sql`onboarding->>'formId' IS NULL`
+      : sql`json_extract(onboarding, '$.formId') IS NULL`;
+  const written = await db.get<{ id: string }>(
+    sql`UPDATE account SET onboarding = ${jsonParam(next)}
+        WHERE id = ${accountId} AND ${unset}
+        RETURNING id`,
   );
+  return Boolean(written);
 }

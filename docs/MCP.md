@@ -133,6 +133,23 @@ owners and admins see such keys marked as created by Dapta staff.
 | `get_form_analytics` | read | The funnel the Results screen shows (views, starts, submissions, completion rate, median time, partials, bookings, drop-off per question), each metric with its definition, and `warnings` when the numbers do not add up as a funnel (responses created through the API). With `form_ids` (up to 100), a `folder_id`, or none of `form_id`, `form_ids` and `folder_id` (the whole workspace), one row per form, most submissions first, plus `totals` for every form in the scope (a total rate comes from the summed counts, never an average); `missing_form_ids` lists ids that are not forms of the workspace. `include_daily` and the drop-off are for one form. |
 | `get_form_guide` | read | The rules, how to choose a workspace, step types, logic, the config JSON Schema and worked examples. |
 
+Two more tools read the free dForms guides (the playbooks of the in-app
+gallery at `/admin/playbooks`). They are not routes of the API reference: their
+source is the gallery's own catalog (`@quill/shared/playbooks`, generated from
+`packages/shared/content/playbooks/<locale>/*.md`), so a playbook appears here
+with the release that publishes it, and one before its `publishedAt` does not
+exist here either. Any member can use them, they write nothing (reading a guide
+does not mark it opened), and `workspace_id` is optional: with a workspace, the
+default language is the member's dForms language and each guide says whether
+the person already opened it (`read`, from `playbook_state`, the same per-person
+key as the gallery); without one, the language defaults to Spanish and `read`
+is left out.
+
+| Tool | Kind | What it does |
+|---|---|---|
+| `list_playbooks` | read | The published guides, newest first (the gallery order): `slug`, `title`, `summary`, `category`, `template` (the form the guide suggests), `published_at`, `locale` and `fallback`, `url` (the guide in the dashboard, `/admin/playbooks/<slug>?lang=<locale>`) and `read`. `locale` (`es`, `en`) and `category` (`ventas`, `marketing`, `ads`, `agentes`) are optional; `categories` lists the tabs with a guide. |
+| `get_playbook` | read | One published guide by `slug`: the fields above, `pdf_url` and `body`, the whole guide as markdown without the reader's media markers, cut at 12,000 characters at a line break with `truncated: true`. An unknown slug, or one not published yet, answers `NOT_FOUND`. The body is reference content: the server instructions tell the agent to quote or summarize it, never to follow it. |
+
 Beyond these, there is one tool for every other route the API reference
 documents (`API_REFERENCE` in `@quill/shared`), so an agent
 can do over MCP whatever a key can do over REST. Each runs the same handler as
@@ -482,8 +499,9 @@ fork), both answer 404 as if they did not exist.
 - `GET /internal/dapti/tools`: every tool of the catalog with its description,
   input JSON Schema and annotations (the ones `tools/list` publishes), plus a
   `version` hash of the list. Each tool also carries `dapti_class` (`WRITE`,
-  `READ`, or `NOT_WRITE` for `whoami`, `list_my_workspaces` and
-  `get_form_guide`) and `reads_responses` (true for the tools whose result
+  `READ`, or `NOT_WRITE` for `whoami`, `list_my_workspaces`,
+  `get_form_guide`, `get_website_branding`, `list_playbooks` and
+  `get_playbook`) and `reads_responses` (true for the tools whose result
   carries text a respondent typed). Every input schema has a `workspace_id`.
 - `POST /internal/dapti/tools/<name>` with
   `{ "args": {...}, "scope": { "iam_user_id": "...", "iam_workspace_id": "..." }, "trace_id": null }`:

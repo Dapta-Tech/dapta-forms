@@ -47,12 +47,12 @@ describe('the onboarding page and the resource hub', () => {
   });
 
   it.each([
-    ['/admin/playbooks/hook-de-dolor', null],
-    ['/admin/playbooks/hook-de-dolor?lang=en', 'en'],
-    ['/admin/playbooks/hook-de-dolor?lang=es&pdf=1', 'es'],
-  ])('reads the hub entry from the parked %s', async (next, playbookLocale) => {
+    ['/admin/playbooks/hook-de-dolor', null, false],
+    ['/admin/playbooks/hook-de-dolor?lang=en', 'en', false],
+    ['/admin/playbooks/hook-de-dolor?lang=es&pdf=1', 'es', true],
+  ])('reads the hub entry from the parked %s', async (next, playbookLocale, pdf) => {
     store.set('quill_next', next);
-    expect((await wizardProps()).hub).toEqual({ playbook: 'hook-de-dolor', playbookLocale });
+    expect((await wizardProps()).hub).toEqual({ playbook: 'hook-de-dolor', playbookLocale, pdf });
   });
 
   it.each([false, undefined])(
@@ -87,6 +87,14 @@ describe('the wizard', () => {
     renderToStaticMarkup(
       <OnboardingWizard messages={messages} locale="en" cohort="cold" hub={hub ?? null} />,
     );
+
+  it('asks a hub signup nothing where the home leads with Dapti: only the creating screen', () => {
+    const html = renderToStaticMarkup(
+      <OnboardingWizard messages={messages} locale="en" cohort="cold" chat hub={{ playbook: 'hook-de-dolor', playbookLocale: null }} />,
+    );
+    expect(html).not.toContain('Question 1 of');
+    expect(html).toContain(messages.creating);
+  });
 
   it('opens on the first of two questions for a hub signup', () => {
     const html = render({ playbook: 'hook-de-dolor', playbookLocale: null });

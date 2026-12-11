@@ -358,9 +358,25 @@ describe('recordOnboardingFormId', () => {
 
   it('is write-once — a retry cannot repoint it at a form built later', async () => {
     await claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000);
-    await recordOnboardingFormId(db, ACCOUNT, 'form_first');
-    await recordOnboardingFormId(db, ACCOUNT, 'form_second');
+    expect(await recordOnboardingFormId(db, ACCOUNT, 'form_first')).toBe(true);
+    expect(await recordOnboardingFormId(db, ACCOUNT, 'form_second')).toBe(false);
     expect((await getAccountOnboarding(db, ACCOUNT))?.onboarding?.formId).toBe('form_first');
+  });
+
+  it('lets exactly one of two concurrent writers record, and tells the other it lost', async () => {
+    await claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000);
+    const results = await Promise.all([
+      recordOnboardingFormId(db, ACCOUNT, 'form_a'),
+      recordOnboardingFormId(db, ACCOUNT, 'form_b'),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const kept = (await getAccountOnboarding(db, ACCOUNT))?.onboarding?.formId;
+    expect(kept).toBe(results[0] ? 'form_a' : 'form_b');
+  });
+
+  it('records nothing on an account with no onboarding blob', async () => {
+    expect(await recordOnboardingFormId(db, ACCOUNT, 'form_x')).toBe(false);
+    expect((await getAccountOnboarding(db, ACCOUNT))?.onboarding?.formId).toBeUndefined();
   });
 
   it('leaves the rest of the blob alone', async () => {

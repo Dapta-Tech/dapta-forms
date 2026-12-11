@@ -19,6 +19,7 @@ import { splitDaptiSegments, type DaptiBlock } from '@/lib/dapti/dcb';
 import { designChangeCount, firstScreen, isPublishCard, publishCardFormId, wasPublished } from '@/lib/dapti/publish-preview';
 import { customFontFace, formFontStack } from '@/lib/font-stacks';
 import { DaptiBlockView, type BlockProps } from './dapti-blocks';
+import { forgetPublishPreviewReads } from './dapti-publish-preview';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,6 +33,7 @@ const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
+  forgetPublishPreviewReads();
 });
 
 afterEach(async () => {
@@ -262,6 +264,30 @@ describe('publish card pictures', () => {
     expect(q('[data-testid="dapti-publish-diff"]')).toBeNull();
     expect(host!.textContent).toContain('Color principal de #ef4444 a #7c3aed.');
     expect(q('[data-testid="dapti-publish-changes"]')!.textContent).toBe('1 cambio en el diseño');
+  });
+
+  it('drawn again (the card mounted anew), starts from its pictures and never goes back to its outline', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola', { primaryColor: '#7c3aed' }), liveConfig: config('Hola', { primaryColor: '#ef4444' }) }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-preview"]')).not.toBeNull();
+    await act(async () => root?.unmount());
+    host?.remove();
+    // The next read never answers: what shows is what was read before.
+    fetchMock.mockReturnValue(new Promise<Response>(() => {}));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-preview-loading"]')).toBeNull();
+    expect(q('[data-testid="dapti-publish-diff-color"]')).not.toBeNull();
+  });
+
+  it('a read that fails after the pictures were drawn keeps them', async () => {
+    fetchMock.mockResolvedValueOnce(formResponse({ hasDraft: true, config: config('Hola', { primaryColor: '#7c3aed' }), liveConfig: config('Hola', { primaryColor: '#ef4444' }) }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    await act(async () => root?.unmount());
+    host?.remove();
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 500 }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(q('[data-testid="dapti-publish-diff-color"]')).not.toBeNull();
   });
 
   it('leaves an answered card of an older conversation as it was written', async () => {

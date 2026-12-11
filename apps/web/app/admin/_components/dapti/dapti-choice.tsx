@@ -5,9 +5,17 @@ import { resolveDesign, type FormConfig, type FormFont } from '@quill/engine';
 import { t, type Locale } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import { formFontStack } from '@/lib/font-stacks';
-import { imageHost, normalizeHex, type ChoiceOption, type ResolvedChoice } from '@/lib/dapti/choice-preview';
+import {
+  imageHost,
+  normalizeHex,
+  type ChoiceOption,
+  type MotionKind,
+  type MotionVariant,
+  type ResolvedChoice,
+} from '@/lib/dapti/choice-preview';
 import type { DaptiMessages } from './dapti-blocks';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
+import { LOGO_BACKDROP, useLogoTone } from './logo-backdrop';
 
 /**
  * A choice card whose options are fonts, colors or logos, drawn as what each
@@ -121,7 +129,9 @@ function currentLabel(choice: ResolvedChoice, form: FormConfig | null, answered:
  */
 function gridClass(kind: ResolvedChoice['kind'], count: number): string {
   const columns =
-    count === 1
+    kind === 'layout' || kind === 'cover'
+      ? count === 1 ? 'grid-cols-1' : 'grid-cols-2'
+      : count === 1
       ? 'grid-cols-1'
       : kind === 'font' && count > 3
         ? 'grid-cols-2 @lg:grid-cols-3 @2xl:grid-cols-4'
@@ -351,20 +361,27 @@ export function ChoiceGrid({
   );
 }
 
-/** One logo: its image on a checkerboard (transparent and light logos show), or the site's name when it cannot be drawn. */
+/**
+ * One logo: its image on a checkerboard (transparency shows), a dark one when
+ * the logo is light (`useLogoTone`: a white logo vanished on the light one),
+ * or the site's name when it cannot be drawn.
+ */
 function LogoThumb({ option, m }: { option: ChoiceOption; m: DaptiMessages }) {
   const [broken, setBroken] = useState(false);
   const image = option.previewImage;
   const src = image && 'src' in image ? image.src : null;
   const host = image ? ('host' in image ? image.host : imageHost(image.src)) : '';
+  const tone = useLogoTone(src && !broken ? src : null);
+  const shown = src && !broken;
   return (
     <span
       aria-hidden
       data-testid="dapti-choice-thumb"
-      className={cn(PREVIEW, 'justify-center bg-[repeating-conic-gradient(#d4d4d8_0_25%,#ffffff_0_50%)] bg-[length:12px_12px]')}
+      data-tone={shown ? tone : undefined}
+      className={cn(PREVIEW, 'justify-center', LOGO_BACKDROP[shown ? tone : 'dark'])}
     >
       {/* A third party's image, drawn as it is: an img, never markup and never proxied. */}
-      {src && !broken ? (
+      {shown ? (
         <img
           src={src}
           alt=""
@@ -464,6 +481,249 @@ export function LogoChoice({
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+// --- Format, background and cover cards ----------------------------------------
+
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+
+function subscribeReducedMotion(listener: () => void): () => void {
+  try {
+    const query = window.matchMedia(REDUCED_MOTION);
+    query.addEventListener?.('change', listener);
+    return () => query.removeEventListener?.('change', listener);
+  } catch {
+    return () => {};
+  }
+}
+
+function reducedMotionNow(): boolean {
+  try {
+    return window.matchMedia(REDUCED_MOTION).matches;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the person asked for less motion: the mini previews hold one still frame. */
+export function useReducedMotion(): boolean {
+  return useSyncExternalStore(subscribeReducedMotion, reducedMotionNow, () => false);
+}
+
+/** The colors the mini previews are drawn in: the form's, or the dForms colours a new form is born with. */
+export interface MiniColors {
+  primary: string;
+  bg: string;
+  fg: string;
+}
+
+const NEW_FORM_COLORS: MiniColors = { primary: '#3DDC84', bg: '#FFFFFF', fg: '#111111' };
+
+function miniColors(form: FormConfig | null): MiniColors {
+  const b = form?.branding;
+  return {
+    primary: normalizeHex(b?.primaryColor ?? undefined) ?? NEW_FORM_COLORS.primary,
+    bg: normalizeHex(b?.background ?? undefined) ?? NEW_FORM_COLORS.bg,
+    fg: normalizeHex(b?.foreground ?? undefined) ?? NEW_FORM_COLORS.fg,
+  };
+}
+
+/** Ink that reads on a color: black on a light one, white on a dark one. */
+function inkOn(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#111111' : '#FFFFFF';
+}
+
+/** The variant the form on screen uses now, for "Current". */
+function currentVariant(kind: MotionKind, form: FormConfig | null): MotionVariant | null {
+  if (!form) return null;
+  if (kind === 'layout') return form.layout === 'vertical' ? 'vertical' : 'slides';
+  if (kind === 'cover') return form.cover && form.cover.enabled !== false ? 'with' : 'without';
+  const style = resolveDesign(form.branding ?? null).backgroundStyle;
+  return style === 'image' ? 'photo' : style === 'solid' ? 'solid' : 'gradient';
+}
+
+/** A line of text in the mini form. */
+function Bar({ w, color, o = 1, h = 'h-1' }: { w: string; color: string; o?: number; h?: string }) {
+  return <span className={cn('block shrink-0 rounded-full', h, w)} style={{ background: color, opacity: o }} />;
+}
+
+/** A question of the mini form: its line, a quieter line, the answer box. */
+function MiniQuestion({ c, ink = c.fg }: { c: MiniColors; ink?: string }) {
+  return (
+    <span className="flex w-full flex-col gap-1">
+      <Bar w="w-3/4" color={ink} />
+      <Bar w="w-1/2" color={ink} o={0.45} />
+      <span className="mt-0.5 block h-2.5 w-full rounded-sm border" style={{ borderColor: ink, opacity: 0.35 }} />
+    </span>
+  );
+}
+
+/**
+ * The picture of one option, in the form's colors: the format (slides that
+ * pass from question to question, a page that scrolls), the background (a
+ * solid color, a photo with the color over it, a gradient) or the cover
+ * (a welcome screen with its banner, or straight to the first question).
+ */
+export function MotionPreview({ kind, variant, colors }: { kind: MotionKind; variant: MotionVariant | null; colors: MiniColors }) {
+  const c = colors;
+  const frame = 'relative block h-20 w-full shrink-0 overflow-hidden rounded-lg ring-1 ring-inset ring-black/10 dark:ring-white/15';
+  const card = (
+    <span className="absolute inset-x-[22%] inset-y-[20%] flex flex-col justify-center gap-1 rounded-md px-2 shadow-sm" style={{ background: c.bg }}>
+      <MiniQuestion c={c} />
+    </span>
+  );
+  let body: ReactNode = null;
+  if (kind === 'layout' && variant === 'slides') {
+    body = (
+      <>
+        <span className="absolute inset-x-0 top-0 h-0.5" style={{ background: c.primary, opacity: 0.35 }} />
+        <span className="dapti-mini-slides-track absolute inset-y-0 left-0 flex w-[300%]">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className="flex h-full w-1/3 flex-col justify-center gap-1.5 px-[12%]">
+              <MiniQuestion c={c} />
+              <span className="block h-2 w-1/4 rounded-sm" style={{ background: c.primary }} />
+            </span>
+          ))}
+        </span>
+      </>
+    );
+  } else if (kind === 'layout') {
+    body = (
+      <span className="dapti-mini-scroll absolute inset-x-[16%] top-2 flex flex-col gap-2.5">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <MiniQuestion key={i} c={c} />
+        ))}
+        <span className="block h-2 w-1/3 rounded-sm" style={{ background: c.primary }} />
+      </span>
+    );
+  } else if (kind === 'background' && variant === 'solid') {
+    body = (
+      <>
+        <span className="absolute inset-0" style={{ background: c.primary }} />
+        {card}
+      </>
+    );
+  } else if (kind === 'background' && variant === 'photo') {
+    body = (
+      <>
+        {/* A landscape drawn in CSS (sun, sky, hills), not an image file. */}
+        <span
+          className="dapti-mini-pan absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 28% 32%, #FFE3A3 0 9%, transparent 10%), linear-gradient(180deg, #8DB8DE 0%, #C9DDEE 48%, #6E9460 49%, #45683C 100%)',
+          }}
+        />
+        <span className="absolute inset-0" style={{ background: c.primary, opacity: 0.45 }} />
+        {card}
+      </>
+    );
+  } else if (kind === 'background') {
+    body = (
+      <>
+        <span className="dapti-mini-flow absolute inset-0" style={{ backgroundImage: `linear-gradient(135deg, ${c.primary}, ${c.bg}, ${c.primary})` }} />
+        {card}
+      </>
+    );
+  } else if (variant === 'with') {
+    const ink = inkOn(c.primary);
+    body = (
+      <>
+        <span className="absolute inset-x-0 top-0 flex h-3 items-center overflow-hidden" style={{ background: c.primary }}>
+          <span className="dapti-mini-marquee flex w-[200%] gap-2 px-1">
+            {Array.from({ length: 12 }, (_, i) => (
+              <Bar key={i} w="w-6" color={ink} o={0.7} />
+            ))}
+          </span>
+        </span>
+        <span className="absolute inset-x-[18%] top-5 flex flex-col items-center gap-1.5">
+          <Bar w="w-full" h="h-1.5" color={c.fg} />
+          <Bar w="w-2/3" color={c.fg} o={0.45} />
+          <span className="dapti-mini-breathe mt-1 block h-2.5 w-1/3 rounded-full" style={{ background: c.primary }} />
+        </span>
+      </>
+    );
+  } else {
+    body = (
+      <span className="absolute inset-x-[18%] top-3 flex flex-col gap-1.5">
+        <Bar w="w-3/4" h="h-1.5" color={c.fg} />
+        {[0, 1, 2].map((i) => (
+          <span
+            key={i}
+            className={cn('block h-2.5 w-full rounded-sm border', i === 1 && 'dapti-mini-pick')}
+            style={i === 1 ? { borderColor: c.primary, background: c.primary } : { borderColor: c.fg, opacity: 0.35 }}
+          />
+        ))}
+      </span>
+    );
+  }
+  return (
+    <span aria-hidden data-testid="dapti-choice-motion" data-kind={kind} data-variant={variant ?? undefined} className={frame} style={{ background: c.bg }}>
+      {body}
+    </span>
+  );
+}
+
+/**
+ * A format, background or cover card: each option a small picture of the
+ * form, in its colors, moving through what the option does (a still frame with
+ * reduced motion). One tap sends the option's label, as any select does.
+ */
+export function MotionChoiceGrid({
+  choice,
+  question,
+  m,
+  onSend,
+  answer,
+  disabled,
+}: {
+  choice: ResolvedChoice & { kind: MotionKind };
+  question: string;
+  m: DaptiMessages;
+  onSend: (text: string) => void;
+  answer: string | null;
+  disabled: boolean;
+}) {
+  const { form } = useContext(ChoiceContext);
+  const still = useReducedMotion();
+  const answered = answer !== null;
+  const colors = miniColors(form);
+  const marked = choice.options.find((o) => o.current)?.label ?? null;
+  const inUse = answered || marked ? null : currentVariant(choice.kind, form);
+  return (
+    <div className="@container" data-motion={still ? 'still' : 'loop'} data-testid="dapti-choice-motion-grid">
+      <div
+        role="group"
+        aria-label={question || undefined}
+        data-testid="dapti-choice-grid"
+        data-choice-kind={choice.kind}
+        className={gridClass(choice.kind, choice.options.length)}
+      >
+        {choice.options.map((o) => {
+          const chosen = answer === o.label;
+          const current = marked ? marked === o.label : inUse !== null && o.previewVariant === inUse;
+          return (
+            <button
+              key={o.label}
+              type="button"
+              disabled={disabled}
+              aria-pressed={chosen}
+              data-testid="dapti-choice-option"
+              data-variant={o.previewVariant ?? undefined}
+              data-current={current ? '' : undefined}
+              onClick={() => onSend(o.label)}
+              className={tileClass(chosen, answered, disabled)}
+            >
+              <MotionPreview kind={choice.kind} variant={o.previewVariant} colors={colors} />
+              <TileText name={o.name} secondary="" hint={o.hint || o.description} current={current} chosen={chosen} m={m} />
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

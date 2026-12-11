@@ -11,6 +11,7 @@ vi.mock('@/lib/auth-session', () => ({
 
 import { GET as list } from './route';
 import { GET as one } from './[id]/route';
+import { GET as statusOf } from './[id]/status/route';
 import { GET as form } from '../forms/[id]/route';
 
 const TOKEN = 'eyJ.secret-iam-token.sig';
@@ -192,6 +193,40 @@ describe('GET /api/dapti/conversations/:id', () => {
     const res = await one(new Request('https://forms.example.com/x'), params('../../me'));
     expect(res.status).toBe(400);
     expect(upstream).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/dapti/conversations/:id/status', () => {
+  const ask = (id: string) => statusOf(new Request(`https://forms.example.com/api/dapti/conversations/${id}/status`), params(id));
+
+  it('says Dapti is still finishing a turn, asking it with the token and the surface key from the server', async () => {
+    upstream.mockImplementation(async () => json({ conversation_id: 'c-1', streaming: true, status: 'completing' }));
+    const res = await ask('c-1');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ conversationId: 'c-1', streaming: true, status: 'completing' });
+    const [url, init] = upstream.mock.calls[0]!;
+    expect(url).toBe('https://dapti.example.com/dapti/workspaces/ws-iam-1/conversations/c-1/status');
+    expect(init.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(init.headers['x-dforms-surface-key']).toBe(SURFACE_KEY);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('reads nothing running when Dapti runs no turn, does not know the conversation, or fails', async () => {
+    upstream.mockImplementationOnce(async () => json({ conversation_id: 'c-1', streaming: false, status: null }));
+    expect(await (await ask('c-1')).json()).toEqual({ conversationId: 'c-1', streaming: false, status: null });
+    upstream.mockImplementationOnce(async () => json({ detail: 'Conversation not found' }, 404));
+    expect(await (await ask('c-1')).json()).toEqual({ conversationId: 'c-1', streaming: false, status: null });
+    upstream.mockImplementationOnce(async () => {
+      throw new TypeError('fetch failed');
+    });
+    expect(await (await ask('c-1')).json()).toEqual({ conversationId: 'c-1', streaming: false, status: null });
+  });
+
+  it('refuses an id that is not one, and is off with the chat', async () => {
+    expect((await ask('../../me')).status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+    vi.stubEnv('DAPTI_CHAT_ENABLED', 'false');
+    expect((await ask('c-1')).status).toBe(404);
   });
 });
 

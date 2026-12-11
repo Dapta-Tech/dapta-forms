@@ -13,6 +13,7 @@ import { getMessages } from '@quill/shared';
 const nav = vi.hoisted(() => ({ pathname: '/admin' }));
 vi.mock('next/navigation', () => ({
   usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 vi.mock('next/link', () => ({
@@ -30,7 +31,7 @@ const m = getMessages('en').admin;
 let root: Root;
 let host: HTMLDivElement;
 
-async function mount(collapsed = false) {
+async function mount(collapsed = false, extra: { railArrival?: boolean; dapti?: boolean } = {}) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -41,6 +42,7 @@ async function mount(collapsed = false) {
         messages={m.chrome}
         accountNav={m.account.nav}
         initialCollapsed={collapsed}
+        {...extra}
       >
         <p>page</p>
       </AdminShell>,
@@ -144,5 +146,28 @@ describe('the rail resting collapsed on a page’s behalf', () => {
     await mount(false);
     await act(async () => setRailAutoCollapse(false));
     expect(narrowRail()).toBe(true);
+  });
+
+  it('draws the wizard\'s arrival in the chat with Dapti collapsed from the server\'s markup', async () => {
+    const { renderToString } = await import('react-dom/server');
+    const html = renderToString(
+      <AdminShell
+        user={{ displayName: 'Alex Rivera', email: 'alex@example.com' }}
+        messages={m.chrome}
+        accountNav={m.account.nav}
+        railArrival
+        dapti
+      >
+        <p>page</p>
+      </AdminShell>,
+    );
+    expect(/<aside[^>]*w-\[64px\]/.test(html)).toBe(true);
+    // Without Dapti there is no chat to arrive in: the saved preference.
+    const plain = renderToString(
+      <AdminShell user={{ displayName: 'Alex Rivera', email: 'alex@example.com' }} messages={m.chrome} accountNav={m.account.nav} railArrival>
+        <p>page</p>
+      </AdminShell>,
+    );
+    expect(/<aside[^>]*w-\[64px\]/.test(plain)).toBe(false);
   });
 });

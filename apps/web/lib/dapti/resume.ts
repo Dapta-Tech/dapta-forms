@@ -223,24 +223,44 @@ export function readConversationMessages(body: unknown): DaptiStoredMessage[] {
 }
 
 /**
+ * How long a stored question with no answer may still be a turn Dapti is
+ * running: Dapti finishes a turn the browser left for up to 300 s, so a
+ * question younger than this is waited for, not given up on.
+ */
+export const DAPTI_RECENT_QUESTION_MS = 5 * 60_000;
+
+/**
  * The chat's own messages for a resumed conversation, every one finished.
  *
  * A conversation that ENDS on a question with no stored answer is a turn that
  * never ended upstream: Dapti saved the question and nothing else. It gets an
  * answer of its own, `lost` with `lostBy: 'history'`, so the conversation says
  * so (with "Check again" and "Ask again") instead of showing a question
- * nobody answered. A question in the middle with no answer after it is left
- * as it is: a turn the person stopped, or one a limit screen refused, may
- * store only its question, and nothing can be done about it there.
+ * nobody answered. One stored less than `DAPTI_RECENT_QUESTION_MS` before
+ * `now` may still be running: its answer is `still_working` instead, and the
+ * chat looks for the reply before it says there is none (`askedAt` carries
+ * when it was stored). A question in the middle with no answer after it is
+ * left as it is: a turn the person stopped, or one a limit screen refused,
+ * may store only its question, and nothing can be done about it there.
  */
-export function resumedChatMessages(messages: DaptiStoredMessage[]): DaptiChatMessage[] {
+export function resumedChatMessages(messages: DaptiStoredMessage[], { now = Date.now() }: { now?: number } = {}): DaptiChatMessage[] {
   const out: DaptiChatMessage[] = [];
   messages.forEach((msg, i) => {
     const base: DaptiChatMessage = { id: `h${i}`, role: msg.role, text: msg.text, tools: [], status: 'done' };
     if (msg.role !== 'assistant') {
       out.push(base);
       if (i === messages.length - 1) {
-        out.push({ id: `h${i}-unanswered`, role: 'assistant', text: '', tools: [], status: 'lost', lostBy: 'history' });
+        const askedAt = typeof msg.createdAt === 'number' && Number.isFinite(msg.createdAt) ? msg.createdAt : null;
+        const recent = askedAt !== null && now - askedAt < DAPTI_RECENT_QUESTION_MS;
+        out.push({
+          id: `h${i}-unanswered`,
+          role: 'assistant',
+          text: '',
+          tools: [],
+          status: recent ? 'still_working' : 'lost',
+          lostBy: 'history',
+          ...(askedAt !== null ? { askedAt } : {}),
+        });
       }
       return;
     }

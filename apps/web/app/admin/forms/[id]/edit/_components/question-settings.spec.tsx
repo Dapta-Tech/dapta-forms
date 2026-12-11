@@ -305,3 +305,32 @@ describe('QuestionSettings: phone placeholder', () => {
     expect(onUpdate).toHaveBeenLastCalledWith({ placeholder: null });
   });
 });
+
+describe('QuestionSettings: phone minimum digits', () => {
+  const phone: FormStep = { key: 'phone', type: 'phone', question: 'Phone?' };
+  const minField = () => host!.querySelector<HTMLInputElement>('[data-testid="step-phone-min-digits"]')!;
+  const capped = () => host!.querySelector('[data-testid="step-phone-min-capped"]');
+
+  it('never writes a floor above the longest number any country issues', async () => {
+    const onUpdate = await mount(phone, 'slides');
+    await typeInto(minField(), '99');
+    expect(onUpdate).toHaveBeenLastCalledWith({ phoneMinDigits: 12 });
+    await typeInto(minField(), '8');
+    expect(onUpdate).toHaveBeenLastCalledWith({ phoneMinDigits: 8 });
+    await typeInto(minField(), '');
+    expect(onUpdate).toHaveBeenLastCalledWith({ phoneMinDigits: undefined });
+  });
+
+  it('says when the default country holds respondents to a shorter length', async () => {
+    // Colombia issues 10 national digits; an owner who counts the +57 sets 12.
+    await mount({ ...phone, phoneMinDigits: 12, phoneDefaultCountry: 'CO' }, 'slides');
+    expect(capped()?.textContent).toBe(
+      em.props.phoneMinDigitsCapped.replaceAll('{country}', 'Colombia').replaceAll('{max}', '10'),
+    );
+    await act(async () => root!.unmount());
+    host!.remove();
+    // At or under the country's length there is nothing to say.
+    await mount({ ...phone, phoneMinDigits: 10, phoneDefaultCountry: 'CO' }, 'slides');
+    expect(capped()).toBeNull();
+  });
+});

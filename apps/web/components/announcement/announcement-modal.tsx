@@ -7,8 +7,10 @@ import { Modal } from '@/components/modal';
 import { buttonVariants } from '@/components/ui/button';
 import type { ThemePref } from '@/lib/theme';
 import {
+  captureAnnouncementClicked,
   captureAnnouncementDismissed,
   captureAnnouncementSeen,
+  markAnnouncementFollowed,
   markAnnouncementShownThisSession,
   markAnnouncementSurface,
   reportAnnouncement,
@@ -33,8 +35,11 @@ import './announcement.css';
  * open it is the rail's call (admin-shell.tsx): once per browser session, not
  * in the builder, and never over another dialog.
  *
- * At 390px it is a sheet from the bottom, nearly the full height of the
- * screen, with the close button over the animation's corner.
+ * At 390px it is a sheet from the bottom, as tall as what it holds (the
+ * animation, the copy and the button, in reach of the thumb), never taller
+ * than the screen, with the close button over the animation's corner. It used
+ * to be held at nearly the full height, which left a gap between the copy and
+ * the button on a tall phone.
  */
 export function AnnouncementModal({
   open,
@@ -42,6 +47,7 @@ export function AnnouncementModal({
   id,
   copy,
   cta,
+  completesOnVisit = true,
   visual,
   closeLabel,
   theme,
@@ -52,6 +58,11 @@ export function AnnouncementModal({
   id: string;
   copy: AnnouncementCopy;
   cta: string;
+  /**
+   * False when reaching `cta` completes nothing (the home): the button then
+   * reports the follow itself, since the person may already be on that route.
+   */
+  completesOnVisit?: boolean;
   visual: AnnouncementVideo;
   /** Accessible name of the close button. */
   closeLabel: string;
@@ -91,7 +102,7 @@ export function AnnouncementModal({
       bare
       lockScroll
       overlayClassName="items-end justify-center p-0 sm:items-center sm:p-6"
-      panelClassName="ann-pop flex max-h-[calc(100dvh-1rem)] min-h-[88dvh] flex-col overflow-y-auto rounded-t-2xl border border-border bg-popover shadow-2xl sm:max-h-[calc(100dvh-3rem)] sm:min-h-0 sm:max-w-[640px] sm:rounded-2xl"
+      panelClassName="ann-pop flex max-h-[calc(100dvh-1rem)] flex-col overflow-y-auto rounded-t-2xl border border-border bg-popover shadow-2xl sm:max-h-[calc(100dvh-3rem)] sm:max-w-[640px] sm:rounded-2xl"
     >
       <div data-testid="announcement-modal" data-announcement={id} className="relative flex flex-1 flex-col">
         {/* First in the panel: `Modal` focuses the first button it finds. A
@@ -121,7 +132,15 @@ export function AnnouncementModal({
               href={cta}
               data-testid="announcement-cta"
               onClick={() => {
-                markAnnouncementSurface('modal');
+                if (completesOnVisit) {
+                  // The rail files the visit when the route is reached.
+                  markAnnouncementSurface('modal');
+                } else {
+                  // No visit will be filed: the button is the follow.
+                  markAnnouncementFollowed(id);
+                  reportAnnouncement(id, 'clicked');
+                  captureAnnouncementClicked(id, 'modal');
+                }
                 close('cta');
               }}
               className={`${buttonVariants({ variant: 'default' })} w-full sm:w-auto`}

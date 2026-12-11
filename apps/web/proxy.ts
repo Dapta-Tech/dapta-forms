@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { canonicalHop } from '@/lib/request-origin';
 import { BROWSER_ID_COOKIE, browserIdCookieOptions, browserIdFromCookie, newBrowserId } from '@/lib/browser-id';
 import { RETURN_PATH_HEADER, playbookReturnPath } from '@/lib/return-path';
+import { RAIL_ARRIVAL_HEADER, railRestsOnArrival } from '@/lib/rail-arrival';
 
 /**
  * The playbook page being asked for, as a return path, or null for any other
@@ -23,15 +24,24 @@ function requestedPlaybook(req: NextRequest): string | null {
  * (`RETURN_PATH_HEADER`), which a render cannot read otherwise: a 401 there
  * brings the person back to it. The header is only ever the proxy's: one that
  * arrived with the request is dropped.
+ *
+ * The wizard's arrival on the Dapti home is marked the same way
+ * (`RAIL_ARRIVAL_HEADER`): the layout draws the rail collapsed from the first
+ * paint for it.
  */
 function pass(req: NextRequest): NextResponse {
   const known = browserIdFromCookie(req.cookies.get(BROWSER_ID_COOKIE)?.value);
   const playbook = requestedPlaybook(req);
-  if (known && !playbook && !req.headers.has(RETURN_PATH_HEADER)) return NextResponse.next();
+  const arrival = railRestsOnArrival(req.nextUrl.pathname, req.nextUrl.searchParams);
+  if (known && !playbook && !arrival && !req.headers.has(RETURN_PATH_HEADER) && !req.headers.has(RAIL_ARRIVAL_HEADER)) {
+    return NextResponse.next();
+  }
   const minted = known ? null : newBrowserId();
   if (minted) req.cookies.set(BROWSER_ID_COOKIE, minted);
   req.headers.delete(RETURN_PATH_HEADER);
   if (playbook) req.headers.set(RETURN_PATH_HEADER, playbook);
+  req.headers.delete(RAIL_ARRIVAL_HEADER);
+  if (arrival) req.headers.set(RAIL_ARRIVAL_HEADER, '1');
   const res = NextResponse.next({ request: { headers: req.headers } });
   if (minted) res.cookies.set(BROWSER_ID_COOKIE, minted, browserIdCookieOptions());
   return res;

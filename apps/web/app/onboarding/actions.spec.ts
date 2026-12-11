@@ -52,6 +52,99 @@ describe('completeOnboardingAction, the parked destination', () => {
     expect(completeOnboarding).toHaveBeenCalledWith({ template: 'blank', start: 'chat' });
   });
 
+  it('carries the use case to the home, where it starts Dapti onboarding script', async () => {
+    completeOnboarding.mockResolvedValue({ completed: true, formId: null });
+    await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'application' })).rejects.toThrow(
+      'NEXT_REDIRECT:/admin?start=chat&use_case=application',
+    );
+  });
+
+  it('opens the home on the demo draft the API built (`demo=`)', async () => {
+    completeOnboarding.mockResolvedValue({ completed: true, formId: null, demoFormId: 'demo-1' });
+    await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'other' })).rejects.toThrow(
+      /^NEXT_REDIRECT:\/admin\?start=chat&use_case=other&demo=demo-1$/,
+    );
+  });
+
+  it('names the demo without a use case too', async () => {
+    completeOnboarding.mockResolvedValue({ completed: true, formId: null, demoFormId: 'demo-1' });
+    await expect(completeOnboardingAction({ template: 'blank', start: 'chat' })).rejects.toThrow(
+      /^NEXT_REDIRECT:\/admin\?start=chat&demo=demo-1$/,
+    );
+  });
+
+  it('sends a double-submit to the same demo', async () => {
+    completeOnboarding.mockResolvedValue({ completed: false, formId: null, demoFormId: 'demo-1' });
+    await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads' })).rejects.toThrow(
+      /^NEXT_REDIRECT:\/admin\?start=chat&use_case=leads&demo=demo-1$/,
+    );
+  });
+
+  it('adds no demo when the API made none (an older API, a failed create)', async () => {
+    completeOnboarding.mockResolvedValue({ completed: true, formId: null, demoFormId: null });
+    await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads' })).rejects.toThrow(
+      /^NEXT_REDIRECT:\/admin\?start=chat&use_case=leads$/,
+    );
+  });
+
+  it('keeps the template path on the builder, demo or not', async () => {
+    completeOnboarding.mockResolvedValue({ completed: true, formId: 'f1' });
+    await expect(completeOnboardingAction({ template: 'lead-qualifier', useCase: 'leads' })).rejects.toThrow(
+      /^NEXT_REDIRECT:\/admin\/forms\/f1\/edit\?tour=1$/,
+    );
+  });
+
+  describe('a signup from the resource hub (the hub flow)', () => {
+    beforeEach(() => completeOnboarding.mockResolvedValue({ completed: true, formId: null }));
+
+    it('that chose Dapti lands on the Dapti home with the resource hub script, not on the playbook', async () => {
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor?lang=en');
+      await expect(
+        completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin?start=chat&flow=recursos&guide=hook-de-dolor&use_case=leads');
+      // Spent: the playbook is still emailed (the completion names it) and the script links to it.
+      expect(cookieJar.delete).toHaveBeenCalledWith('quill_next');
+      expect(completeOnboarding).toHaveBeenCalledWith(expect.objectContaining({ flow: 'hub', playbook: 'hook-de-dolor' }));
+    });
+
+    it('that asked for the PDF on the landing keeps asking for it on the Dapti home', async () => {
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor?lang=es&pdf=1');
+      await expect(
+        completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin?start=chat&flow=recursos&guide=hook-de-dolor&use_case=leads&pdf=1');
+    });
+
+    it('that picked a template with the PDF asked for lands on the playbook, which downloads it', async () => {
+      completeOnboarding.mockResolvedValue({ formId: 'f1' });
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor?lang=es&pdf=1');
+      await expect(
+        completeOnboardingAction({ template: 'lead-qualifier', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin/playbooks/hook-de-dolor?lang=es&pdf=1');
+    });
+
+    it('without a use case still gets the script', async () => {
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor');
+      await expect(
+        completeOnboardingAction({ template: 'blank', start: 'chat', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin?start=chat&flow=recursos&guide=hook-de-dolor');
+    });
+
+    it('that picked a template still lands on the playbook, as before', async () => {
+      completeOnboarding.mockResolvedValue({ formId: 'f1' });
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor');
+      await expect(
+        completeOnboardingAction({ template: 'lead-qualifier', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin/playbooks/hook-de-dolor');
+    });
+
+    it('naming another playbook than the parked one keeps the parked destination', async () => {
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor');
+      await expect(
+        completeOnboardingAction({ template: 'blank', start: 'chat', flow: 'hub', playbook: 'otra-guia' }),
+      ).rejects.toThrow('NEXT_REDIRECT:/admin/playbooks/hook-de-dolor');
+    });
+  });
+
   it('ends on a playbook with the reader language, query kept, and spends the cookie', async () => {
     store.set('quill_next', '/admin/playbooks/guia-de-calificacion?lang=en');
 

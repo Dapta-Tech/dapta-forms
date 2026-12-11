@@ -88,6 +88,8 @@ interface State {
   count: number;
   unlocked?: boolean;
   locale?: Locale;
+  /** The shell holds the moments (Dapti's onboarding script is running). */
+  held?: boolean;
 }
 
 function element(s: State) {
@@ -95,6 +97,7 @@ function element(s: State) {
   return (
     <ToastProvider>
       <ReferralMoments
+        held={s.held}
         link={LINK}
         count={s.count}
         goal={5}
@@ -203,6 +206,27 @@ describe('ReferralMoments: the count read again on focus', () => {
     expect(toasts()).toEqual([]);
     expect(calls.refreshed).toBe(0);
     expect(seen()).toEqual({ count: 1, unlocked: false });
+  });
+});
+
+describe('ReferralMoments: held while the onboarding script runs', () => {
+  it('shows nothing and marks nothing seen while held, then shows what happened once let go', async () => {
+    await load({ count: 1 });
+    await load({ count: 2, held: true });
+    expect(toasts()).toEqual([]);
+    expect(seen()).toEqual({ count: 1, unlocked: false });
+    await focusLater(enabled(3));
+    expect(calls.reads).toBe(0);
+    await act(async () => root!.render(element({ count: 2 })));
+    expect(toasts()).toEqual(['Someone joined with your link. 3 to go']);
+    expect(seen()).toEqual({ count: 2, unlocked: false });
+  });
+
+  it('holds the celebration too', async () => {
+    await load({ count: 4 });
+    await load({ count: 5, unlocked: true, held: true });
+    expect(q('referral-celebration')).toBeNull();
+    expect(named('referral_celebration_shown')).toEqual([]);
   });
 });
 

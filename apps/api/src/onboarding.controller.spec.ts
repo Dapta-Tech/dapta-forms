@@ -15,6 +15,7 @@ import {
   createDb,
   migrate,
   getAccountOnboarding,
+  getFormById,
   listOutbox,
   sql,
   type Db,
@@ -49,12 +50,12 @@ const ANALYTICS_ON = { PRODUCT_ANALYTICS_KEY: 'phc_test', PRODUCT_ANALYTICS_HOST
  * A controller wired with the wizard on or off. `onboardingEnabled` is the
  * fourth AdminService argument, which is exactly the switch under test.
  */
-function controllerWith(enabled: boolean, productAnalytics?: AnalyticsEffects) {
+function controllerWith(enabled: boolean, productAnalytics?: AnalyticsEffects, appUrl?: string) {
   const auth = new AuthService(db, new LocalAuthProvider(db, LOCAL_ENV));
   return new AdminCrudController(
     db,
     auth,
-    new AdminService(db, undefined, undefined, enabled),
+    new AdminService(db, undefined, undefined, enabled, undefined, undefined, { PUBLIC_APP_URL: appUrl ?? '' }),
     {} as never,
     {} as never,
     undefined,
@@ -292,22 +293,112 @@ describe('POST /v1/account/onboarding/complete', () => {
     expect((await getAccountOnboarding(db, accountId))?.onboarding?.template).toBe('lead-qualifier');
   });
 
-  it('completes without a form when the first form is left to the chat with Dapti', async () => {
+  it('leaves the first form to the chat with Dapti, opening it on a demo draft', async () => {
     const analytics = new AnalyticsEffects(db, ANALYTICS_ON as never);
-    const c = controllerWith(true, analytics);
+    const c = controllerWith(true, analytics, 'https://app.forms.test');
     const res = await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', role: 'founder' });
-    expect(res).toEqual({ completed: true, formId: null });
-    expect(await formCount()).toBe(0);
+    // `formId` stays null: it is what sends the wizard into the builder.
+    expect(res).toEqual({ completed: true, formId: null, demoFormId: expect.any(String) });
+    expect(await formCount()).toBe(1);
     const state = await getAccountOnboarding(db, accountId);
     expect(state?.completedAt).toBeTruthy();
     expect(state?.onboarding?.role).toBe('founder');
-    // Completed, with the chat named; no form announced, since none exists.
+    // The demo is a draft: nothing of it is live.
+    const form = await getFormById(db, accountId, res.demoFormId!);
+    expect(form?.publishedAt).toBeNull();
+    expect((form?.config as { steps: unknown[] }).steps).toEqual([]);
+    // No use case and no locale: the leads demo, in English, images on the app origin.
+    expect(form?.name).toBe('Demo: Growth assessment');
+    expect(form?.draftConfig).toMatchObject({
+      language: 'en',
+      branding: { logo: 'https://app.forms.test/onboarding-demo/logo-en.png' },
+    });
+    // Completed, with the chat named; the demo announced as a demo.
     const payloads = await capturedPayloads();
-    expect(payloads.find((e) => e.event === 'forms_onboarding_completed')?.properties).toMatchObject({ start: 'chat', form_id: null });
-    expect(payloads.some((e) => e.event === 'forms_form_created')).toBe(false);
-    // The gate lets them through to the home, where the chat is.
+    expect(payloads.find((e) => e.event === 'forms_onboarding_completed')?.properties).toMatchObject({
+      start: 'chat',
+      form_id: null,
+      demo_form_id: res.demoFormId,
+    });
+    expect(payloads.find((e) => e.event === 'forms_form_created')?.properties).toMatchObject({
+      form_id: res.demoFormId,
+      from_onboarding: true,
+      demo: true,
+    });
+    // The gate lets them through to the home, where the chat is; a second
+    // completion makes no second form.
     expect((await c.completeOnboarding(asOwner(), { template: 'blank' })).completed).toBe(false);
+    expect(await formCount()).toBe(1);
+  });
+
+  it('builds the demo of the use case, in the wizard\'s language', async () => {
+    const c = controllerWith(true, undefined, 'https://app.forms.test');
+    const res = await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', useCase: 'event', locale: 'es' });
+    const form = await getFormById(db, accountId, res.demoFormId!);
+    expect(form?.name).toBe('Demo: Growth Summit 2027');
+    expect(form?.draftConfig).toMatchObject({ language: 'es', branding: { primaryColor: '#7C3AED' } });
+  });
+
+  it('sends a double-submit on the chat path to the same demo, never the builder', async () => {
+    const c = controllerWith(true);
+    const first = await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', useCase: 'leads' });
+    const second = await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', useCase: 'feedback' });
+    expect(second).toEqual({ completed: false, formId: null, demoFormId: first.demoFormId });
+    expect(await formCount()).toBe(1);
+  });
+
+  it('names the demo on /v1/me, so the dashboard keeps it out of the first form', async () => {
+    const c = controllerWith(true);
+    expect((await c.me(asOwner()))?.onboardingDemoFormId).toBeNull();
+    const res = await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', useCase: 'leads' });
+    expect((await c.me(asOwner()))?.onboardingDemoFormId).toBe(res.demoFormId);
+    expect((await getAccountOnboarding(db, accountId))?.onboarding).toMatchObject({ formId: res.demoFormId, formIsDemo: true });
+  });
+
+  it('names no demo for a template form: that one the person chose', async () => {
+    const c = controllerWith(true);
+    const res = await c.completeOnboarding(asOwner(), { template: 'lead-qualifier' });
+    expect(res.formId).toBeTruthy();
+    expect((await c.me(asOwner()))?.onboardingDemoFormId).toBeNull();
+  });
+
+  it('builds ONE demo when two tabs finish the chat path at once, and both land on it', async () => {
+    // A double-click, or the wizard open in two tabs: the claim's loser used to
+    // read the record before the winner wrote its demo into it, and was sent
+    // to the home with no demo at all.
+    const analytics = new AnalyticsEffects(db, ANALYTICS_ON as never);
+    const c = controllerWith(true, analytics);
+    const body = { template: 'blank', start: 'chat', useCase: 'leads' } as const;
+    const [a, b] = await Promise.all([c.completeOnboarding(asOwner(), body), c.completeOnboarding(asOwner(), body)]);
+    expect([a.completed, b.completed].sort()).toEqual([false, true]);
+    expect(a.demoFormId).toEqual(expect.any(String));
+    expect(b.demoFormId).toBe(a.demoFormId);
+    expect(await formCount()).toBe(1);
+    // Born once, announced once.
+    const born = (await capturedPayloads()).filter((e) => e.event === 'forms_form_created');
+    expect(born).toHaveLength(1);
+    expect(born[0]?.properties).toMatchObject({ form_id: a.demoFormId, demo: true });
+  });
+
+  it('makes no demo for the resource hub\'s flow, whose arrival is the playbook', async () => {
+    const res = await controllerWith(true).completeOnboarding(asOwner(), {
+      template: 'blank',
+      start: 'chat',
+      flow: 'hub',
+      playbook: 'hook-de-dolor',
+    });
+    expect(res).toEqual({ completed: true, formId: null });
     expect(await formCount()).toBe(0);
+  });
+
+  it('keeps the template path as it was: no demo, the template form', async () => {
+    const res = await controllerWith(true, undefined, 'https://app.forms.test').completeOnboarding(asOwner(), {
+      template: 'lead-qualifier',
+      useCase: 'leads',
+    });
+    expect(res.formId).toBeTruthy();
+    expect(res).not.toHaveProperty('demoFormId');
+    expect(await formCount()).toBe(1);
   });
 
   it('reads an unknown start as the template path', async () => {

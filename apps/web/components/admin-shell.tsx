@@ -14,9 +14,10 @@ import {
 } from 'react';
 import { cn } from '@/lib/cn';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   declineRailAutoCollapse,
+  holdRailAutoCollapseForArrival,
   railAutoCollapsed,
   railAutoCollapsedOnServer,
   subscribeRailAutoCollapse,
@@ -61,6 +62,8 @@ import { ReferralMoments } from '@/components/referral/referral-moments';
 import type { ReferralSurface } from '@/components/referral/use-referral-copy';
 import type { Workspace } from '@/lib/admin-api';
 import { captureEvent } from '@/lib/product-analytics';
+import { markQuiet, SCRIPT_HOME_PATH, scriptArrival, scriptOnScreen, subscribeScripts } from '@/lib/dapti/script';
+import { daptiTurnHolds } from '@/lib/dapti/turn-activity';
 import { IS_DAPTA_BRAND } from '@/lib/product-name';
 import { PLATFORM_URL, suiteHref } from '@/lib/suite';
 import type { ThemePref } from '@/lib/theme';
@@ -1018,6 +1021,13 @@ function ProductHuntNavEntry({
 export interface ShellAnnouncement {
   id: string;
   cta: string;
+  /**
+   * Whether reaching `cta` some other way than the pop-up's button completes
+   * it. False for the home (`/admin`), where everyone lands: there the pop-up
+   * shows like anywhere else and only its button or its close ends it.
+   * Absent means true.
+   */
+  completesOnVisit?: boolean;
   railBadge: AnnouncementRailItem | null;
   /** Whether the badge shows (false for an announcement without one, or once its page was opened). */
   badge: boolean;
@@ -1062,6 +1072,7 @@ export function AdminShell({
   messages,
   accountNav,
   initialCollapsed = false,
+  railArrival = false,
   themePref = 'light',
   workspaces = [],
   currentAccountId,
@@ -1072,6 +1083,7 @@ export function AdminShell({
   referral = null,
   productHunt = IS_DAPTA_BRAND,
   dapti = false,
+  onboardingQuiet = false,
   children,
 }: {
   user: ShellUser | null;
@@ -1081,6 +1093,12 @@ export function AdminShell({
   accountNav: FormsMessages['admin']['account']['nav'];
   /** Server-read cookie value → no collapse-rail FOUC on reload. */
   initialCollapsed?: boolean;
+  /**
+   * The wizard's arrival in the chat with Dapti (`lib/rail-arrival.ts`): the
+   * rail is drawn resting collapsed from the server's markup, as the home asks
+   * once it runs, so it never opens and folds as the person arrives.
+   */
+  railArrival?: boolean;
   /** Server-read colour-scheme choice, so the toggle's icon matches the paint. */
   themePref?: ThemePref;
   /** Every account the caller can enter. Fewer than two renders no switcher. */
@@ -1112,6 +1130,14 @@ export function AdminShell({
    * Absent or false, "Home" with the house, as before.
    */
   dapti?: boolean;
+  /**
+   * The workspace's quiet start (`lib/onboarding-quiet.ts`): finished the
+   * wizard less than 24 hours ago and has no published form yet. Read by the
+   * layout. While on, nothing the dashboard shows on its own appears on any
+   * page: no announcement (pop-up or "New"), no referral strip, no referral
+   * toast or celebration. Absent or false, as before.
+   */
+  onboardingQuiet?: boolean;
   children: ReactNode;
 }) {
   // Tagged once for both rails (desktop and drawer), like the other suite doors.
@@ -1128,6 +1154,14 @@ export function AdminShell({
     setDrawerAccount(currentAccountId);
     setDrawerOpen(false);
   }
+  // The quiet start, as this load first saw it for this workspace. A later
+  // server render of the same workspace (a refresh after the first form is
+  // published from the chat) does not end it: what it lets through waits for
+  // the next load, so nothing pops up or pushes the page down at that moment.
+  // Another workspace (a switch) is read again from its own answer.
+  const [quietStart, setQuietStart] = useState({ account: currentAccountId, quiet: onboardingQuiet });
+  if (quietStart.account !== currentAccountId) setQuietStart({ account: currentAccountId, quiet: onboardingQuiet });
+  const newAccountQuiet = quietStart.account === currentAccountId ? quietStart.quiet : onboardingQuiet;
   const navGroups = useNavGroupsOpen(pathname);
   const listedWorkspace = currentAccountId ? workspaces.find((w) => w.accountId === currentAccountId) : undefined;
   // From the list, or from the session when the list failed to load: staff in
@@ -1170,7 +1204,20 @@ export function AdminShell({
   // chat with Dapti in a conversation, `lib/rail-auto-collapse.ts`): the same
   // 64px, and the saved preference is neither read nor written for it. The
   // server never asks, so the first paint is still the cookie's.
-  const autoCollapsed = useSyncExternalStore(subscribeRailAutoCollapse, railAutoCollapsed, railAutoCollapsedOnServer);
+  //
+  // The wizard's arrival in that chat is the one load the server knows about
+  // (`railArrival`): its markup and the hydration render draw the rail
+  // collapsed, and the home's own request holds it from its hydration commit.
+  const arrivalRests = railArrival && dapti;
+  useState(() => {
+    if (arrivalRests && typeof window !== 'undefined') holdRailAutoCollapseForArrival();
+    return null;
+  });
+  const autoCollapsed = useSyncExternalStore(
+    subscribeRailAutoCollapse,
+    railAutoCollapsed,
+    arrivalRests ? () => true : railAutoCollapsedOnServer,
+  );
   const railCollapsed = studio ? !peeking : collapsed || autoCollapsed;
 
   // ── In-app announcement ──────────────────────────────────────────────────
@@ -1181,7 +1228,10 @@ export function AdminShell({
   // announcement-client.ts, keyed by id.
   const annId = announcement?.id ?? null;
   const annCta = announcement?.cta ?? null;
-  const onAnnouncementRoute = annCta !== null && isNavItemActive(pathname, annCta);
+  // An announcement whose route everyone lands on (the home) is not "on its
+  // route" anywhere: a visit there neither completes it nor hides the pop-up.
+  const onAnnouncementRoute =
+    annCta !== null && announcement?.completesOnVisit !== false && isNavItemActive(pathname, annCta);
   const followedThisLoad = useSyncExternalStore(
     subscribeAnnouncements,
     () => (annId ? isAnnouncementFollowed(annId) : false),
@@ -1197,7 +1247,7 @@ export function AdminShell({
     captureAnnouncementClicked(annId, takeAnnouncementSurface());
   }, [annId, followed, onAnnouncementRoute]);
   const badgeItem =
-    announcement && announcement.badge && !followed && !studio && !onAnnouncementRoute
+    announcement && announcement.badge && !followed && !studio && !onAnnouncementRoute && !newAccountQuiet
       ? announcement.railBadge
       : null;
   // Playbooks' "New": read by the layout at load, which is not re-rendered on
@@ -1225,11 +1275,42 @@ export function AdminShell({
   // outside /admin (see app/admin/layout.tsx).
   const [modalOpen, setModalOpen] = useState(false);
   const modalHandled = useRef<string | null>(null);
-  // Editors take the whole screen for work: the form builder and the link page
-  // editor never get a pop-up over them.
+  // Dapti's onboarding script on screen in this workspace (the first form
+  // being made, right after the wizard; `scriptOnScreen` in
+  // `lib/dapti/script.ts`): the home, on an arrival from the wizard or while
+  // the kept script runs. The arrival is read from the address, from this
+  // shell's first render (the server's too): the page under it may still be
+  // loading (app/admin/loading.tsx) and stores the script only once it
+  // mounts. The kept script is read from the browser, so the server's render
+  // (and the hydration) does not know it: a reload in the middle of it hides
+  // the referral strip by CSS until then (`scriptProbeScript`).
+  const search = useSearchParams()?.toString() ?? '';
+  const onboardingScript = useSyncExternalStore(
+    subscribeScripts,
+    () => dapti && !!currentAccountId && scriptOnScreen(currentAccountId, pathname, search),
+    () => dapti && pathname === SCRIPT_HOME_PATH && scriptArrival(search),
+  );
+  // The class on <html> (`SCRIPT_QUIET_CLASS`) follows: on for the arrival,
+  // off for another page, another workspace or a script that ended (here or
+  // in another tab). Read from the store, not from the render: the
+  // hydration's render does not know the kept script, and the class a reload
+  // put on for it must stay.
+  useEffect(() => {
+    markQuiet(dapti && !!currentAccountId && scriptOnScreen(currentAccountId, pathname, search));
+  }, [dapti, currentAccountId, pathname, search, onboardingScript]);
+  // Nothing may interrupt the work: editors take the whole screen for it (the
+  // form builder and the link page editor), and the onboarding script is the
+  // person's first form being made. While either is on screen the pop-up
+  // waits; the script also holds the referral strip and the toasts nobody
+  // asked for (the referral moments), which come back when it ends or once
+  // the person leaves the home.
   const editor = studio || /^\/admin\/account\/public-page\/[^/]+/.test(pathname);
+  // A new workspace's quiet start holds all of it on every page, not only
+  // while the script is on the home (`onboardingQuiet`).
+  const holdInterruptions = onboardingScript || newAccountQuiet;
+  const quiet = editor || holdInterruptions;
   const modalDue =
-    !!announcement?.modal && !!announcement.copy && !editor && !onAnnouncementRoute && !followed && !drawerOpen;
+    !!announcement?.modal && !!announcement.copy && !quiet && !onAnnouncementRoute && !followed && !drawerOpen;
   // Back or a swipe can take the page somewhere it must not be shown while it
   // is up (portalled, it would stay): it leaves with the page, unreported, and
   // does not come back on this load.
@@ -1247,9 +1328,12 @@ export function AdminShell({
       // Another dialog, or a full-screen surface that holds the scroll (the
       // submissions sheet opened from a notification link is a dialog without
       // aria-modal): wait for it to close.
+      // And Dapti answering (or just done): never over an answer being
+      // written, nor right after the person sent a message.
       if (
         document.querySelector('[aria-modal="true"], [role="alertdialog"]') ||
-        document.body.style.overflow === 'hidden'
+        document.body.style.overflow === 'hidden' ||
+        daptiTurnHolds()
       ) {
         timer = setTimeout(tryOpen, 1000);
         return;
@@ -1748,7 +1832,7 @@ export function AdminShell({
         {/* The referral banner, at the top of the main area, the form builder
             included: there <main> is a column and the builder fills what the
             strip leaves it (see the shell's root above). */}
-        {referral?.banner ? (
+        {referral?.banner && !holdInterruptions ? (
           <ReferralBanner
             count={referral.count}
             goal={referral.goal}
@@ -1769,6 +1853,7 @@ export function AdminShell({
           id={announcement.id}
           copy={announcement.copy}
           cta={announcement.cta}
+          completesOnVisit={announcement.completesOnVisit !== false}
           visual={announcement.visual}
           closeLabel={announcement.closeLabel}
           theme={themePref}
@@ -1776,9 +1861,12 @@ export function AdminShell({
       ) : null}
       {/* The toast on a new referral and the celebration at the goal. On
           every page, the form builder included: the banner is gone at the
-          goal, so the celebration stands on its own. */}
+          goal, so the celebration stands on its own. Held while the
+          onboarding script runs or the workspace is in its quiet start, and
+          shown when that ends. */}
       {referral ? (
         <ReferralMoments
+          held={holdInterruptions}
           link={referral.link}
           count={referral.count}
           goal={referral.goal}

@@ -215,6 +215,12 @@ export interface AnnouncementView {
   id: string;
   copy: AnnouncementCopyKey;
   cta: string;
+  /**
+   * Whether reaching `cta` some other way than the pop-up's button completes
+   * it. False for the home: the pop-up shows there too. Absent from an older
+   * API, which means true.
+   */
+  completesOnVisit?: boolean;
   visual: AnnouncementVideo;
   railBadge: AnnouncementRailItem | null;
   /** The Home banner's marks, or null when it has none. */
@@ -344,6 +350,12 @@ export interface Me {
   foundingMember?: boolean;
   /** Epoch-ms the wizard was finished; null while still owed. */
   onboardingCompletedAt: number | null;
+  /**
+   * The workspace's onboarding demo draft (built by code when the wizard ends
+   * on Dapti), or null when it has none. Kept out of "has this workspace made
+   * its first form". Optional so an older API reads as no demo.
+   */
+  onboardingDemoFormId?: string | null;
   /**
    * First-touch acquisition tags, so the browser can attach them as analytics
    * GROUP properties. Without them the onboarding funnel cannot be sliced by
@@ -501,6 +513,20 @@ export interface BrandingResponse {
   updatedAt: number | null;
 }
 export type { BrandKit };
+
+/** The part of `GET /v1/branding/website` the web app reads (apps/api/src/website-branding.ts). */
+export interface WebsiteBrandingView {
+  url: string;
+  siteName: string | null;
+  fonts: { detected: string[]; fontFamily: string | null };
+  suggested: {
+    logo?: string;
+    primaryColor?: string;
+    background?: string;
+    foreground?: string;
+    fontFamily?: string;
+  };
+}
 
 export interface FormDetail {
   id: string;
@@ -1049,11 +1075,19 @@ export const adminApi = {
       b,
     ),
   completeOnboarding: (b: OnboardingComplete) =>
-    req<{ completed: boolean; formId: string | null }>(
+    // `demoFormId`: on the chat path, the demo draft the home opens on.
+    req<{ completed: boolean; formId: string | null; demoFormId?: string | null }>(
       'POST',
       '/v1/account/onboarding/complete',
       b,
     ),
+  /**
+   * The workspace's onboarding demo draft (`POST /v1/account/onboarding/demo`),
+   * for the resource hub's script when the person takes its offer. Idempotent:
+   * the one it already has, else a new one; null once it was deleted.
+   */
+  onboardingDemo: (b: { useCase: 'leads' | 'feedback'; locale?: 'es' | 'en' }, opts?: ReqOptions) =>
+    req<{ formId: string | null }>('POST', '/v1/account/onboarding/demo', b, opts),
 
   vanityStatus: () =>
     req<{ vanitySlug: string | null; shortCode: string; canClaim: boolean }>('GET', '/v1/vanity'),
@@ -1100,11 +1134,18 @@ export const adminApi = {
     req<{ id: string; folderId: string | null }>('PATCH', `/v1/forms/${id}/folder`, { folderId }),
 
   // Workspace brand kit (reads open to members; writes + apply/revert admin/owner)
-  getBranding: () => req<BrandingResponse>('GET', '/v1/branding'),
+  getBranding: (opts?: ReqOptions) => req<BrandingResponse>('GET', '/v1/branding', undefined, opts),
   attributionStatus: () => req<AttributionStatus>('GET', '/v1/account/attribution-badge'),
   setAttribution: (hideAttribution: boolean) =>
     req<AttributionStatus>('PUT', '/v1/account/attribution-badge', { hideAttribution }),
-  saveBranding: (config: BrandKit) => req<BrandingResponse>('PUT', '/v1/branding', config),
+  saveBranding: (config: BrandKit, opts?: ReqOptions) => req<BrandingResponse>('PUT', '/v1/branding', config, opts),
+  /**
+   * What a website's own markup says about its brand (`GET /v1/branding/website`):
+   * logo candidates, colours, typeface. Reads nothing of the workspace and
+   * stores nothing; any member may ask.
+   */
+  websiteBranding: (url: string, opts?: ReqOptions) =>
+    req<WebsiteBrandingView>('GET', `/v1/branding/website?url=${encodeURIComponent(url)}`, undefined, opts),
   /** Snapshot-apply the kit to the given forms (live config + pending draft). */
   applyBranding: (formIds: string[]) =>
     req<{ applied: string[] }>('POST', '/v1/branding/apply', { formIds }),

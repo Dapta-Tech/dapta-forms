@@ -10,8 +10,8 @@ import {
   type DaptiConfirmReply,
   type DaptiConfirmState,
 } from '@/lib/dapti/chat-state';
-import { inAppPath, type DaptiBlock } from '@/lib/dapti/dcb';
-import { resolveChoice } from '@/lib/dapti/choice-preview';
+import { DCB_MULTI_SEPARATOR, inAppPath, isNoneOption, multiSelectLabels, type DaptiBlock } from '@/lib/dapti/dcb';
+import { isMotionKind, resolveChoice } from '@/lib/dapti/choice-preview';
 import { blockLocale } from '@/lib/dapti/block-locale';
 import { publicLinkOf } from '@/lib/dapti/public-link';
 import type { DcbType } from '@/lib/dapti/dcb-types';
@@ -22,7 +22,7 @@ import { useToast } from '@/components/toast';
 import { isPublishCard, publishCardFormId } from '@/lib/dapti/publish-preview';
 import { MetricsBody, ResponsesBody } from './dapti-data-blocks';
 import { PublishPreview } from './dapti-publish-preview';
-import { ChoiceGrid, LogoChoice } from './dapti-choice';
+import { ChoiceGrid, LogoChoice, MotionChoiceGrid } from './dapti-choice';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 import { DaptiInlineLink, LINK_LEAD, LINK_TRAIL, useDaptiLinks } from './dapti-public-link';
 
@@ -134,7 +134,120 @@ function optionClass(selected: boolean) {
   );
 }
 
-function SelectBlock({ block, m, onSend, answer, disabled, cardLocale }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-select' }> }) {
+/**
+ * A select that takes several options (`multiple: true`): each option a
+ * checkbox (a button with `role="checkbox"`, so Tab, Space and Enter work as
+ * anywhere and a screen reader says ticked or not), and one button that sends
+ * the ticked labels joined by `, `. An option that means "none of these"
+ * (`isNoneOption`) clears the others when ticked, and is cleared when another
+ * is. A typed other answer goes in the same message, after the ticked ones.
+ * Once answered, the options the message named keep their tick.
+ */
+function MultiSelectBlock({ block, m, onSend, answer, disabled }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-select' }> }) {
+  const [picked, setPicked] = useState<string[]>(() => block.options.filter((o) => o.current).map((o) => o.label));
+  const [other, setOther] = useState('');
+  const answered = answer !== null;
+  const named = answered ? multiSelectLabels(block.options, answer) : null;
+  // A typed answer (not a list of labels) still reads as answered: its own label, if it is one.
+  const shown = answered ? (named ?? block.options.filter((o) => o.label === answer.trim()).map((o) => o.label)) : picked;
+  const toggle = (label: string) => {
+    setPicked((list) => {
+      if (list.includes(label)) return list.filter((l) => l !== label);
+      if (isNoneOption(label)) return [label];
+      return [...list.filter((l) => !isNoneOption(l)), label];
+    });
+  };
+  const typed = block.allowOther ? other.trim() : '';
+  // The card's order, never the order of the clicks: the message reads like the card.
+  const chosen = block.options.map((o) => o.label).filter((l, i, all) => picked.includes(l) && all.indexOf(l) === i);
+  const message = [...chosen, ...(typed ? [typed] : [])].join(DCB_MULTI_SEPARATOR);
+  const count = chosen.length + (typed ? 1 : 0);
+  const submit = () => {
+    if (!disabled && message) onSend(message);
+  };
+  return (
+    <Frame type={block.type}>
+      {block.question ? <p className="font-semibold text-foreground">{block.question}</p> : null}
+      {answered ? null : (
+        <p className="mt-0.5 text-xs text-muted-foreground" data-testid="dapti-multi-hint">
+          {m.choice.multiHint}
+        </p>
+      )}
+      <div className="mt-3 flex flex-col gap-2" role="group" aria-label={block.question || undefined} data-testid="dapti-multi-select">
+        {block.options.map((o) => {
+          const on = shown.includes(o.label);
+          return (
+            <button
+              key={o.label}
+              type="button"
+              role="checkbox"
+              aria-checked={on}
+              disabled={disabled}
+              data-testid="dapti-select-option"
+              data-none={isNoneOption(o.label) || undefined}
+              onClick={() => toggle(o.label)}
+              className={cn(optionClass(on), answered && !on && 'opacity-50')}
+            >
+              {/* The box: empty, or ticked. The button itself is the checkbox for assistive tech. */}
+              <span
+                aria-hidden
+                className={cn(
+                  'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border',
+                  on ? 'border-foreground bg-foreground text-background' : 'border-foreground/40 bg-background',
+                )}
+              >
+                {on ? <i className="pi pi-check" style={{ fontSize: 11 }} /> : null}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block">{o.label}</span>
+                {o.description ? <span className="block text-xs font-normal text-muted-foreground">{o.description}</span> : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {answered ? null : (
+        <form
+          className={cn(DAPTI_ACTIONS, 'mt-3')}
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          {block.allowOther ? (
+            <input
+              value={other}
+              onChange={(e) => {
+                setOther(e.target.value);
+                // Something typed is an answer: "none" no longer is.
+                if (e.target.value.trim()) setPicked((list) => list.filter((l) => !isNoneOption(l)));
+              }}
+              disabled={disabled}
+              placeholder={m.otherPlaceholder}
+              aria-label={m.otherPlaceholder}
+              data-testid="dapti-multi-other"
+              className="h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-base sm:text-sm"
+            />
+          ) : null}
+          <button
+            type="submit"
+            disabled={disabled || !message}
+            data-testid="dapti-multi-confirm"
+            className={daptiButton('primary', 'w-full sm:w-auto')}
+          >
+            {count ? t(m.choice.multiConfirmCount, { count: String(count) }) : m.choice.multiConfirm}
+          </button>
+        </form>
+      )}
+    </Frame>
+  );
+}
+
+function SelectBlock(props: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-select' }> }) {
+  return props.block.multiple ? <MultiSelectBlock {...props} /> : <SingleSelectBlock {...props} />;
+}
+
+function SingleSelectBlock({ block, m, onSend, answer, disabled, cardLocale }: BlockProps & { block: Extract<DaptiBlock, { type: 'dcb-select' }> }) {
   const [other, setOther] = useState('');
   const answered = answer !== null;
   // Fonts, colors or logos: each option drawn as what it sets (`lib/dapti/choice-preview.ts`).
@@ -147,10 +260,14 @@ function SelectBlock({ block, m, onSend, answer, disabled, cardLocale }: BlockPr
       </Frame>
     );
   }
+  // A format, background or cover card: each option a small moving picture of the form.
+  const motion = choice && isMotionKind(choice.kind) ? { ...choice, kind: choice.kind } : null;
   return (
     <Frame type={block.type}>
       {block.question ? <p className="mb-3 font-semibold text-foreground">{block.question}</p> : null}
-      {choice ? (
+      {motion ? (
+        <MotionChoiceGrid choice={motion} question={block.question} m={m} onSend={onSend} answer={answer} disabled={disabled} />
+      ) : choice && (choice.kind === 'font' || choice.kind === 'color') ? (
         <ChoiceGrid
           choice={{ ...choice, kind: choice.kind }}
           question={block.question}

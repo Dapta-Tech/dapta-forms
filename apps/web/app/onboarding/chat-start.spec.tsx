@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 /**
- * The first form can be born in the chat with Dapti. Where the home leads with
- * the chat, the wizard's last screen offers it above the templates, and
- * choosing it completes the wizard with `start: 'chat'` (no form made); the
- * templates stay as the other way. Elsewhere the screen is as it was.
+ * The wizard's last screen is one button, "Create my form", and no template to
+ * pick. Where the home leads with the chat with Dapti, it completes the wizard
+ * with `start: 'chat'` (the first form is made there); elsewhere it creates the
+ * use case's template (`lead-qualifier` when the use case has none) and opens
+ * the builder, as the recommended card used to.
  */
 import { act, type ReactElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -41,23 +42,36 @@ const m = getMessages('es').admin.onboarding;
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 
-async function mount(chat: boolean) {
+async function mount(chat: boolean, hub: { playbook: string; playbookLocale: 'es' | 'en' | null } | null = null) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
-    root!.render(<OnboardingWizard messages={m} locale="es" cohort="dapta" chat={chat} />);
+    root!.render(<OnboardingWizard messages={m} locale="es" cohort="dapta" chat={chat} hub={hub} />);
   });
 }
 
-/** Answer each question with its first card until the template screen. */
-async function reachTemplates() {
-  for (let i = 0; i < 10 && !host!.querySelector('.ob__templates'); i++) {
+const CREATE = '[data-testid="onboarding-create"]';
+
+/** Answer each question with its first card until the last screen. */
+async function reachLastScreen() {
+  for (let i = 0; i < 10 && !host!.querySelector(CREATE); i++) {
     const option = host!.querySelector('.pf__fields button') as HTMLButtonElement | null;
     if (!option) break;
     await act(async () => option.click());
   }
-  expect(host!.querySelector('.ob__templates')).not.toBeNull();
+  expect(host!.querySelector(CREATE)).not.toBeNull();
+}
+
+/** Answer each question, picking the use case whose card carries `useCase`'s label. */
+async function reachLastScreenWith(useCaseLabel: string) {
+  for (let i = 0; i < 10 && !host!.querySelector(CREATE); i++) {
+    const buttons = [...host!.querySelectorAll('.pf__fields button')] as HTMLButtonElement[];
+    const option = buttons.find((b) => b.textContent?.includes(useCaseLabel)) ?? buttons[0];
+    if (!option) break;
+    await act(async () => option.click());
+  }
+  expect(host!.querySelector(CREATE)).not.toBeNull();
 }
 
 async function wizardChatProp(): Promise<unknown> {
@@ -81,31 +95,52 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-describe('the wizard and the chat with Dapti', () => {
-  it('offers the chat above the templates, and completes with start chat and no template pick', async () => {
+describe('the last screen of the wizard', () => {
+  it('is one button, with no templates to pick and no second way', async () => {
     await mount(true);
-    await reachTemplates();
-    const card = host!.querySelector('[data-testid="onboarding-chat"]')!;
-    expect(card.textContent).toContain(m.templates.chatTitle);
-    expect(host!.textContent).toContain(m.templates.orTemplate);
+    await reachLastScreen();
+    const last = host!.querySelector('.pf__content')!;
+    expect(last.querySelectorAll('button')).toHaveLength(1);
+    expect(last.querySelector(CREATE)!.textContent).toBe(m.templates.cta);
+    expect(last.textContent).toContain(m.templates.question);
+    expect(host!.querySelector('.ob__templates, .ob__template, [data-testid="onboarding-chat"]')).toBeNull();
+    // No card names a template any more.
+    expect(last.textContent).not.toContain(m.templates.options['customer-feedback'].name);
+  });
 
-    await act(async () => (host!.querySelector('[data-testid="onboarding-chat-cta"]') as HTMLButtonElement).click());
+  it('with the chat with Dapti, sends the chat choice: start chat and no template', async () => {
+    await mount(true);
+    await reachLastScreen();
+    await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
     expect(completeOnboardingAction).toHaveBeenCalledTimes(1);
     expect(completeOnboardingAction.mock.calls[0]![0]).toMatchObject({ template: 'blank', start: 'chat', cohort: 'dapta' });
   });
 
-  it('keeps the templates as the other way, with no start sent', async () => {
+  it('a failed completion on the chat path retries the chat path', async () => {
     await mount(true);
-    await reachTemplates();
-    const cta = [...host!.querySelectorAll('button.ob__cta')].find((b) => b.textContent === m.templates.cta) as HTMLButtonElement;
-    await act(async () => cta.click());
-    expect(completeOnboardingAction.mock.calls[0]![0]).not.toHaveProperty('start');
+    await reachLastScreen();
+    await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    const retry = host!.querySelector('[role="alert"] button') as HTMLButtonElement;
+    await act(async () => retry.click());
+    expect(completeOnboardingAction).toHaveBeenCalledTimes(2);
+    expect(completeOnboardingAction.mock.calls[1]![0]).toMatchObject({ template: 'blank', start: 'chat' });
   });
 
-  it('shows no chat option where the home has no chat', async () => {
+  it('without the chat, creates the use case template with no start sent', async () => {
     await mount(false);
-    await reachTemplates();
-    expect(host!.querySelector('[data-testid="onboarding-chat"]')).toBeNull();
+    await reachLastScreenWith(m.useCase.options.feedback);
+    expect(host!.querySelector('.pf__content')!.querySelectorAll('button')).toHaveLength(1);
+    await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    const input = completeOnboardingAction.mock.calls[0]![0];
+    expect(input).toMatchObject({ template: 'customer-feedback', useCase: 'feedback' });
+    expect(input).not.toHaveProperty('start');
+  });
+
+  it('without the chat, a use case with no template creates the lead qualifier', async () => {
+    await mount(false);
+    await reachLastScreenWith(m.useCase.options.other);
+    await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    expect(completeOnboardingAction.mock.calls[0]![0]).toMatchObject({ template: 'lead-qualifier', useCase: 'other' });
   });
 
   it('turns the option on only where the deployment has the chat and the workspace reaches Dapti', async () => {
@@ -115,5 +150,46 @@ describe('the wizard and the chat with Dapti', () => {
     daptaWorkspaceId = 'ws-iam-1';
     vi.stubEnv('DAPTI_CHAT_ENABLED', 'false');
     expect(await wizardChatProp()).toBe(false);
+  });
+});
+
+describe('a signup from the resource hub', () => {
+  const hub = { playbook: 'hook-de-dolor', playbookLocale: null };
+
+  /** Answer the two questions with their first card. */
+  async function answerBoth() {
+    for (let i = 0; i < 2; i++) {
+      const option = host!.querySelector('.pf__fields button') as HTMLButtonElement;
+      await act(async () => option.click());
+    }
+  }
+
+  it('where the home leads with Dapti, asks nothing: it finishes on the chat path at once, with no template screen', async () => {
+    await mount(true, hub);
+    expect(completeOnboardingAction).toHaveBeenCalledTimes(1);
+    const input = completeOnboardingAction.mock.calls[0]![0];
+    expect(input).toMatchObject({ template: 'blank', start: 'chat', flow: 'hub', playbook: 'hook-de-dolor' });
+    // Nothing was asked: every answer goes as null (absent in the sync), never ''.
+    for (const key of ['role', 'industry', 'useCase', 'crm', 'leadVolume', 'leadSource', 'phone']) {
+      expect(input[key], key).toBeNull();
+    }
+    expect(host!.querySelector(CREATE)).toBeNull();
+    expect(host!.querySelector('.pf__question')).toBeNull();
+  });
+
+  it('where the home leads with Dapti, a failed completion offers the retry, on the chat path again', async () => {
+    await mount(true, hub);
+    const retry = host!.querySelector('[role="alert"] button') as HTMLButtonElement;
+    expect(retry).not.toBeNull();
+    await act(async () => retry.click());
+    expect(completeOnboardingAction).toHaveBeenCalledTimes(2);
+    expect(completeOnboardingAction.mock.calls[1]![0]).toMatchObject({ template: 'blank', start: 'chat', flow: 'hub' });
+  });
+
+  it('without the chat, keeps the last screen with its one button (and lands on the playbook, as before)', async () => {
+    await mount(false, hub);
+    await answerBoth();
+    expect(completeOnboardingAction).not.toHaveBeenCalled();
+    expect(host!.querySelector(CREATE)).not.toBeNull();
   });
 });

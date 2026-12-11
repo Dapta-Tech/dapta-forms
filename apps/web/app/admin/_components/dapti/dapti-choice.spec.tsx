@@ -343,6 +343,16 @@ describe('logo cards', () => {
     expect(thumb.className).not.toContain('var(--muted)');
   });
 
+  it('draws a light logo on a dark checkerboard, the others on the light one', async () => {
+    const yaml = ['kind: logo', 'question: Q', 'options:', '  - label: White', '    image: "https://a.example/logo-white.png"', '  - label: Plain', '    image: "https://a.example/logo.png"'].join('\n');
+    const { host } = await render(yaml);
+    const [white, plain] = options(host).map((o) => o.querySelector<HTMLElement>('[data-testid="dapti-choice-thumb"]')!);
+    expect(white!.getAttribute('data-tone')).toBe('light');
+    expect(white!.className).toContain('#27272a');
+    expect(plain!.getAttribute('data-tone')).toBe('dark');
+    expect(plain!.className).toContain('#d4d4d8');
+  });
+
   it('a logo without an image shows an icon in its thumb, its name once', async () => {
     const { host } = await render(['kind: logo', 'question: Q', 'options:', '  - label: Header', '    image: "https://a.example/x.png"', '  - label: Nothing here'].join('\n'));
     const tile = options(host)[1]!;
@@ -420,3 +430,66 @@ function sameColor(css: string, hex: string): boolean {
   const n = parseInt(hex.slice(1), 16);
   return css.toLowerCase() === hex.toLowerCase() || css === `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
 }
+
+describe('format, background and cover cards (a small moving picture per option)', () => {
+  const LAYOUT_CARD = ['kind: layout', 'question: Which format?', 'options:', '  - label: Slides', '    layout: slides', '  - label: One page', '    layout: vertical'].join('\n');
+  const BACKGROUND_CARD = [
+    'kind: background',
+    'question: Which background?',
+    'options:',
+    '  - label: Color liso',
+    '  - label: Foto con capa',
+    '  - label: Degradado',
+  ].join('\n');
+  const COVER_CARD = ['kind: cover', 'question: Cover?', 'options:', '  - label: Con portada', '    cover: with', '  - label: Sin portada', '    cover: without'].join('\n');
+
+  const pictures = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('[data-testid="dapti-choice-motion"]')];
+  const form = { version: 1, steps: [], branding: { primaryColor: '#E11D48' } } as unknown as FormConfig;
+
+  function stubMotion(reduce: boolean) {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: reduce && query.includes('reduce'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['layout', LAYOUT_CARD, ['slides', 'vertical']],
+    ['background', BACKGROUND_CARD, ['solid', 'photo', 'gradient']],
+    ['cover', COVER_CARD, ['with', 'without']],
+  ])('draws a %s card as moving pictures, one per option', async (kind, yaml, variants) => {
+    stubMotion(false);
+    const { host, onSend } = await render(yaml, { form });
+    const grid = host.querySelector<HTMLElement>('[data-testid="dapti-choice-motion-grid"]')!;
+    expect(grid.dataset.motion).toBe('loop');
+    expect(pictures(host).map((p) => p.dataset.kind)).toEqual(variants.map(() => kind));
+    expect(pictures(host).map((p) => p.dataset.variant)).toEqual(variants);
+    // The pictures are drawn in the form's own colors, with CSS only: no video, no image.
+    expect(host.innerHTML.toLowerCase()).toContain('#e11d48');
+    expect(host.querySelector('video, img')).toBeNull();
+    await act(async () => options(host)[1]!.click());
+    expect(onSend).toHaveBeenCalledWith(yaml.includes('One page') ? 'One page' : yaml.includes('Foto') ? 'Foto con capa' : 'Sin portada');
+  });
+
+  it('holds one still frame with reduced motion', async () => {
+    stubMotion(true);
+    const { host } = await render(LAYOUT_CARD, { form });
+    expect(host.querySelector<HTMLElement>('[data-testid="dapti-choice-motion-grid"]')!.dataset.motion).toBe('still');
+    expect(pictures(host)).toHaveLength(2);
+  });
+
+  it('is accepted from any message of Dapti, with or without a form on screen', async () => {
+    stubMotion(false);
+    const { host } = await render(COVER_CARD);
+    expect(pictures(host).map((p) => p.dataset.variant)).toEqual(['with', 'without']);
+  });
+
+  it('a card whose options say no variant stays the plain list', async () => {
+    const { host } = await render(['kind: layout', 'question: ?', 'options:', '  - label: A', '  - label: B'].join('\n'));
+    expect(host.querySelector('[data-testid="dapti-choice-motion-grid"]')).toBeNull();
+  });
+});

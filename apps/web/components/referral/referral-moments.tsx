@@ -36,6 +36,7 @@ export const REFERRAL_REFRESH_GAP_MS = 10_000;
  * toast.
  */
 export function ReferralMoments({
+  held = false,
   link,
   count,
   goal,
@@ -43,6 +44,12 @@ export function ReferralMoments({
   badgeLabel,
   m,
 }: {
+  /**
+   * Hold the moments back (Dapti's onboarding script is running, see the
+   * shell): nothing is shown and nothing is marked seen, so what happened in
+   * the meantime is shown once it is let go.
+   */
+  held?: boolean;
   link: string;
   count: number;
   goal: number;
@@ -77,17 +84,18 @@ export function ReferralMoments({
     [key, goal, m],
   );
 
-  // The dashboard load, and each new server render.
+  // The dashboard load, each new server render, and the moment it is let go.
   useEffect(() => {
+    if (held) return;
     observe({ count, unlocked });
-  }, [observe, count, unlocked]);
+  }, [observe, count, unlocked, held]);
 
   // Focus and the tab coming back: read the count again.
   useEffect(() => {
     let busy = false;
     let last = Date.now();
     const check = async () => {
-      if (document.visibilityState === 'hidden') return;
+      if (held || document.visibilityState === 'hidden') return;
       const t = Date.now();
       if (busy || t - last < REFERRAL_REFRESH_GAP_MS) return;
       busy = true;
@@ -110,7 +118,7 @@ export function ReferralMoments({
       window.removeEventListener('focus', check);
       document.removeEventListener('visibilitychange', check);
     };
-  }, [observe, router]);
+  }, [observe, router, held]);
 
   if (!celebrating) return null;
   return (

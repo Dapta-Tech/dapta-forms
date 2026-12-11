@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { getMessages } from '@quill/shared';
+import { getMessages, localizedAnnouncementVideo } from '@quill/shared';
 import { adminApi, ApiError, isAdminRole } from '@/lib/admin-api';
 import { WorkspaceTimeZoneProvider } from '@/components/workspace-timezone';
 import { WorkspaceAttributionProvider } from '@/components/workspace-attribution';
 import { WorkspaceTimezoneBootstrap } from './_components/workspace-timezone-bootstrap';
 import { AdminShell } from '@/components/admin-shell';
+import { RAIL_ARRIVAL_HEADER } from '@/lib/rail-arrival';
 import { getLocale } from '@/lib/locale';
 import { getThemePref } from '@/lib/theme.server';
 import { ToastProvider } from '@/components/toast';
@@ -17,7 +18,9 @@ import { ProductAnalytics } from '@/components/analytics/product-analytics';
 import { PlatformGtm, resolvePlatformGtmId } from '@/components/analytics/platform-gtm';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { restoreProbeScript } from '@/lib/dapti/conversation-store';
+import { scriptProbeScript } from '@/lib/dapti/script';
 import { switchProbeScript } from '@/lib/workspace-switch';
+import { onboardingQuietFor } from '@/lib/onboarding-quiet';
 import { WorkspaceSwitchProvider } from '@/components/workspace-switch';
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
@@ -48,7 +51,11 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   // Server-read the collapse pref so the sidebar renders at the right width on
   // first paint (no rail FOUC).
   const initialCollapsed = jar.get('forms.nav.collapsed')?.value === '1';
-  const messages = getMessages(await getLocale());
+  // The wizard's arrival in the chat with Dapti: the rail is drawn resting
+  // collapsed from the first paint (`lib/rail-arrival.ts`).
+  const railArrival = (await headers()).get(RAIL_ARRIVAL_HEADER) === '1';
+  const locale = await getLocale();
+  const messages = getMessages(locale);
   const adminMessages = messages.admin;
   const chrome = adminMessages.chrome;
 
@@ -61,10 +68,15 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   //
   // So are the playbooks: only their `newCount` is read here, for the rail's
   // "New" on Playbooks. Reading the list records nothing.
-  const [workspaces, announcement, playbooks] = await Promise.all([
+  //
+  // And so is the quiet start of a new workspace (`lib/onboarding-quiet.ts`):
+  // the forms are read only in the 24 hours after the wizard, to learn whether
+  // one is published yet; an older workspace costs no request.
+  const [workspaces, announcement, playbooks, onboardingQuiet] = await Promise.all([
     adminApi.listWorkspaces().catch(() => []),
     adminApi.announcement().catch(() => null),
     adminApi.playbooks().catch(() => null),
+    onboardingQuietFor(me.onboardingCompletedAt, Date.now(), () => adminApi.listForms()),
   ]);
 
   // Product analytics is scoped to the dashboard on purpose — mounting it here
@@ -117,6 +129,10 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           so the script runs while the page loads and is never added by a
           client navigation (where the home knows at once what to draw). */}
       {daptiChatEnabled() ? <script dangerouslySetInnerHTML={{ __html: restoreProbeScript(me.accountId) }} /> : null}
+      {/* A reload in the middle of Dapti's onboarding script: what the shell
+          holds back while it runs (the referral strip) is hidden before the
+          first paint, not once the shell hydrates (`scriptProbeScript`). */}
+      {daptiChatEnabled() ? <script dangerouslySetInnerHTML={{ __html: scriptProbeScript(me.accountId) }} /> : null}
       {/* A page a workspace switch lands on: the "Switching to {name}" overlay
           that covered the old page is up again before the first paint, and
           the provider below takes it over until the new home has rendered
@@ -136,7 +152,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       >
       <AdminShell
         initialCollapsed={initialCollapsed}
+        railArrival={railArrival}
         dapti={daptiChatEnabled()}
+        onboardingQuiet={onboardingQuiet}
         themePref={await getThemePref()}
         messages={chrome}
         accountNav={adminMessages.account.nav}
@@ -149,6 +167,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
             ? {
                 id: announcement.id,
                 cta: announcement.cta,
+                completesOnVisit: announcement.completesOnVisit !== false,
                 railBadge: announcement.railBadge,
                 badge: announcement.badge,
                 modal: announcement.modal,
@@ -157,7 +176,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
                 // app) opens no pop-up rather than an empty one.
                 copy: adminMessages.announcements.items[announcement.copy] ?? null,
                 closeLabel: adminMessages.announcements.close,
-                visual: announcement.visual,
+                // An animation with words in it comes in the reader's language.
+                visual: localizedAnnouncementVideo(announcement.visual, locale),
               }
             : null
         }

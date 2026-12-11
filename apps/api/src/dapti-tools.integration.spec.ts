@@ -7,7 +7,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { listOutbox, sql, upsertSubmission } from '@quill/db';
+import { listOutbox, recordPlaybookSeen, sql, upsertSubmission } from '@quill/db';
+import { PLAYBOOK_CATALOG, isPlaybookPublished } from '@quill/shared/playbooks';
 import { CATALOG } from '@quill/mcp';
 import { bootHarness, type Harness } from './mcp-harness';
 import type { DaptiManifest } from './dapti-tools';
@@ -292,6 +293,34 @@ describe('POST /internal/dapti/tools/:name', () => {
     expect(listed.structuredContent!.workspaces).toEqual([expect.objectContaining({ id: IAM_WORKSPACE, name: 'Acme Inc.' })]);
     expect(JSON.stringify(listed.structuredContent)).not.toContain(h.other.accountId);
     expect(JSON.stringify(listed.structuredContent)).not.toContain(OTHER_IAM_WORKSPACE);
+  });
+
+  it('lists and reads the playbooks for Dapti, with what the person already opened, and writes nothing', async () => {
+    const h = await boot();
+    const manifest = (await (await getManifest(h)).json()) as DaptiManifest;
+    expect(manifest.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['list_playbooks', 'get_playbook']));
+
+    const published = PLAYBOOK_CATALOG.es.filter((p) => isPlaybookPublished(p, Date.now()));
+    const first = published[0]!;
+    // Opened in the gallery by this person (keyed by their identity id, as the gallery does).
+    await recordPlaybookSeen(h.db, IAM_USER, first.slug, Date.now());
+
+    const listed = (await (await callTool(h, 'list_playbooks', { args: { locale: 'en' }, scope })).json()) as ToolResult;
+    expect(listed.isError, listed.content[0]?.text).toBeUndefined();
+    const items = listed.structuredContent!.playbooks as Array<{ slug: string; read?: boolean; url: string | null }>;
+    expect(items.map((p) => p.slug)).toEqual(published.map((p) => p.slug));
+    expect(items.find((p) => p.slug === first.slug)!.read).toBe(true);
+    expect(items.filter((p) => p.read === false)).toHaveLength(published.length - 1);
+
+    const one = (await (await callTool(h, 'get_playbook', { args: { slug: first.slug }, scope })).json()) as ToolResult;
+    expect(one.isError, one.content[0]?.text).toBeUndefined();
+    expect(one.structuredContent).toMatchObject({ slug: first.slug, read: true });
+
+    const missing = (await (await callTool(h, 'get_playbook', { args: { slug: 'no-such-guide' }, scope })).json()) as ToolResult;
+    expect(missing.isError).toBe(true);
+    expect(missing.content[0]!.text).toMatch(/^NOT_FOUND:/);
+    const rows = await h.db.all<{ n: number }>(sql`SELECT COUNT(*) AS n FROM playbook_state`);
+    expect(Number(rows[0]!.n)).toBe(1);
   });
 
   it('shares the write budget of the member, as an MCP connection does', async () => {

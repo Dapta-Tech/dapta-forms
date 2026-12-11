@@ -12,6 +12,22 @@ import { contentChanged, designDiff, firstScreen, wasPublished, type DesignDiff,
 import { formFontStack } from '@/lib/font-stacks';
 import type { DaptiMessages } from './dapti-blocks';
 
+/** What this page last read of each form for a publish card, and when. */
+const READS = new Map<string, { form: DaptiPreviewForm | null; at: number }>();
+/** How long a read stands in for the form while it is read again. */
+const READ_FRESH_MS = 60_000;
+
+/** The form as last read for a card, if that was recent; undefined when there is none. */
+function recentRead(formId: string): DaptiPreviewForm | null | undefined {
+  const r = READS.get(formId);
+  return r && Date.now() - r.at < READ_FRESH_MS ? r.form : undefined;
+}
+
+/** Tests only: forget every read. */
+export function forgetPublishPreviewReads(): void {
+  READS.clear();
+}
+
 /**
  * The publish card's two pictures: the form's first screen as it is live and
  * as the draft would publish it, each in that version's own design. Read
@@ -29,12 +45,21 @@ import type { DaptiMessages } from './dapti-blocks';
  * do not say. While the form loads, a skeleton holds the place of both.
  */
 export function PublishPreview({ formId, m, description = null }: { formId: string; m: DaptiMessages; description?: ReactNode }) {
-  const [form, setForm] = useState<DaptiPreviewForm | 'loading' | null>('loading');
+  // A card drawn again (the turn ended, the conversation's form was named
+  // again, the chat came back) starts from what this page last read of the
+  // form, and reads it again behind it: it never goes back to its outline, and
+  // once it had pictures, a new read keeps them until the next one arrives.
+  const [form, setForm] = useState<DaptiPreviewForm | 'loading' | null>(() => recentRead(formId) ?? 'loading');
   useEffect(() => {
     const controller = new AbortController();
-    setForm('loading');
+    const kept = recentRead(formId);
+    if (kept !== undefined) setForm(kept);
     void fetchPreviewForm(formId, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setForm(result === 'gone' ? null : result);
+      if (controller.signal.aborted) return;
+      const read = result === 'gone' ? null : result;
+      // A read that failed (null) does not take away pictures already drawn.
+      if (read || result === 'gone') READS.set(formId, { form: read, at: Date.now() });
+      setForm((now) => (read === null && result !== 'gone' && now !== 'loading' && now !== null ? now : read));
     });
     return () => controller.abort();
   }, [formId]);

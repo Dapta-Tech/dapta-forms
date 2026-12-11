@@ -12,6 +12,7 @@ import {
   type PreviewConfigMessage,
 } from '@/app/preview/protocol';
 import { getPreviewExtras, type EditorMessages } from './messages';
+import { DEMO_COVER_KEY as PREVIEW_COVER_KEY } from '@/lib/dapti/demo-tour';
 
 export type PreviewDevice = 'mobile' | 'tablet' | 'desktop';
 
@@ -184,6 +185,7 @@ export function PreviewFrame({
   focus,
   live = true,
   bar,
+  hidePosition = false,
   m,
 }: {
   device: PreviewDevice;
@@ -231,9 +233,9 @@ export function PreviewFrame({
    */
   compactToolbar?: boolean;
   /**
-   * Open the screen that holds step `key`. Read when `tick` changes, so the
-   * same key can be focused twice (two edits of the same question). A key off
-   * the default path keeps the screen shown.
+   * Open the screen that holds step `key` (`PREVIEW_COVER_KEY`: the cover).
+   * Read when `tick` changes, so the same key can be focused twice (two edits
+   * of the same question). A key off the default path keeps the screen shown.
    */
   focus?: { key: string; tick: number };
   /**
@@ -247,6 +249,14 @@ export function PreviewFrame({
    * other controls here. Absent, the frame draws its toolbar.
    */
   bar?: (parts: PreviewBarParts) => ReactNode;
+  /**
+   * Keep the pager's position ("Step 2 of 6", "2/6", "Cover") out of sight,
+   * its room kept so nothing moves when it comes back: the host shows its own
+   * position over the preview (the onboarding demo's build and walk, which
+   * count capabilities and stops, never screens), and two counters that count
+   * different things read as one of them being wrong. Absent = shown.
+   */
+  hidePosition?: boolean;
   m: EditorMessages['preview'];
 }) {
   const panel = fit === 'panel';
@@ -297,8 +307,12 @@ export function PreviewFrame({
   const [focusTick, setFocusTick] = useState<number | undefined>(undefined);
   if (focus && focus.tick !== focusTick) {
     setFocusTick(focus.tick);
-    const index = stepIndexForKey(screens, focus.key);
-    if (index !== null) setScreen(index);
+    if (focus.key === PREVIEW_COVER_KEY) {
+      setScreen(hasCover ? 'cover' : 0);
+    } else {
+      const index = stepIndexForKey(screens, focus.key);
+      if (index !== null) setScreen(index);
+    }
   }
 
   const nav = previewNav(screens, screen, hasCover);
@@ -413,7 +427,11 @@ export function PreviewFrame({
               <i aria-hidden className="pi pi-chevron-left" style={{ fontSize: 12 }} />
             </button>
             <span
-              className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+              className={cn(
+                'inline-flex h-8 shrink-0 items-center whitespace-nowrap text-xs tabular-nums text-muted-foreground',
+                hidePosition && 'invisible',
+              )}
+              aria-hidden={hidePosition || undefined}
               aria-label={effectiveScreen !== 'cover' ? positionLabel : undefined}
               title={effectiveScreen !== 'cover' ? positionLabel : undefined}
               data-testid="preview-position"
@@ -477,7 +495,9 @@ export function PreviewFrame({
                 className={cn(
                   'inline-flex h-8 items-center text-xs tabular-nums text-muted-foreground',
                   panel ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate',
+                  hidePosition && 'invisible',
                 )}
+                aria-hidden={hidePosition || undefined}
                 aria-label={panel && effectiveScreen !== 'cover' ? positionLabel : undefined}
                 title={panel && effectiveScreen !== 'cover' ? positionLabel : undefined}
                 data-testid="preview-position"

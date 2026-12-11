@@ -9,6 +9,7 @@ import { INTEGRATION_NAMES, IntegrationMark } from '@/components/integration-log
 import { MCP_APPS, MCP_APP_NAMES } from '@/components/mcp-apps';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
+import { HOME_CARDS_MAX_AGE, formatHomeCards, homeCardsCookie } from '@/lib/home-cards';
 import { CONNECT_PATH } from './agent-banner';
 import { CompactBanner, CompactLogo } from './compact-banner';
 import type { BannerDismiss } from './home-banner';
@@ -45,6 +46,15 @@ function readDismissed(accountId: string, keys: readonly string[]): Set<string> 
   return out;
 }
 
+/** Keeps the closed cards where the server reads them, so the next load draws the home as it will stay. */
+function writeClosedCookie(accountId: string, closed: Iterable<string>): void {
+  try {
+    document.cookie = `${homeCardsCookie(accountId)}=${formatHomeCards(closed)}; Path=/; Max-Age=${HOME_CARDS_MAX_AGE}; SameSite=Lax`;
+  } catch {
+    // Cookies blocked: the browser's storage still keeps the close.
+  }
+}
+
 /**
  * The two banners of the home without the chat ("Connect your agent" and the
  * running announcement), made small and each with a close button: under the
@@ -55,27 +65,36 @@ function readDismissed(accountId: string, keys: readonly string[]): Set<string> 
  * A close is kept in the browser per workspace under one key for both pages,
  * so closing it on one hides it on the other; nothing stored (an older
  * browser, a new workspace) means both show. No announcement running: only
- * the agents banner. Drawn only after the page knows what was closed, so a
- * closed banner never flashes on load.
+ * the agents banner. The close is also kept in a cookie the page reads on the
+ * server (`closed`), so the cards are in the first paint and the home does not
+ * move when they appear. A close stored only in the browser (before the
+ * cookie) is read once after the first paint and copied into the cookie.
  */
 export function StartBanners({
   accountId,
   m,
   announcement,
+  closed = [],
   className,
 }: {
   accountId: string;
   m: Pick<StartMessages, 'cardsLabel' | 'dismiss' | 'agentCompact'>;
   announcement: StartAnnouncement | null;
+  /** The cards closed in this workspace, from the cookie the page read on the server. */
+  closed?: readonly string[];
   className?: string;
 }) {
   const keys = [AGENT_KEY, ...(announcement ? [announcementKey(announcement.id)] : [])].join('|');
-  const [dismissed, setDismissed] = useState<Set<string> | null>(null);
+  const closedKey = closed.join('|');
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set(closed));
   useEffect(() => {
-    setDismissed(readDismissed(accountId, keys.split('|')));
-  }, [accountId, keys]);
+    const fromCookie = closedKey ? closedKey.split('|') : [];
+    const legacy = readDismissed(accountId, keys.split('|'));
+    const merged = new Set([...fromCookie, ...legacy]);
+    if ([...legacy].some((k) => !fromCookie.includes(k))) writeClosedCookie(accountId, merged);
+    setDismissed(merged);
+  }, [accountId, keys, closedKey]);
 
-  if (!dismissed) return null;
   const showAgent = !dismissed.has(AGENT_KEY);
   const showAnnouncement = Boolean(announcement && !dismissed.has(announcementKey(announcement.id)));
   if (!showAgent && !showAnnouncement) return null;
@@ -84,9 +103,11 @@ export function StartBanners({
     try {
       window.localStorage.setItem(dismissedKey(accountId, key), String(Date.now()));
     } catch {
-      // Storage blocked: closed for this visit only.
+      // Storage blocked: the cookie still keeps it.
     }
-    setDismissed((prev) => new Set(prev).add(key));
+    const next = new Set(dismissed).add(key);
+    writeClosedCookie(accountId, next);
+    setDismissed(next);
   };
 
   const agent = m.agentCompact;

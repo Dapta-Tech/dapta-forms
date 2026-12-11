@@ -7,9 +7,11 @@ import { publishedWorkspacePagePath } from '@/lib/public-page';
 import { PageHeader } from '@/components/ui/page-header';
 import { FormsGreeting, FormsStatsBand, PublicPagePill, formsTotals } from '../_components/forms-summary';
 import { StartBanners } from '../_components/start-banners';
+import { getClosedHomeCards } from '@/lib/home-cards.server';
 import { CreateForm } from './create-form';
 import { FormsExplorer } from './forms-explorer';
 import { NewFolderButton } from './new-folder-button';
+import { hasPublishedForm, onboardingQuiet } from '@/lib/onboarding-quiet';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,8 +95,15 @@ export default async function FormsList() {
       {publicUrl ? <PublicPagePill h={h} path={publicUrl} className="mt-3 w-fit" /> : null}
     </FormsGreeting>
   ) : null;
+  // A new workspace's quiet start shows no announcement, its banner included
+  // (`lib/onboarding-quiet.ts`, the same answer the layout gives the shell).
+  const quietStart = onboardingQuiet({
+    completedAt: me.onboardingCompletedAt,
+    hasPublishedForm: hasPublishedForm(forms),
+    now: Date.now(),
+  });
   const bannerCopy =
-    announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
+    !quietStart && announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
   const stats = summary ? (
     <>
       <FormsStatsBand
@@ -111,6 +120,7 @@ export default async function FormsList() {
       <StartBanners
         accountId={me.accountId}
         m={h.daptiStart}
+        closed={await getClosedHomeCards(me.accountId)}
         announcement={
           announcement?.banner && bannerCopy
             ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }

@@ -50,6 +50,8 @@ export interface AnnouncementView {
   id: string;
   copy: string;
   cta: string;
+  /** Reaching `cta` some other way than the pop-up's button completes it (see `Announcement`). */
+  completesOnVisit: boolean;
   visual: Announcement['visual'];
   railBadge: Announcement['railBadge'];
   /** The Home banner's marks, or null when the announcement has no banner. */
@@ -110,6 +112,7 @@ export class AnnouncementsController {
         id: a.id,
         copy: a.copy,
         cta: a.cta,
+        completesOnVisit: a.completesOnVisit !== false,
         visual: a.visual,
         railBadge: a.railBadge,
         banner: a.banner,

@@ -17,14 +17,17 @@
  *    viewport (the iOS keyboard).
  */
 import { act } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
 import { getMessages } from '@quill/shared';
 import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
 import { DaptiHome } from './dapti-home';
 import { StartBanners, dismissedKey, type StartAnnouncement } from '../start-banners';
 import { RECENT_CONVERSATIONS } from './dapti-recent';
 import { railAutoCollapsed, resetRailAutoCollapseForTests } from '@/lib/rail-auto-collapse';
+import { formatHomeCards, homeCardsCookie, parseHomeCards } from '@/lib/home-cards';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -133,6 +136,7 @@ beforeEach(() => {
   resetRailAutoCollapseForTests();
   document.documentElement.className = '';
   sessionStorage.clear();
+  resetLiveTurnsForTests();
   localStorage.clear();
   narrow = false;
   conversations = { conversations: ROWS };
@@ -165,6 +169,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
+  // The page goes too: a turn the chat left running ends with it.
+  resetLiveTurnsForTests();
   host?.remove();
   root = undefined;
   vi.unstubAllGlobals();
@@ -489,5 +495,70 @@ describe('StartBanners', () => {
     expect(marquee.querySelectorAll('svg, img').length).toBeGreaterThan(0);
     // The announcement keeps its own copy.
     expect(q('[data-testid="home-announcement-banner"]')!.textContent).toContain(ANNOUNCEMENT.copy.title);
+  });
+});
+
+describe('the home on its first paint (no jump on load)', () => {
+  const cookieFor = (accountId: string) =>
+    parseHomeCards(
+      document.cookie
+        .split('; ')
+        .find((c) => c.startsWith(`${homeCardsCookie(accountId)}=`))
+        ?.split('=')[1],
+    );
+
+  afterEach(() => {
+    for (const c of document.cookie.split('; ')) {
+      const name = c.split('=')[0];
+      if (name) document.cookie = `${name}=; Path=/; Max-Age=0`;
+    }
+  });
+
+  it('draws the cards in the HTML the server sends, under the empty chat and before any effect runs', () => {
+    const html = renderToStaticMarkup(home());
+    expect(html).toContain('data-testid="dapti-start"');
+    expect(html).toContain('data-testid="home-agent-banner"');
+    expect(html).toContain('data-testid="home-announcement-banner"');
+    // Never on a phone, which the server cannot measure: CSS keeps them out.
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    expect(host.querySelector('[data-testid="dapti-start"]')!.className).toContain('max-md:hidden');
+  });
+
+  it('leaves out on the first paint a card the server read as closed', () => {
+    const html = renderToStaticMarkup(
+      <StartBanners accountId="acme" m={start} announcement={ANNOUNCEMENT} closed={['connect-agent']} />,
+    );
+    expect(html).not.toContain('home-agent-banner');
+    expect(html).toContain('home-announcement-banner');
+  });
+
+  it('keeps a close in the cookie the server reads, per workspace', async () => {
+    await render(banners('acme', ANNOUNCEMENT));
+    await act(async () => (q('[data-testid="start-banner-agent-dismiss"]') as HTMLButtonElement).click());
+    expect(cookieFor('acme')).toEqual(['connect-agent']);
+    await act(async () => (q('[data-testid="start-banner-announcement-dismiss"]') as HTMLButtonElement).click());
+    expect(cookieFor('acme')).toEqual(['connect-agent', 'announcement:integrations-2026-11']);
+    expect(cookieFor('other')).toEqual([]);
+  });
+
+  it('copies a close stored only in the browser (before the cookie) into the cookie, once', async () => {
+    localStorage.setItem(dismissedKey('acme', 'connect-agent'), '1');
+    await render(banners('acme', ANNOUNCEMENT));
+    expect(q('[data-testid="home-agent-banner"]')).toBeNull();
+    expect(cookieFor('acme')).toEqual(['connect-agent']);
+  });
+});
+
+describe('home cards cookie', () => {
+  it('reads back what it wrote, drops repeats, keeps the latest twelve and survives a bad value', () => {
+    const keys = Array.from({ length: 14 }, (_, i) => `announcement:a-${i}`);
+    expect(parseHomeCards(encodeURIComponent('connect-agent~connect-agent'))).toEqual(['connect-agent', 'connect-agent']);
+    expect(parseHomeCards(undefined)).toEqual([]);
+    expect(parseHomeCards('%E0%A4%A')).toEqual([]);
+    const written = parseHomeCards(formatHomeCards(['x', 'x', ...keys]));
+    expect(written).toHaveLength(12);
+    expect(written.at(-1)).toBe('announcement:a-13');
+    expect(homeCardsCookie('acc 1/é')).toBe('dforms_home_cards_acc_1__');
   });
 });

@@ -199,4 +199,13 @@ describe('wizardQuestions for a signup from the resource hub', () => {
     expect(wizardQuestions(m, 'cold', undefined)).toEqual(wizardQuestions(m, 'cold'));
     expect(keys('cold')).toHaveLength(6);
   });
+
+  it.each(['cold', 'dapta'] as const)('asks a %s signup nothing where the home leads with Dapti: Dapti takes them', (cohort) => {
+    expect(wizardQuestions(m, cohort, 'hub', { chat: true })).toEqual([]);
+  });
+
+  it('the chat changes nothing off the hub: the ordinary wizard keeps every question', () => {
+    expect(wizardQuestions(m, 'cold', undefined, { chat: true })).toEqual(wizardQuestions(m, 'cold'));
+    expect(wizardQuestions(m, 'dapta', undefined, { chat: true }).map((q) => q.key)).toEqual(['lead_source', 'use_case']);
+  });
 });

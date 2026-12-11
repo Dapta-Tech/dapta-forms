@@ -809,13 +809,21 @@ export interface FormsMessages {
         label: string;
         title: string;
         subtitle: string;
-        /** Messages the empty chat offers; tapping one sends it. */
-        suggestions: string[];
+        /**
+         * What the empty chat offers. A tap sends `label` as the person's
+         * message (their bubble, and the stored conversation, read it); the
+         * server adds `prompt`, looked up here by `id` in the language the
+         * chip was shown in, to the turn's context, so Dapti builds a complete
+         * form instead of answering the short line (`lib/dapti/suggestions.ts`).
+         */
+        suggestions: { id: 'leads' | 'feedback' | 'quiz' | 'insights'; label: string; prompt: string }[];
         placeholder: string;
         send: string;
         stop: string;
         you: string;
         thinking: string;
+        /** The chat's button back down to what arrived while the person read further up. */
+        newMessages: string;
         toolRunning: string; // {tool}
         toolDone: string; // {tool}
         toolFailed: string; // {tool}
@@ -858,6 +866,7 @@ export interface FormsMessages {
             deleteLinkPage: { running: string; done: string };
             readIntegrations: { running: string; done: string };
             readWorkspace: { running: string; done: string };
+            readPlaybooks: { running: string; done: string };
             csvFile: { running: string; done: string };
             forms: { running: string; done: string };
           };
@@ -945,6 +954,202 @@ export interface FormsMessages {
           logoOtherMessage: string;
           /** A logo that cannot be drawn here: `{host}` is the site it comes from. */
           logoUnavailable: string; // {host}
+          /** The tiles of a format card (`kind: layout`), when Dapti names no option. */
+          layoutSlides: string;
+          layoutVertical: string;
+          /** The tiles of a background card (`kind: background`). */
+          backgroundSolid: string;
+          backgroundPhoto: string;
+          backgroundGradient: string;
+          /** The tiles of a cover card (`kind: cover`). */
+          coverWith: string;
+          coverWithout: string;
+          /** Under the question of a card that takes several options (`multiple: true`). */
+          multiHint: string;
+          /** Sends the options ticked on a card that takes several, as one message. */
+          multiConfirm: string;
+          /** The same button once some are ticked: `{count}` is how many. */
+          multiConfirmCount: string; // {count}
+        };
+        /**
+         * The scripted onboarding (`lib/dapti/script.ts`): the steps the page
+         * draws by itself, as messages of Dapti, before and after the first
+         * turn Dapti answers.
+         */
+        script: {
+          /** Dapti's question of the first step. */
+          websiteAsk: string;
+          websiteLabel: string;
+          websitePlaceholder: string;
+          websiteSubmit: string;
+          /** The way out of the web step; also what the person's bubble says. */
+          websiteNone: string;
+          /** Something that is not a web address at all. */
+          websiteInvalid: string;
+          /** While the brand is read: `{site}` is the web's host. */
+          brandReading: string; // {site}
+          /** The brand read, saved as the workspace brand kit. */
+          brandApplied: string;
+          /** The brand read, not saved (the workspace already has a kit, or the person cannot change it). */
+          brandFound: string;
+          brandLogo: string;
+          brandColor: string;
+          brandFont: string;
+          /** Above the steps of the first turn while Dapti builds the form. */
+          buildTitle: string;
+          buildDone: string;
+          buildStarting: string;
+          /** The first turn could not go out on its own: the person sends it. */
+          buildSend: string;
+          /**
+           * The first turn's visible message, by `onboarding_start`: short, the
+           * recipe lives in Dapti's skill.
+           */
+          firstTurn: { leads: string; feedback: string; event: string; applications: string; other: string };
+          nextTitle: string;
+          publish: string;
+          publishing: string;
+          /** Published, with the link copied. */
+          published: string;
+          /** Published, but the browser refused the copy: the link is there to copy by hand. */
+          publishedCopyFailed: string;
+          publishFailed: string;
+          copyLink: string;
+          copied: string;
+          openLink: string;
+          changeQuestions: string;
+          /** What "Change the questions" sends, as the person. */
+          changeQuestionsMessage: string;
+          otherFormat: string;
+          design: string;
+          layoutQuestion: string;
+          backgroundQuestion: string;
+          coverQuestion: string;
+          /** The second line of each tile of the scripted cards. */
+          layoutSlidesHint: string;
+          layoutVerticalHint: string;
+          backgroundSolidHint: string;
+          backgroundPhotoHint: string;
+          backgroundGradientHint: string;
+          coverWithHint: string;
+          coverWithoutHint: string;
+          /** What a tile of the scripted cards sends, as the person. */
+          layoutSlidesMessage: string;
+          layoutVerticalMessage: string;
+          backgroundSolidMessage: string;
+          backgroundPhotoMessage: string;
+          backgroundGradientMessage: string;
+          coverWithMessage: string;
+          coverWithoutMessage: string;
+          /**
+           * The resource hub's script (`onboarding_flow=recursos`): a signup on
+           * its way to a playbook lands on the home with its guide, guides to
+           * recommend, and one offer.
+           */
+          /**
+           * The script that opens on a demo form (`lib/dapti/script-demo.ts`):
+           * Dapti "building" it, a walk through it in the preview, and the
+           * engine's three buttons. `adapt`, `change` and `publish` are the
+           * exact words Dapti's skill reads: never reword them alone.
+           */
+          demo: {
+            /** Over the list of what the demo has, while it comes in. */
+            buildTitle: string;
+            buildDone: string;
+            /** What the demo has, by `DemoCapability`: also the walk's label of each screen. */
+            capabilities: {
+              cover: string;
+              logo: string;
+              background: string;
+              emoji_options: string;
+              image_options: string;
+              slider: string;
+              dropdown: string;
+              long_text: string;
+              file: string;
+              contact: string;
+              reveal: string;
+              scoring: string;
+            };
+            shown: string;
+            /** Under `shown` while the walk plays by itself. */
+            touring: string;
+            /** The walk's bar over the preview: `{n}` of `{total}` screens. */
+            tourLabel: string;
+            tourPosition: string; // {n} {total}
+            tourPause: string;
+            tourPlay: string;
+            tourReplay: string;
+            tourClose: string;
+            /** A phone (or no preview in sight): the walk waits for this chip. */
+            tourOpen: string;
+            /** The buttons: the engine's own labels. Each is also the message it sends. */
+            adapt: string;
+            change: string;
+            publish: string;
+            /**
+             * "Adapt it to my business" after "I don't have a website": the
+             * same request (it starts with `adapt`), and that there is no
+             * website, so Dapti adapts it without asking for one.
+             */
+            adaptNoWebsite: string;
+            /** The website step after "Adapt it to my business". */
+            websiteAsk: string;
+            /** Over the steps of the turn that adapts the demo. */
+            adaptTitle: string;
+            adaptDone: string;
+            /** The resource hub's offer while its demo is made. */
+            preparing: string;
+            /** The preview while Dapti has built nothing of the demo yet. */
+            previewBuilding: string;
+            /** The preview's row while the demo is being built: what is being built now. */
+            buildingLabel: string;
+          };
+          recursos: {
+            /** The greeting, by what is known: `{name}` the first name, `{handle}` the guide's account without `@`. */
+            greetingNameHandle: string; // {name} {handle}
+            greetingName: string; // {name}
+            greetingHandle: string; // {handle}
+            greeting: string;
+            openGuide: string;
+            downloadPdf: string;
+            /**
+             * After the PDF asked for on the landing started downloading by
+             * itself: in-app browsers often block it, so a large button stays.
+             */
+            pdfNoticeTitle: string;
+            pdfNoticeBody: string;
+            pdfNoticeButton: string;
+            /**
+             * `{topics}`: the topics of the guides to recommend (`topics`),
+             * joined with `listSeparator` and `listLast`. Never their titles:
+             * the cards after a Yes would only repeat them.
+             */
+            recsAskTopics: string; // {topics}
+            /** The same question for guides whose topic is unknown (a script kept from before). */
+            recsAskOther: string;
+            /** A playbook category as a topic inside a sentence (lowercase where the language wants it). */
+            topics: { ventas: string; marketing: string; ads: string; agentes: string };
+            listSeparator: string;
+            listLast: string;
+            yes: string;
+            no: string;
+            recsTitle: string;
+            /** What the page sends to Dapti for the person after Yes: Dapti writes the recommendations. */
+            recsMessage: string;
+            openRec: string;
+            allPlaybooks: string;
+            /** The offer, by the form the guide's topic calls for (`guideOffer`). */
+            offerLeads: string;
+            offerFeedback: string;
+            offerEvent: string;
+            offerApplications: string;
+            /** The offer's two buttons; each is also the person's answer. */
+            offerYes: string;
+            offerNo: string;
+            /** Dapti's goodbye after "No, thanks": one line, the chat is free from there. */
+            offerDeclined: string;
+          };
         };
         confirmDefault: string;
         cancelDefault: string;
@@ -1233,6 +1438,7 @@ export interface FormsMessages {
       close: string;
       items: {
         'integrations-2026-11': AnnouncementCopy;
+        'dapti-2026-12': AnnouncementCopy;
       };
     };
     /**
@@ -1874,6 +2080,8 @@ export interface FormsMessages {
         phoneDefaultCountryAuto: string;
         /** Explains what the minimum-digit floor is for (V5-B5). */
         phoneMinDigitsHelp: string;
+        /** Shown when the floor is above what the default country issues: {country}, {max}. */
+        phoneMinDigitsCapped: string;
         /** Long text: the shortest answer accepted, in characters (GF-32). */
         minChars: string;
         /** Long text: the longest answer accepted, in characters (GF-32). */
@@ -3583,6 +3791,7 @@ export interface FormsMessages {
           notifications: { title: string; body: string };
           integrations: { title: string; body: string };
           account: { title: string; body: string };
+          playbooks: { title: string; body: string };
         };
         items: Record<string, { what: string; ask: string }>;
         connectCta: string;
@@ -3890,18 +4099,15 @@ export interface FormsMessages {
           other: string;
         };
       };
+      /**
+       * The wizard's last screen: one button that makes the first form from the
+       * answers (in the chat with Dapti where the home has it, else the use
+       * case's template in the builder). No template to pick.
+       */
       templates: {
         question: string;
         helper: string;
-        /** Badge on the card the previous answer pre-selected. */
-        recommended: string;
         cta: string;
-        /** The way out of the templates when the chat with Dapti is on: the first form is born in the chat. */
-        chatTitle: string;
-        chatDescription: string;
-        chatCta: string;
-        /** Heading over the templates, under the chat option. */
-        orTemplate: string;
         /**
          * `name`/`description` are the CARD; `formName` is what the created form
          * is actually called. They are two strings because they are two jobs —
@@ -4457,16 +4663,37 @@ export const en: FormsMessages = {
         title: 'What are we building today?',
         subtitle: 'Dapti creates, edits, publishes and analyzes your forms for you. Just ask.',
         suggestions: [
-          'Create a lead form for my business',
-          'Build a customer satisfaction survey',
-          'Make me a quiz that scores leads',
-          'How did my forms do this week?',
+          {
+            id: 'leads',
+            label: 'Create a lead form',
+            prompt:
+              'Create a lead capture form for my business as a draft right now, without asking me anything first. Make it look great: a cover with a headline that invites people to leave their details and one line with the benefit; my logo and brand colors if I have them saved; a background that matches; few questions: name, email, phone, company and one or two qualifying questions with options as cards with an emoji each (for example company size and what they need); and an ending screen that says what happens next. Then show it to me and tell me in two lines what I can adjust.',
+          },
+          {
+            id: 'feedback',
+            label: 'Create a feedback form',
+            prompt:
+              'Create a customer feedback form as a draft right now, without asking me anything first. Make it look great: a cover with a clear headline and one line on why answering helps; my logo and brand colors if I have them saved; a background that matches; 5 to 7 short questions; a 0 to 10 slider for how likely they are to recommend us; options as cards with an emoji each; one optional open question at the end; and an ending screen that thanks them. Then show it to me and tell me in two lines what I can adjust.',
+          },
+          {
+            id: 'quiz',
+            label: 'Build a quiz that scores leads',
+            prompt:
+              'Create a quiz that scores leads as a draft right now, without asking me anything first. Make it look great: a cover with a headline that sparks curiosity; my logo and brand colors if I have them saved; a background that matches; 5 or 6 questions with options as cards with an emoji or an image and points on each option; a slider where it fits (for example budget or urgency); name and email before the result; a reveal before the result; and different endings by score. Then show it to me and explain in two lines how the score works.',
+          },
+          {
+            id: 'insights',
+            label: 'How did my forms do this week?',
+            prompt:
+              'Review how my forms did this week: visits, responses, completion rate and the step where people drop off. Tell me which one is doing best and which one worst, with numbers, and give me one or two concrete actions to improve. If I have no forms with responses yet, say so in one line and offer to create one.',
+          },
         ],
         placeholder: 'Message Dapti',
         send: 'Send',
         stop: 'Stop',
         you: 'You',
         thinking: 'Thinking',
+        newMessages: 'New messages',
         toolRunning: 'Using {tool}',
         toolDone: 'Done: {tool}',
         toolFailed: 'Failed: {tool}',
@@ -4501,6 +4728,7 @@ export const en: FormsMessages = {
             deleteLinkPage: { running: 'Deleting the link page', done: 'Deleted the link page' },
             readIntegrations: { running: 'Checking your integrations', done: 'Checked your integrations' },
             readWorkspace: { running: 'Checking your workspace', done: 'Checked your workspace' },
+            readPlaybooks: { running: 'Looking at the guides', done: 'Looked at the guides' },
             csvFile: { running: 'Preparing the CSV file', done: 'Prepared the CSV file' },
             forms: { running: 'Working in dForms', done: 'Worked in dForms' },
           },
@@ -4553,6 +4781,141 @@ export const en: FormsMessages = {
           logoOther: 'Another logo',
           logoOtherMessage: 'I want to use another logo',
           logoUnavailable: 'Image from {host}',
+          layoutSlides: 'Slides',
+          layoutVertical: 'One page',
+          backgroundSolid: 'Solid color',
+          backgroundPhoto: 'Photo with overlay',
+          backgroundGradient: 'Gradient',
+          coverWith: 'Cover and banner',
+          coverWithout: 'No cover',
+          multiHint: 'Pick one or more',
+          multiConfirm: 'Confirm',
+          multiConfirmCount: 'Confirm ({count})',
+        },
+        script: {
+          websiteAsk: 'Let us build your first form with your brand. Paste your website and I will read your logo, colors and font.',
+          websiteLabel: 'Your website',
+          websitePlaceholder: 'yourbusiness.com',
+          websiteSubmit: 'Continue',
+          websiteNone: "I don't have a website",
+          websiteInvalid: 'That does not look like a web address. Check it, or go on without one.',
+          brandReading: 'Reading the brand of {site}',
+          brandApplied: 'This is your brand. Your form will use it, and it is saved in Brand kit.',
+          brandFound: 'This is what I found on your website.',
+          brandLogo: 'Logo',
+          brandColor: 'Color',
+          brandFont: 'Font',
+          buildTitle: 'Building your form',
+          buildDone: 'Your form is ready',
+          buildStarting: 'Getting started',
+          buildSend: 'Build my form',
+          firstTurn: {
+            leads: 'Build a form to capture leads for my business with everything dForms can do',
+            feedback: 'Build a form to collect feedback from my customers with everything dForms can do',
+            event: 'Build a registration form for my event with everything dForms can do',
+            applications: 'Build a form to receive applications with everything dForms can do',
+            other: 'Build a form for my business with everything dForms can do',
+          },
+          nextTitle: 'What do you want to do now?',
+          publish: 'Publish and copy the link',
+          publishing: 'Publishing',
+          published: 'Your form is live. The link is copied.',
+          publishedCopyFailed: 'Your form is live. Copy the link:',
+          publishFailed: 'Could not publish it. Try again.',
+          copyLink: 'Copy link',
+          copied: 'Copied',
+          openLink: 'Open',
+          changeQuestions: 'Change the questions',
+          changeQuestionsMessage: 'I want to change the questions',
+          otherFormat: 'Use another format',
+          design: 'Change the design',
+          layoutQuestion: 'Which format do you prefer?',
+          backgroundQuestion: 'Which background?',
+          coverQuestion: 'With or without a cover?',
+          layoutSlidesHint: 'One question per screen',
+          layoutVerticalHint: 'Every question on one page',
+          backgroundSolidHint: 'Your brand color',
+          backgroundPhotoHint: 'An image with your color over it',
+          backgroundGradientHint: 'Your color fading',
+          coverWithHint: 'A welcome screen with your banner',
+          coverWithoutHint: 'Straight to the first question',
+          layoutSlidesMessage: 'Use the slides format, one question per screen',
+          layoutVerticalMessage: 'Use the one page format, with every question on it',
+          backgroundSolidMessage: 'Use a solid color background',
+          backgroundPhotoMessage: 'Use a photo background with a color overlay',
+          backgroundGradientMessage: 'Use a gradient background',
+          coverWithMessage: 'Add a cover with a banner',
+          coverWithoutMessage: 'Remove the cover',
+          demo: {
+            buildTitle: 'Building your form',
+            buildDone: 'Your form is ready',
+            capabilities: {
+              cover: 'Cover',
+              logo: 'Logo',
+              background: 'Background image',
+              emoji_options: 'Options with emoji',
+              image_options: 'Options with images',
+              slider: 'Slider',
+              dropdown: 'Dropdown',
+              long_text: 'Open answer',
+              file: 'File upload',
+              contact: 'Contact details',
+              reveal: 'Reveal',
+              scoring: 'Score and results',
+            },
+            shown: 'Take a look at the form I built for you.',
+            touring: 'I am walking you through it on the right, screen by screen.',
+            tourLabel: 'Tour',
+            tourPosition: '{n} of {total}',
+            tourPause: 'Pause the tour',
+            tourPlay: 'Resume the tour',
+            tourReplay: 'Replay the tour',
+            tourClose: 'Close the tour',
+            tourOpen: 'See the tour',
+            adapt: 'Adapt it to my business',
+            change: 'Change the questions',
+            publish: 'Publish as is',
+            adaptNoWebsite: "Adapt it to my business. I don't have a website: adapt it with what you know about my business.",
+            websiteAsk: 'To adapt it, paste your company website and I will read your logo, colors and font.',
+            adaptTitle: 'Adapting your form',
+            adaptDone: 'Your form is adapted',
+            preparing: 'Preparing your form…',
+            previewBuilding: 'Dapti is building your form',
+            buildingLabel: 'Building: {capability}',
+          },
+          recursos: {
+            greetingNameHandle: 'Hi {name}, I see you came for the guide by @{handle}.',
+            greetingName: 'Hi {name}, I see you came for this guide.',
+            greetingHandle: 'Hi, I see you came for the guide by @{handle}.',
+            greeting: 'Hi, I see you came for this guide.',
+            openGuide: 'Open the guide',
+            downloadPdf: 'Download the PDF',
+            pdfNoticeTitle: 'Your PDF is downloading',
+            pdfNoticeBody: 'If it did not start, tap the button.',
+            pdfNoticeButton: 'Download your PDF',
+            recsAskTopics: 'I also have guides on {topics}. Do you want me to recommend some?',
+            recsAskOther: 'I also have other guides. Do you want me to recommend some?',
+            topics: { ventas: 'sales', marketing: 'marketing', ads: 'ads', agentes: 'AI agents' },
+            listSeparator: ', ',
+            listLast: ' and ',
+            yes: 'Yes',
+            no: 'No',
+            recsTitle: 'These are the ones I recommend:',
+            recsMessage: 'Recommend me other guides',
+            openRec: 'Open',
+            allPlaybooks: 'See all playbooks',
+            offerLeads:
+              'A good next step is a form that qualifies your leads: it tells you who is ready to buy and who is not. Shall I build it with your brand?',
+            offerFeedback:
+              'A good next step is a feedback form: it tells you what your customers think and who would recommend you. Shall I build it with your brand?',
+            offerEvent:
+              'A good next step is a registration form for your event: it collects who is coming and what they need. Shall I build it with your brand?',
+            offerApplications:
+              'A good next step is a form to receive applications: it collects each candidate with their CV in one place. Shall I build it with your brand?',
+            offerYes: 'Yes, build it',
+            offerNo: 'No, thanks',
+            offerDeclined: 'Sure. Whenever you want a form, write to me here.',
+          },
         },
         confirmDefault: 'Confirm',
         cancelDefault: 'Edit',
@@ -4712,6 +5075,11 @@ export const en: FormsMessages = {
           title: 'Send responses to HighLevel, Salesforce and Google Sheets',
           body: 'Every response goes straight to the tool you already use. Plus dCal: leads book a meeting inside your form.',
           cta: 'See integrations',
+        },
+        'dapti-2026-12': {
+          title: 'Meet Dapti: build your forms by chatting',
+          body: 'Tell Dapti what you need and it builds the form, applies your brand and publishes it. It also sums up your responses for you.',
+          cta: 'Chat with Dapti',
         },
       },
     },
@@ -5252,6 +5620,8 @@ export const en: FormsMessages = {
         phoneMinDigits: 'Minimum digits',
         phoneMinDigitsHelp:
           'The shortest number accepted, not counting the country code. Phone lengths vary by country, so this is the floor that catches an obviously incomplete number.',
+        phoneMinDigitsCapped:
+          'Numbers in {country} have up to {max} digits, so respondents there need {max}. Each country is held to its own length.',
         charLimits: 'Answer length',
         charLimitsHelp:
           'Respondents see a live counter and cannot continue until the minimum is met. Leave a box empty to drop that end.',
@@ -6763,7 +7133,7 @@ export const en: FormsMessages = {
             working: 'Working',
             ocSaved: 'Saved MCP server "dforms" (streamable-http, auth: oauth).',
             ocLogin: 'Opening the browser to sign in to dforms…',
-            ocLoggedIn: 'dforms: authorized. 49 tools available.',
+            ocLoggedIn: 'dforms: authorized. 58 tools available.',
             hmSaved: 'Saved. Run hermes mcp login dforms to sign in.',
             hmLogin: 'Opening your browser to authorize dforms…',
             hmLoggedIn: 'dforms: authorized. Tokens saved.',
@@ -6815,6 +7185,7 @@ export const en: FormsMessages = {
           notifications: { title: 'Emails', body: 'Edit the notification emails of the workspace and of each form.' },
           integrations: { title: 'Integrations', body: 'Webhooks, HubSpot, Google Sheets and Salesforce: where responses go, tests and deliveries, plus Calendly and dCal events.' },
           account: { title: 'Account and workspaces', body: 'Who is connected, the workspaces you can work in and your profile.' },
+          playbooks: { title: 'Guides', body: 'The free dForms guides on sales, marketing, ads and AI agents, to read and put into practice.' },
         },
         items: {
           list_forms: { what: 'See every form in the workspace, with its link and status.', ask: 'Which forms do I have?' },
@@ -6873,6 +7244,8 @@ export const en: FormsMessages = {
           list_my_workspaces: { what: 'See every workspace you can work in.', ask: 'Which workspaces can I use?' },
           get_my_profile: { what: 'Read your profile and public page.', ask: 'What is my public page link?' },
           get_workspace_link_code: { what: 'Get the code that links the workspace to other apps.', ask: 'Give me the workspace link code' },
+          list_playbooks: { what: 'See the published guides, and which ones you have not read yet.', ask: 'Which dForms guides should I read next?' },
+          get_playbook: { what: 'Read a guide in full, to summarize it or build the form it suggests.', ask: 'Summarize the Meta Ads guide and build its form' },
         },
         connectCta: 'Connect your agent',
       },
@@ -7349,14 +7722,9 @@ export const en: FormsMessages = {
         },
       },
       templates: {
-        question: 'Here is your first form',
-        helper: 'Start from one of these: every question is yours to change.',
-        recommended: 'Recommended for you',
+        question: "We'll build you a sample form",
+        helper: 'It shows everything dForms can do. Then you adapt it to your business or publish it as it is.',
         cta: 'Create my form',
-        chatTitle: 'Tell Dapti what you need',
-        chatDescription: 'Describe your form in your own words and watch it come together beside the chat.',
-        chatCta: 'Build it with Dapti',
-        orTemplate: 'Or start from a template',
         options: {
           'lead-qualifier': {
             name: 'Lead qualifier',
@@ -7935,16 +8303,37 @@ export const es: FormsMessages = {
         title: '¿Qué armamos hoy?',
         subtitle: 'Dapti crea, edita, publica y analiza tus formularios por ti. Solo pídeselo.',
         suggestions: [
-          'Crea un form de leads para mi negocio',
-          'Arma una encuesta de satisfacción',
-          'Hazme un quiz que califique leads',
-          '¿Cómo me fue con mis forms esta semana?',
+          {
+            id: 'leads',
+            label: 'Crea un form de leads',
+            prompt:
+              'Crea ya en borrador un form para captar leads de mi negocio, sin preguntarme nada antes. Hazlo de calidad: una portada con un título que invite a dejar los datos y una línea con el beneficio; mi logo y los colores de mi marca si los tengo guardados; un fondo que combine; pocas preguntas: nombre, email, teléfono, empresa y una o dos preguntas para calificar con opciones en tarjetas con un emoji cada una (por ejemplo tamaño de la empresa y qué necesita); y una pantalla final que diga qué pasa después. Luego muéstramelo y dime en dos líneas qué puedo ajustar.',
+          },
+          {
+            id: 'feedback',
+            label: 'Crea un form de feedback',
+            prompt:
+              'Crea ya en borrador un form de feedback de clientes, sin preguntarme nada antes. Hazlo de calidad: una portada con un título claro y una línea sobre por qué vale la pena responder; mi logo y los colores de mi marca si los tengo guardados; un fondo que combine; de 5 a 7 preguntas cortas; un slider de 0 a 10 sobre qué tan probable es que nos recomienden; opciones en tarjetas con un emoji cada una; una pregunta abierta opcional al final; y una pantalla final que agradezca. Luego muéstramelo y dime en dos líneas qué puedo ajustar.',
+          },
+          {
+            id: 'quiz',
+            label: 'Arma un quiz que califique leads',
+            prompt:
+              'Crea ya en borrador un quiz que califique leads, sin preguntarme nada antes. Hazlo de calidad: una portada con un título que despierte curiosidad; mi logo y los colores de mi marca si los tengo guardados; un fondo que combine; 5 o 6 preguntas con opciones en tarjetas con un emoji o una imagen y puntos en cada opción; un slider donde aplique (por ejemplo presupuesto o urgencia); nombre y email antes del resultado; un reveal antes del resultado; y finales distintos según el puntaje. Luego muéstramelo y explícame en dos líneas cómo se calcula el puntaje.',
+          },
+          {
+            id: 'insights',
+            label: '¿Cómo me fue con mis forms esta semana?',
+            prompt:
+              'Revisa cómo les fue a mis forms esta semana: visitas, respuestas, tasa de finalización y el paso donde la gente abandona. Dime cuál va mejor y cuál peor, con cifras, y dame una o dos acciones concretas para mejorar. Si todavía no tengo forms con respuestas, dímelo en una línea y ofréceme crear uno.',
+          },
         ],
         placeholder: 'Escríbele a Dapti',
         send: 'Enviar',
         stop: 'Detener',
         you: 'Tú',
         thinking: 'Pensando',
+        newMessages: 'Mensajes nuevos',
         toolRunning: 'Usando {tool}',
         toolDone: 'Listo: {tool}',
         toolFailed: 'Falló: {tool}',
@@ -7979,6 +8368,7 @@ export const es: FormsMessages = {
             deleteLinkPage: { running: 'Borrando la página de links', done: 'Borré la página de links' },
             readIntegrations: { running: 'Revisando tus integraciones', done: 'Revisé tus integraciones' },
             readWorkspace: { running: 'Revisando tu workspace', done: 'Revisé tu workspace' },
+            readPlaybooks: { running: 'Revisando las guías', done: 'Revisé las guías' },
             csvFile: { running: 'Preparando el archivo CSV', done: 'Preparé el archivo CSV' },
             forms: { running: 'Trabajando en dForms', done: 'Trabajé en dForms' },
           },
@@ -8031,6 +8421,141 @@ export const es: FormsMessages = {
           logoOther: 'Otro logo',
           logoOtherMessage: 'Quiero usar otro logo',
           logoUnavailable: 'Imagen de {host}',
+          layoutSlides: 'Diapositivas',
+          layoutVertical: 'Una página',
+          backgroundSolid: 'Color liso',
+          backgroundPhoto: 'Foto con capa de color',
+          backgroundGradient: 'Degradado',
+          coverWith: 'Portada y banner',
+          coverWithout: 'Sin portada',
+          multiHint: 'Elige una o varias',
+          multiConfirm: 'Confirmar',
+          multiConfirmCount: 'Confirmar ({count})',
+        },
+        script: {
+          websiteAsk: 'Armemos tu primer form con tu marca. Pega tu web y leo tu logo, tus colores y tu fuente.',
+          websiteLabel: 'Tu web',
+          websitePlaceholder: 'tunegocio.com',
+          websiteSubmit: 'Continuar',
+          websiteNone: 'No tengo web',
+          websiteInvalid: 'Eso no parece una dirección web. Revísala o sigue sin web.',
+          brandReading: 'Leyendo la marca de {site}',
+          brandApplied: 'Esta es tu marca. Tu form la va a usar y quedó guardada en Kit de marca.',
+          brandFound: 'Esto encontré en tu web.',
+          brandLogo: 'Logo',
+          brandColor: 'Color',
+          brandFont: 'Fuente',
+          buildTitle: 'Armando tu form',
+          buildDone: 'Tu form está listo',
+          buildStarting: 'Empezando',
+          buildSend: 'Armar mi form',
+          firstTurn: {
+            leads: 'Arma un form para captar leads de mi negocio con todo lo que dForms puede hacer',
+            feedback: 'Arma un form para recoger la opinión de mis clientes con todo lo que dForms puede hacer',
+            event: 'Arma un form de registro para mi evento con todo lo que dForms puede hacer',
+            applications: 'Arma un form para recibir postulaciones con todo lo que dForms puede hacer',
+            other: 'Arma un form para mi negocio con todo lo que dForms puede hacer',
+          },
+          nextTitle: '¿Qué quieres hacer ahora?',
+          publish: 'Publicar y copiar el link',
+          publishing: 'Publicando',
+          published: 'Tu form ya está publicado. El link quedó copiado.',
+          publishedCopyFailed: 'Tu form ya está publicado. Copia el link:',
+          publishFailed: 'No se pudo publicar. Intenta de nuevo.',
+          copyLink: 'Copiar link',
+          copied: 'Copiado',
+          openLink: 'Abrir',
+          changeQuestions: 'Cambiar las preguntas',
+          changeQuestionsMessage: 'Quiero cambiar las preguntas',
+          otherFormat: 'Usar otro formato',
+          design: 'Cambiar el diseño',
+          layoutQuestion: '¿Qué formato prefieres?',
+          backgroundQuestion: '¿Qué fondo le pones?',
+          coverQuestion: '¿Con portada o sin portada?',
+          layoutSlidesHint: 'Una pregunta por pantalla',
+          layoutVerticalHint: 'Todas las preguntas en una página',
+          backgroundSolidHint: 'El color de tu marca',
+          backgroundPhotoHint: 'Una imagen con tu color encima',
+          backgroundGradientHint: 'Tu color en degradado',
+          coverWithHint: 'Una pantalla de bienvenida con tu banner',
+          coverWithoutHint: 'Directo a la primera pregunta',
+          layoutSlidesMessage: 'Usa el formato de diapositivas, una pregunta por pantalla',
+          layoutVerticalMessage: 'Usa el formato de una sola página, con todas las preguntas',
+          backgroundSolidMessage: 'Pon un fondo de color liso',
+          backgroundPhotoMessage: 'Pon de fondo una foto con una capa de color',
+          backgroundGradientMessage: 'Pon un fondo degradado',
+          coverWithMessage: 'Ponle una portada con banner',
+          coverWithoutMessage: 'Quítale la portada',
+          demo: {
+            buildTitle: 'Armando tu form',
+            buildDone: 'Tu form está listo',
+            capabilities: {
+              cover: 'Portada',
+              logo: 'Logo',
+              background: 'Fondo con imagen',
+              emoji_options: 'Opciones con emoji',
+              image_options: 'Opciones con imagen',
+              slider: 'Slider',
+              dropdown: 'Lista desplegable',
+              long_text: 'Respuesta abierta',
+              file: 'Subida de archivos',
+              contact: 'Datos de contacto',
+              reveal: 'Reveal',
+              scoring: 'Puntaje y resultados',
+            },
+            shown: 'Mira el form que te armé.',
+            touring: 'Te lo muestro a la derecha, pantalla por pantalla.',
+            tourLabel: 'Recorrido',
+            tourPosition: '{n} de {total}',
+            tourPause: 'Pausar el recorrido',
+            tourPlay: 'Seguir el recorrido',
+            tourReplay: 'Repetir el recorrido',
+            tourClose: 'Cerrar el recorrido',
+            tourOpen: 'Ver recorrido',
+            adapt: 'Adaptarlo a mi empresa',
+            change: 'Cambiar preguntas',
+            publish: 'Publicar así',
+            adaptNoWebsite: 'Adaptarlo a mi empresa. No tengo sitio web: adáptalo con lo que sabes de mi negocio.',
+            websiteAsk: 'Para adaptarlo, pega la web de tu empresa y leo tu logo, tus colores y tu fuente.',
+            adaptTitle: 'Adaptando tu form',
+            adaptDone: 'Tu form quedó adaptado',
+            preparing: 'Preparando tu form…',
+            previewBuilding: 'Dapti está armando tu form',
+            buildingLabel: 'Armando: {capability}',
+          },
+          recursos: {
+            greetingNameHandle: 'Hola {name}, vi que llegaste por la guía de @{handle}.',
+            greetingName: 'Hola {name}, vi que llegaste por esta guía.',
+            greetingHandle: 'Hola, vi que llegaste por la guía de @{handle}.',
+            greeting: 'Hola, vi que llegaste por esta guía.',
+            openGuide: 'Abrir guía',
+            downloadPdf: 'Descargar PDF',
+            pdfNoticeTitle: 'Tu PDF se está descargando',
+            pdfNoticeBody: 'Si no empezó, toca el botón.',
+            pdfNoticeButton: 'Descargar tu PDF',
+            recsAskTopics: 'También tengo guías de {topics}. ¿Quieres que te recomiende algunas?',
+            recsAskOther: 'También tengo otras guías. ¿Quieres que te recomiende algunas?',
+            topics: { ventas: 'ventas', marketing: 'marketing', ads: 'anuncios', agentes: 'agentes de IA' },
+            listSeparator: ', ',
+            listLast: ' y ',
+            yes: 'Sí',
+            no: 'No',
+            recsTitle: 'Estas son las que te recomiendo:',
+            recsMessage: 'Recomiéndame otras guías',
+            openRec: 'Abrir',
+            allPlaybooks: 'Ver todos los playbooks',
+            offerLeads:
+              'Un buen siguiente paso es un form que califique a tus leads: te dice quién está listo para comprar y quién no. ¿Te lo armo con tu marca?',
+            offerFeedback:
+              'Un buen siguiente paso es un form de feedback: te dice qué piensan tus clientes y quién te recomendaría. ¿Te lo armo con tu marca?',
+            offerEvent:
+              'Un buen siguiente paso es un form de registro para tu evento: te dice quién viene y qué necesita. ¿Te lo armo con tu marca?',
+            offerApplications:
+              'Un buen siguiente paso es un form para recibir postulaciones: junta a cada candidato con su hoja de vida en un solo lugar. ¿Te lo armo con tu marca?',
+            offerYes: 'Sí, ármalo',
+            offerNo: 'No, gracias',
+            offerDeclined: 'Listo. Cuando quieras un form, escríbeme aquí.',
+          },
         },
         confirmDefault: 'Confirmar',
         cancelDefault: 'Editar',
@@ -8190,6 +8715,11 @@ export const es: FormsMessages = {
           title: 'Manda tus respuestas a HighLevel, Salesforce y Google Sheets',
           body: 'Cada respuesta llega directo a la herramienta que ya usas. Y con dCal, tus leads agendan dentro del form.',
           cta: 'Ver integraciones',
+        },
+        'dapti-2026-12': {
+          title: 'Conoce a Dapti: arma tus forms conversando',
+          body: 'Dile qué necesitas y Dapti crea el form, le pone tu marca y lo publica. También te resume tus respuestas.',
+          cta: 'Hablar con Dapti',
         },
       },
     },
@@ -8733,6 +9263,8 @@ export const es: FormsMessages = {
         phoneMinDigits: 'Dígitos mínimos',
         phoneMinDigitsHelp:
           'El número más corto que se acepta, sin contar el código de país. La longitud varía según el país, así que este es el piso que atrapa un número claramente incompleto.',
+        phoneMinDigitsCapped:
+          'Los números de {country} tienen hasta {max} dígitos, así que ahí se piden {max}. Cada país se mide con su propia longitud.',
         charLimits: 'Longitud de la respuesta',
         charLimitsHelp:
           'Quien responde ve un contador en vivo y no puede continuar hasta llegar al mínimo. Deja una casilla vacía para quitar ese extremo.',
@@ -10253,7 +10785,7 @@ export const es: FormsMessages = {
             working: 'Working',
             ocSaved: 'Saved MCP server "dforms" (streamable-http, auth: oauth).',
             ocLogin: 'Opening the browser to sign in to dforms…',
-            ocLoggedIn: 'dforms: authorized. 49 tools available.',
+            ocLoggedIn: 'dforms: authorized. 58 tools available.',
             hmSaved: 'Saved. Run hermes mcp login dforms to sign in.',
             hmLogin: 'Opening your browser to authorize dforms…',
             hmLoggedIn: 'dforms: authorized. Tokens saved.',
@@ -10305,6 +10837,7 @@ export const es: FormsMessages = {
           notifications: { title: 'Correos', body: 'Edita los correos de notificación del workspace y de cada formulario.' },
           integrations: { title: 'Integraciones', body: 'Webhooks, HubSpot, Google Sheets y Salesforce: a dónde van las respuestas, pruebas y entregas, y los eventos de Calendly y dCal.' },
           account: { title: 'Cuenta y workspaces', body: 'Quién está conectado, en qué workspaces puedes trabajar y tu perfil.' },
+          playbooks: { title: 'Guías', body: 'Las guías gratis de dForms sobre ventas, marketing, ads y agentes de IA, para leerlas y ponerlas en práctica.' },
         },
         items: {
           list_forms: { what: 'Ve todos los formularios del workspace, con su enlace y su estado.', ask: '¿Qué formularios tengo?' },
@@ -10363,6 +10896,8 @@ export const es: FormsMessages = {
           list_my_workspaces: { what: 'Ve todos los workspaces en los que puedes trabajar.', ask: '¿Qué workspaces puedo usar?' },
           get_my_profile: { what: 'Lee tu perfil y tu página pública.', ask: '¿Cuál es el enlace de mi página pública?' },
           get_workspace_link_code: { what: 'Obtén el código que vincula el workspace con otras apps.', ask: 'Dame el código de vínculo del workspace' },
+          list_playbooks: { what: 'Mira las guías publicadas y cuáles no has leído todavía.', ask: '¿Qué guías de dForms me recomiendas leer?' },
+          get_playbook: { what: 'Lee una guía completa para resumirla o crear el formulario que sugiere.', ask: 'Resúmeme la guía de Meta Ads y crea su formulario' },
         },
         connectCta: 'Conecta tu agente',
       },
@@ -10839,14 +11374,9 @@ export const es: FormsMessages = {
         },
       },
       templates: {
-        question: 'Aquí está tu primer formulario',
-        helper: 'Empieza con uno de estos. Cada pregunta es tuya para cambiarla.',
-        recommended: 'Recomendado para ti',
-        cta: 'Crear mi formulario',
-        chatTitle: 'Cuéntale a Dapti lo que necesitas',
-        chatDescription: 'Describe tu formulario con tus palabras y míralo armarse al lado del chat.',
-        chatCta: 'Armarlo con Dapti',
-        orTemplate: 'O empieza con una plantilla',
+        question: 'Te armamos un form de ejemplo',
+        helper: 'Con todo lo que puede hacer dForms. Después lo adaptas a tu empresa o lo publicas tal cual.',
+        cta: 'Crear mi form',
         options: {
           'lead-qualifier': {
             name: 'Calificador de leads',

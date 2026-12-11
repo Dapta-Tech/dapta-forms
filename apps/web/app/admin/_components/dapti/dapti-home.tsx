@@ -22,6 +22,7 @@ import {
   storeInflight,
 } from '@/lib/dapti/conversation-store';
 import { keepHomeSnapshot, readHomeSnapshot } from '@/lib/dapti/home-snapshot';
+import { dropLiveTurn, dropOtherLiveTurns, liveTurnFor } from '@/lib/dapti/live-turn';
 import { isDformsWriteResult, replyWroteDforms } from '@/lib/dapti/home-refresh';
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { formReadBy, previewChangeFor, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
@@ -40,7 +41,7 @@ import { daptiFetch, pinDaptiWorkspace } from '@/lib/dapti/workspace-pin';
 import { announceFormWrite } from '@/lib/form-write-signal';
 import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
-import { DaptiChat, type DaptiChatCarry, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
+import { DaptiChat, type DaptiChatCarry, type DaptiChatTurn, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiHistory } from './dapti-history';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
@@ -48,11 +49,22 @@ import { DaptiChoiceProvider, createChoiceOverrideStore } from './dapti-choice';
 import { DaptiRecent } from './dapti-recent';
 import { DAPTI_COLUMN } from './dapti-layout';
 import { rearmRailAutoCollapse, setRailAutoCollapse } from '@/lib/rail-auto-collapse';
+import { readDemo } from '@/lib/dapti/demo-tour';
 import { useWorkspaceSwitch } from '@/components/workspace-switch';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
+import { hasRunningScript } from '@/lib/dapti/script';
+import { claimEmptyTurn, emptyTurnKey, emptyTurnProperties, NO_TURN_FACTS, type DaptiEmptyTurn } from '@/lib/dapti/empty-turn';
+import { useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle } from './dapti-script';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
+
+/**
+ * How long a focus moving into the preview's frame still belongs to the
+ * person's tap or key that came just before it (the focus follows the input
+ * within the same task; this only covers a busy main thread).
+ */
+const INPUT_FOCUS_MS = 500;
 
 /**
  * Take the wizard's `?start=chat` out of the address once the home has read
@@ -63,8 +75,15 @@ type StartMessages = FormsMessages['admin']['home']['daptiStart'];
 function dropOnboardingParam(): void {
   try {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has('start')) return;
+    if (!url.searchParams.has('start') && !url.searchParams.has('use_case') && !url.searchParams.has('demo')) return;
     url.searchParams.delete('start');
+    url.searchParams.delete('use_case');
+    // The resource hub's arrival (`flow=recursos&guide=`): read once, by the server.
+    url.searchParams.delete('flow');
+    url.searchParams.delete('guide');
+    url.searchParams.delete('pdf');
+    // The wizard's demo draft (`demo=<form id>`): read by the server, kept with the script.
+    url.searchParams.delete('demo');
     window.history.replaceState(null, '', url);
   } catch {
     // The address stays as it was: the one-time claim still holds.
@@ -455,9 +474,16 @@ export function DaptiHome({
   start,
   greeting,
   startCards,
+  onboardingArrival = null,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
+  /**
+   * The person just finished the wizard choosing Dapti (`?start=chat&use_case=`),
+   * or signed up on their way to a playbook (`&flow=recursos&guide=`): it starts
+   * that onboarding script (`dapti-script.tsx`), once per workspace.
+   */
+  onboardingArrival?: DaptiScriptArrival | null;
   /**
    * The home that is only the chat: the recent conversations under the empty
    * chat are drawn with this copy. Absent, they are not drawn.
@@ -510,28 +536,61 @@ export function DaptiHome({
   const reloadInWorkspace = useCallback((current: { accountId: string; name: string }) => land(current), [land]);
   const narrow = useNarrow();
   /**
+   * Coming back to the home while the turn the person left is still running,
+   * or over with no chat on screen to see it end (`lib/dapti/live-turn.ts`):
+   * the conversation is drawn from that turn at once, and the chat picks it
+   * up. Like the snapshot, never on the server nor on a reload.
+   */
+  const [leftTurn] = useState(() => (typeof window === 'undefined' ? null : (liveTurnFor(accountId) as DaptiChatTurn | null)));
+  /**
    * Coming back to the home in the same page life (a client navigation): what
    * it showed of the open conversation, drawn at once (`home-snapshot.ts`).
    * Never on the server nor on a reload (the map starts empty), so the
    * hydration render agrees with the server's.
    */
   const [snapshot] = useState(() =>
-    typeof window === 'undefined' || analytics.fromOnboarding || readInflight(accountId)
+    typeof window === 'undefined' || leftTurn || analytics.fromOnboarding || readInflight(accountId)
       ? null
       : readHomeSnapshot(accountId, readStoredConversation(accountId)),
   );
+  /**
+   * What the home draws at once: the live turn's conversation, else the
+   * snapshot. With a live turn, the conversation is the one this tab stored:
+   * a turn that named its conversation while the person was away names it to
+   * this home too, when the chat hands it the events it missed.
+   */
+  const [first] = useState(() =>
+    leftTurn
+      ? {
+          conversationId: readStoredConversation(accountId),
+          messages: leftTurn.messages,
+          formIds: leftTurn.preview?.formIds ?? [],
+          previewAside: leftTurn.preview?.previewAside ?? false,
+        }
+      : snapshot,
+  );
   const [chatKey, setChatKey] = useState(0);
   const [resumed, setResumed] = useState<Resumed | null>(() =>
-    snapshot
-      ? { conversationId: snapshot.conversationId, messages: snapshot.messages, formIds: snapshot.formIds, previewAside: snapshot.previewAside }
-      : null,
+    leftTurn
+      ? { conversationId: leftTurn.conversationId, messages: leftTurn.messages, formIds: first!.formIds, previewAside: first!.previewAside }
+      : snapshot
+        ? { conversationId: snapshot.conversationId, messages: snapshot.messages, formIds: snapshot.formIds, previewAside: snapshot.previewAside }
+        : null,
   );
-  const [conversationId, setConversationId] = useState<string | null>(snapshot?.conversationId ?? null);
-  const [started, setStarted] = useState(Boolean(snapshot));
+  const [conversationId, setConversationId] = useState<string | null>(first?.conversationId ?? null);
+  const [started, setStarted] = useState(Boolean(first));
   const startedRef = useRef(started);
   startedRef.current = started;
-  const [touched, setTouched] = useState<TouchedForm[]>(() => (snapshot?.formIds ?? []).map((id) => ({ id, name: null })));
-  const [activeFormId, setActiveFormId] = useState<string | null>(snapshot?.formIds[snapshot.formIds.length - 1] ?? null);
+  const [touched, setTouched] = useState<TouchedForm[]>(() => (first?.formIds ?? []).map((id) => ({ id, name: null })));
+  // The wizard's arrival with its demo: the preview is drawn with it from the
+  // server's markup, the build's empty canvas first (`useDaptiScript`), so the
+  // page does not change its columns once it runs.
+  const [arrivalDemoId] = useState<string | null>(() =>
+    !first && analytics.fromOnboarding && onboardingArrival?.flow === 'general' && onboardingArrival.demo
+      ? (readDemo(onboardingArrival.demo)?.formId ?? null)
+      : null,
+  );
+  const [activeFormId, setActiveFormId] = useState<string | null>(first?.formIds[first.formIds.length - 1] ?? arrivalDemoId);
   /** The form Dapti edited (not created) in the running turn: its first read opens on what the draft changed. */
   const [editedFormId, setEditedFormId] = useState<string | null>(null);
   const activeFormRef = useRef(activeFormId);
@@ -543,7 +602,7 @@ export function DaptiHome({
    * steps aside (its forms stay in the switcher) until a form write or the
    * person brings it back.
    */
-  const [previewAside, setPreviewAside] = useState(Boolean(snapshot?.previewAside));
+  const [previewAside, setPreviewAside] = useState(Boolean(first?.previewAside));
   const previewAsideRef = useRef(previewAside);
   previewAsideRef.current = previewAside;
   /** A write of this turn showed or refreshed a form: a folder write later in it keeps the preview. */
@@ -553,7 +612,7 @@ export function DaptiHome({
    * Dapti writing to one, or the conversation turning to it again, never
    * opens it on its own. "Show preview" brings it back.
    */
-  const [closedForms, setClosedForms] = useState<string[]>(() => readClosedForms(snapshot?.conversationId ?? null));
+  const [closedForms, setClosedForms] = useState<string[]>(() => readClosedForms(first?.conversationId ?? null));
   const closedRef = useRef(closedForms);
   closedRef.current = closedForms;
   /** The forms the running turn read, one by one (`formReadBy`): exactly one means it was about that form. */
@@ -571,31 +630,33 @@ export function DaptiHome({
   const wroteThisTurn = useRef(false);
   const [resumeError, setResumeError] = useState(false);
   /** Dapti ended its last turn on a question and the person has not answered yet. */
-  const [waiting, setWaiting] = useState(() => endsWaiting(snapshot?.messages));
+  const [waiting, setWaiting] = useState(() => endsWaiting(first?.messages));
   const [dockH, onDockResize] = useDockSpace(narrow);
   const sectionRef = useRef<HTMLElement | null>(null);
   /** The tab's key for this workspace's chat (`conversation-store.ts`). */
   const workspace = accountId;
   /** The open conversation, for the in-flight marker written as a message goes out. */
-  const conversationRef = useRef<string | null>(snapshot?.conversationId ?? null);
+  const conversationRef = useRef<string | null>(first?.conversationId ?? null);
+  /** The script's handle, for the callbacks defined before it (`useDaptiScript`). */
+  const scriptRef = useRef<DaptiScriptHandle | null>(null);
   /** A turn of this conversation changed a form: Preview takes over on a phone when it ends. */
   const changedThisTurn = useRef(false);
   const narrowRef = useRef(narrow);
   narrowRef.current = narrow;
   /** `chat_started` goes once per new conversation, not per message nor per resumed one. */
-  const announced = useRef(Boolean(snapshot));
+  const announced = useRef(Boolean(first));
   /**
    * The person already sent a message, opened a conversation or started a new
    * one: what the page restores on mount, if it answers later, must not
    * replace it (and abort a turn they are waiting for).
    */
-  const acted = useRef(false);
+  const acted = useRef(Boolean(leftTurn));
   /**
    * The mount is still looking for the conversation this tab had open: the
    * cards and the recent conversations under the empty chat wait, so they do
    * not flash before a restored conversation fills the chat.
    */
-  const [restoring, setRestoring] = useState(!snapshot);
+  const [restoring, setRestoring] = useState(!first);
   /**
    * This tab keeps a conversation the mount will look for: until the read
    * answers, the home draws it as a conversation that is loading, never the
@@ -608,6 +669,8 @@ export function DaptiHome({
     () => !analytics.fromOnboarding && hasConversationToRestore(workspace),
     () => false,
   );
+  /** A script this workspace keeps running with no conversation yet (`hasRunningScript`). */
+  const scriptHint = useSyncExternalStore(subscribeNever, () => hasRunningScript(workspace), () => false);
   /**
    * The counter and the memory note outlive "New chat" and a resumed
    * conversation (each mounts a fresh chat); a new allowance from the server
@@ -627,6 +690,22 @@ export function DaptiHome({
       from_onboarding: analytics.fromOnboarding,
     }),
     [analytics],
+  );
+
+  /**
+   * `forms_dapti_turn_empty`: a turn Dapti finished with no text. Once per
+   * turn in this tab (`claimEmptyTurn`): a reload, or the same turn found
+   * again after a drop, never reports it twice.
+   */
+  const reportEmptyTurn = useCallback(
+    (empty: DaptiEmptyTurn, key: { messageId: string | null; at: number | null }, recovered: boolean) => {
+      if (!claimEmptyTurn(emptyTurnKey({ conversationId: empty.conversationId, messageId: key.messageId, at: key.at }))) return;
+      captureEvent('dapti_turn_empty', {
+        ...props(),
+        ...emptyTurnProperties(empty, { surface: 'home', inScript: scriptRef.current?.active === true, recovered }),
+      });
+    },
+    [props],
   );
 
   /** Show a form in the preview; false when it stays out of sight (the person closed it). */
@@ -653,6 +732,7 @@ export function DaptiHome({
       conversationRef.current = id;
       setConversationId(id);
       storeConversation(workspace, id);
+      if (id) scriptRef.current?.onConversation(id);
       if (firstName && closedRef.current.length) storeClosedForms(id, closedRef.current);
     },
     [workspace],
@@ -660,6 +740,7 @@ export function DaptiHome({
 
   const onQuestion = useCallback((question: string) => {
     acted.current = true;
+    scriptRef.current?.onQuestion(question);
     // Until the turn ends, a reload knows a turn was running and what it asked.
     storeInflight(workspace, { conversationId: conversationRef.current, question, sentAt: Date.now() });
     startedRef.current = true;
@@ -697,6 +778,7 @@ export function DaptiHome({
       const change = previewChangeFor(event);
       if (change?.kind === 'form') {
         if (!change.created) setEditedFormId(change.formId);
+        else scriptRef.current?.onFormCreated(change.formId);
         // A write to a form the person closed changes nothing in sight.
         if (showForm(change.formId)) {
           changedThisTurn.current = true;
@@ -749,6 +831,16 @@ export function DaptiHome({
     (outcome: DaptiTurnOutcome, turn: DaptiTurnEnd) => {
       if (outcome === 'dropped' || outcome === 'detached') return;
       storeInflight(workspace, null);
+      // Dapti finished with nothing to read (after a tool, often): reported
+      // once, before the script moves on, so it says whether the script ran it.
+      if (turn.empty) reportEmptyTurn(turn.empty, { messageId: turn.empty.messageId, at: null }, false);
+      // Whether it wrote and which card it closed on: the script shows its
+      // next steps only under a form Dapti really built or adapted, and never
+      // over a closing card of the engine's own (the demo's extras).
+      scriptRef.current?.onTurnEnd(outcome === 'finished', undefined, {
+        wrote: wroteThisTurn.current,
+        ...(turn.closingId ? { closingId: turn.closingId } : {}),
+      });
       // The page's figures follow what Dapti wrote; the open history lists
       // the conversation it may have just started.
       if (wroteThisTurn.current) router.refresh();
@@ -772,19 +864,40 @@ export function DaptiHome({
       setTab('chat');
       if (changed && outcome === 'finished') setPreviewFresh(true);
     },
-    [workspace, router, showForm],
+    [workspace, router, showForm, reportEmptyTurn],
   );
 
   // A stored answer stands in for a turn whose stream was lost: what the
-  // stream would have done when it ended. The forms it created that the page
+  // stream would have done when it ended, whether the chat found it
+  // (`onRecovery`) or the page's mount did. The forms it created that the page
   // did not report yet are reported, and a phone shows the form it touched.
   // The stored trace keeps no tool output: the form id is the answer's one
   // form when it has exactly one, and null otherwise.
   const endRecoveredTurn = useCallback(
-    (reply: DaptiStoredAssistantMessage, reported: number) => {
+    (reply: DaptiStoredAssistantMessage, reported: number, conversationId: string | null) => {
+      // A stored answer with no text, no files and no reports: the turn ended empty upstream.
+      if (!reply.text.trim()) {
+        const lastTool = reply.tools.length ? reply.tools[reply.tools.length - 1]!.name : null;
+        reportEmptyTurn(
+          {
+            ...NO_TURN_FACTS,
+            lastTool,
+            conversationId,
+            hasFiles: reply.documents.length > 0 || reply.artifacts.length > 0,
+          },
+          { messageId: null, at: reply.createdAt },
+          true,
+        );
+      }
       const created = reply.tools.filter((t) => t.status === 'done' && bareDformsTool(t.name) === 'create_form').length;
       const formId = reply.formIds.length === 1 ? reply.formIds[0]! : null;
       for (let i = reported; i < created; i++) captureEvent('form_created_in_chat', { ...props(), form_id: formId, recovered: true });
+      // The script's first turn ends here too, found late or on a reload: its next steps show.
+      const closing = waitingBlock(reply.text);
+      scriptRef.current?.onTurnEnd(true, reply.formIds, {
+        wrote: wroteThisTurn.current || replyWroteDforms(reply),
+        ...(closing?.type === 'dcb-select' && closing.id ? { closingId: closing.id } : {}),
+      });
       changedThisTurn.current = false;
       // What the live stream would have done at its end: the page's figures
       // follow a write, and the open history reads again.
@@ -792,13 +905,13 @@ export function DaptiHome({
       wroteThisTurn.current = false;
       setHistoryVersion((n) => n + 1);
       // The same rule as a turn that ended live (`onTurnEnd`).
-      const asks = waitingBlock(reply.text) !== null;
+      const asks = closing !== null;
       setWaiting(asks);
       if (!narrowNow(narrowRef.current)) return;
       setTab('chat');
       if (reply.formIds.some((id) => !closedRef.current.includes(id))) setPreviewFresh(true);
     },
-    [props, router],
+    [props, router, reportEmptyTurn],
   );
 
   // A lost turn was found again (or not in time): the marker goes, and the
@@ -816,7 +929,7 @@ export function DaptiHome({
       if (found.conversationId !== conversationRef.current) keepConversation(found.conversationId);
       found.reply.formIds.forEach(showForm);
       if (found.reply.previewAside && !found.reply.formIds.length) setPreviewAside(true);
-      endRecoveredTurn(found.reply, reported);
+      endRecoveredTurn(found.reply, reported, found.conversationId);
     },
     [workspace, keepConversation, showForm, endRecoveredTurn, router],
   );
@@ -843,9 +956,169 @@ export function DaptiHome({
   const onGone = useCallback((id: string) => {
     setTouched((list) => list.filter((f) => f.id !== id));
     setActiveFormId((current) => (current === id ? null : current));
+    // The onboarding demo deleted meanwhile: the script goes on without it.
+    scriptRef.current?.onFormGone(id);
+  }, []);
+
+  // The scripted onboarding (`dapti-script.tsx`). Called before the mount
+  // effect below: its own mount may hand that one the script's conversation.
+  const sendRef = useRef<((text: string) => void) | null>(null);
+  const onScriptPublished = useCallback(
+    (formId: string) => {
+      if (activeFormRef.current === formId) setVersion((n) => n + 1);
+      router.refresh();
+      announceFormWrite(formId);
+    },
+    [router],
+  );
+  /**
+   * The script's demo walk asks for the preview ("See the tour") or gives the
+   * phone back to Chat when it ends. A demo the person closed comes back.
+   */
+  const demoShown = useRef<string | null>(null);
+  const onScriptPreview = useCallback(
+    (show: boolean) => {
+      if (!show) {
+        if (narrowNow(narrowRef.current)) setTab('chat');
+        return;
+      }
+      const id = scriptRef.current?.demoFormId ?? activeFormRef.current;
+      if (id && closedRef.current.includes(id)) {
+        const next = closedRef.current.filter((f) => f !== id);
+        closedRef.current = next;
+        setClosedForms(next);
+        storeClosedForms(conversationRef.current, next);
+      }
+      if (id) showForm(id);
+      setPreviewFresh(false);
+      if (narrowNow(narrowRef.current)) setTab('preview');
+    },
+    [showForm],
+  );
+  const script = useDaptiScript({
+    workspace,
+    accountCode,
+    m,
+    arrival: analytics.fromOnboarding ? onboardingArrival : null,
+    conversationId,
+    chatStarted: started || restoring,
+    sendRef,
+    previewForm: loadedForm,
+    activeFormId,
+    eventProps: props,
+    onPublished: onScriptPublished,
+    phone: narrow,
+    previewInSight: !narrow && activeFormId !== null && !previewAside,
+    onShowPreview: onScriptPreview,
+  });
+  scriptRef.current = script;
+
+  // The onboarding demo opens in the preview, as a form Dapti made would, once
+  // per demo in this page life (the person may close it; "See the tour" brings
+  // it back). A phone marks Preview as new instead of leaving Chat.
+  const scriptDemo = script.demoFormId;
+  useEffect(() => {
+    if (!scriptDemo || demoShown.current === scriptDemo) return;
+    demoShown.current = scriptDemo;
+    // Already drawn from the server's markup: it is not read a second time.
+    const drawn = scriptDemo === arrivalDemoId && activeFormRef.current === scriptDemo;
+    if (drawn) setTouched((list) => (list.some((f) => f.id === scriptDemo) ? list : [...list, { id: scriptDemo, name: null }]));
+    if ((drawn || showForm(scriptDemo)) && narrowNow(narrowRef.current)) setPreviewFresh(true);
+  }, [scriptDemo, showForm, arrivalDemoId]);
+
+  // The person's hand inside the preview's frame stops the demo's walk. A tap
+  // or a key in there never reaches this page (the frame is its own document),
+  // so the home listens in the frame itself: it is same-origin (`/preview`),
+  // and every load of it is a new document, so the listeners go on again at
+  // each load. On iOS Safari a tap on a part of the form that takes no focus
+  // may not blur this window at all, so the blur alone cannot tell.
+  //
+  // A focus moving into the frame with no tap or key behind it is the screen
+  // the walk just opened focusing its own field (the contact step does): no
+  // one's hand. While the walk plays, that focus goes back where it was.
+  const previewBoxRef = useRef<HTMLDivElement | null>(null);
+  const tourOnRef = useRef(false);
+  tourOnRef.current = script.tourFocus !== null || script.building;
+  useEffect(() => {
+    let inputAt = 0;
+    let frame = 0;
+    let outside: HTMLElement | null = null;
+    // Keyed by the frame's document: each load brings a new one.
+    const hooked = new Map<Document, () => void>();
+    const INPUTS = ['pointerdown', 'touchstart', 'keydown'] as const;
+    const inPreview = (el: Element | null): el is HTMLIFrameElement =>
+      el instanceof HTMLIFrameElement && Boolean(previewBoxRef.current?.contains(el));
+
+    const hook = (el: HTMLIFrameElement) => {
+      let doc: Document | null = null;
+      try {
+        // A frame of another origin throws here; the preview never is one.
+        doc = el.contentDocument;
+      } catch {
+        return;
+      }
+      if (!doc || hooked.has(doc)) return;
+      const onInput = () => {
+        if (!previewBoxRef.current?.contains(el)) return;
+        inputAt = Date.now();
+        scriptRef.current?.onPreviewInteract();
+      };
+      for (const type of INPUTS) doc.addEventListener(type, onInput, { capture: true, passive: true });
+      hooked.set(doc, () => {
+        for (const type of INPUTS) doc.removeEventListener(type, onInput, { capture: true });
+      });
+    };
+    const hookAll = () => {
+      previewBoxRef.current?.querySelectorAll('iframe').forEach(hook);
+    };
+    // `load` does not bubble, but the capture phase still passes the document.
+    const onLoad = (e: Event) => {
+      if (inPreview(e.target as Element)) hook(e.target as HTMLIFrameElement);
+    };
+    // Tab from the page into the frame is the person too.
+    const onPageKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') inputAt = Date.now();
+    };
+    // Where the focus was before the frame took it, to hand it back there.
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && !(el instanceof HTMLIFrameElement)) outside = el;
+    };
+    const onBlur = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const el = document.activeElement;
+        if (!inPreview(el)) return;
+        if (Date.now() - inputAt < INPUT_FOCUS_MS) {
+          scriptRef.current?.onPreviewInteract();
+          return;
+        }
+        if (!tourOnRef.current) return;
+        if (outside?.isConnected) outside.focus({ preventScroll: true });
+        else el.blur();
+      });
+    };
+
+    hookAll();
+    document.addEventListener('load', onLoad, true);
+    document.addEventListener('focusin', onFocusIn);
+    window.addEventListener('keydown', onPageKey, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('load', onLoad, true);
+      document.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('keydown', onPageKey, true);
+      window.removeEventListener('blur', onBlur);
+      for (const off of hooked.values()) off();
+      hooked.clear();
+    };
   }, []);
 
   const reset = (next: Resumed | null) => {
+    // Another conversation (or none): a turn still running in the one going
+    // away ends here, as it did when the chat went away with it.
+    dropLiveTurn(workspace);
     // Only "New chat" resets to nothing; what the mount restores always has a conversation.
     if (!next) {
       acted.current = true;
@@ -895,6 +1168,8 @@ export function DaptiHome({
     try {
       const res = await daptiFetch(`/api/dapti/conversations/${encodeURIComponent(id)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
+      // Another conversation: a running script ends here.
+      scriptRef.current?.leave();
       reset(resumedFrom((await res.json()) as DaptiResumedConversation));
       // Another conversation over the one on screen: the rail rests collapsed
       // again even if the person opened it during the last one.
@@ -916,6 +1191,9 @@ export function DaptiHome({
   endRecoveredRef.current = endRecoveredTurn;
   useEffect(() => {
     forgetOtherWorkspaces(workspace);
+    dropOtherLiveTurns(workspace);
+    // The turn the person left is drawn already, and the chat picks it up.
+    if (leftTurn) return;
     // Drawn at once from what the home showed before the person left it, then
     // read again behind it: the conversation may have gone on meanwhile (in
     // another tab, an answer stored late). Only a different conversation
@@ -970,7 +1248,7 @@ export function DaptiHome({
       resetRef.current(resumedInFlight(flight, conversation));
       // Its answer landed before the page came back: the turn ends here.
       const found = conversation ? storedReplyFor(conversation.messages, flight.question, flight.sentAt) : null;
-      if (found?.kind === 'reply') endRecoveredRef.current(found.reply, flight.created ?? 0);
+      if (found?.kind === 'reply') endRecoveredRef.current(found.reply, flight.created ?? 0, conversation?.conversationId ?? flight.conversationId ?? null);
     })();
     return () => {
       live = false;
@@ -989,7 +1267,7 @@ export function DaptiHome({
   // conversation (its bar, its composer, the messages loading), never as the
   // empty start page that the stored messages would replace a moment later.
   const loadingConversation = restoring && restoreHint && !resumed && !started;
-  const tall = started || hasPreview || loadingConversation;
+  const tall = started || hasPreview || loadingConversation || script.active;
   // A tablet or a desktop in a conversation: the chat is the whole screen
   // and the rail rests collapsed (`lib/rail-auto-collapse.ts`), without
   // touching the person's saved choice; an empty chat ("New conversation")
@@ -1024,15 +1302,21 @@ export function DaptiHome({
     const html = document.documentElement;
     if (!html.classList.contains(RESTORING_CLASS)) return;
     if (startPage && restoring && hasConversationToRestore(workspace)) return;
+    // A script kept running before its first turn: its steps replace the start page once read.
+    if (startPage && scriptHint && !script.active) return;
     html.classList.remove(RESTORING_CLASS);
   });
 
   // What the home shows, kept for a client navigation back to it (`home-snapshot.ts`).
-  const chatMessages = useRef<DaptiChatMessage[]>(snapshot?.messages ?? []);
+  const chatMessages = useRef<DaptiChatMessage[]>(first?.messages ?? []);
   const saveSnapshot = useCallback(() => {
     const id = conversationRef.current;
     const forms = touchedRef.current.map((f) => f.id).filter((fid) => fid !== activeFormRef.current);
     if (activeFormRef.current) forms.push(activeFormRef.current);
+    // A turn still running keeps what the preview shows beside it, for the
+    // way back while it runs (the snapshot keeps only finished turns).
+    const turn = liveTurnFor(workspace);
+    if (turn) turn.preview = { formIds: forms, previewAside: previewAsideRef.current };
     keepHomeSnapshot(
       workspace,
       id ? { conversationId: id, messages: chatMessages.current, formIds: forms, previewAside: previewAsideRef.current } : null,
@@ -1055,10 +1339,16 @@ export function DaptiHome({
   // On a reload with a conversation kept in the tab, the hydration render is
   // the server's (no conversation yet): the rail is asked from here, in the
   // hydration commit and before its first paint, by reading the tab directly.
+  // The wizard's arrival is asked for the same way from the hydration commit
+  // (the server drew the rail collapsed for it, `lib/rail-arrival.ts`), until
+  // the conversation it opens fills the screen and asks by itself.
+  const arrivingRef = useRef(analytics.fromOnboarding);
+  if (desktopFull) arrivingRef.current = false;
   useLayoutEffect(() => {
     const restoringNow =
       restoring && !resumed && !started && !analytics.fromOnboarding && !narrowNow(narrow) && hasConversationToRestore(workspace);
-    setRailAutoCollapse(desktopFull || restoringNow);
+    const arrivingNow = arrivingRef.current && !narrowNow(narrow);
+    setRailAutoCollapse(desktopFull || restoringNow || arrivingNow);
   }, [desktopFull, restoring]);
   useLayoutEffect(() => () => setRailAutoCollapse(false), []);
 
@@ -1112,6 +1402,10 @@ export function DaptiHome({
       // The empty start page, hidden by globals.css while a reload restores a
       // conversation (`RESTORING_CLASS`).
       data-dapti-start-view={startPage || undefined}
+      // The onboarding script in progress, from the first paint of an arrival
+      // from the wizard: globals.css hides the shell's referral strip before
+      // the script is stored and the shell reads it (`scriptOnScreen`).
+      data-dapti-script-running={script.running || undefined}
       data-loading={loadingConversation || undefined}
       className={cn(
         'flex flex-col gap-3',
@@ -1192,10 +1486,13 @@ export function DaptiHome({
             />
           ) : null}
         </div>
-        {started || resumed || loadingConversation ? (
+        {started || resumed || loadingConversation || script.active ? (
           <button
             type="button"
-            onClick={() => reset(null)}
+            onClick={() => {
+              script.leave();
+              reset(null);
+            }}
             data-testid="dapti-new-chat"
             className={ACTION_BUTTON}
           >
@@ -1312,6 +1609,9 @@ export function DaptiHome({
             initialConversationId={resumed?.conversationId ?? null}
             initialMessages={resumed?.messages}
             initialRecovery={resumed?.recovery ?? null}
+            // Only the chat the home first draws: "New conversation" or
+            // another one dropped the turn (`reset`).
+            liveTurn={chatKey === 0 ? leftTurn : null}
             onQuestion={onQuestion}
             onStreamEvent={onStreamEvent}
             onTurnEnd={onTurnEnd}
@@ -1327,6 +1627,12 @@ export function DaptiHome({
             workspace={tabWorkspace}
             onStayInWorkspace={switchWorkspace ? stayInWorkspace : undefined}
             onReloadWorkspace={reloadInWorkspace}
+            scriptBefore={script.before}
+            scriptBetween={script.between}
+            scriptAfter={script.after}
+            sendRef={sendRef}
+            onboardingFor={script.onboardingFor}
+            scriptedAnswer={script.scriptedAnswer}
           />
         </div>
         {hasPreview ? (
@@ -1354,10 +1660,32 @@ export function DaptiHome({
                 </button>
               </div>
             ) : null}
-            <div className="min-h-0 flex-1">
+            {script.tourBarSlot ? (
+              // The bar's room is kept while the script's demo is in the
+              // preview (build, walk, the three buttons and what follows):
+              // the preview under it never moves or changes its scale when the
+              // bar comes or goes.
+              <div className="flex h-[38px] shrink-0 max-md:h-[50px]" data-testid="dapti-demo-bar-slot">
+                {script.tourBar}
+              </div>
+            ) : (
+              script.tourBar
+            )}
+            <div
+              ref={previewBoxRef}
+              className="min-h-0 flex-1"
+              // The person's own hand on the preview (its bar, its pager, the
+              // form): the onboarding demo's walk stops and leaves it to them.
+              onPointerDownCapture={script.onPreviewInteract}
+              onKeyDownCapture={script.onPreviewInteract}
+            >
               <DaptiPreview
               formId={activeFormId}
               version={version}
+              tourFocus={newerFocus(script.tourFocus, script.buildFocus)}
+              veil={script.previewVeil}
+              locked={script.building}
+              guided={Boolean(script.tourBar)}
               editedFormId={editedFormId}
               touched={touched}
               onSelect={(id) => {
@@ -1407,9 +1735,14 @@ export function DaptiHome({
           phone: there the home is the chat alone, so nothing of the page sits
           behind the docked composer or is scrolled to when the keyboard opens
           (the announcement keeps its pop-up and the rail its items, and the
-          conversations are one tap away in Conversations). */}
-      {!started && !resumed && !restoring && !narrow && (startCards || start) ? (
-        <div className={cn('flex flex-col gap-8', startPage && 'md:mb-auto')} data-testid="dapti-start">
+          conversations are one tap away in Conversations). Drawn in the first
+          paint: it waits only for a conversation this tab is known to keep
+          (`restoreHint`), not for every mount's look for one, so the greeting
+          does not jump up when the cards arrive. The phone is left out by CSS
+          too, so the server's first paint (which cannot measure the screen)
+          never shows them there. */}
+      {!started && !resumed && !(restoring && restoreHint) && !script.active && !narrow && (startCards || start) ? (
+        <div className={cn('flex flex-col gap-8 max-md:hidden', startPage && 'md:mb-auto')} data-testid="dapti-start">
           {/* The banners and the conversations share the chat's column. */}
           {startCards}
           {start ? (
@@ -1434,4 +1767,14 @@ export function DaptiHome({
       ) : null}
     </section>
   );
+}
+
+/** Of the walk's and the build's requests to open a screen, the newer one (their ticks are counted together). */
+function newerFocus(
+  a: { key: string; tick: number } | null,
+  b: { key: string; tick: number } | null,
+): { key: string; tick: number } | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a.tick >= b.tick ? a : b;
 }

@@ -3043,6 +3043,13 @@ export const accountOnboardingSchema = z.object({
    * first-run tour armed on it.
    */
   formId: z.string().nullable().optional(),
+  /**
+   * True when `formId` is the onboarding DEMO draft (the chat path's, or the
+   * resource hub's), not a form the person chose. Analytics read it to keep
+   * the demo out of "has this workspace made its first form": the demo exists
+   * before the person has made anything. Absent on a template form's record.
+   */
+  formIsDemo: z.boolean().optional(),
 });
 export type AccountOnboarding = z.infer<typeof accountOnboardingSchema>;
 
