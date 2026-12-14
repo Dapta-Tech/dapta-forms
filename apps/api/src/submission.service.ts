@@ -16,6 +16,7 @@ import {
   getAccountOwner,
 } from '@quill/db';
 import {
+  answeredPath,
   canonicalizeAnswer,
   computeScore,
   hasScoringSignal,
@@ -723,16 +724,17 @@ function overLongAnswer(
  * Select the field from the form before validating its answer. Never change
  * the recipient because the chosen answer is absent or malformed.
  */
-function pickEmail(config: FormConfig, data: Record<string, unknown>): string | null {
+function pickEmail(config: FormConfig, data: Parameters<typeof answeredPath>[1]): string | null {
+  const steps = answeredPath(config, data);
   const field =
-    config.steps.find((step) => step.type === 'email') ??
-    config.steps.find((step) => step.key.toLowerCase() === 'email') ??
-    config.steps.find((step) => step.key.toLowerCase().includes('email'));
-  let value = field ? data[field.key] : undefined;
+    steps.find((step) => step.type === 'email') ??
+    steps.find((step) => step.key.toLowerCase() === 'email') ??
+    steps.find((step) => step.key.toLowerCase().includes('email'));
+  let value: unknown = field ? data[field.key] : undefined;
   if (!field) {
     // Older forms can collect a mailbox in a plain text answer. Only a
     // single unambiguous candidate among declared questions is eligible.
-    const candidates = config.steps
+    const candidates = steps
       .map((step) => data[step.key])
       .filter((answer): answer is string => typeof answer === 'string' && answer.includes('@'));
     if (candidates.length !== 1 || !hasEmailShapedTail(candidates[0]!)) return null;

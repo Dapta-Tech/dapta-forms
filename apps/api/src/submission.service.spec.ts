@@ -266,6 +266,28 @@ describe('submit', () => {
     expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
   });
 
+  it.each(['email', 'text'] as const)('only selects a receipt address from the submitted branch (%s)', async (type) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Branch',
+      config: { version: 1, steps: [
+        { key: 'team', type: 'multiple_choice', question: 'Team?',
+          options: [{ label: 'Solo', value: 'solo' }, { label: 'Company', value: 'company' }],
+          goto: [{ values: ['solo'], target: 'contact' }] },
+        { key: 'work', type, question: 'Work address?' },
+        { key: 'contact', type, question: 'Contact?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-branch',
+      data: { team: 'solo', work: 'stale@example.org', contact: 'current@example.org' },
+    });
+    await flushEffects();
+    const receipts = (await listOutbox(db)).filter((row) => row.action === 'submission_confirmed');
+    expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['current@example.org']]);
+  });
+
   it('selects the configured email before checking syntax, regardless of answer order', async () => {
     const account = await getAccountByCode(db, 'acme');
     const created = await createForm(db, account!.id, {
