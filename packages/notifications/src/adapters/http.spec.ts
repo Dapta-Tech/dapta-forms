@@ -1,3 +1,4 @@
+import { TransactionalEmailError } from '../email.port';
 import { createHash, createHmac } from 'node:crypto';
 import { describe, it, expect, vi } from 'vitest';
 import {
@@ -139,6 +140,10 @@ describe('interpretTransactionalResponse', () => {
 
   it('throws for non-2xx regardless of body', () => {
     expect(() => interpretTransactionalResponse(422, { status: 'accepted' })).toThrow(/HTTP 422/);
+  });
+
+  it.each([{}, { status: 'weird' }])('keeps malformed success on the managed schedule', (body) => {
+    expect(() => interpretTransactionalResponse(200, body)).toThrow(TransactionalEmailError);
   });
 
   it('throws for blocked_by_policy and for a malformed 2xx', () => {

@@ -231,6 +231,210 @@ describe('submit', () => {
     expect(outbox.map((r) => r.action)).toEqual(['submission_received']);
   });
 
+  it.each([
+    'Reach me at user@example.org',
+    'lead.example.org',
+    '',
+    `${'é'.repeat(33)}@example.org`,
+    `user@${'x'.repeat(64)}.org`,
+    'user@example.org/path',
+    'user@bad..example.org',
+    'user@@example.org',
+  ])('stores malformed candidates without sending receipts to another answer (%s)', async (candidate) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Free text',
+      config: { version: 1, steps: [{ key: 'email_notes', type: 'text', question: 'Notes?' }] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    const data = {
+      email_notes: candidate,
+      email_hint: 'user@',
+      email_alias: 'user@@example.org',
+      note: 'user@bad..example.org',
+      cc: 'a..b@example.org',
+      handle: '@example.org',
+      url: 'https://user@example.org',
+      path: 'user@example.org/contact',
+      trailing: 'user@example.org,',
+      manager: 'someone-else@example.org',
+    };
+    const result = await svc.submit('acme', created.value.slug, { sessionId: 'sess-notes', data });
+    expect('error' in result).toBe(false);
+    await flushEffects();
+    expect((await listSubmissions(db, created.value.id))[0]!.data).toEqual(data);
+    expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
+  });
+
+  it('keeps a legacy contact question on a branch that skips the typed email question', async () => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Mixed',
+      config: { version: 1, steps: [
+        { key: 'team', type: 'multiple_choice', question: 'Team?',
+          options: [{ label: 'Solo', value: 'solo' }, { label: 'Company', value: 'company' }],
+          goto: [{ values: ['solo'], target: 'contact' }] },
+        { key: 'work', type: 'email', question: 'Work address?' },
+        { key: 'contact', type: 'text', question: 'Contact?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-mixed', data: { team: 'solo', work: 'stale@example.org', contact: 'current@example.org' },
+    });
+    await flushEffects();
+    const receipts = (await listOutbox(db)).filter((row) => row.action === 'submission_confirmed');
+    expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['current@example.org']]);
+  });
+
+  it.each(['email', 'text'] as const)('only selects a receipt address from the submitted branch (%s)', async (type) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Branch',
+      config: { version: 1, steps: [
+        { key: 'team', type: 'multiple_choice', question: 'Team?',
+          options: [{ label: 'Solo', value: 'solo' }, { label: 'Company', value: 'company' }],
+          goto: [{ values: ['solo'], target: 'contact' }] },
+        { key: 'work', type, question: 'Work address?' },
+        { key: 'contact', type, question: 'Contact?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-branch',
+      data: { team: 'solo', work: 'stale@example.org', contact: 'current@example.org' },
+    });
+    await flushEffects();
+    const receipts = (await listOutbox(db)).filter((row) => row.action === 'submission_confirmed');
+    expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['current@example.org']]);
+  });
+
+  it.each([
+    ['vertical', '', true],
+    ['vertical', 'stop', false],
+    ['slides', '', false],
+  ] as const)('respects the %s terminal cutoff for "%s"', async (layout, stop, shouldSend) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Terminal',
+      config: { version: 1, ...(layout === 'vertical' ? { layout: 'vertical' as const } : {}), steps: [
+        { key: 'stop', type: 'text', question: 'Stop?', required: false, terminal: true },
+        { key: 'contact', type: 'email', question: 'Email?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-terminal', data: { stop, contact: 'current@example.org' },
+    });
+    await flushEffects();
+    expect((await listOutbox(db)).filter((row) => row.action === 'submission_confirmed'))
+      .toHaveLength(shouldSend ? 1 : 0);
+  });
+
+  it.each(['skipped', 'ambiguous', 'terminal'])('does not redirect a receipt to a %s hidden address', async (scenario) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Hidden',
+      config: { version: 1, layout: 'vertical', steps: [
+        { key: 'stop', type: 'text', question: 'Stop?', terminal: scenario !== 'ambiguous' },
+        { key: 'prefill', type: 'email', hidden: true, question: 'Prefill?' },
+        ...(scenario === 'terminal' ? [] : [
+          { key: 'second', type: 'email' as const, question: 'Other?', hidden: scenario === 'ambiguous' },
+        ]),
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-multiple', data: { stop: 'stop', prefill: 'stale@example.org', second: 'other@example.org' },
+    });
+    await flushEffects();
+    expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
+  });
+
+  it.each(['email', 'work_email'])('never uses hidden prefill in place of skipped %s text', async (key) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Prefilled branch',
+      config: { version: 1, steps: [
+        { key: 'prefill', type: 'email', hidden: true, question: 'Prefill?' },
+        { key: 'team', type: 'multiple_choice', question: 'Team?',
+          options: [{ label: 'Solo', value: 'solo' }, { label: 'Company', value: 'company' }],
+          goto: [{ values: ['solo'], target: 'name' }] },
+        { key, type: 'text', question: 'Work address?' },
+        { key: 'name', type: 'text', question: 'Name?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-legacy-branch', data: { team: 'solo', prefill: 'stale@example.org', name: 'Alex' },
+    });
+    await flushEffects();
+    expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
+  });
+
+  it('preserves a hidden email prefill for forms without a visible email question', async () => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Prefilled',
+      config: { version: 1, steps: [
+        { key: 'contact', type: 'email', hidden: true, question: 'Email?' },
+        { key: 'name', type: 'text', question: 'Name?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-hidden', data: { contact: 'current@example.org', name: 'Alex' },
+    });
+    await flushEffects();
+    const receipts = (await listOutbox(db)).filter((row) => row.action === 'submission_confirmed');
+    expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['current@example.org']]);
+  });
+
+  it('selects the configured email before checking syntax, regardless of answer order', async () => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Contact',
+      config: { version: 1, steps: [
+        { key: 'manager', type: 'text', question: 'Manager?' },
+        { key: 'email', type: 'text', question: 'Email?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    for (const email of ['lead.example.org', '', 'lead@example.org']) {
+      await svc.submit('acme', created.value.slug, {
+        sessionId: 'sess-address-' + email,
+        data: { manager: 'manager@example.org', email },
+      });
+      await flushEffects();
+    }
+    const receipts = (await listOutbox(db)).filter((row) => row.action === 'submission_confirmed');
+    expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['lead@example.org']]);
+  });
+
+  it.each([
+    "O'Brien+News@Mail.Example.org",
+    'josé@ejemplo.es',
+    `${'é'.repeat(32)}@example.org`,
+    'user@例子.公司',
+    'contact@l·l.cat',
+    '"contact @ work"@example.org',
+    'user@[192.0.2.1]',
+  ])('keeps the original valid receipt address and its spelling (%s)', async (address) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Contact',
+      config: { version: 1, steps: [{ key: 'contact', type: 'text', question: 'Contact?' }] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-contact',
+      data: { contact: `  ${address}  ` },
+    });
+    await flushEffects();
+    const receipt = (await listOutbox(db)).find((row) => row.action === 'submission_confirmed');
+    expect(JSON.parse(receipt!.payload!)).toMatchObject({ to: [address], respondentEmail: address });
+  });
+
   it('the submission_confirmed notification toggle suppresses the receipt (owner notice unaffected)', async () => {
     const account = await db.get<{ id: string }>(sql`SELECT id FROM account WHERE code = 'acme' LIMIT 1`);
     await upsertNotificationSetting(db, account!.id, 'submission_confirmed', { enabled: false });

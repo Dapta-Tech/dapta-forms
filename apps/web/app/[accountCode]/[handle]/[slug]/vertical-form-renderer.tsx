@@ -28,6 +28,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   runtimeSteps,
+  hasContent,
   validateAnswerCode,
   canonicalizeAnswer,
   resolveOutcome,
@@ -99,25 +100,6 @@ import {
 import './public-form.css';
 
 type Phase = 'form' | 'reveal' | 'submitting' | 'booking' | 'done';
-
-/**
- * Does the respondent's answer to this step hold ANY content yet? Drives the
- * progress counter, the terminal cut and the completion events — deliberately
- * weaker than validity (a half-typed email "has content" but isn't complete).
- *
- * Content alone is not "answered": the counter and the terminal cut go through
- * `answeredByUser`, which also requires the key to be out of `seededKeys`. A
- * question counts as answered only when it is in the visible walk, has content
- * here, and its value was put there by the person rather than by the page.
- */
-function hasContent(step: FormStep, answers: Answers): boolean {
-  if (step.type === 'name') {
-    return nameFields(step).some((f) => String(answers[f] ?? '').trim() !== '');
-  }
-  const v = answers[step.key];
-  if (Array.isArray(v)) return v.length > 0;
-  return v != null && String(v).trim() !== '';
-}
 
 /**
  * Fire `cb` once, the first time the element is meaningfully on screen. The
