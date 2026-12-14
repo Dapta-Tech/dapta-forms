@@ -328,7 +328,7 @@ export class SubmissionService {
     const reCompleted = !partial && row.wasCompletedBefore;
 
     if (!partial && !reCompleted) {
-      const respondentEmail = pickEmail(data);
+      const respondentEmail = pickEmail(config, data);
       // The same full name the form's own `[name]` token shows, for the
       // `{{respondentName}}` token in either email. Null when no name was asked.
       const respondentName = respondentFullName(config.steps, data) || null;
@@ -720,17 +720,27 @@ function overLongAnswer(
 
 /**
  * A receipt needs a whole mailbox, even when the answer key contains "email".
- * Preserve the original choice of recipient. If that field is malformed,
- * a later email in the answers may belong to someone else.
+ * Select the field from the form before validating its answer. Never change
+ * the recipient because the chosen answer is absent or malformed.
  */
-function pickEmail(data: Record<string, unknown>): string | null {
-  for (const [key, value] of Object.entries(data)) {
-    if (typeof value !== 'string' || !value.includes('@')) continue;
-    if (!key.toLowerCase().includes('email') && !hasEmailShapedTail(value)) continue;
-    const address = value.trim();
-    return isReceiptAddress(address) ? address : null;
+function pickEmail(config: FormConfig, data: Record<string, unknown>): string | null {
+  const field =
+    config.steps.find((step) => step.type === 'email') ??
+    config.steps.find((step) => step.key.toLowerCase() === 'email') ??
+    config.steps.find((step) => step.key.toLowerCase().includes('email'));
+  let value = field ? data[field.key] : undefined;
+  if (!field) {
+    // Older forms can collect a mailbox in a plain text answer. Only a
+    // single unambiguous candidate among declared questions is eligible.
+    const candidates = config.steps
+      .map((step) => data[step.key])
+      .filter((answer): answer is string => typeof answer === 'string' && answer.includes('@'));
+    if (candidates.length !== 1 || !hasEmailShapedTail(candidates[0]!)) return null;
+    value = candidates[0];
   }
-  return null;
+  if (typeof value !== 'string' || /[\r\n]/.test(value)) return null;
+  const address = value.trim();
+  return isReceiptAddress(address) ? address : null;
 }
 
 function isReceiptAddress(address: string): boolean {

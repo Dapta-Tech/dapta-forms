@@ -233,6 +233,8 @@ describe('submit', () => {
 
   it.each([
     'Reach me at user@example.org',
+    'lead.example.org',
+    '',
     `${'é'.repeat(33)}@example.org`,
     `user@${'x'.repeat(64)}.org`,
     'user@example.org/path',
@@ -262,6 +264,27 @@ describe('submit', () => {
     await flushEffects();
     expect((await listSubmissions(db, created.value.id))[0]!.data).toEqual(data);
     expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
+  });
+
+  it('selects the configured email before checking syntax, regardless of answer order', async () => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Contact',
+      config: { version: 1, steps: [
+        { key: 'manager', type: 'text', question: 'Manager?' },
+        { key: 'email', type: 'text', question: 'Email?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    for (const email of ['lead.example.org', '', 'lead@example.org']) {
+      await svc.submit('acme', created.value.slug, {
+        sessionId: 'sess-address-' + email,
+        data: { manager: 'manager@example.org', email },
+      });
+      await flushEffects();
+    }
+    const receipts = (await listOutbox(db)).filter((row) => row.action === 'submission_confirmed');
+    expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['lead@example.org']]);
   });
 
   it.each([

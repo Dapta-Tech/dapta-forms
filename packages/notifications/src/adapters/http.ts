@@ -306,8 +306,8 @@ export function interpretTransactionalResponse(
     throw new TransactionalEmailError('transactional email blocked by policy', 'permanent');
   }
   if (status) {
-    throw new Error('transactional email returned unexpected status');
+    throw new TransactionalEmailError('transactional email returned unexpected status', 'transient');
   }
   // 2xx but no status field — a malformed success. Do not silently drop.
-  throw new Error('transactional email returned a malformed response (no status)');
+  throw new TransactionalEmailError('transactional email returned a malformed response (no status)', 'transient');
 }
