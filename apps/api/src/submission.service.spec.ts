@@ -331,6 +331,46 @@ describe('submit', () => {
       .toHaveLength(shouldSend ? 1 : 0);
   });
 
+  it.each(['email', 'text'] as const)('sends the receipt to the %s answer after a terminal on the same slide', async (type) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Terminal slide',
+      config: { version: 1, layout: 'slides', steps: [
+        { key: 'stop', type: 'text', question: 'Stop?', terminal: true, screenGroup: 'screen_1' },
+        { key: 'contact', type, question: 'Contact?', screenGroup: 'screen_1' },
+        { key: 'later', type: 'email', question: 'Other email?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    const out = await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-terminal-slide',
+      data: { stop: 'yes', contact: 'current@example.org', later: 'stale@example.org' },
+    });
+    expect('error' in out).toBe(false);
+    await flushEffects();
+    const receipts = (await listOutbox(db)).filter((row) => row.action === 'submission_confirmed');
+    expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['current@example.org']]);
+  });
+
+  it.each([false, true])('ignores an address beyond a terminal slide (hidden=%s)', async (hidden) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'After terminal slide',
+      config: { version: 1, steps: [
+        { key: 'stop', type: 'text', question: 'Stop?', required: false, terminal: true, screenGroup: 'screen_1' },
+        { key: 'name', type: 'text', question: 'Name?', screenGroup: 'screen_1' },
+        { key: 'later', type: 'email', question: 'Email?', hidden },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    const out = await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-after-terminal-slide', data: { stop: '', name: 'Alex', later: 'stale@example.org' },
+    });
+    expect('error' in out).toBe(false);
+    await flushEffects();
+    expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
+  });
+
   it.each(['skipped', 'ambiguous', 'terminal'])('does not redirect a receipt to a %s hidden address', async (scenario) => {
     const account = await getAccountByCode(db, 'acme');
     const created = await createForm(db, account!.id, {
