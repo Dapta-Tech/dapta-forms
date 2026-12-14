@@ -93,6 +93,17 @@ describe('validateSubmission', () => {
     });
   });
 
+  it('validates every visible question of a terminal slide, but no later screen', () => {
+    const config: FormConfig = { version: 1, layout: 'slides', steps: [
+      { key: 'stop', type: 'text', terminal: true, screenGroup: 'screen_1' },
+      { key: 'contact', type: 'email', required: true, screenGroup: 'screen_1' },
+      { key: 'later', type: 'email', required: true },
+    ] };
+    expect(validateSubmission(config, { stop: 'yes' })).toMatchObject({ ok: false, key: 'contact' });
+    expect(validateSubmission(config, { stop: 'yes', contact: 'x@example.org' })).toEqual({ ok: true });
+    expect(validateSubmission({ ...config, layout: 'vertical' }, { stop: 'yes' })).toEqual({ ok: true });
+  });
+
   it('stops at the first terminal step', () => {
     const config: FormConfig = {
       version: 1,

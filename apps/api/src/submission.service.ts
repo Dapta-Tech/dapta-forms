@@ -16,9 +16,8 @@ import {
   getAccountOwner,
 } from '@quill/db';
 import {
-  answeredPath,
-  runtimeSteps,
-  hasContent,
+  submissionPath,
+  validateAnswerCode,
   isHiddenStep,
   canonicalizeAnswer,
   computeScore,
@@ -29,6 +28,7 @@ import {
   summarizeAnswers,
   validateSubmission,
   hasEmailShapedTail,
+  type Answers,
   type FormConfig,
 } from '@quill/engine';
 import {
@@ -727,15 +727,8 @@ function overLongAnswer(
  * Select the field from the form before validating its answer. Never change
  * the recipient because the chosen answer is absent or malformed.
  */
-function pickEmail(config: FormConfig, data: Parameters<typeof answeredPath>[1]): string | null {
-  let steps = config.layout === 'vertical' ? runtimeSteps(config, data) : answeredPath(config, data);
-  if (config.layout === 'vertical') {
-    // One-page forms keep later questions visible after an unanswered terminal.
-    // The submission has no client interaction flags. Treat a populated
-    // terminal conservatively rather than mailing an address past that cut.
-    const cut = steps.findIndex((step) => step.terminal && hasContent(step, data));
-    if (cut >= 0) steps = steps.slice(0, cut + 1);
-  }
+function pickEmail(config: FormConfig, data: Answers): string | null {
+  const { steps, terminal } = submissionPath(config, data, 'receipt');
   // Use the same field precedence on and off the active branch. Legacy
   // work_email fields count even if this particular submission skipped one.
   const receiptField = (questions: typeof steps) =>
@@ -749,12 +742,14 @@ function pickEmail(config: FormConfig, data: Parameters<typeof answeredPath>[1])
   if (!field && hidden.length > 0) {
     const visibleEmail = receiptField(config.steps.filter((step) => !isHiddenStep(step)));
     if (visibleEmail || hidden.length > 1) return null;
-    const last = steps.at(-1);
-    if (last?.terminal && hidden[0] && (config.layout !== 'vertical' || hasContent(last, data))) {
-      const end = config.steps.findIndex((step) => step.key === last.key);
+    if (terminal && hidden[0]) {
+      // Hidden fields never belong to a screen. Keep their authored cutoff.
+      const end = config.steps.findIndex((step) => step.key === terminal.key);
       if (end < 0 || config.steps.indexOf(hidden[0]) > end) return null;
     }
   }
+  // An optional blank terminal can end vertical validation before this field.
+  if (field?.type === 'email' && !validateAnswerCode(field, data[field.key], data).ok) return null;
   const selected = field ?? hidden[0];
   let value: unknown = selected ? data[selected.key] : undefined;
   if (!selected) {
