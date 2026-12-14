@@ -351,6 +351,27 @@ describe('submit', () => {
     expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
   });
 
+  it.each(['email', 'work_email'])('never uses hidden prefill in place of skipped %s text', async (key) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Prefilled branch',
+      config: { version: 1, steps: [
+        { key: 'prefill', type: 'email', hidden: true, question: 'Prefill?' },
+        { key: 'team', type: 'multiple_choice', question: 'Team?',
+          options: [{ label: 'Solo', value: 'solo' }, { label: 'Company', value: 'company' }],
+          goto: [{ values: ['solo'], target: 'name' }] },
+        { key, type: 'text', question: 'Work address?' },
+        { key: 'name', type: 'text', question: 'Name?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-legacy-branch', data: { team: 'solo', prefill: 'stale@example.org', name: 'Alex' },
+    });
+    await flushEffects();
+    expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
+  });
+
   it('preserves a hidden email prefill for forms without a visible email question', async () => {
     const account = await getAccountByCode(db, 'acme');
     const created = await createForm(db, account!.id, {

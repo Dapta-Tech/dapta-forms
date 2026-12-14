@@ -736,16 +736,18 @@ function pickEmail(config: FormConfig, data: Parameters<typeof answeredPath>[1])
     const cut = steps.findIndex((step) => step.terminal && hasContent(step, data));
     if (cut >= 0) steps = steps.slice(0, cut + 1);
   }
-  const field =
-    steps.find((step) => step.type === 'email') ??
-    steps.find((step) => step.key.toLowerCase() === 'email') ??
-    steps.find((step) => step.key.toLowerCase().includes('email'));
+  // Use the same field precedence on and off the active branch. Legacy
+  // work_email fields count even if this particular submission skipped one.
+  const receiptField = (questions: typeof steps) =>
+    questions.find((step) => step.type === 'email') ??
+    questions.find((step) => step.key.toLowerCase() === 'email') ??
+    questions.find((step) => step.key.toLowerCase().includes('email'));
+  const field = receiptField(steps);
   // Preserve an explicitly configured hidden address for prefilled forms,
   // never as a substitute for an empty or malformed visible email field.
   const hidden = config.steps.filter((step) => step.type === 'email' && isHiddenStep(step));
   if (!field && hidden.length > 0) {
-    const visibleEmail = config.steps.some((step) => !isHiddenStep(step) &&
-      (step.type === 'email' || step.key.toLowerCase() === 'email'));
+    const visibleEmail = receiptField(config.steps.filter((step) => !isHiddenStep(step)));
     if (visibleEmail || hidden.length > 1) return null;
     const last = steps.at(-1);
     if (last?.terminal && hidden[0] && (config.layout !== 'vertical' || hasContent(last, data))) {
