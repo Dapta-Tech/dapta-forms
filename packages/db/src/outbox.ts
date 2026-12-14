@@ -388,11 +388,18 @@ export async function markOutboxDone(
 export async function markOutboxRetry(
   db: Db,
   id: string,
-  args: { attempts: number; error: string; now?: number; transcript?: DeliveryTranscript },
+  args: {
+    attempts: number;
+    error: string;
+    now?: number;
+    transcript?: DeliveryTranscript;
+    /** Override the default backoff for this attempt, keeping the actual settlement time. */
+    delayMs?: number;
+  },
   claim: OutboxClaim,
 ): Promise<boolean> {
   const now = args.now ?? Date.now();
-  const nextAt = now + backoffMs(args.attempts);
+  const nextAt = now + (args.delayMs ?? backoffMs(args.attempts));
   // Clear the claim so the row is reclaimable once its backoff elapses.
   const sets = [
     sql`attempts = ${args.attempts}`,

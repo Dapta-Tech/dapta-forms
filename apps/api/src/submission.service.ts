@@ -1,4 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { isIP } from 'node:net';
+import { domainToASCII } from 'node:url';
 import type { Db } from '@quill/db';
 import {
   getMemberByHandle,
@@ -716,15 +718,44 @@ function overLongAnswer(
   return null;
 }
 
-/** Best-effort pick the respondent's email out of the answers for the receipt. */
+/**
+ * A receipt needs a whole mailbox, even when the answer key contains "email".
+ * Preserve the original choice of recipient. If that field is malformed,
+ * a later email in the answers may belong to someone else.
+ */
 function pickEmail(data: Record<string, unknown>): string | null {
   for (const [key, value] of Object.entries(data)) {
-    if (typeof value !== 'string') continue;
-    if (/@/.test(value) && (key.toLowerCase().includes('email') || hasEmailShapedTail(value))) {
-      return value;
-    }
+    if (typeof value !== 'string' || !value.includes('@')) continue;
+    if (!key.toLowerCase().includes('email') && !hasEmailShapedTail(value)) continue;
+    const address = value.trim();
+    return isReceiptAddress(address) ? address : null;
   }
   return null;
+}
+
+function isReceiptAddress(address: string): boolean {
+  const at = address.lastIndexOf('@');
+  if (at < 1 || /\p{Cc}/u.test(address)) return false;
+  const local = address.slice(0, at);
+  const domain = address.slice(at + 1);
+  // A quoted local part may contain spaces, punctuation and even another @.
+  if (!/^"(?:[^"\\]|\\.)+"$/u.test(local)) {
+    if (/[",:;<>()[\]\\@\s]/.test(local)) return false;
+    if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  }
+
+  if (domain.startsWith('[') && domain.endsWith(']')) {
+    const literal = domain.slice(1, -1);
+    return /^IPv6:/i.test(literal) ? isIP(literal.slice(5)) === 6 : isIP(literal) === 4;
+  }
+  // Check international domains in ASCII without rewriting the recipient.
+  // Reject URL delimiters first since domainToASCII can discard a path or query.
+  if (/[\s%/\\?#]/.test(domain)) return false;
+  const host = /[^\p{ASCII}]/u.test(domain) ? domainToASCII(domain) : domain;
+  if (!host.includes('.') || host.includes('..')) return false;
+  return host.split('.').every(
+    (label) => !label.startsWith('-') && !label.endsWith('-') && /^[a-z0-9-]+$/i.test(label),
+  );
 }
 
 /**

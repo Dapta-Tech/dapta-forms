@@ -497,6 +497,14 @@ Select with `EMAIL_PROVIDER` (the email delivery is a port + adapters):
 
 Set `MAIL_FROM_EMAIL` / `MAIL_FROM_NAME` for the sender identity.
 
+For `transactional-v1`, each request has a 15-second timeout. Network failures,
+timeouts and HTTP 408, 425, 429 or 5xx responses schedule retries after 1, 15,
+45 and 60 minutes, then hourly if the row allows more attempts. With five
+attempts, the last send is due about 121 minutes after the first. Worker polling
+and request time can add to that delay. Each attempt uses the same idempotency
+key. Other 4xx responses and policy blocks are recorded as skipped. Failed rows
+stay terminal.
+
 ## Submission destinations
 
 Beyond email, each submission can be forwarded to external systems (drained durably

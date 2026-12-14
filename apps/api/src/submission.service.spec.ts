@@ -231,6 +231,55 @@ describe('submit', () => {
     expect(outbox.map((r) => r.action)).toEqual(['submission_received']);
   });
 
+  it('stores arbitrary text unchanged without treating malformed addresses as receipt recipients', async () => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Free text',
+      config: { version: 1, steps: [{ key: 'email_notes', type: 'text', question: 'Notes?' }] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    const data = {
+      email_notes: 'Reach me at user@example.org',
+      email_hint: 'user@',
+      email_alias: 'user@@example.org',
+      note: 'user@bad..example.org',
+      cc: 'a..b@example.org',
+      handle: '@example.org',
+      url: 'https://user@example.org',
+      path: 'user@example.org/contact',
+      trailing: 'user@example.org,',
+      manager: 'someone-else@example.org',
+    };
+    const result = await svc.submit('acme', created.value.slug, { sessionId: 'sess-notes', data });
+    expect('error' in result).toBe(false);
+    await flushEffects();
+    expect((await listSubmissions(db, created.value.id))[0]!.data).toEqual(data);
+    expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
+  });
+
+  it.each([
+    "O'Brien+News@Mail.Example.org",
+    'josé@ejemplo.es',
+    'user@例子.公司',
+    'contact@l·l.cat',
+    '"contact @ work"@example.org',
+    'user@[192.0.2.1]',
+  ])('keeps the original valid receipt address and its spelling (%s)', async (address) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Contact',
+      config: { version: 1, steps: [{ key: 'contact', type: 'text', question: 'Contact?' }] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-contact',
+      data: { contact: `  ${address}  ` },
+    });
+    await flushEffects();
+    const receipt = (await listOutbox(db)).find((row) => row.action === 'submission_confirmed');
+    expect(JSON.parse(receipt!.payload!)).toMatchObject({ to: [address], respondentEmail: address });
+  });
+
   it('the submission_confirmed notification toggle suppresses the receipt (owner notice unaffected)', async () => {
     const account = await db.get<{ id: string }>(sql`SELECT id FROM account WHERE code = 'acme' LIMIT 1`);
     await upsertNotificationSetting(db, account!.id, 'submission_confirmed', { enabled: false });

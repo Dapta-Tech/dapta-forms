@@ -50,6 +50,16 @@ export interface EmailResult {
   driver: EmailDriver;
 }
 
+/** Only the managed wire supports idempotent retries across a long outage. */
+export class TransactionalEmailError extends Error {
+  constructor(
+    message: string,
+    readonly disposition: 'transient' | 'permanent',
+  ) {
+    super(message);
+  }
+}
+
 export interface EmailProvider {
   /**
    * Deliver one email. Implementations resolve with `delivered:false` for an

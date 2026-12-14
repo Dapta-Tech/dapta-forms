@@ -21,6 +21,7 @@ import {
   type OutboxRow,
 } from '@quill/db';
 import { transcriptOfError, type DeliveryTranscript } from '@quill/destinations';
+import { TransactionalEmailError } from '@quill/notifications';
 import type { ServerEnv } from '@quill/config/env';
 import type { FormDestination } from '@quill/types';
 import { EmailEffects, OutboxSkipError } from './email-effects';
@@ -64,6 +65,12 @@ const DESTINATION_KIND_LIST: Record<FormDestination['type'], true> = {
   gohighlevel: true,
 };
 const DESTINATION_KINDS: ReadonlySet<string> = new Set(Object.keys(DESTINATION_KIND_LIST));
+
+// With the default five attempts, retry at +1, +16, +61 and +121 minutes.
+// A larger per-row budget continues hourly. The row still owns the limit.
+function transactionalEmailDelayMs(attempts: number): number {
+  return ([1, 15, 45][attempts - 1] ?? 60) * 60_000;
+}
 
 @Injectable()
 export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
@@ -172,8 +179,10 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
       if (!(await markOutboxDone(this.db, row.id, now(), transcript, claim))) this.logLostLease(row);
       return true;
     } catch (err) {
-      if (err instanceof OutboxSkipError) {
-        const skip = { reason: err.message, now: now(), transcript: err.transcript };
+      const managedEmail = row.kind === 'email' && err instanceof TransactionalEmailError;
+      if (err instanceof OutboxSkipError || (managedEmail && err.disposition === 'permanent')) {
+        const transcript = err instanceof OutboxSkipError ? err.transcript : undefined;
+        const skip = { reason: err.message, now: now(), transcript };
         if (await markOutboxSkipped(this.db, row.id, skip, claim)) {
           this.log.warn(`outbox ${row.kind}:${row.action} (${row.id}) skipped: ${err.message}`);
         } else this.logLostLease(row);
@@ -182,9 +191,11 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
       const attempts = row.attempts + 1;
       const message = err instanceof Error ? err.message : String(err);
       const transcript = transcriptOfError(err);
+      const failure = { attempts, error: message, now: now(), transcript };
+      const delayMs = managedEmail ? transactionalEmailDelayMs(attempts) : undefined;
       const settled = attempts >= row.maxAttempts
-        ? await markOutboxFailed(this.db, row.id, { attempts, error: message, now: now(), transcript }, claim)
-        : await markOutboxRetry(this.db, row.id, { attempts, error: message, now: now(), transcript }, claim);
+        ? await markOutboxFailed(this.db, row.id, failure, claim)
+        : await markOutboxRetry(this.db, row.id, { ...failure, delayMs }, claim);
       if (!settled) {
         this.logLostLease(row);
       } else if (attempts >= row.maxAttempts) {
