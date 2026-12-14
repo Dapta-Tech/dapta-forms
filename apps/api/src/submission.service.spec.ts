@@ -352,6 +352,25 @@ describe('submit', () => {
     expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['current@example.org']]);
   });
 
+  it('validates work email on a terminal slide before persisting or queuing receipts', async () => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Work email',
+      config: { version: 1, layout: 'slides', steps: [
+        { key: 'stop', type: 'text', question: 'Stop?', terminal: true, screenGroup: 'screen_1' },
+        { key: 'contact', type: 'email', question: 'Work email?', corporateEmailOnly: true, screenGroup: 'screen_1' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    const out = await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-work-slide', data: { stop: 'yes', contact: 'example@gmail.com' },
+    });
+    expect(out).toMatchObject({ error: 'INVALID_ANSWERS', status: 400 });
+    await flushEffects();
+    expect(await listSubmissions(db, created.value.id)).toHaveLength(0);
+    expect(await listOutbox(db, {})).toHaveLength(0);
+  });
+
   it.each([false, true])('ignores an address beyond a terminal slide (hidden=%s)', async (hidden) => {
     const account = await getAccountByCode(db, 'acme');
     const created = await createForm(db, account!.id, {

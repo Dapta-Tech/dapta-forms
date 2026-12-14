@@ -16,8 +16,8 @@ import {
   getAccountOwner,
 } from '@quill/db';
 import {
-  runtimeScreens,
-  hasContent,
+  submissionPath,
+  validateAnswerCode,
   isHiddenStep,
   canonicalizeAnswer,
   computeScore,
@@ -30,7 +30,6 @@ import {
   hasEmailShapedTail,
   type Answers,
   type FormConfig,
-  type FormStep,
 } from '@quill/engine';
 import {
   memberProfileSchema,
@@ -729,15 +728,7 @@ function overLongAnswer(
  * the recipient because the chosen answer is absent or malformed.
  */
 function pickEmail(config: FormConfig, data: Answers): string | null {
-  const steps: FormStep[] = [];
-  let terminal: FormStep | undefined;
-  for (const screen of runtimeScreens(config, data)) {
-    // Slides submit the entire terminal screen. Vertical screens are single
-    // questions and only a populated terminal cuts off later questions.
-    steps.push(...screen);
-    terminal = screen.find((step) => step.terminal && (config.layout !== 'vertical' || hasContent(step, data)));
-    if (terminal) break;
-  }
+  const { steps, terminal } = submissionPath(config, data, 'receipt');
   // Use the same field precedence on and off the active branch. Legacy
   // work_email fields count even if this particular submission skipped one.
   const receiptField = (questions: typeof steps) =>
@@ -757,6 +748,8 @@ function pickEmail(config: FormConfig, data: Answers): string | null {
       if (end < 0 || config.steps.indexOf(hidden[0]) > end) return null;
     }
   }
+  // An optional blank terminal can end vertical validation before this field.
+  if (field?.type === 'email' && !validateAnswerCode(field, data[field.key], data).ok) return null;
   const selected = field ?? hidden[0];
   let value: unknown = selected ? data[selected.key] : undefined;
   if (!selected) {
