@@ -266,6 +266,27 @@ describe('submit', () => {
     expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
   });
 
+  it('keeps a legacy contact question on a branch that skips the typed email question', async () => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Mixed',
+      config: { version: 1, steps: [
+        { key: 'team', type: 'multiple_choice', question: 'Team?',
+          options: [{ label: 'Solo', value: 'solo' }, { label: 'Company', value: 'company' }],
+          goto: [{ values: ['solo'], target: 'contact' }] },
+        { key: 'work', type: 'email', question: 'Work address?' },
+        { key: 'contact', type: 'text', question: 'Contact?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-mixed', data: { team: 'solo', work: 'stale@example.org', contact: 'current@example.org' },
+    });
+    await flushEffects();
+    const receipts = (await listOutbox(db)).filter((row) => row.action === 'submission_confirmed');
+    expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['current@example.org']]);
+  });
+
   it.each(['email', 'text'] as const)('only selects a receipt address from the submitted branch (%s)', async (type) => {
     const account = await getAccountByCode(db, 'acme');
     const created = await createForm(db, account!.id, {
