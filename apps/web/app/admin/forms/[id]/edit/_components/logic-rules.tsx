@@ -3,10 +3,10 @@
 import type { FormLayout, FormStep, GotoRule } from '@quill/engine';
 import { Button } from '@/components/ui/button';
 import { SelectField } from './fields';
-import { jumpTargetsAfter } from './logic-util';
+import { jumpTargetsAfter, optionLabel } from './logic-util';
 import { jumpLanding } from './screen-util';
 import { JumpLandingNote } from './screen-notes';
-import type { BuilderMessages } from './builder-messages';
+import { tb, type BuilderMessages } from './builder-messages';
 
 /**
  * Inline forward-logic editor (right pane, per question): plain-language rule
@@ -47,15 +47,34 @@ export function LogicRules({
   function setRules(next: GotoRule[]) {
     onUpdate({ goto: next.length ? next : undefined });
   }
+  // A new rule starts on the first answer no other rule of this question routes
+  // yet (#232). Starting on the first option instead meant an author who added
+  // a rule for "No", left the answer as it came and only picked "end the form"
+  // saved "Yes ends the form": the yes/no logic ran inverted, and with nothing
+  // on screen to say so. When every answer already has a rule, nothing is
+  // pre-filled: the rule then needs a choice before the form can save
+  // (`goto[].values` is never empty), and the row says so.
   function addRule() {
-    const firstValue = options[0]?.value ?? '';
-    setRules([...rules, { values: firstValue ? [firstValue] : [], target: offered[0]?.key ?? null }]);
+    const routed = new Set(rules.flatMap((r) => r.values));
+    const free = options.find((o) => o.value && !routed.has(o.value))?.value;
+    setRules([...rules, { values: free ? [free] : [], target: offered[0]?.key ?? null }]);
   }
   function update(i: number, patch: Partial<GotoRule>) {
     setRules(rules.map((r, ri) => (ri === i ? { ...r, ...patch } : r)));
   }
   function remove(i: number) {
     setRules(rules.filter((_, ri) => ri !== i));
+  }
+  // The rule in words, with the option LABEL the respondent sees rather than
+  // the stored value, so a rule bound to the wrong answer reads wrong here.
+  const quote = (text: string) => tb(m.rules.readQuoted, { text });
+  function readBack(rule: GotoRule, targets: { key: string; label: string }[]): string {
+    const answer = rule.values
+      .map((v) => quote(optionLabel(step, v) || v))
+      .join(` ${m.rules.readOr} `);
+    if (rule.target == null) return tb(m.rules.readEnd, { answer });
+    const target = targets.find((t) => t.key === rule.target)?.label ?? rule.target;
+    return tb(m.rules.readJump, { answer, target: quote(target) });
   }
 
   return (
@@ -106,6 +125,19 @@ export function LogicRules({
                 ))}
               </SelectField>
             </div>
+            {rule.values.length > 0 ? (
+              <p data-testid="rule-read-back" className="text-xs leading-relaxed text-muted-foreground">
+                {readBack(rule, targets)}
+              </p>
+            ) : (
+              <p
+                data-testid="rule-unchosen"
+                className="flex items-start gap-1.5 rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs leading-relaxed text-destructive"
+              >
+                <i aria-hidden className="pi pi-exclamation-triangle mt-0.5 shrink-0" style={{ fontSize: 10 }} />
+                {m.rules.readUnchosen}
+              </p>
+            )}
             {rule.target != null ? (
               <JumpLandingNote landing={jumpLanding(steps, index, rule.target, layout)} m={m} />
             ) : null}
