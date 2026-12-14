@@ -310,6 +310,26 @@ describe('submit', () => {
       .toHaveLength(shouldSend ? 1 : 0);
   });
 
+  it.each(['skipped', 'ambiguous', 'terminal'])('does not redirect a receipt to a %s hidden address', async (scenario) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Hidden',
+      config: { version: 1, layout: 'vertical', steps: [
+        { key: 'stop', type: 'text', question: 'Stop?', terminal: scenario !== 'ambiguous' },
+        { key: 'prefill', type: 'email', hidden: true, question: 'Prefill?' },
+        ...(scenario === 'terminal' ? [] : [
+          { key: 'second', type: 'email' as const, question: 'Other?', hidden: scenario === 'ambiguous' },
+        ]),
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-multiple', data: { stop: 'stop', prefill: 'stale@example.org', second: 'other@example.org' },
+    });
+    await flushEffects();
+    expect((await listOutbox(db)).map((row) => row.action)).toEqual(['submission_received']);
+  });
+
   it('preserves a hidden email prefill for forms without a visible email question', async () => {
     const account = await getAccountByCode(db, 'acme');
     const created = await createForm(db, account!.id, {

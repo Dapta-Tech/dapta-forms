@@ -18,7 +18,7 @@ import {
 import {
   answeredPath,
   runtimeSteps,
-  nameFields,
+  hasContent,
   isHiddenStep,
   canonicalizeAnswer,
   computeScore,
@@ -733,14 +733,7 @@ function pickEmail(config: FormConfig, data: Parameters<typeof answeredPath>[1])
     // One-page forms keep later questions visible after an unanswered terminal.
     // The submission has no client interaction flags. Treat a populated
     // terminal conservatively rather than mailing an address past that cut.
-    const cut = steps.findIndex((step) => {
-      if (!step.terminal) return false;
-      const keys = step.type === 'name' ? nameFields(step) : [step.key];
-      return keys.some((key) => {
-        const value = data[key];
-        return Array.isArray(value) ? value.length > 0 : String(value ?? '').trim() !== '';
-      });
-    });
+    const cut = steps.findIndex((step) => step.terminal && hasContent(step, data));
     if (cut >= 0) steps = steps.slice(0, cut + 1);
   }
   const field =
@@ -750,7 +743,16 @@ function pickEmail(config: FormConfig, data: Parameters<typeof answeredPath>[1])
   // Preserve an explicitly configured hidden address for prefilled forms,
   // never as a substitute for an empty or malformed visible email field.
   const hidden = config.steps.filter((step) => step.type === 'email' && isHiddenStep(step));
-  if (!field && hidden.length > 1) return null;
+  if (!field) {
+    const visibleEmail = config.steps.some((step) => !isHiddenStep(step) &&
+      (step.type === 'email' || step.key.toLowerCase().includes('email')));
+    if (visibleEmail || hidden.length > 1) return null;
+    const last = steps.at(-1);
+    if (last?.terminal && hidden[0] && (config.layout !== 'vertical' || hasContent(last, data))) {
+      const end = config.steps.findIndex((step) => step.key === last.key);
+      if (end < 0 || config.steps.indexOf(hidden[0]) > end) return null;
+    }
+  }
   const selected = field ?? hidden[0];
   let value: unknown = selected ? data[selected.key] : undefined;
   if (!selected) {

@@ -3246,3 +3246,13 @@ export function isCheckboxChecked(value: AnswerValue | undefined): boolean {
 function isCheckboxEmpty(value: unknown): boolean {
   return value == null || value === '' || value === false;
 }
+
+/** A populated answer. The renderer tracks user interaction separately. */
+export function hasContent(step: FormStep, answers: Answers): boolean {
+  if (step.type === 'name') {
+    return nameFields(step).some((f) => String(answers[f] ?? '').trim() !== '');
+  }
+  const v = answers[step.key];
+  if (Array.isArray(v)) return v.length > 0;
+  return v != null && String(v).trim() !== '';
+}

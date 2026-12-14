@@ -1,5 +1,6 @@
 ---
 '@quill/db': patch
+'@quill/engine': patch
 '@quill/notifications': patch
 ---
 
