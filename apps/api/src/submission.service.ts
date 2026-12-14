@@ -735,8 +735,9 @@ function pickEmail(data: Record<string, unknown>): string | null {
 
 function isReceiptAddress(address: string): boolean {
   const at = address.lastIndexOf('@');
-  if (at < 1 || /\p{Cc}/u.test(address)) return false;
+  if (at < 1 || Buffer.byteLength(address) > 254 || /[\p{Cc}\p{Cs}]/u.test(address)) return false;
   const local = address.slice(0, at);
+  if (Buffer.byteLength(local) > 64) return false;
   const domain = address.slice(at + 1);
   // A quoted local part may contain spaces, punctuation and even another @.
   if (!/^"(?:[^"\\]|\\.)+"$/u.test(local)) {
@@ -752,9 +753,9 @@ function isReceiptAddress(address: string): boolean {
   // Reject URL delimiters first since domainToASCII can discard a path or query.
   if (/[\s%/\\?#]/.test(domain)) return false;
   const host = /[^\p{ASCII}]/u.test(domain) ? domainToASCII(domain) : domain;
-  if (!host.includes('.') || host.includes('..')) return false;
+  if (!host.includes('.') || host.includes('..') || Buffer.byteLength(local) + 1 + host.length > 254) return false;
   return host.split('.').every(
-    (label) => !label.startsWith('-') && !label.endsWith('-') && /^[a-z0-9-]+$/i.test(label),
+    (label) => label.length <= 63 && !label.startsWith('-') && !label.endsWith('-') && /^[a-z0-9-]+$/i.test(label),
   );
 }
 

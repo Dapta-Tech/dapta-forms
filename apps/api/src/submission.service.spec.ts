@@ -231,7 +231,14 @@ describe('submit', () => {
     expect(outbox.map((r) => r.action)).toEqual(['submission_received']);
   });
 
-  it('stores arbitrary text unchanged without treating malformed addresses as receipt recipients', async () => {
+  it.each([
+    'Reach me at user@example.org',
+    `${'é'.repeat(33)}@example.org`,
+    `user@${'x'.repeat(64)}.org`,
+    'user@example.org/path',
+    'user@bad..example.org',
+    'user@@example.org',
+  ])('stores malformed candidates without sending receipts to another answer (%s)', async (candidate) => {
     const account = await getAccountByCode(db, 'acme');
     const created = await createForm(db, account!.id, {
       name: 'Free text',
@@ -239,7 +246,7 @@ describe('submit', () => {
     });
     if (!created.ok) throw new Error('createForm failed');
     const data = {
-      email_notes: 'Reach me at user@example.org',
+      email_notes: candidate,
       email_hint: 'user@',
       email_alias: 'user@@example.org',
       note: 'user@bad..example.org',
@@ -260,6 +267,7 @@ describe('submit', () => {
   it.each([
     "O'Brien+News@Mail.Example.org",
     'josé@ejemplo.es',
+    `${'é'.repeat(32)}@example.org`,
     'user@例子.公司',
     'contact@l·l.cat',
     '"contact @ work"@example.org',
