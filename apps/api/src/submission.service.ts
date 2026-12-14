@@ -17,6 +17,9 @@ import {
 } from '@quill/db';
 import {
   answeredPath,
+  runtimeSteps,
+  nameFields,
+  isHiddenStep,
   canonicalizeAnswer,
   computeScore,
   hasScoringSignal,
@@ -725,13 +728,32 @@ function overLongAnswer(
  * the recipient because the chosen answer is absent or malformed.
  */
 function pickEmail(config: FormConfig, data: Parameters<typeof answeredPath>[1]): string | null {
-  const steps = answeredPath(config, data);
+  let steps = config.layout === 'vertical' ? runtimeSteps(config, data) : answeredPath(config, data);
+  if (config.layout === 'vertical') {
+    // One-page forms keep later questions visible after an unanswered terminal.
+    // The submission has no client interaction flags. Treat a populated
+    // terminal conservatively rather than mailing an address past that cut.
+    const cut = steps.findIndex((step) => {
+      if (!step.terminal) return false;
+      const keys = step.type === 'name' ? nameFields(step) : [step.key];
+      return keys.some((key) => {
+        const value = data[key];
+        return Array.isArray(value) ? value.length > 0 : String(value ?? '').trim() !== '';
+      });
+    });
+    if (cut >= 0) steps = steps.slice(0, cut + 1);
+  }
   const field =
     steps.find((step) => step.type === 'email') ??
     steps.find((step) => step.key.toLowerCase() === 'email') ??
     steps.find((step) => step.key.toLowerCase().includes('email'));
-  let value: unknown = field ? data[field.key] : undefined;
-  if (!field) {
+  // Preserve an explicitly configured hidden address for prefilled forms,
+  // never as a substitute for an empty or malformed visible email field.
+  const hidden = config.steps.filter((step) => step.type === 'email' && isHiddenStep(step));
+  if (!field && hidden.length > 1) return null;
+  const selected = field ?? hidden[0];
+  let value: unknown = selected ? data[selected.key] : undefined;
+  if (!selected) {
     // Older forms can collect a mailbox in a plain text answer. Only a
     // single unambiguous candidate among declared questions is eligible.
     const candidates = steps

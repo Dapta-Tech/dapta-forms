@@ -288,6 +288,46 @@ describe('submit', () => {
     expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['current@example.org']]);
   });
 
+  it.each([
+    ['vertical', '', true],
+    ['vertical', 'stop', false],
+    ['slides', '', false],
+  ] as const)('respects the %s terminal cutoff for "%s"', async (layout, stop, shouldSend) => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Terminal',
+      config: { version: 1, ...(layout === 'vertical' ? { layout: 'vertical' as const } : {}), steps: [
+        { key: 'stop', type: 'text', question: 'Stop?', required: false, terminal: true },
+        { key: 'contact', type: 'email', question: 'Email?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-terminal', data: { stop, contact: 'current@example.org' },
+    });
+    await flushEffects();
+    expect((await listOutbox(db)).filter((row) => row.action === 'submission_confirmed'))
+      .toHaveLength(shouldSend ? 1 : 0);
+  });
+
+  it('preserves a hidden email prefill for forms without a visible email question', async () => {
+    const account = await getAccountByCode(db, 'acme');
+    const created = await createForm(db, account!.id, {
+      name: 'Prefilled',
+      config: { version: 1, steps: [
+        { key: 'contact', type: 'email', hidden: true, question: 'Email?' },
+        { key: 'name', type: 'text', question: 'Name?' },
+      ] },
+    });
+    if (!created.ok) throw new Error('createForm failed');
+    await svc.submit('acme', created.value.slug, {
+      sessionId: 'sess-hidden', data: { contact: 'current@example.org', name: 'Alex' },
+    });
+    await flushEffects();
+    const receipts = (await listOutbox(db)).filter((row) => row.action === 'submission_confirmed');
+    expect(receipts.map((row) => JSON.parse(row.payload!).to)).toEqual([['current@example.org']]);
+  });
+
   it('selects the configured email before checking syntax, regardless of answer order', async () => {
     const account = await getAccountByCode(db, 'acme');
     const created = await createForm(db, account!.id, {
