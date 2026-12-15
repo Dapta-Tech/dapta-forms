@@ -104,6 +104,8 @@ export interface FormsMessages {
     /** Scheduler step (V6): copy for an unconfigured embed + the optional skip. */
     schedulerUnconfigured: string;
     schedulerSkip: string;
+    /** Where a slider shows its number, until the person touches it. */
+    sliderPrompt: string;
     /** Inline scheduling screen shown when an outcome has a booking config. */
     booking: {
       title: string;
@@ -131,6 +133,8 @@ export interface FormsMessages {
       file: string;
       /** A required checkbox left unchecked. */
       consent: string;
+      /** A required slider nobody touched. */
+      slider: string;
       submit: string;
       /**
        * The final submit's human check did not pass (spam protection), or the
@@ -2106,6 +2110,8 @@ export interface FormsMessages {
         sliderMax: string;
         sliderStep: string;
         sliderDefault: string;
+        /** The default is where the handle rests, not an answer. */
+        sliderDefaultHint: string;
         /** V5 — Default outside min/max; `{min}`/`{max}` are the bounds. */
         sliderDefaultOutOfRange: string;
         /** V5 — Max typed below Min. */
@@ -4209,6 +4215,7 @@ export const en: FormsMessages = {
     notPublishedBody: 'It cannot be answered until it is published. Try again later.',
     schedulerUnconfigured: 'This scheduler has not been set up yet.',
     schedulerSkip: 'Skip for now',
+    sliderPrompt: 'Slide to answer',
     booking: {
       title: 'Pick a time',
       loading: 'Loading the calendar…',
@@ -4231,6 +4238,7 @@ export const en: FormsMessages = {
       option: 'Choose one of the available options.',
       file: 'Upload a file to continue.',
       consent: 'Check the box to continue.',
+      slider: 'Move or tap the slider to answer.',
       submit: 'Could not submit. Please try again.',
       captcha: 'We couldn’t verify that you’re human. Please try again.',
       captcha_required: 'This form now checks that you’re human. Refresh the page and submit again.',
@@ -5651,7 +5659,8 @@ export const en: FormsMessages = {
         sliderMax: 'Max',
         sliderStep: 'Step',
         sliderDefault: 'Default',
-        sliderDefaultOutOfRange: 'Default sits outside {min}–{max}. Respondents will see {shown} instead.',
+        sliderDefaultHint: 'Where the handle starts. Nothing is saved until the person touches it.',
+        sliderDefaultOutOfRange: 'Default sits outside {min} to {max}. The handle will start at {shown} instead.',
         sliderMaxBelowMin: 'Max is below Min. The slider has nothing to move along.',
         sliderNoTravel: 'Min and Max are the same, so the handle cannot move. Respondents can only answer {min}.',
         sliderStepInvalid: 'Step must be greater than 0. Browsers ignore anything else and move in steps of 1.',
@@ -7852,6 +7861,7 @@ export const es: FormsMessages = {
     notPublishedBody: 'No se puede responder hasta que se publique. Vuelve a intentarlo más tarde.',
     schedulerUnconfigured: 'Este agendador aún no está configurado.',
     schedulerSkip: 'Omitir por ahora',
+    sliderPrompt: 'Desliza para responder',
     booking: {
       title: 'Elige un horario',
       loading: 'Cargando el calendario…',
@@ -7874,6 +7884,7 @@ export const es: FormsMessages = {
       option: 'Elige una de las opciones disponibles.',
       file: 'Sube un archivo para continuar.',
       consent: 'Marca la casilla para continuar.',
+      slider: 'Mueve o toca el control para responder.',
       submit: 'No se pudo enviar. Inténtalo de nuevo.',
       captcha: 'No pudimos verificar que eres una persona. Inténtalo de nuevo.',
       captcha_required:
@@ -9299,7 +9310,8 @@ export const es: FormsMessages = {
         sliderMax: 'Máx',
         sliderStep: 'Paso',
         sliderDefault: 'Predeterminado',
-        sliderDefaultOutOfRange: 'El predeterminado está fuera de {min}–{max}. Los respondientes verán {shown}.',
+        sliderDefaultHint: 'Donde empieza el control. No se guarda nada hasta que la persona lo toque.',
+        sliderDefaultOutOfRange: 'El predeterminado está fuera del rango de {min} a {max}. El control empezará en {shown}.',
         sliderMaxBelowMin: 'El máximo es menor que el mínimo. El deslizador no tiene recorrido.',
         sliderNoTravel: 'El mínimo y el máximo son iguales, así que el control no se puede mover: solo se puede responder {min}.',
         sliderStepInvalid: 'El paso debe ser mayor que 0. Los navegadores ignoran cualquier otro valor y avanzan de 1 en 1.',

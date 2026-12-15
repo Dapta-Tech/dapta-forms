@@ -19,7 +19,9 @@
  * a reveal or a scheduler, and it is also rendered once with the human check.
  *
  * Every snapshot was written by the renderer as it was BEFORE screens (the
- * base commit, in a throwaway checkout), never by the one under test.
+ * base commit, in a throwaway checkout), never by the one under test. The one
+ * change since is the slider, which now starts not answered: its number gave
+ * way to a prompt, and nothing else in those files moved.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';

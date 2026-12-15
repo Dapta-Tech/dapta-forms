@@ -321,6 +321,16 @@ export function withAnswer(answers: Answers, key: string, value: AnswerValue): A
 }
 
 /**
+ * The copy for a refused answer. A required slider nobody touched is `required`
+ * to the engine (and to the API) like any other missing answer, but it does not
+ * look empty the way a field does, so it says what to do.
+ */
+export function answerError(m: RendererMessages, code: string, step: FormStep): string {
+  if (code === 'required' && step.type === 'slider') return m.errors.slider;
+  return m.errors[code as keyof typeof m.errors] ?? m.errors.required;
+}
+
+/**
  * The answers a form starts with from its own configured DEFAULTS.
  *
  * Separate from `capturePrefill` and applied BEFORE it, which is the whole

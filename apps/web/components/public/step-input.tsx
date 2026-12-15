@@ -55,14 +55,6 @@ interface StepInputProps {
    */
   showFieldLabels?: boolean;
   /**
-   * A NON-INTERACTION answer write (today: the slider seeding its default on
-   * mount so an untouched optional slider still submits a value). Falls back to
-   * `onChange` when absent — the slides layout treats both the same. The
-   * vertical layout passes a silent setter here: a mount-time seed must never
-   * fire the `start`/`step_complete` funnel events a real interaction fires.
-   */
-  onSeed?: (value: AnswerValue) => void;
-  /**
    * Authorizes one file upload, for a `file` step. Supplied by the renderers,
    * which know the form's public coordinates; the input itself stays ignorant
    * of routing. Absent means the step renders nothing to upload with, which is
@@ -78,7 +70,7 @@ interface StepInputProps {
   labelId?: string;
   /** Paint the `*` after a `checkbox` step's text. Default `false`. */
   showRequiredMark?: boolean;
-  /** The step currently shows an error (a `checkbox` sets `aria-invalid`). */
+  /** The step currently shows an error (a `checkbox` and a `slider` set `aria-invalid`). */
   invalid?: boolean;
 }
 
@@ -224,7 +216,6 @@ export function StepInput({
   autoFocus = true,
   phoneAutoFocus = true,
   showFieldLabels = false,
-  onSeed,
   onRequestUpload,
   uploadMaxMb,
   labelId,
@@ -569,7 +560,7 @@ export function StepInput({
     }
 
     case 'slider':
-      return <SliderInput step={step} value={value} onChange={onChange} onSeed={onSeed} />;
+      return <SliderInput step={step} value={value} onChange={onChange} locale={locale} invalid={invalid} />;
 
     case 'message':
       return step.helper ? <p className="pf-message__body">{step.helper}</p> : null;
@@ -579,44 +570,72 @@ export function StepInput({
   }
 }
 
+/** Keys a range input moves with, plus Space: what counts as choosing where the handle is. */
+const SLIDER_KEYS = new Set([
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' ',
+]);
+
+/**
+ * A range that is UNANSWERED until the person touches it. A native range always
+ * holds a number, so the handle has to rest somewhere (`step.default`, else the
+ * minimum); that place is where it starts, never an answer. Until it is touched
+ * the number is not shown, the track has no fill and a screen reader hears the
+ * prompt instead of a value.
+ *
+ * Touching it without moving it answers with the value under the handle: a
+ * browser fires no change for that, and without it nobody could choose the
+ * number the handle starts on (a 0, most of the time).
+ */
 function SliderInput({
   step,
   value,
   onChange,
-  onSeed,
+  locale,
+  invalid,
 }: {
   step: FormStep;
   value: AnswerValue;
   onChange: (value: AnswerValue) => void;
-  /** Mount-time default seeding — see {@link StepInputProps.onSeed}. */
-  onSeed?: (value: AnswerValue) => void;
+  locale: string;
+  invalid: boolean;
 }) {
   const { min, max } = sliderBounds(step);
   const stepSize = step.step ?? 1;
+  // A URL prefill that is no number (`?budget=abc`) answers nothing either.
+  const answered = value != null && String(value).trim() !== '' && Number.isFinite(Number(value));
   // Clamped so a config with an out-of-bounds default can't drive the fill past
-  // 100% (or seed an unsubmittable answer) for real respondents — V5-A2.
-  const current = clampSliderValue(step, value != null && value !== '' ? Number(value) : (step.default ?? min));
+  // 100% for real respondents (V5-A2).
+  const current = clampSliderValue(step, answered ? Number(value) : (step.default ?? min));
   const ref = useRef<HTMLInputElement>(null);
-  const pct = max > min ? ((current - min) / (max - min)) * 100 : 0;
+  const pct = answered && max > min ? ((current - min) / (max - min)) * 100 : 0;
+  const prompt = getMessages(locale).renderer.sliderPrompt;
 
   useEffect(() => {
     ref.current?.style.setProperty('--pf-progress', `${pct}%`);
   }, [pct]);
 
-  // Seed the default answer so an untouched (optional) slider still submits a
-  // value. Routed through `onSeed` when provided: this is NOT an interaction,
-  // and the vertical layout must not count it as one (start/step_complete).
-  useEffect(() => {
-    if (value == null || value === '') (onSeed ?? onChange)(current);
-  }, []);
+  // A tap on a range fires no click in Chrome, so the pointer answers too. One
+  // that turned into a scroll is cancelled, and answers nothing.
+  const pressed = useRef(false);
+  // The input's own value, not `current`: a drag has already moved it by the
+  // time its release arrives.
+  const choose = (input: HTMLInputElement) => {
+    if (!answered) onChange(Number(input.value));
+  };
 
   return (
-    <div className="pf-slider">
+    <div className={`pf-slider${answered ? '' : ' pf-slider--empty'}`}>
       <div className="pf-slider__pill">
-        <span className="pf-slider__pill-num">{current}</span>
-        {step.sliderUnitLabel ? (
-          <span className="pf-slider__pill-label">{step.sliderUnitLabel}</span>
-        ) : null}
+        {answered ? (
+          <>
+            <span className="pf-slider__pill-num">{current}</span>
+            {step.sliderUnitLabel ? (
+              <span className="pf-slider__pill-label">{step.sliderUnitLabel}</span>
+            ) : null}
+          </>
+        ) : (
+          <span className="pf-slider__prompt">{prompt}</span>
+        )}
       </div>
       <input
         ref={ref}
@@ -628,6 +647,25 @@ function SliderInput({
         step={stepSize}
         value={current}
         aria-label={step.question ?? step.key}
+        aria-valuetext={answered ? undefined : prompt}
+        aria-invalid={invalid || undefined}
+        onPointerDown={(e) => {
+          pressed.current = e.button === 0;
+        }}
+        onPointerCancel={() => {
+          pressed.current = false;
+        }}
+        onPointerUp={(e) => {
+          if (pressed.current) choose(e.currentTarget);
+          pressed.current = false;
+        }}
+        onClick={(e) => choose(e.currentTarget)}
+        onKeyDown={(e) => {
+          if (e.key === ' ') e.preventDefault(); // would scroll the page
+        }}
+        onKeyUp={(e) => {
+          if (SLIDER_KEYS.has(e.key)) choose(e.currentTarget);
+        }}
         onChange={(e) => {
           const v = Number(e.target.value);
           e.target.style.setProperty('--pf-progress', `${max > min ? ((v - min) / (max - min)) * 100 : 0}%`);

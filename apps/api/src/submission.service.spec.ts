@@ -693,6 +693,72 @@ describe('submit', () => {
     expect('error' in unbounded).toBe(false);
   });
 
+  it('a slider with no answer stays with no value: refused when required, scored and matched by nothing', async () => {
+    const account = await getAccountByCode(db, 'acme');
+    const config = (required: boolean) =>
+      ({
+        version: 1,
+        steps: [
+          {
+            key: 'rating',
+            type: 'slider',
+            question: 'Rating?',
+            min: 0,
+            max: 10,
+            required,
+            sliderScoring: [
+              { min: 0, max: 0, points: 8 },
+              { min: 1, max: 10, points: 5 },
+            ],
+            goto: [{ values: ['0'], target: 'email' }],
+          },
+          { key: 'why', type: 'text', question: 'Why?' },
+          { key: 'email', type: 'email', question: 'Email?' },
+        ],
+        scoring: { enabled: true },
+        outcomes: [
+          { id: 'ok', label: 'OK', minScore: 0 },
+          { id: 'low', label: 'Low', minScore: -100, overrides: [{ field: 'rating', maxValue: 0 }] },
+        ],
+        destinations: [{ type: 'webhook', enabled: true, settings: { url: 'https://hooks.example.com/in' } }],
+      }) as never;
+    const create = async (name: string, required: boolean) => {
+      const created = await createForm(db, account!.id, { name, config: config(required) });
+      if (!created.ok) throw new Error('createForm failed');
+      return created.value;
+    };
+    const email = new EmailEffects(new SubmissionNotifier(new LogOnlyEmailProvider()), db);
+    const service = new SubmissionService(db, email, new DestinationEffects(db));
+    const optional = await create('Optional slider', false);
+    const required = await create('Required slider', true);
+
+    const missing = await service.submit('acme', required.slug, { sessionId: 'sess-req', data: { why: 'x' } });
+    expect(missing).toMatchObject({ error: expect.anything() });
+    expect(await listSubmissions(db, required.id)).toHaveLength(0);
+
+    // No value: no points, no jump ("why" stays on the path), no override.
+    const skipped = await service.submit('acme', optional.slug, {
+      sessionId: 'sess-none',
+      data: { why: 'x', email: 'ana@example.com' },
+    });
+    expect(skipped).toMatchObject({ score: 0, outcome: 'ok' });
+    // A 0 chosen on purpose is an answer like any other.
+    const zero = await service.submit('acme', optional.slug, {
+      sessionId: 'sess-zero',
+      data: { rating: 0, email: 'ana@example.com' },
+    });
+    expect(zero).toMatchObject({ score: 8, outcome: 'low' });
+    const five = await service.submit('acme', required.slug, { sessionId: 'sess-five', data: { rating: 5 } });
+    expect(five).toMatchObject({ score: 5, outcome: 'ok' });
+
+    await flushEffects();
+    const rows = await listSubmissions(db, optional.id);
+    expect(rows.map((r) => (r.data as Answers).rating).sort()).toEqual([0, undefined]);
+    const sent = (await listOutbox(db, { kind: 'webhook' })).map((r) => r.payload ?? '');
+    expect(sent.filter((p) => p.includes('"rating":0'))).toHaveLength(1);
+    expect(sent.filter((p) => p.includes('"rating"'))).toHaveLength(2);
+  });
+
   it('scores a jump on a screen (#200) exactly as the respondent walked it, like the client', async () => {
     const account = await getAccountByCode(db, 'acme');
     const option = (value: string, points: number) => ({ label: value, value, points });

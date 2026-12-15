@@ -656,7 +656,7 @@ export function QuestionSettings({
                 onChange={(e) => onUpdate({ step: Number(e.target.value) || 1 })}
               />
             </Field>
-            <Field label={em.props.sliderDefault}>
+            <Field label={em.props.sliderDefault} hint={em.props.sliderDefaultHint}>
               <NumberField
                 aria-label={em.props.sliderDefault}
                 value={step.default ?? 0}
