@@ -16,9 +16,18 @@
  * background on a logo element), the JSON-LD Organization logo (trusted first
  * only when something vouches for it), the app icons (apple-touch-icon, the
  * manifest's, a large `rel=icon`), and og:image last, only when it looks like
- * a logo. A favicon too small for a logo is listed but never suggested.
+ * a logo. A favicon too small for a logo is listed but never suggested. Logos
+ * of other companies (clients, partners, payment methods, integrations) are
+ * never listed, and a clear logo of the business is listed alone.
+ *
+ * The colour comes from what the page paints: a CSS rule counts when its
+ * classes are on the page, more on a button or a large area than elsewhere,
+ * and the stock colours of themes and page builders hardly count.
  */
 import { FORM_FONTS, type FormFont } from '@quill/engine';
+import { closestFont } from './website-fonts';
+import { logoPaint, type LogoPaint, type LogoTone } from './website-logo-paint';
+import { isProfileHost, unreadablePage } from './website-unreadable';
 import { bodyText, safeFetch, WebsiteFetchError, type FetchedResource, type WebsiteFetcher } from './website-fetch';
 
 /** The whole read, page, stylesheets and manifest together, gives up after this long. */
@@ -59,6 +68,11 @@ export interface LogoCandidate {
   confidence: Confidence;
   /** False for an http image: an https form page blocks it. */
   https: boolean;
+  /**
+   * Whether the logo is light (it needs a dark background) or dark (it needs a
+   * light one); null when it could not be told. Set on the candidates of a read.
+   */
+  tone?: LogoTone | null;
 }
 
 export type ColorSource =
@@ -68,6 +82,8 @@ export type ColorSource =
   | 'css_brand_variable'
   | 'button'
   | 'link'
+  | 'surface'
+  | 'logo'
   | 'css_frequency';
 
 export interface ColorCandidate {
@@ -92,6 +108,10 @@ export interface WebsiteBranding {
     detected: string[];
     /** The first of them dForms offers, as a `fontFamily` value. */
     fontFamily: FormFont | null;
+    /** The site's main typeface when dForms does not offer it; null when it does, or none was found. */
+    original: string | null;
+    /** The typeface dForms offers that looks most like `original`; null when `original` is. */
+    closest: FormFont | null;
   };
   /** Only what was found, ready for `update_brand_kit` or a form's `branding`. */
   suggested: {
@@ -148,13 +168,27 @@ const LOGO_TOKEN = /logo(?!s)|^(?:[a-z0-9]+[-_])*brand(?:ing)?(?:[-_](?:logo|mar
 
 /** True when one of the class or id tokens names a logo. */
 export function logoishTokens(classesAndId: string): boolean {
-  for (const token of classesAndId.split(/\s+/)) if (token && LOGO_TOKEN.test(token)) return true;
+  for (const token of classesAndId.split(/\s+/)) if (token && LOGO_TOKEN.test(token) && !LOGO_LAYOUT.test(token)) return true;
   return false;
 }
 
+/** Class tokens that say where the logo goes, on the bar that holds it and everything else (`logo-center`, `has-logo`). */
+const LOGO_LAYOUT = /^(?:has|with|no|without|show|hide)[-_]|logo[-_]?(?:left|center|centre|centered|right|top|middle|inline|position|align)/i;
+
 /** Sections of a page full of other companies' logos. */
-const OTHERS_LOGOS = /client|partner|customer|sponsor|testimonial|trusted|award|press|integration|marquee|carousel|slider|logos(?![a-z])/i;
+const OTHERS_LOGOS =
+  /client|cliente|partner|aliado|customer|sponsor|patrocin|testimonial|trusted|award|(?:^|[\s_-])press(?:$|[\s_-])|integration|integracion|payment|(?:^|[\s_-])(?:pagos?|pse)(?:$|[\s_-])|marquee|carousel|slider|logos(?![a-z])/i;
+/** A heading or label over a wall of other companies' logos. */
+const OTHERS_TEXT =
+  /\b(?:clientes?|clients?|customers?|aliados?|aliadas?|alianzas?|partners?|socios|marcas|brands|sponsors?|patrocina\w*|conf[ií]an|trusted|medios? de pago|formas? de pago|m[eé]todos? de pago|payment methods?|integra(?:ciones|tions)|certifica\w*|acreditaciones|awards?|premios|reconocimientos|as seen|featured in|convenios|proveedores)\b/i;
+/** Payment methods, review sites, social networks and tools whose logos sit on other companies' pages. */
+const OTHERS_BRAND =
+  /(?:^|[^a-z])(?:visa|mastercard|maestro|amex|american[ _-]?express|diners(?:[ _-]?club)?|discover|paypal|mercado[ _-]?pago|mercado[ _-]?libre|pse|pagos?pse|nequi|daviplata|bancolombia|davivienda|efecty|baloto|payu|wompi|epayco|stripe|klarna|apple[ _-]?pay|google[ _-]?(?:pay|play)?|app[ _-]?store|shop[ _-]?pay|webpay|transbank|khipu|yape|plin|oxxo|spei|pix|addi|sistecredito|kueski|shopify|woocommerce|wordpress|elementor|wix|hubspot|zapier|slack|notion|openai|chatgpt|microsoft|outlook|office[ _-]?365|gmail|salesforce|mailchimp|zoho|github|claude|anthropic|gemini|meta|facebook|instagram|whatsapp|tiktok|youtube|linkedin|twitter|pinterest|telegram|tripadvisor|trustpilot|trustindex|booking|rappi|uber[ _-]?eats|didi|icontec|iqnet|iso[ _-]?\d{4,5})(?:[^a-z]|$)/i;
+/** True when a file name or an alt names one of them (`microsoftLogo.svg` reads as two words). */
+const namesOther = (text: string) => OTHERS_BRAND.test(text.replace(/([a-z])([A-Z])/g, '$1 $2'));
 const HEADERISH = /(^|[\s_-])(header|navbar|nav|masthead|topbar|site-head)([\s_-]|$)/i;
+/** A header of something inside the page (a section, a card, a dialog), not the site's. */
+const INNER_HEADER = /(?:section|card|modal|popup|entry|post|article|page|widget|block|panel|accordion|tab|table|product|offcanvas|dialog)s?[-_]+header/i;
 
 const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, '');
 
@@ -211,6 +245,15 @@ function iconSized(attrs: Record<string, string>): boolean {
   return (w !== null && w < 48) || (h !== null && h < 20);
 }
 
+/** A small square, or a drawing of no known size its classes call an icon. */
+function iconSquare(attrs: Record<string, string>): boolean {
+  const w = pxAttr(attrs.width);
+  const h = pxAttr(attrs.height);
+  // The size says more than a class (`icon-gradient` on a wide wordmark).
+  if (w === null || h === null) return /(?:^|[\s_-])icons?(?:$|[\s_-])/i.test(attrs.class ?? '');
+  return w <= 32 && h <= 32 && Math.abs(w - h) <= 4;
+}
+
 interface Frame {
   name: string;
   header: boolean;
@@ -221,6 +264,26 @@ interface Frame {
   lang: boolean;
 }
 
+/** What is on the page, for telling the CSS rules that paint something from the ones that do not. */
+export interface PageUsage {
+  /** How many elements carry each `.class`, `#id` and `tag`. */
+  counts: Map<string, number>;
+  /** The same, for the elements inside the site's header. */
+  header: Map<string, number>;
+  /** Classes and ids of large areas of the page: its sections, and the rows page builders call so. */
+  areas: Set<string>;
+  /** Classes and ids of the `html` and `body` elements. */
+  root: Set<string>;
+  /** Elements in the page: a page drawn by a script has hardly any in its markup. */
+  elements: number;
+}
+
+/** Distinct class, id and tag names remembered. */
+const MAX_USAGE_NAMES = 20_000;
+
+/** Classes of the full width rows of page builders (Elementor, Divi, WPBakery, WordPress, Shopify). */
+const AREA_TOKEN = /(?:^|\s)(?:elementor-top-section|e-parent|et_pb_section|vc_row|wp-block-cover|wp-block-group|shopify-section|[\w-]*[-_]?section|hero)(?:\s|$)/i;
+
 interface Scan {
   base: string | null;
   title: string | null;
@@ -228,6 +291,10 @@ interface Scan {
   links: Tag[];
   imgs: Array<{ tag: Tag; inHeader: boolean; inLogo: boolean; inOthers: boolean; inFooter: boolean; inHome: boolean; inLang: boolean }>;
   svgs: Array<{ markup: string; inHeader: boolean; inLogo: boolean }>;
+  usage: PageUsage;
+  hasPasswordField: boolean;
+  hasTextField: boolean;
+  linkCount: number;
   jsonLd: string[];
   styles: string[];
   styleAttrs: Array<{ tag: string; style: string; classes: string }>;
@@ -237,7 +304,42 @@ const classIdOf = (t: Tag) => `${t.attrs.class ?? ''} ${t.attrs.id ?? ''}`;
 
 /** One pass over the markup: the tags and texts the reader needs, with where each image sat. */
 export function scanHtml(html: string, pageUrl?: string): Scan {
-  const out: Scan = { base: null, title: null, metas: [], links: [], imgs: [], svgs: [], jsonLd: [], styles: [], styleAttrs: [] };
+  const out: Scan = {
+    base: null,
+    title: null,
+    metas: [],
+    links: [],
+    imgs: [],
+    svgs: [],
+    usage: { counts: new Map(), header: new Map(), areas: new Set(), root: new Set(), elements: 0 },
+    hasPasswordField: false,
+    hasTextField: false,
+    linkCount: 0,
+    jsonLd: [],
+    styles: [],
+    styleAttrs: [],
+  };
+  const countIn = (map: Map<string, number>, name: string) => {
+    const n = map.get(name);
+    if (n !== undefined || map.size < MAX_USAGE_NAMES) map.set(name, (n ?? 0) + 1);
+  };
+  const note = (tag: Tag, inHeader: boolean) => {
+    const names = [tag.name];
+    for (const c of (tag.attrs.class ?? '').split(/\s+/, 64)) if (c) names.push(`.${c}`);
+    if (tag.attrs.id) names.push(`#${tag.attrs.id}`);
+    out.usage.elements++;
+    const area = tag.name === 'section' || tag.name === 'main' || AREA_TOKEN.test(tag.attrs.class ?? '');
+    for (const n of names) {
+      countIn(out.usage.counts, n);
+      if (inHeader) countIn(out.usage.header, n);
+      if (area && out.usage.areas.size < MAX_USAGE_NAMES) out.usage.areas.add(n);
+      if ((tag.name === 'body' || tag.name === 'html') && out.usage.root.size < 500) out.usage.root.add(n);
+    }
+  };
+  // Whether the last heading said that what follows are other companies' logos.
+  let headerSeen = false;
+  let othersHeading = false;
+  let headingFrom = -1;
   const stack: Frame[] = [];
   // ASCII only, so every index found in `lower` is the same index in `html`
   // (`'\u0130'.toLowerCase()` is two characters long and would shift them).
@@ -307,6 +409,10 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
     const name = nm[1]!.toLowerCase();
     const closing = html[lt + 1] === '/';
     if (closing) {
+      if (/^h[1-6]$/.test(name) && headingFrom >= 0) {
+        othersHeading = OTHERS_TEXT.test(html.slice(headingFrom, Math.min(lt, headingFrom + 2000)).replace(/<[^<>]*>/g, ' '));
+        headingFrom = -1;
+      }
       // Close up to the nearest open element of that name; a stray closing tag closes nothing.
       if ((openNames.get(name) ?? 0) > 0) {
         while (stack.length && stack[stack.length - 1]!.name !== name) pop();
@@ -318,6 +424,14 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
     const selfClosing = rawAttrs.trimEnd().endsWith('/');
     if (tag.attrs.style && out.styleAttrs.length < 2000) out.styleAttrs.push({ tag: name, style: tag.attrs.style, classes: classIdOf(tag) });
 
+    if (/^h[1-6]$/.test(name)) headingFrom = pos;
+    else if (name === 'a' && tag.attrs.href) out.linkCount++;
+    else if (name === 'input') {
+      const type = (tag.attrs.type ?? 'text').toLowerCase();
+      if (type === 'password') out.hasPasswordField = true;
+      else if (type === 'email' || type === 'text' || type === 'tel') out.hasTextField = true;
+    }
+
     if (RAW_TEXT.has(name) && !selfClosing) {
       const end = lower.indexOf(`</${name}`, pos);
       const text = html.slice(pos, end < 0 ? html.length : end);
@@ -327,6 +441,17 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
       else if (name === 'script' && /ld\+json/i.test(tag.attrs.type ?? '')) out.jsonLd.push(text);
       continue;
     }
+    const ci = classIdOf(tag);
+    // `body` and `html` carry words about the whole page (`page-template-header_footer`,
+    // `wp-custom-logo`): read as places, they made every image a header logo.
+    const isRoot = name === 'body' || name === 'html';
+    const header: boolean =
+      !isRoot &&
+      (name === 'header'
+        ? !(openNames.get('article') ?? 0)
+        : name === 'nav' || tag.attrs.role === 'banner' || (HEADERISH.test(ci) && !(headerSeen && INNER_HEADER.test(ci))));
+    headerSeen ||= header;
+    note(tag, header || within('header'));
     if (name === 'svg' && !selfClosing) {
       // `</svg >` is a closing tag too.
       const end = lower.indexOf('</svg', pos);
@@ -342,7 +467,9 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
         !within('lang') &&
         !iconSized(tag.attrs) &&
         !NOT_A_LOGO.test(`${classIdOf(tag)} ${tag.attrs['aria-label'] ?? ''} ${tag.attrs.title ?? ''}`);
-      const inLogo = within('logo') || logoishTokens(classIdOf(tag)) || /logo/i.test(tag.attrs['aria-label'] ?? '') || homeMark;
+      // A 24 pixel square is an icon (a menu, a cart) even inside a logo's bar.
+      const named = logoishTokens(ci) || /logo/i.test(tag.attrs['aria-label'] ?? '');
+      const inLogo = !within('others') && (named || homeMark || (within('logo') && !iconSquare(tag.attrs)));
       // Only the length of a large one is kept: it can never fit an image URL.
       if (inLogo || within('header')) {
         const markup = stop - start <= MAX_SVG_MARKUP ? html.slice(start, stop) : '';
@@ -359,7 +486,7 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
         tag,
         inHeader: within('header'),
         inLogo: within('logo'),
-        inOthers: within('others'),
+        inOthers: within('others') || (othersHeading && !within('header')),
         inFooter: within('footer'),
         inHome: within('home'),
         inLang: within('lang'),
@@ -368,8 +495,6 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
 
     if (VOID.has(name) || selfClosing) continue;
     if (stack.length >= 512) continue;
-    const ci = classIdOf(tag);
-    const header = name === 'header' || name === 'nav' || tag.attrs.role === 'banner' || HEADERISH.test(ci);
     if (header && !within('header')) headerHomeLinks = 0;
     const lang = LANG_SWITCHER.test(ci) || (name === 'a' && !!tag.attrs.hreflang);
     let home = false;
@@ -384,8 +509,8 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
     const frame: Frame = {
       name,
       header,
-      logo: logoishTokens(ci) || /logo/i.test(tag.attrs['aria-label'] ?? '') || /logo/i.test(tag.attrs.title ?? ''),
-      others: OTHERS_LOGOS.test(ci),
+      logo: !isRoot && (logoishTokens(ci) || /logo/i.test(tag.attrs['aria-label'] ?? '') || /logo/i.test(tag.attrs.title ?? '')),
+      others: !isRoot && OTHERS_LOGOS.test(ci),
       footer: name === 'footer' || /footer/i.test(ci),
       home,
       lang,
@@ -524,6 +649,32 @@ export function isNeutral(hex: string): boolean {
   return s < 0.15 || l > 0.94 || l < 0.08;
 }
 
+/** Dark enough to be a black and white brand's black. */
+function isDark(hex: string): boolean {
+  const c = parseColor(hex)!;
+  return Math.max(c.r, c.g, c.b) <= 0x40;
+}
+
+/** A grey written for a white page: on a dark one it cannot be read. */
+function isMidGrey(hex: string): boolean {
+  const c = parseColor(hex)!;
+  return isNeutral(hex) && Math.max(c.r, c.g, c.b) < 0xa0;
+}
+
+/** A tint: a cream or a sky blue behind the text, rarely the brand's own colour. */
+function isPale(hex: string): boolean {
+  const c = parseColor(hex)!;
+  return Math.min(c.r, c.g, c.b) > 0xb4;
+}
+
+/** A bluish grey: what a design system writes its text and footers in. */
+function isSlate(hex: string): boolean {
+  const c = parseColor(hex)!;
+  const max = Math.max(c.r, c.g, c.b);
+  const min = Math.min(c.r, c.g, c.b);
+  return c.b === max && c.g >= c.r && (max - min) / (255 - Math.abs(max + min - 255)) < 0.3;
+}
+
 /** Every literal colour inside a declaration's value. */
 function colorsIn(value: string): string[] {
   const out: string[] = [];
@@ -612,11 +763,47 @@ interface CssFacts {
   brandVars: string[];
   buttons: string[];
   links: string[];
+  /** Colours painted over an area of the page (a section, the header), with how many rules do. */
+  surfaces: Map<string, number>;
+  /** Black, white and grey backgrounds of the page's large areas, with how many rules paint each. */
+  areaGreys: Map<string, number>;
+  /** Dark neutral colours of the page's own buttons: the brand colour of a black and white site. */
+  darkButtons: string[];
   frequency: Map<string, number>;
+  /** Colours of rules that paint nothing on this page (a theme's other styles). */
+  unused: Map<string, number>;
   background: string | null;
   foreground: string | null;
   fonts: string[];
+  /** Every typeface some text on the page is set in, lower case; null when that cannot be told. */
+  worn: Set<string> | null;
 }
+
+/**
+ * Colours themes, page builders and libraries ship with, and the ones of the
+ * social networks every footer links: on a page they say which tool made it,
+ * not whose it is. They weigh a fraction, so a site that did choose one still
+ * gets it when nothing else stands out.
+ */
+const STOCK_COLORS = new Set(
+  (
+    // Elementor and its Hello theme, WordPress and its block palette, WooCommerce, Divi, Astra.
+    'cc3366 6ec1e4 61ce70 007cba 006ba1 005a87 3858e9 0073aa 2271b1 00a0d2 32373c f78da7 cf2e2e ff6900 fcb900 7bdcb5 00d084 8ed1fc 0693e3 abb8c3 9b51e0 ' +
+    '7f54b3 720eec 96588a a46497 a00 2ea3f2 0274be 4169e1 ' +
+    // Bootstrap 3, 4 and 5, Swiper, a browser's own links.
+    '337ab7 23527c 286090 2e6da4 5cb85c 449d44 5bc0de 31b0d5 f0ad4e ec971f d9534f c9302c 007bff 0069d9 0056b3 28a745 17a2b8 ffc107 dc3545 ' +
+    '343a40 212529 0d6efd 0a58ca 0b5ed7 198754 157347 0dcaf0 6610f2 d63384 fd7e14 20c997 6f42c1 007aff 0000ee ' +
+    // WhatsApp, Facebook, X, YouTube, LinkedIn, Pinterest, Instagram, Telegram.
+    '25d366 128c7e 075e54 1877f2 3b5998 1da1f2 00acee 0084b4 c4302b cd201f 0a66c2 0077b5 0976b4 bd081c e60023 e1306c e4405f 8a3ab9 0088cc'
+  )
+    .split(' ')
+    .map((h) => hexOf(`#${h}`)!),
+);
+/** Custom properties of libraries, never of the brand. */
+const STOCK_VAR = /^--(?:swiper|wp-admin|wp-components|wp-block-synced|woocommerce|wc|plyr|fa|jp|cky|cmplz|gform|toastify|iti|fancybox)\b/i;
+/** Rules for what shows on every brand's site in the same colours: shares, chat bubbles, cookie bars, messages, ratings. */
+const NOT_BRAND_SELECTOR =
+  /whats-?app|facebook|instagram|twitter|youtube|linkedin|tiktok|pinterest|telegram|joinchat|social|share|cookie|consent|cmplz|cky-|recaptcha|trustindex|(?:^|[.\s_-])(?:ti|wa)-|rating|(?:^|[._-])stars?(?:$|[\s._-])|error|alert|danger|warning|success|woocommerce-(?:message|info|notice)|screen-reader|skip-link/i;
 
 const BRAND_VAR = /(primary|brand|accent|main|theme|cta|highlight)/i;
 const BG_VAR = /^--(?:color-)?(?:background|bg|body-bg|page-bg)$/i;
@@ -658,17 +845,26 @@ function resolveVars(value: string, vars: Map<string, string>): string {
 const ICON_FONT =
   /\b(?:font ?awesome|icomoon|icons?|icofont|glyph(?:icons)?|dashicons|material (?:symbols|icons)|fontello|eicons|elementor|slick|swiper|bootstrap-icons|feather)\b/i;
 
+/** Names that are a file's or a tool's, not a typeface's: a weight on its own, Wix's ids, the icon sets of themes. */
+const NOT_A_FAMILY = /^(?:regular|medium|bold|light|thin|black|semi-?bold|book|italic|body|heading|font\d*|wf_[0-9a-f]+|wfont_.+|orig_.+|astra|wpxpress|star|woocommerce|revicons|et-?modules|etmodules|ui-[a-z-]+|blinkmacsystemfont|emoji|var\b.*)$/i;
+
+/** Characters of a `font-family` list looked at: the first name is at its start. */
+const MAX_FAMILY_LIST = 200;
+
 /**
  * The first family of a `font-family` list, without quotes. The names
  * next/font generates (`__Inter_d65c78`, `__DM_Sans_Fallback_1a2b3c`) read as
  * the typeface they load.
  */
 export function firstFamily(value: string): string | null {
-  let first = value.split(',')[0]?.trim().replace(/^["']|["']$/g, '').trim();
+  // Cut first: the value is a stranger's, and a long run of spaces makes `\s+fallback` take quadratic time.
+  let first = value.slice(0, MAX_FAMILY_LIST).split(',')[0]?.trim().replace(/^["']|["']$/g, '').trim();
+  // Astro and Turbopack name theirs `DM Sans-fc27f012972928cd` and add fallbacks of it.
+  first = first?.replace(/-[0-9a-f]{8,}\b.*$/i, '').replace(/\s+fallback\b.*$/i, '').trim();
   const next = first?.match(/^__(.+?)(?:_Fallback)?_[0-9a-f]{6}$/i);
   if (next) first = next[1]!.replace(/_/g, ' ');
   if (!first || /^(?:inherit|initial|unset|sans-serif|serif|monospace|system-ui|-apple-system|var\()/i.test(first)) return null;
-  if (ICON_FONT.test(first)) return null;
+  if (ICON_FONT.test(first) || NOT_A_FAMILY.test(first)) return null;
   return first;
 }
 
@@ -709,17 +905,84 @@ function logoSelector(selector: string): Confidence | null {
   return HEADERISH.test(selector) ? 'high' : 'medium';
 }
 
-export function analyzeCss(sources: Array<string | CssSource>): CssFacts {
+/** Elements in a page's markup under which its content is drawn by a script: which rules paint cannot be told. */
+const MIN_USAGE_ELEMENTS = 25;
+
+/** A state a rule waits for (a hover, an open menu): not what the page looks like. */
+const STATE = /:(?:hover|focus|focus-visible|focus-within|active|visited|disabled|checked|target|invalid)\b|::?(?:-moz-)?(?:selection|placeholder)\b|::-webkit-/i;
+
+interface RuleUse {
+  /** Something on the page matches it, at rest. */
+  used: boolean;
+  /** What it matches is in the site's header and nowhere else. */
+  header: boolean;
+  /** What it matches is a large area of the page. */
+  area: boolean;
+  /** Parts that apply to `html` or `body`, with how specific the most specific one is; -1 when none does. */
+  root: number;
+}
+
+/**
+ * Whether a rule paints something on this page. Judged by names, not by
+ * structure: every class, id and tag of one of its comma separated parts is
+ * somewhere on the page. Enough to leave out a theme's hundreds of unused
+ * styles, and linear. Without a usage (or with a page a script draws) every
+ * rule at rest counts.
+ */
+function ruleUse(selector: string, usage: PageUsage | undefined): RuleUse {
+  const out: RuleUse = { used: false, header: false, area: false, root: ROOT_SELECTOR.test(selector) ? 0 : -1 };
+  const blind = !usage || usage.elements < MIN_USAGE_ELEMENTS;
+  for (const raw of selector.split(',', 40)) {
+    if (raw.length > 1000) continue;
+    const part = raw
+      .replace(/:not\([^()]*\)/gi, '')
+      // An escaped character (`.md\:flex`), kept as its code between two private marks.
+      .replace(/\\./g, (e) => `\ue000${e.charCodeAt(1).toString(16)}\ue001`)
+      .replace(/\[[^[\]]*\]/g, '');
+    if (STATE.test(part)) continue;
+    if (blind) {
+      out.used = true;
+      if (!usage) continue;
+    }
+    const bare = part.replace(/::?[\w-]+(?:\([^()]*\))?/g, '').trim();
+    const last = bare.split(/[\s>+~]+/).pop() ?? '';
+    const names = [...bare.matchAll(/([.#])((?:[\w-]|[\u0080-\ud7ff]|\ue000[0-9a-f]+\ue001)+)/g)].map(
+      (m) => m[1]! + m[2]!.replace(/\ue000([0-9a-f]+)\ue001/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))),
+    );
+    const tags = [...bare.matchAll(/(?:^|[\s>+~])([a-z][a-z0-9-]*)/gi)].map((m) => m[1]!.toLowerCase());
+    if (!names.length && !tags.length && !/^\*?$/.test(bare) && !/:root/i.test(raw)) continue;
+    const all = [...names, ...tags];
+    if (!all.every((n) => usage.counts.has(n))) {
+      if (/^\s*(?:html|body|:root)\s*$/i.test(raw)) out.root = Math.max(out.root, 0);
+      continue;
+    }
+    out.used = true;
+    const subject = [...last.matchAll(/[.#][^.#:]+/g)].map((m) => m[0]);
+    if (subject.length && subject.some((n) => usage.header.has(n) && usage.header.get(n) === usage.counts.get(n))) out.header = true;
+    // The rarest name of the part is the one that picks the element out.
+    const rarest = subject.reduce<string | null>((best, n) => (best === null || usage.counts.get(n)! < usage.counts.get(best)! ? n : best), null);
+    if (rarest && usage.areas.has(rarest) && usage.counts.get(rarest)! <= 12) out.area = true;
+    if (!/[\s>+~]/.test(bare) && names.length && all.every((n) => usage.root.has(n))) out.root = Math.max(out.root, names.length);
+  }
+  return out;
+}
+
+export function analyzeCss(sources: Array<string | CssSource>, usage?: PageUsage): CssFacts {
   const facts: CssFacts = {
     logos: [],
     vars: new Map(),
     brandVars: [],
     buttons: [],
     links: [],
+    surfaces: new Map(),
+    areaGreys: new Map(),
+    darkButtons: [],
     frequency: new Map(),
+    unused: new Map(),
     background: null,
     foreground: null,
     fonts: [],
+    worn: null,
   };
   const rules: Array<{ selector: string; decls: Array<[string, string]>; base: string | null }> = [];
   for (const source of sources) {
@@ -738,9 +1001,9 @@ export function analyzeCss(sources: Array<string | CssSource>): CssFacts {
   // Custom properties first, so a later var() resolves whatever its order.
   for (const { decls } of rules) for (const [p, v] of decls) if (p.startsWith('--') && !facts.vars.has(p)) facts.vars.set(p, v);
   for (const [name, raw] of facts.vars) {
-    const hex = hexOf(resolveVars(raw, facts.vars));
+    const hex = hexOf(resolveVars(resolveVars(raw, facts.vars), facts.vars).trim());
     if (!hex) continue;
-    if (BRAND_VAR.test(name) && !/(text|foreground|fg|light|lighter|dark|darker|hover|bg|background|border|muted|\d{2,3})/i.test(name.replace(BRAND_VAR, ''))) {
+    if (BRAND_VAR.test(name) && !STOCK_VAR.test(name) && !/(text|foreground|fg|light|lighter|dark|darker|hover|bg|background|border|muted|\d{2,3})/i.test(name.replace(BRAND_VAR, ''))) {
       facts.brandVars.push(hex);
     }
     if (BG_VAR.test(name) && !facts.background) facts.background = hex;
@@ -748,12 +1011,17 @@ export function analyzeCss(sources: Array<string | CssSource>): CssFacts {
   }
   let rootBg: string | null = null;
   let rootFg: string | null = null;
+  let rootBgRank = -1;
+  let rootFgRank = -1;
+  /** Typefaces text on the page is set in, and the ones only loaded. */
+  const worn = new Set<string>();
+  const loaded: string[] = [];
   for (const { selector, decls, base } of rules) {
     if (selector.startsWith('@font-face')) {
       const fam = decls.find(([p]) => p === 'font-family');
       if (fam) {
         const name = firstFamily(fam[1]);
-        if (name) facts.fonts.push(name);
+        if (name) loaded.push(name);
       }
       continue;
     }
@@ -767,30 +1035,60 @@ export function analyzeCss(sources: Array<string | CssSource>): CssFacts {
         if (url) facts.logos.push({ url, confidence: logoConfidence });
       }
     }
-    const isRoot = ROOT_SELECTOR.test(selector);
-    const isButton = BUTTON_SELECTOR.test(selector);
-    const isLink = LINK_SELECTOR.test(selector) && !/:(?:hover|focus|active|visited)/.test(selector);
+    const use = ruleUse(selector, usage);
+    const brand = !NOT_BRAND_SELECTOR.test(selector);
+    const isButton = use.used && brand && BUTTON_SELECTOR.test(selector);
+    const isLink = use.used && brand && LINK_SELECTOR.test(selector);
     for (const [p, raw] of decls) {
       if (p.startsWith('--')) continue;
-      const value = resolveVars(raw, facts.vars);
-      if (p === 'font-family' && TEXT_SELECTOR.test(selector)) {
+      // Twice: a builder's button takes a variable that takes the palette's.
+      const value = resolveVars(resolveVars(raw, facts.vars), facts.vars);
+      if (p === 'font-family') {
         const name = firstFamily(value);
-        if (name) facts.fonts.unshift(name);
+        if (name && use.used) worn.add(name.toLowerCase());
+        if (name && (TEXT_SELECTOR.test(selector) || (use.used && use.root > 0))) facts.fonts.unshift(name);
         continue;
       }
       if (!/color|background|fill|border/.test(p)) continue;
       const colors = colorsIn(value);
-      for (const c of colors) if (!isNeutral(c)) facts.frequency.set(c, (facts.frequency.get(c) ?? 0) + 1);
+      const tally = use.used ? facts.frequency : facts.unused;
+      if (brand) for (const c of colors) if (!isNeutral(c)) tally.set(c, (tally.get(c) ?? 0) + 1);
       const first = colors[0];
       if (!first) continue;
-      if (isRoot && (p === 'background-color' || p === 'background') && !rootBg) rootBg = first;
-      if (isRoot && p === 'color' && !rootFg) rootFg = first;
-      if (isButton && (p === 'background-color' || p === 'background') && !isNeutral(first)) facts.buttons.push(first);
+      const isBackground = p === 'background-color' || p === 'background';
+      // `body.page-12` beats `body`, as in a browser: a page builder sets the page's colours on a class of it.
+      if (use.root > rootBgRank && isBackground) {
+        rootBg = first;
+        rootBgRank = use.root;
+      }
+      if (use.root > rootFgRank && p === 'color') {
+        rootFg = first;
+        rootFgRank = use.root;
+      }
+      if (isButton && isBackground) {
+        if (!isNeutral(first)) facts.buttons.push(first);
+        else if (isDark(first)) facts.darkButtons.push(first);
+      } else if (use.used && brand && isBackground && !isNeutral(first)) {
+        facts.surfaces.set(first, (facts.surfaces.get(first) ?? 0) + (use.header || use.area ? 2 : 1));
+      } else if (use.area && isBackground) {
+        facts.areaGreys.set(first, (facts.areaGreys.get(first) ?? 0) + 1);
+      }
       if (isLink && p === 'color' && !isNeutral(first)) facts.links.push(first);
     }
   }
+  // A plugin can declare forty typefaces for one menu: those no text on the page is set in are not the site's.
+  if (worn.size && usage && usage.elements >= MIN_USAGE_ELEMENTS) facts.worn = worn;
+  facts.fonts.push(...loaded.filter((f) => !facts.worn || facts.worn.has(f.toLowerCase())));
   facts.background = rootBg ?? facts.background;
   facts.foreground = rootFg ?? facts.foreground;
+  // A page builder leaves `body` white and paints every section black: what
+  // most of the large areas are painted with is the page's background.
+  const areas = [...facts.areaGreys.entries()].sort((a, b) => b[1] - a[1]);
+  const painted = areas.reduce((n, [, count]) => n + count, 0);
+  if (areas[0] && areas[0][1] >= 3 && areas[0][1] > painted / 2 && isDark(areas[0][0])) {
+    facts.background = areas[0][0];
+    if (!facts.foreground || isDark(facts.foreground) || isMidGrey(facts.foreground)) facts.foreground = '#ffffff';
+  }
   return facts;
 }
 
@@ -985,6 +1283,13 @@ export interface PageFacts {
   inlineCss: string[];
   googleFonts: string[];
   svgTooLarge: boolean;
+  /** How surely each image is the business's own logo (its name in the file, the header's link home), by URL. */
+  ownership: Map<string, number>;
+  /** Images something ties to the business: named after it, or in the link home. */
+  proven: Set<string>;
+  usage: PageUsage;
+  /** Why this is not the business's page (a login, a check for robots), or null. */
+  unreadable: string | null;
 }
 
 /** Title parts that name a page, never the site. */
@@ -1002,10 +1307,47 @@ function siteNameFromTitle(title: string | null): string | null {
 }
 
 /** Words of a company name that say nothing about which file is its logo. */
-const NAME_STOPWORDS = new Set(['the', 'and', 'inc', 'llc', 'ltd', 'sas', 'corp', 'company', 'group', 'grupo', 'com', 'www', 'official', 'oficial']);
+const NAME_STOPWORDS = new Set(['the', 'and', 'inc', 'llc', 'ltd', 'sas', 'corp', 'company', 'group', 'grupo', 'com', 'www', 'official', 'oficial', 'wordpress', 'home', 'inicio']);
+
+/** Letters and digits only, lower case, without accents: "Café Sol" and `cafe-sol_2.png` meet in "cafesol". */
+const squash = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+
+/**
+ * The words a business's own logo is named after: its domain without the
+ * ending, and the words of its name. What names one of them is its own logo,
+ * even among others.
+ */
+function ownWords(pageUrl: string, names: Array<string | null | undefined>): string[] {
+  const words = new Set<string>();
+  try {
+    const labels = bareHost(new URL(pageUrl).hostname).split('.').slice(0, -1);
+    for (const l of labels) if (l.length >= 4) words.add(squash(l));
+  } catch {
+    // No domain to read.
+  }
+  for (const name of names) {
+    if (!name) continue;
+    const whole = squash(name);
+    if (whole.length >= 4 && whole.length <= 40) words.add(whole);
+    for (const w of name.split(/[^\p{L}\p{N}]+/u)) {
+      const word = squash(w);
+      if (word.length >= 4 && !NAME_STOPWORDS.has(word)) words.add(word);
+    }
+  }
+  return [...words].filter(Boolean).slice(0, 40);
+}
 
 /** A path that names a logo: `logo`, `isotipo`, `imagotipo`, `brand-mark`. */
 const LOGO_PATH = /logo|isotipo|imagotipo|brand[-_]?mark/i;
+
+/** A file named only `logo`, with its colour, place or size at most: nobody else's name on it. */
+const PLAIN_LOGO_WORD = String.raw`(?:logo|logotipo|isotipo|imagotipo|site|web|website|main|header|footer|top|white|black|blanco|negro|color|dark|light|final|new|nuevo|\d{1,4}(?:x\d{0,4})?)`;
+const PLAIN_LOGO_FILE = new RegExp(String.raw`^${PLAIN_LOGO_WORD}(?:[-_ ]+${PLAIN_LOGO_WORD})*\.[a-z]{3,4}$`, 'i');
 
 /** The path of a URL, decoded; the whole string when it is not one. */
 function pathOf(url: string): string {
@@ -1037,6 +1379,16 @@ export function readPage(html: string, pageUrl: string): PageFacts {
   };
 
   const ld = jsonLdFacts(scan.jsonLd);
+  const metaName = scan.metas.find((m) => /^(?:og:site_name|application-name)$/i.test(m.attrs.property ?? m.attrs.name ?? ''))?.attrs.content;
+  const words = ownWords(pageUrl, [metaName, ld.names[0], metaName || ld.names[0] ? null : siteNameFromTitle(scan.title)]);
+  const named = (text: string) => {
+    const t = squash(text);
+    return words.some((w) => t.includes(w));
+  };
+  const ownership = new Map<string, number>();
+  const proven = new Set<string>();
+  /** Logos outside the header that nothing ties to the business. */
+  const strangers = new Map<string, string>();
 
   for (const { tag, inHeader, inLogo, inOthers, inFooter, inHome, inLang } of scan.imgs) {
     const a = tag.attrs;
@@ -1050,18 +1402,42 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     // The image inside the header's link home is the logo, named or not,
     // unless it is a flag or a house icon: in a language switcher, icon
     // sized, or with a path, class or alt that names an icon or a language.
+    const file = pathOf(src ?? '').split('/').pop() ?? '';
+    const label = `${a.alt ?? ''} ${a.title ?? ''}`;
+    // An alt proves less than a file name: over a client's logo it can name the
+    // business too (`Globex, cliente de Acme`).
+    const labelled = (!inOthers || (inHome && inHeader)) && !namesOther(file) && !OTHERS_TEXT.test(label) && named(label);
+    const own = named(file) || labelled;
     const homeMark =
       inHome &&
-      inHeader &&
+      (inHeader || (own && !inFooter)) &&
       !inLang &&
       !iconSized(a) &&
       !NOT_A_LOGO.test(`${pathOf(src ?? '')} ${a.class ?? ''} ${a.id ?? ''}`) &&
       !LANGUAGE_ALT.test(a.alt ?? '');
     if (!self && !inLogo && !homeMark) continue;
+    // Another company's logo is never offered: in a wall of clients, partners
+    // or payment methods, or named after one, unless it names the business.
+    if (!own && (inOthers || namesOther(`${file} ${label}`)) && !(homeMark && !inOthers)) continue;
+    const url = absolute(src, base);
+    if (url) {
+      const plain = PLAIN_LOGO_FILE.test(file);
+      const score = (homeMark ? 4 : 0) + (own ? 3 : 0) + (self ? 2 : 0) + (plain ? 0.5 : 0);
+      ownership.set(url, Math.max(ownership.get(url) ?? 0, score));
+      if (own || homeMark) proven.add(url);
+      if (!own && !inHeader && !homeMark && !(inFooter && plain)) strangers.set(url, file.replace(/-\d+x\d+(?=\.)/, ''));
+    }
     if (inOthers) add(src, 'img', 'low');
-    else if (inHeader) add(src, 'header_img', 'high');
+    else if (inHeader || homeMark) add(src, 'header_img', 'high');
     else if (inFooter) add(src, 'img', 'low');
     else add(src, 'img', 'medium');
+  }
+
+  // Three or more different logos in the body, none named after the business,
+  // are a wall of other companies' whatever its markup calls it. Where the
+  // header draws the business's own as an SVG, so is a single one.
+  if (new Set(strangers.values()).size >= 3 || scan.svgs.some((s) => s.inLogo && s.inHeader)) {
+    for (let i = logos.length - 1; i >= 0; i--) if (strangers.has(logos[i]!.url) && logos[i]!.source === 'img') logos.splice(i, 1);
   }
 
   let svgTooLarge = false;
@@ -1095,6 +1471,11 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     const file = path.slice(path.lastIndexOf('/') + 1);
     const vouched = LOGO_PATH.test(path) || nameTokens.some((t) => file.includes(t)) || shown.some((s) => sameImage(s, url));
     add(url, 'json_ld', vouched ? 'high' : 'medium');
+    // Named after the business, it comes before a header's logo named after something else (the shop of a demo).
+    if (named(file)) {
+      proven.add(url);
+      ownership.set(url, Math.max(ownership.get(url) ?? 0, 2.5));
+    }
   }
 
   const stylesheets: string[] = [];
@@ -1159,7 +1540,37 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     inlineCss: [...scan.styles, ...scan.styleAttrs.map((s) => `${s.tag}${s.classes.trim() ? `.${s.classes.trim().split(/\s+/).join('.')}` : ''}{${s.style}}`)],
     googleFonts,
     svgTooLarge,
+    ownership,
+    proven,
+    usage: scan.usage,
+    unreadable: unreadablePage({
+      url: pageUrl,
+      title: scan.title,
+      html,
+      hasPasswordField: scan.hasPasswordField,
+      hasTextField: scan.hasTextField,
+      linkCount: scan.linkCount,
+    }),
   };
+}
+
+/** Stylesheets of a theme, a plugin or a library: the same file on thousands of sites. */
+const STOCK_SHEET =
+  /\/plugins\/|\/wp-includes\/|\/themes\/(?:hello-elementor|astra|divi|blocksy|generatepress|kadence|oceanwp|twenty[\w-]+)\/|bootstrap|font-?awesome|\bicons?\b|swiper|slick|owl\.|animate|normalize|reset|jquery|fancybox|lightbox|\/aos|select2|cookie|consent|recaptcha/i;
+
+/** Hosts that serve libraries, whatever the path. */
+const LIBRARY_HOST = /^https?:\/\/(?:[\w-]+\.)*(?:fontawesome\.com|bootstrapcdn\.com|cdnjs\.cloudflare\.com|jsdelivr\.net|unpkg\.com|code\.jquery\.com)[/:]/i;
+
+/**
+ * The stylesheets worth reading, in page order: the site's own first (a page
+ * builder writes the brand's colours in files of its own, linked after a dozen
+ * of the theme's and the plugins').
+ */
+export function pickStylesheets(sheets: string[]): string[] {
+  const stock = (url: string) => STOCK_SHEET.test(pathOf(url)) || LIBRARY_HOST.test(url);
+  const unique = [...new Set(sheets)];
+  const picked = new Set([...unique.filter((u) => !stock(u)), ...unique.filter(stock)].slice(0, MAX_STYLESHEETS));
+  return unique.filter((u) => picked.has(u));
 }
 
 interface ManifestFacts {
@@ -1187,7 +1598,7 @@ function readManifest(text: string, url: string): ManifestFacts {
 }
 
 /** Ranks and de-duplicates the logo list. */
-function rankLogos(logos: LogoCandidate[]): LogoCandidate[] {
+function rankLogos(logos: LogoCandidate[], ownership: ReadonlyMap<string, number>): LogoCandidate[] {
   const seen = new Map<string, LogoCandidate>();
   for (const l of logos) {
     const prev = seen.get(l.url);
@@ -1198,6 +1609,7 @@ function rankLogos(logos: LogoCandidate[]): LogoCandidate[] {
       (a, b) =>
         CONFIDENCE_RANK[b.confidence] - CONFIDENCE_RANK[a.confidence] ||
         Number(b.https) - Number(a.https) ||
+        (ownership.get(b.url) ?? 0) - (ownership.get(a.url) ?? 0) ||
         SOURCE_RANK[b.source] - SOURCE_RANK[a.source],
     );
 }
@@ -1207,7 +1619,7 @@ export function logoCandidates(page: PageFacts, css: Pick<CssFacts, 'logos'>, ma
   const logos = [...page.logos];
   for (const l of css.logos) logos.push({ url: l.url, source: 'css_background', confidence: l.confidence, https: isHttpsImage(l.url) });
   if (manifest?.icon) logos.push({ url: manifest.icon, source: 'manifest_icon', confidence: 'medium', https: isHttpsImage(manifest.icon) });
-  return rankLogos(logos);
+  return rankLogos(logos, page.ownership);
 }
 
 const isHttpsImage = (url: string) => url.startsWith('https:') || url.startsWith('data:');
@@ -1342,6 +1754,20 @@ interface CheckOptions {
   fetch: WebsiteFetcher;
   deadline: number;
   now: () => number;
+  /** Where what each candidate is painted with goes, read from the same bytes. */
+  paints?: Map<string, LogoPaint | null>;
+}
+
+/** The paint of an image that travels in its own URL. */
+function paintOfDataUrl(url: string): LogoPaint | null {
+  const comma = url.indexOf(',');
+  if (comma < 0) return null;
+  try {
+    const data = url.slice(comma + 1);
+    return logoPaint(/;base64$/i.test(url.slice(0, comma)) ? Buffer.from(data, 'base64') : Buffer.from(decodeURIComponent(data)));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1350,7 +1776,10 @@ interface CheckOptions {
  * image (a bot wall, a server error).
  */
 async function checkLogo(url: string, opts: CheckOptions): Promise<LogoCheck | 'unknown' | 'late'> {
-  if (url.startsWith('data:')) return 'ok';
+  if (url.startsWith('data:')) {
+    opts.paints?.set(url, paintOfDataUrl(url));
+    return 'ok';
+  }
   const start = opts.now();
   if (opts.deadline - start < 250) return 'late';
   const until = Math.min(opts.deadline, start + LOGO_CHECK_TIMEOUT_MS);
@@ -1359,7 +1788,8 @@ async function checkLogo(url: string, opts: CheckOptions): Promise<LogoCheck | '
     res = await opts.fetch(url, {
       deadline: until,
       maxBytes: LOGO_CHECK_BYTES,
-      accept: 'image/avif,image/webp,image/svg+xml,image/*;q=0.8,*/*;q=0.1',
+      // PNG first: an image host that converts on request then sends the format whose colours can be read.
+      accept: 'image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.1',
       now: opts.now,
     });
   } catch (err) {
@@ -1379,6 +1809,7 @@ async function checkLogo(url: string, opts: CheckOptions): Promise<LogoCheck | '
     if (width <= 2 || height <= 2) return 'bad';
     if (Math.max(width, height) < MIN_LOGO_SIDE) return 'small';
   }
+  opts.paints?.set(url, logoPaint(res.body));
   return 'ok';
 }
 
@@ -1405,6 +1836,23 @@ export async function checkLogos(logos: LogoCandidate[], opts: CheckOptions): Pr
   return checks;
 }
 
+/** A logo's tone from its own colours, or from its file's name when it was not decoded (`logo-blanco.webp`). */
+function toneOf(url: string, paints: ReadonlyMap<string, LogoPaint | null>): LogoTone | null {
+  const tone = paints.get(url)?.tone;
+  if (tone) return tone;
+  if (url.startsWith('data:')) return null;
+  const file = (pathOf(url).split('/').pop() ?? '').toLowerCase();
+  if (/(?:^|[^a-z])(?:blanc[oa]|white|negativo)(?:[^a-z]|$)/.test(file)) return 'light';
+  if (/(?:^|[^a-z])(?:negr[oa]|black)(?:[^a-z]|$)/.test(file)) return 'dark';
+  return null;
+}
+
+function colorDistance(a: string, b: string): number {
+  const x = parseColor(a)!;
+  const y = parseColor(b)!;
+  return Math.hypot(x.r - y.r, x.g - y.g, x.b - y.b);
+}
+
 /** Puts together what the page, its CSS and its manifest say. Pure: specs feed it fixtures. */
 export function assembleBranding(
   page: PageFacts,
@@ -1413,32 +1861,79 @@ export function assembleBranding(
   manifest: ManifestFacts | null,
   notes: string[],
   checks: ReadonlyMap<string, LogoCheck> = new Map(),
+  paints: ReadonlyMap<string, LogoPaint | null> = new Map(),
 ): WebsiteBranding {
   const all = logoCandidates(page, css, manifest);
   // A candidate that did not load as an image is never offered.
   const loading = all.filter((l) => checks.get(l.url) !== 'bad');
-  const ranked = loading.slice(0, MAX_LOGOS);
+  const pick = pickLogo(loading, checks);
+  const logo = pick?.url;
+  // A clear logo of the business is the only one offered. One that only sits
+  // in a header may be a demo's: the other likely ones stay beside it, another
+  // size of the same image aside.
+  const sizeless = (url: string) => url.replace(/-\d{2,4}x\d{2,4}(?=\.[a-z]{3,4}$)/i, '');
+  const likely = loading.filter((l) => l === pick || (l.confidence === 'high' && l.https && sizeless(l.url) !== sizeless(pick!.url)));
+  const ranked = (pick?.confidence !== 'high' ? loading.slice(0, MAX_LOGOS) : page.proven.has(pick.url) ? [pick] : likely.slice(0, MAX_LOGOS)).map((l) => ({ ...l, tone: toneOf(l.url, paints) }));
 
-  const scores = new Map<string, { score: number; sources: Set<ColorSource> }>();
-  const vote = (hex: string | null | undefined, source: ColorSource, weight: number) => {
+  const scores = new Map<string, { score: number; shown: boolean; sources: Set<ColorSource> }>();
+  const vote = (hex: string | null | undefined, source: ColorSource, weight: number, shown = true) => {
     if (!hex || isNeutral(hex)) return;
-    const entry = scores.get(hex) ?? { score: 0, sources: new Set<ColorSource>() };
-    entry.score += weight;
+    const entry = scores.get(hex) ?? { score: 0, shown: false, sources: new Set<ColorSource>() };
+    // What a tag declares is the site's own choice; what its CSS holds may be the theme's.
+    const declared = source === 'theme_color' || source === 'tile_color' || source === 'manifest' || source === 'logo';
+    entry.score += declared ? weight : STOCK_COLORS.has(hex) ? weight * 0.1 : isPale(hex) || isSlate(hex) ? weight * 0.4 : weight;
+    entry.shown ||= shown;
     entry.sources.add(source);
     scores.set(hex, entry);
   };
-  vote(page.themeColor, 'theme_color', 6);
-  for (const hex of new Set(css.brandVars)) vote(hex, 'css_brand_variable', 5);
-  for (const hex of new Set(css.buttons)) vote(hex, 'button', 4);
+  // What the site declares, and its logo, outweigh one brand variable painted by one rule.
+  vote(page.themeColor, 'theme_color', 8);
+  // A variable named after the brand that nothing on the page is painted with is a theme's leftover.
+  const blind = page.usage.elements < MIN_USAGE_ELEMENTS;
+  const buttons = new Set(css.buttons);
+  const painted = (hex: string) => blind || css.surfaces.has(hex) || buttons.has(hex) || (css.frequency.get(hex) ?? 0) >= 2;
+  for (const hex of new Set(css.brandVars)) vote(hex, 'css_brand_variable', painted(hex) ? 5 : 2, painted(hex));
+  for (const hex of buttons) vote(hex, 'button', 4);
   vote(page.tileColor, 'tile_color', 3);
   vote(manifest?.themeColor, 'manifest', 3);
   for (const hex of new Set(css.links)) vote(hex, 'link', 2);
+  for (const [hex, count] of css.surfaces) vote(hex, 'surface', Math.min(count, 4));
   for (const [hex, count] of css.frequency) vote(hex, 'css_frequency', Math.min(count, 10) * 0.5);
+  // A rule that paints nothing here is a hint at most, and never of a stock colour.
+  for (const [hex, count] of css.unused) if (!STOCK_COLORS.has(hex)) vote(hex, 'css_frequency', Math.min(count, 10) * 0.05, false);
+  // The logo backs the colour of the page closest to its own; a page without one takes the logo's.
+  const inLogo = logo ? paints.get(logo)?.color : null;
+  if (inLogo) {
+    const near = [...scores.entries()]
+      .filter(([hex, e]) => e.shown && colorDistance(hex, inLogo) < 48)
+      .sort((a, b) => b[1].score - a[1].score)[0];
+    vote(near?.[0] ?? inLogo, 'logo', 8);
+  }
+  // The page's background is not its brand's colour, unless the site says so.
+  const pageBg = css.background ? scores.get(css.background) : undefined;
+  if (pageBg && !pageBg.sources.has('theme_color')) pageBg.score *= 0.3;
+  // A black and white brand: its buttons are black, and the only colours are
+  // a link's or a detail's.
+  const shown = [...scores].filter(([hex, e]) => e.shown && !STOCK_COLORS.has(hex));
+  // A library's own dark button says black only where the page shows no colour at all.
+  const dark = css.darkButtons.find((hex) => !STOCK_COLORS.has(hex)) ?? (shown.length ? undefined : css.darkButtons[0]);
+  const stands = ([hex, e]: [string, { score: number; shown: boolean; sources: Set<ColorSource> }]) =>
+    e.shown &&
+    ((e.score >= 3 && [...e.sources].some((x) => x !== 'link' && x !== 'css_frequency')) ||
+      // A brand variable some rule of the page uses is a colour the brand chose, however little it paints.
+      (e.sources.has('css_brand_variable') && !STOCK_COLORS.has(hex) && !isPale(hex) && !isSlate(hex)));
+  if (dark && ![...scores].some(stands)) scores.set(dark, { score: 100, shown: true, sources: new Set(['button']) });
+  // A stock colour is worth showing only where nothing better was found.
+  if ([...scores].some(([hex, e]) => e.shown && !STOCK_COLORS.has(hex))) {
+    for (const [hex, e] of scores) if (STOCK_COLORS.has(hex) && e.score < 2) scores.delete(hex);
+  }
+  // On a tie, the colour the logo or the theme-color backs.
+  const said = (sources: Set<ColorSource>) => Number(sources.has('logo')) + Number(sources.has('theme_color'));
   const candidates = [...scores.entries()]
-    .sort((a, b) => b[1].score - a[1].score)
+    .sort((a, b) => Number(b[1].shown) - Number(a[1].shown) || b[1].score - a[1].score || said(b[1].sources) - said(a[1].sources))
     .slice(0, 6)
     .map(([value, e]) => ({ value, sources: [...e.sources] }));
-  const primary = candidates[0]?.value ?? null;
+  const primary = candidates[0] && scores.get(candidates[0].value)!.shown ? candidates[0].value : null;
 
   let background = css.background ?? manifest?.backgroundColor ?? null;
   let foreground = css.foreground;
@@ -1449,13 +1944,17 @@ export function assembleBranding(
   }
 
   const detected: string[] = [];
-  for (const f of [...css.fonts, ...page.googleFonts]) {
+  // A link that asks Google for more typefaces than a page uses is a font picker's.
+  const linked = page.googleFonts.length > 4 && css.worn ? page.googleFonts.filter((f) => css.worn!.has(f.toLowerCase())) : page.googleFonts;
+  for (const f of [...css.fonts, ...linked]) {
     const clean = f.replace(/\s+/g, ' ').trim().slice(0, 64);
     if (clean && !detected.some((d) => d.toLowerCase() === clean.toLowerCase())) detected.push(clean);
   }
   const fontFamily = detected.map(mapFont).find((f): f is FormFont => f !== null) ?? null;
+  const original = detected[0] && !mapFont(detected[0]) ? detected[0] : null;
+  // Another typeface of the site that dForms does offer stands in better than a lookalike.
+  const closest = original ? (fontFamily ?? closestFont(original)) : null;
 
-  const logo = pickLogo(loading, checks)?.url;
   const dropped = all.length - loading.length;
   if (dropped) notes.push(`${dropped === 1 ? 'One logo candidate' : `${dropped} logo candidates`} did not load as an image and ${dropped === 1 ? 'was' : 'were'} left out.`);
   if (!ranked.length) notes.push('No logo was found on the page. Ask for the logo as an https image URL.');
@@ -1463,14 +1962,18 @@ export function assembleBranding(
   else if (!logo) notes.push('Only icons too small for a logo were found. Ask for the logo as an https image URL.');
   if (page.svgTooLarge) notes.push('The logo on the page is an inline SVG too large to store as an image URL.');
   if (!primary) notes.push('No brand colour stood out on the page. Ask for the colour as a hex code.');
-  if (detected.length && !fontFamily) notes.push(`The site uses ${detected[0]}, which is not one of the typefaces dForms offers.`);
+  if (original && closest) {
+    notes.push(`The site uses ${original}, which is not one of the typefaces dForms offers. The closest one is ${closest}: say so when you use it.`);
+  }
+  const tone = ranked.find((l) => l.url === logo)?.tone;
+  if (tone === 'light') notes.push('The logo is light: it needs a dark background to be seen.');
 
   return {
     url: pageUrl,
     siteName: page.siteName ?? manifest?.name ?? null,
     logos: ranked,
     colors: { primary, background, foreground, candidates },
-    fonts: { detected: detected.slice(0, 6), fontFamily },
+    fonts: { detected: detected.slice(0, 6), fontFamily, original, closest },
     suggested: {
       ...(logo ? { logo } : {}),
       ...(primary ? { primaryColor: primary } : {}),
@@ -1505,6 +2008,12 @@ export async function readWebsiteBranding(url: URL, opts: ReadOptions = {}): Pro
   const fetcher = opts.fetch ?? safeFetch;
   const now = opts.now ?? Date.now;
   const deadline = now() + WEBSITE_READ_BUDGET_MS;
+  const profile = () =>
+    new WebsiteFetchError(
+      'WEBSITE_UNREADABLE',
+      "That is a page on a social network or a link-in-bio service: it could not be read, and it would show that service's brand. Ask for the business's own website, or for its logo and colour.",
+    );
+  if (isProfileHost(url.hostname)) throw profile();
   const res = await fetcher(url.toString(), {
     deadline,
     maxBytes: MAX_PAGE_BYTES,
@@ -1514,14 +2023,16 @@ export async function readWebsiteBranding(url: URL, opts: ReadOptions = {}): Pro
   if (!looksLikeHtml(res)) {
     throw new WebsiteFetchError('WEBSITE_UNREADABLE', `That address serves ${res.contentType || 'something'} rather than a web page.`);
   }
+  if (isProfileHost(new URL(res.url).hostname)) throw profile();
   const notes: string[] = [];
   if (res.truncated) notes.push('The page is very large; only its first part was read.');
   const page = readPage(bodyText(res), res.url);
+  if (page.unreadable) throw new WebsiteFetchError('WEBSITE_UNREADABLE', page.unreadable);
 
   const sub = (target: string, maxBytes: number, accept: string) =>
     fetcher(target, { deadline: Math.min(deadline, now() + SUBRESOURCE_TIMEOUT_MS), maxBytes, accept, now }).catch(() => null);
   const [sheets, manifestRes] = await Promise.all([
-    Promise.all(page.stylesheets.slice(0, MAX_STYLESHEETS).map((s) => sub(s, MAX_CSS_BYTES, 'text/css,*/*;q=0.1'))),
+    Promise.all(pickStylesheets(page.stylesheets).map((s) => sub(s, MAX_CSS_BYTES, 'text/css,*/*;q=0.1'))),
     page.manifest ? sub(page.manifest, MAX_MANIFEST_BYTES, 'application/manifest+json,application/json,*/*;q=0.1') : Promise.resolve(null),
   ]);
   // Inline CSS (style elements and attributes) spends the same budget as the
@@ -1542,11 +2053,12 @@ export async function readWebsiteBranding(url: URL, opts: ReadOptions = {}): Pro
     css.push({ text, base: s.url });
   }
   const manifest = manifestRes && !HTML_TYPES.has(manifestRes.contentType) ? readManifest(bodyText(manifestRes), manifestRes.url) : null;
-  const facts = analyzeCss(css);
+  const facts = analyzeCss(css, page.usage);
 
   // The logo suggested must be an image that loads: the likeliest candidates
   // are fetched (their first bytes) before one is offered.
-  const checkOpts = { fetch: fetcher, deadline, now };
+  const paints = new Map<string, LogoPaint | null>();
+  const checkOpts = { fetch: fetcher, deadline, now, paints };
   const checks = await checkLogos(logoCandidates(page, facts, manifest), checkOpts);
   if (!pickLogo(logoCandidates(page, facts, manifest), checks)) {
     // Nothing on the page will do: many sites serve an app icon at the
@@ -1561,5 +2073,5 @@ export async function readWebsiteBranding(url: URL, opts: ReadOptions = {}): Pro
       }
     }
   }
-  return assembleBranding(page, res.url, facts, manifest, notes, checks);
+  return assembleBranding(page, res.url, facts, manifest, notes, checks, paints);
 }

@@ -1,0 +1,5 @@
+/* file: /cdn/shop/t/17/assets/base.css */
+:root,.color-background-1{--color-foreground: var(--color-base-text);--color-background: var(--color-base-background-1);--gradient-background: var(--gradient-base-background-1)}
+.button--tertiary{--color-button: var(--color-base-outline-button-labels);--color-button-text: var(--color-base-outline-button-labels)}
+.button,.shopify-challenge__button,.customer button{color:rgb(var(--color-button-text));background-color:rgba(var(--color-button),var(--alpha-button-background))}
+.gradient{background:rgb(var(--color-background));background:var(--gradient-background)}

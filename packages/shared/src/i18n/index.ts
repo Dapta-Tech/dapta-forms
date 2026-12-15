@@ -393,6 +393,8 @@ export interface FormsMessages {
       nextMonth: string;
       clear: string;
     };
+    /** A screen that broke (the dashboard and the wizard): what to do next. */
+    crash: { title: string; body: string; reload: string; home: string };
     /** App shell chrome shared across every admin page (sidebar/header/footer). */
     chrome: {
       collapse: string;
@@ -4429,6 +4431,12 @@ export const en: FormsMessages = {
       nextMonth: 'Next month',
       clear: 'Clear date',
     },
+    crash: {
+      title: 'This screen stopped working',
+      body: 'Your forms and conversations are safe. Reload the page to pick up where you left off.',
+      reload: 'Reload the page',
+      home: 'Go to my forms',
+    },
     chrome: {
       collapse: 'Collapse sidebar',
       timezoneAutoSet: 'Workspace timezone set to {zone}. Change it in Account settings or on the submissions page.',
@@ -8073,6 +8081,12 @@ export const es: FormsMessages = {
       prevMonth: 'Mes anterior',
       nextMonth: 'Mes siguiente',
       clear: 'Borrar fecha',
+    },
+    crash: {
+      title: 'Esta pantalla dejó de funcionar',
+      body: 'Tus formularios y conversaciones están a salvo. Recarga la página para seguir donde ibas.',
+      reload: 'Recargar la página',
+      home: 'Ir a mis formularios',
     },
     chrome: {
       collapse: 'Contraer barra lateral',

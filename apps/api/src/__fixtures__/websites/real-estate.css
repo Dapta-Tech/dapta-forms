@@ -1,0 +1,5 @@
+/* file: /css/style.css */
+@font-face{font-family: "Multicolore"}
+body{color:#74777c}
+.color,a,a:focus,a:hover{color:#d31a2a}
+.btn-default.active,.btn-default:active,.btn-default:hover,.open .dropdown-toggle.btn-default{background-color: #d31a2a;border-color: rgba(255,255,255,.5);color:#fff}

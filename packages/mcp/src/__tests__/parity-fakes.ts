@@ -290,9 +290,9 @@ export function parityFakes(): ApiParityBackend {
       return {
         url: 'https://acme.example/',
         siteName: 'Acme <b>Corp</b>',
-        logos: [{ url: 'https://acme.example/logo.svg', source: 'header_img', confidence: 'high', https: true }],
+        logos: [{ url: 'https://acme.example/logo.svg', source: 'header_img', confidence: 'high', https: true, tone: 'light' }],
         colors: { primary: '#ff5500', background: '#ffffff', foreground: '#111111', candidates: [{ value: '#ff5500', sources: ['theme_color'] }] },
-        fonts: { detected: ['Inter'], fontFamily: 'inter' },
+        fonts: { detected: ['Gotham <i>Pro</i>', 'Inter'], fontFamily: 'inter', original: 'Gotham <i>Pro</i>', closest: 'inter' },
         suggested: { logo: 'https://acme.example/logo.svg', primaryColor: '#ff5500', background: '#ffffff', foreground: '#111111', fontFamily: 'inter' },
         notes: [],
       };
