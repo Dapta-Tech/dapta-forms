@@ -21,7 +21,7 @@ const channel = process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {
 const webPort = process.env.QA_DAPTI_PREVIEW_WEB_PORT ?? '3420';
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /v2(3-dapti-preview|5-dapti-(choice-preview|renders)|6-dapti-card-polish)\.spec\.ts/,
+  testMatch: /v2(3-dapti-preview|5-dapti-(choice-preview|renders)|6-dapti-card-polish|8-page-translation)\.spec\.ts/,
   timeout: 45_000,
   retries: 0,
   workers: 1,
