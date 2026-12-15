@@ -3172,5 +3172,12 @@ export const onboardingCompleteSchema = z.object({
    * fields: a bad value reads as the template path.
    */
   start: z.enum(ONBOARDING_STARTS).optional().catch(undefined),
+  /**
+   * `false`: the signup is on its way somewhere else (a `next` destination such
+   * as the landing's «Connect your agent»), so the chat does not lead this
+   * person. The name is from when the chat path built a demo form; no value
+   * builds one any more. Tolerant like the fields above.
+   */
+  demo: z.boolean().optional().catch(undefined),
 });
 export type OnboardingCompleteInput = z.infer<typeof onboardingCompleteSchema>;
