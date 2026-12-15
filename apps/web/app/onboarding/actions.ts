@@ -139,5 +139,7 @@ export async function completeOnboardingAction(
   // OUTSIDE the try: `redirect` throws, so calling it inside would hand the
   // catch above its own control-flow exception. `unstable_rethrow` would let it
   // back out correctly, but keeping it out here says the intent plainly.
-  redirect(target);
+  // It REPLACES the wizard's entry (the wizard took its steps out already): back
+  // from where this lands must not return to a wizard that is over.
+  redirect(target, 'replace');
 }

@@ -5,12 +5,16 @@ vi.mock('@/lib/admin-api', () => ({
   adminApi: { completeOnboarding: (...a: unknown[]) => completeOnboarding(...a) },
 }));
 
+const redirectType = vi.fn();
 const redirect = vi.fn((url: string) => {
   // Mirror Next's real behavior: redirect() throws, ending the action.
   throw new Error(`NEXT_REDIRECT:${url}`);
 });
 vi.mock('next/navigation', () => ({
-  redirect: (url: string) => redirect(url),
+  redirect: (url: string, type?: string) => {
+    redirectType(type);
+    return redirect(url);
+  },
   unstable_rethrow: (e: unknown) => {
     throw e;
   },
@@ -208,4 +212,12 @@ describe('completeOnboardingAction, the parked destination', () => {
       await expect(finish()).rejects.toThrow('NEXT_REDIRECT:/admin/forms/f1/edit?tour=1');
     },
   );
+});
+
+describe('where the redirect lands in the history', () => {
+  it("takes the wizard's place, so the browser's back does not return to it", async () => {
+    completeOnboarding.mockResolvedValueOnce({ formId: null });
+    await expect(finish()).rejects.toThrow('NEXT_REDIRECT:');
+    expect(redirectType).toHaveBeenLastCalledWith('replace');
+  });
 });

@@ -7,7 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
  *
  *  - each dForms write Dapti makes shows in the live preview, and the next one
  *    updates the same preview document, without reloading it;
- *  - on a phone a turn always ends on Chat: a dot on the Preview tab says
+ *  - on a phone a turn keeps the tab the person is on: from Chat, a dot on the Preview tab says
  *    the form changed (no sheet opens on its own), and when Dapti asks
  *    something a dot on Chat and a bar on Preview say so;
  *  - the preview draws the draft right after a write, labeled "Unpublished

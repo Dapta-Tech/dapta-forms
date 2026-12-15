@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { t } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import type { DaptiScriptDemo, DemoCapability } from '@/lib/dapti/demo-tour';
@@ -187,6 +188,7 @@ export function DemoTourMessage({
   publishingText,
   onAction,
   onOpenTour,
+  formCard = null,
 }: {
   m: DemoMessages;
   data: DaptiScriptData;
@@ -200,6 +202,8 @@ export function DemoTourMessage({
   publishingText: string;
   onAction: (action: DaptiDemoAction) => void;
   onOpenTour: () => void;
+  /** The way to the form on a phone (`DaptiFormCard`). */
+  formCard?: ReactNode;
 }) {
   const playing = tour.on && !tour.paused;
   const stops = data.demo?.stops.length ?? 0;
@@ -219,6 +223,7 @@ export function DemoTourMessage({
             {m.touring}
           </p>
         ) : null}
+        {current ? formCard : null}
         {showButtons ? (
           <div className={DAPTI_ACTIONS} data-testid="dapti-demo-actions">
             <button type="button" onClick={() => onAction('adapt')} disabled={publishing} data-testid="dapti-demo-adapt" className={daptiButton('primary')}>

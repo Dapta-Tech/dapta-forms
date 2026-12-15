@@ -129,3 +129,36 @@ describe('the ready handshake', () => {
     post.mockRestore();
   });
 });
+
+describe("the preview with a phone's keyboard open", () => {
+  const size = (width: number, height: number) => {
+    Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
+  };
+  const resize = (height: number) =>
+    act(async () => {
+      size(343, height);
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((r) => setTimeout(r, 40));
+    });
+  const barAside = () => document.documentElement.classList.contains('preview-typing');
+
+  it("puts the form's bar aside only while the keyboard is open, and not at the button's tap", async () => {
+    size(343, 353);
+    await preview('slides');
+    const field = document.createElement('input');
+    const button = document.createElement('button');
+    host!.append(field, button);
+    field.focus();
+    await resize(353);
+    expect(barAside()).toBe(false);
+    await resize(279);
+    expect(barAside()).toBe(true);
+    // The finger goes down on the button: nothing moves before the keyboard goes.
+    button.focus();
+    await resize(279);
+    expect(barAside()).toBe(true);
+    await resize(353);
+    expect(barAside()).toBe(false);
+  });
+});

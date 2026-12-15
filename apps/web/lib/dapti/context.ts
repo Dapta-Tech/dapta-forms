@@ -15,6 +15,17 @@ export type DaptiPage =
   | { kind: 'home' }
   | { kind: 'form'; id: string; name: string; status: 'draft' | 'published' };
 
+/** The screen a turn is sent from: the one thing about it the browser says, and only as one of these. */
+export const DAPTI_DEVICES = ['phone', 'desktop'] as const;
+export type DaptiDevice = (typeof DAPTI_DEVICES)[number];
+
+/** Where the person finds their form on each screen, so Dapti never points at a side that is not there. */
+const SCREEN: Record<DaptiDevice, string> = {
+  phone:
+    '- Screen: phone. The chat and the form are two tabs at the top of the screen, "Chat" and "Vista previa" ("Preview" in English); the form shows only after a tap on that tab or on the card "Ver mi form" ("View my form") in the chat. Never say the form is to the right, to the left or beside the chat.',
+  desktop: '- Screen: desktop. A form you create or edit shows in the live preview, to the right of the chat.',
+};
+
 export const DFORMS_CONTEXT_TAG = '[dForms]';
 
 const RULES = [
@@ -73,6 +84,9 @@ export function safeTimeZone(zone: unknown): string | null {
  *
  * `suggestion`: a turn sent from a chip of the empty chat adds the full
  * request the chip stands for (`suggestionContextLine`), before the page line.
+ *
+ * `device`: the screen it was sent from, a closed value (`DAPTI_DEVICES`);
+ * without one the block says nothing of where the preview is.
  */
 export function daptiContextFor(
   page: DaptiPage,
@@ -80,9 +94,11 @@ export function daptiContextFor(
   workspaceTimeZone: string | null = null,
   onboarding: DaptiOnboardingTurn | null = null,
   suggestion: DaptiSuggestionTurn | null = null,
+  device: DaptiDevice | null = null,
 ): string {
   const zone = safeTimeZone(workspaceTimeZone) ?? 'UTC';
   const lines = [DFORMS_CONTEXT_TAG, ...RULES, ...extraRules, `- Workspace time zone: ${zone}. Show times in it and name it once.`];
+  if (device) lines.push(SCREEN[device]);
   if (onboarding) lines.push(onboardingContextLine(onboarding));
   const asked = suggestion ? suggestionContextLine(suggestion) : null;
   if (asked) lines.push(asked);

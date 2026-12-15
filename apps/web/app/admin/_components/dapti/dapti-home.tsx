@@ -43,6 +43,7 @@ import { captureEvent } from '@/lib/product-analytics';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
 import { DaptiChat, type DaptiChatCarry, type DaptiChatTurn, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
 import type { DaptiMessages } from './dapti-blocks';
+import { DaptiFormCard } from './dapti-form-card';
 import { DaptiHistory } from './dapti-history';
 import { DaptiInfoButton } from '@/components/announcement/dapti-info';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
@@ -55,6 +56,8 @@ import { useWorkspaceSwitch } from '@/components/workspace-switch';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
 import { hasRunningScript } from '@/lib/dapti/script';
 import { claimEmptyTurn, emptyTurnKey, emptyTurnProperties, NO_TURN_FACTS, type DaptiEmptyTurn } from '@/lib/dapti/empty-turn';
+import { isTextEntry, revealField } from '@/lib/keyboard-reveal';
+import { usePhoneKeyboard } from './phone-keyboard';
 import { useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle } from './dapti-script';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
@@ -90,6 +93,9 @@ function dropOnboardingParam(): void {
     // The address stays as it was: the one-time claim still holds.
   }
 }
+
+/** Marks the history entry an open Preview adds on a phone, in its state. */
+const PREVIEW_ENTRY = 'daptiPreview';
 
 /** Below this width the chat and the preview are two tabs (Tailwind's `md`). */
 export const DAPTI_TABS_QUERY = '(max-width: 767px)';
@@ -622,6 +628,8 @@ export function DaptiHome({
   const [previewFresh, setPreviewFresh] = useState(false);
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState<'chat' | 'preview'>('chat');
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
   const [historyOpen, setHistoryOpen] = useState(false);
   /** Goes up at the end of each turn: the open Conversations panel reads again. */
   const [historyVersion, setHistoryVersion] = useState(0);
@@ -709,6 +717,47 @@ export function DaptiHome({
     [props],
   );
 
+  // The phone's tab changes here and nowhere else, and only for something the
+  // person did: never at the end of a turn, of the walk or of a late read.
+  //
+  // Opening Preview adds one history entry, so the phone's own back closes it;
+  // leaving it any other way takes that entry back out, or the next back would
+  // do nothing. Same address, and `pushState` as Next's router patches it: the
+  // page is not read again.
+  const previewEntry = useRef(false);
+  const goToPreview = useCallback(() => {
+    setPreviewFresh(false);
+    if (!narrowNow(narrowRef.current)) return;
+    setTab('preview');
+    if (previewEntry.current) return;
+    previewEntry.current = true;
+    window.history.pushState({ [PREVIEW_ENTRY]: true }, '', window.location.href);
+  }, []);
+  const goToChat = useCallback(() => {
+    setTab('chat');
+    // The walk would go on behind the chat, holding its buttons back.
+    if (tabRef.current === 'preview') scriptRef.current?.onPreviewInteract();
+    if (!previewEntry.current) return;
+    previewEntry.current = false;
+    window.history.back();
+  }, []);
+  useEffect(() => {
+    // A page drawn again on that entry (a reload, back from the builder) opens
+    // on Chat: the entry is spent, so back does not stop on it.
+    if (window.history.state?.[PREVIEW_ENTRY]) {
+      window.history.replaceState(null, '', window.location.href);
+      window.history.back();
+    }
+    const onPop = () => {
+      if (!previewEntry.current) return;
+      previewEntry.current = false;
+      if (tabRef.current === 'preview') scriptRef.current?.onPreviewInteract();
+      setTab('chat');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   /** Show a form in the preview; false when it stays out of sight (the person closed it). */
   const showForm = useCallback((id: string): boolean => {
     setTouched((list) => (list.some((f) => f.id === id) ? list : [...list, { id, name: null }]));
@@ -752,14 +801,15 @@ export function DaptiHome({
     readThisTurn.current = new Set();
     // Only a form this turn edits opens on what its draft changed.
     setEditedFormId(null);
-    // Any message answers the question Dapti waited on; one sent from Preview
-    // shows Dapti working on Chat (the turn's end decides where it lands).
+    // Any message answers the question Dapti waited on; one the person sends
+    // from Preview shows Dapti working on Chat. One the script sends by itself
+    // leaves them where they are.
     setWaiting(false);
-    setTab('chat');
+    if (!scriptRef.current?.sendingAlone()) goToChat();
     if (announced.current) return;
     announced.current = true;
     captureEvent('chat_started', props());
-  }, [props, workspace]);
+  }, [props, workspace, goToChat]);
 
   const onStreamEvent = useCallback(
     (event: DaptiStreamEvent) => {
@@ -795,7 +845,8 @@ export function DaptiHome({
         if (change.formId === null || change.formId === activeFormRef.current) setVersion((n) => n + 1);
       } else if (change?.kind === 'elsewhere') {
         // A folder or a link page: the form on screen is not what the turn is about.
-        if (!shownThisTurn.current) setPreviewAside(true);
+        // On a phone with Preview open it stays: closing it would take the person to Chat.
+        if (!shownThisTurn.current && !(narrowNow(narrowRef.current) && tabRef.current === 'preview')) setPreviewAside(true);
       } else if (change?.kind === 'deleted') {
         // Read and then deleted in the same turn: nothing to open at its end.
         readThisTurn.current.delete(change.formId);
@@ -824,10 +875,8 @@ export function DaptiHome({
   // connection) or that it left mid answer (the page went away) keeps its
   // marker; every other one is done with it.
   //
-  // On a phone this is the one place that picks the tab a turn ends on: a
-  // question that waits for the person (publish? which template? confirm?)
-  // keeps them on Chat, even when the turn changed a form; a turn that
-  // changed a form and asks nothing shows it on Preview.
+  // On a phone the tab stays as the person left it: Chat marks Preview as new
+  // when the form changed, and Preview says when Dapti waits for an answer.
   const onTurnEnd = useCallback(
     (outcome: DaptiTurnOutcome, turn: DaptiTurnEnd) => {
       if (outcome === 'dropped' || outcome === 'detached') return;
@@ -860,10 +909,9 @@ export function DaptiHome({
       }
       setWaiting(turn.waiting);
       if (!narrowNow(narrowRef.current)) return;
-      // A phone stays on Chat: the answer is there. Preview shows a dot when
+      // A phone stays on the tab it is on. From Chat, Preview shows a dot when
       // the form changed or opened, and the person goes to it when they want.
-      setTab('chat');
-      if (changed && outcome === 'finished') setPreviewFresh(true);
+      if (changed && outcome === 'finished' && tabRef.current === 'chat') setPreviewFresh(true);
     },
     [workspace, router, showForm, reportEmptyTurn],
   );
@@ -909,8 +957,7 @@ export function DaptiHome({
       const asks = closing !== null;
       setWaiting(asks);
       if (!narrowNow(narrowRef.current)) return;
-      setTab('chat');
-      if (reply.formIds.some((id) => !closedRef.current.includes(id))) setPreviewFresh(true);
+      if (tabRef.current === 'chat' && reply.formIds.some((id) => !closedRef.current.includes(id))) setPreviewFresh(true);
     },
     [props, router, reportEmptyTurn],
   );
@@ -974,13 +1021,13 @@ export function DaptiHome({
   );
   /**
    * The script's demo walk asks for the preview ("See the tour") or gives the
-   * phone back to Chat when it ends. A demo the person closed comes back.
+   * phone back to Chat when the person closes it. A demo the person closed comes back.
    */
   const demoShown = useRef<string | null>(null);
   const onScriptPreview = useCallback(
     (show: boolean) => {
       if (!show) {
-        if (narrowNow(narrowRef.current)) setTab('chat');
+        goToChat();
         return;
       }
       const id = scriptRef.current?.demoFormId ?? activeFormRef.current;
@@ -991,10 +1038,19 @@ export function DaptiHome({
         storeClosedForms(conversationRef.current, next);
       }
       if (id) showForm(id);
-      setPreviewFresh(false);
-      if (narrowNow(narrowRef.current)) setTab('preview');
+      goToPreview();
     },
-    [showForm],
+    [showForm, goToPreview, goToChat],
+  );
+  // The form from the chat, in one tap: on a phone only, where it is a tab
+  // away. Placed by the chat (under an answer) and by the script (its step).
+  const openForm = useCallback(() => onScriptPreview(true), [onScriptPreview]);
+  const formCard = useMemo(
+    () =>
+      narrow && activeFormId !== null ? (
+        <DaptiFormCard form={loadedForm?.id === activeFormId ? loadedForm : null} label={home.viewForm} m={m} onOpen={openForm} />
+      ) : null,
+    [narrow, activeFormId, loadedForm, home.viewForm, m, openForm],
   );
   const script = useDaptiScript({
     workspace,
@@ -1011,6 +1067,7 @@ export function DaptiHome({
     phone: narrow,
     previewInSight: !narrow && activeFormId !== null && !previewAside,
     onShowPreview: onScriptPreview,
+    formCard,
   });
   scriptRef.current = script;
 
@@ -1116,7 +1173,8 @@ export function DaptiHome({
     };
   }, []);
 
-  const reset = (next: Resumed | null) => {
+  /** `byPerson`: they opened it or asked for a new one; a conversation the page read again keeps their tab. */
+  const reset = (next: Resumed | null, byPerson = true) => {
     // Another conversation (or none): a turn still running in the one going
     // away ends here, as it did when the chat went away with it.
     dropLiveTurn(workspace);
@@ -1147,7 +1205,7 @@ export function DaptiHome({
     setPreviewAside(Boolean(next?.previewAside) || (last !== null && closed.includes(last)));
     setPreviewFresh(false);
     setVersion((n) => n + 1);
-    setTab('chat');
+    if (byPerson) goToChat();
     // A resumed conversation that ended on a question still waits for it.
     setWaiting(endsWaiting(next?.messages));
     setHistoryOpen(false);
@@ -1208,7 +1266,7 @@ export function DaptiHome({
         const same =
           next.messages.length === shown.length &&
           next.messages.every((m, i) => m.role === shown[i]!.role && m.text === shown[i]!.text && m.status === shown[i]!.status);
-        if (!same) resetRef.current(next);
+        if (!same) resetRef.current(next, false);
       });
       return () => {
         live = false;
@@ -1240,13 +1298,13 @@ export function DaptiHome({
       if (!live || acted.current) return;
       if (!flight) {
         if (stored === 'gone') forgetConversation(workspace);
-        else if (stored) resetRef.current(resumedFrom(stored));
+        else if (stored) resetRef.current(resumedFrom(stored), false);
         return;
       }
       // A turn in flight is looked for even when its conversation is not
       // listed yet: it may be too new for the history.
       const conversation = stored === 'gone' ? null : stored;
-      resetRef.current(resumedInFlight(flight, conversation));
+      resetRef.current(resumedInFlight(flight, conversation), false);
       // Its answer landed before the page came back: the turn ends here.
       const found = conversation ? storedReplyFor(conversation.messages, flight.question, flight.sentAt) : null;
       if (found?.kind === 'reply') endRecoveredRef.current(found.reply, flight.created ?? 0, conversation?.conversationId ?? flight.conversationId ?? null);
@@ -1285,6 +1343,11 @@ export function DaptiHome({
   const collapsed = showTabs && tab !== 'chat';
   // Dapti waits for an answer and the person is looking at the form instead.
   const waitingAside = waiting && showTabs && tab === 'preview';
+  // The preview went away under the person (its form was deleted): the tab goes
+  // with it, so the next form does not open by itself.
+  useEffect(() => {
+    if (narrow && !hasPreview && tab === 'preview') goToChat();
+  }, [narrow, hasPreview, tab, goToChat]);
 
   // Between the start page and a conversation (the first message, one opened
   // or restored, "New conversation"), the home's box starts at its top: the
@@ -1368,6 +1431,26 @@ export function DaptiHome({
   const placeTabs = (tabs: ReactNode) => (tabsSlot ? createPortal(tabs, tabsSlot) : tabs);
   const phoneH = usePhoneFit(narrow, panelsRef, dockH, `${showTabs}:${tabsInBar}:${tall}:${Boolean(actionsSlot)}:${resumeError}`);
 
+  const keyboard = usePhoneKeyboard(narrow, previewBoxRef);
+  // A field of the list (the website, "Other" in a card) with the keyboard
+  // open: the list moves until the field and its button show, once it has the
+  // height the keyboard left it.
+  useEffect(() => {
+    if (keyboard !== 'aside') return;
+    const log = panelsRef.current?.querySelector<HTMLElement>('[data-testid="dapti-log"]');
+    const reveal = () => {
+      const field = document.activeElement;
+      if (!log || !isTextEntry(field) || !log.contains(field)) return;
+      revealField(log, field, field.closest('form')?.querySelector('[type="submit"]') ?? null);
+    };
+    const frame = requestAnimationFrame(reveal);
+    log?.addEventListener('focusin', reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      log?.removeEventListener('focusin', reveal);
+    };
+  }, [keyboard, phoneH]);
+
   const phonePanel: CSSProperties | undefined =
     narrow && tall
       ? phoneH !== null
@@ -1390,6 +1473,26 @@ export function DaptiHome({
           minHeight: 240,
         }
     : undefined;
+
+  // Dapti waits for the person on Chat while they look at the form.
+  const waitingBar = (
+    <div
+      role="status"
+      data-testid="dapti-waiting-bar"
+      className="flex w-full shrink-0 items-center justify-between gap-2 rounded-2xl border border-signal-edge bg-signal/10 pl-4 pr-1 text-sm font-medium text-foreground"
+    >
+      <span className="min-w-0 truncate">{home.waiting.bar}</span>
+      <button
+        type="button"
+        onClick={goToChat}
+        data-testid="dapti-waiting-go"
+        className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-foreground hover:bg-accent"
+      >
+        {home.waiting.goToChat}
+        <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
+      </button>
+    </div>
+  );
 
   return (
     <section
@@ -1452,9 +1555,8 @@ export function DaptiHome({
                 storeClosedForms(conversationRef.current, next);
               }
               setPreviewAside(false);
-              setPreviewFresh(false);
               setVersion((n) => n + 1);
-              if (narrowNow(narrowRef.current)) setTab('preview');
+              goToPreview();
             }}
             data-testid="dapti-preview-show"
             className={ACTION_BUTTON}
@@ -1539,10 +1641,7 @@ export function DaptiHome({
                   id={`dapti-tab-${id}`}
                   aria-selected={tab === id}
                   aria-controls={`dapti-panel-${id}`}
-                  onClick={() => {
-                    setTab(id);
-                    if (id === 'preview') setPreviewFresh(false);
-                  }}
+                  onClick={id === 'preview' ? goToPreview : goToChat}
                   data-testid={`dapti-tab-${id}`}
                   className={cn(
                     'inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors',
@@ -1624,6 +1723,8 @@ export function DaptiHome({
             loading={loadingConversation}
             onMessages={onChatMessages}
             dock={narrow}
+            keyboard={keyboard}
+            formCard={formCard}
             collapsed={collapsed}
             onDockResize={onDockResize}
             allowance={allowance}
@@ -1646,31 +1747,14 @@ export function DaptiHome({
             aria-labelledby={showTabs ? 'dapti-tab-preview' : undefined}
             className={cn('flex h-full min-h-0 flex-col gap-2', showTabs && tab !== 'preview' && 'hidden')}
           >
-            {waitingAside ? (
-              <div
-                role="status"
-                data-testid="dapti-waiting-bar"
-                className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-signal-edge bg-signal/10 py-1 pl-4 pr-1 text-sm font-medium text-foreground"
-              >
-                <span className="min-w-0 truncate">{home.waiting.bar}</span>
-                <button
-                  type="button"
-                  onClick={() => setTab('chat')}
-                  data-testid="dapti-waiting-go"
-                  className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-foreground hover:bg-accent"
-                >
-                  {home.waiting.goToChat}
-                  <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
-                </button>
-              </div>
-            ) : null}
-            {script.tourBarSlot ? (
+            {keyboard ? null : waitingAside ? waitingBar : null}
+            {keyboard ? null : script.tourBarSlot ? (
               // The bar's room is kept while the script's demo is in the
               // preview (build, walk, the three buttons and what follows):
               // the preview under it never moves or changes its scale when the
               // bar comes or goes.
               <div className="flex h-[38px] shrink-0 max-md:h-[50px]" data-testid="dapti-demo-bar-slot">
-                {script.tourBar}
+                {script.tourBar ?? (showTabs && script.waitsOnChat ? waitingBar : null)}
               </div>
             ) : (
               script.tourBar
@@ -1716,7 +1800,7 @@ export function DaptiHome({
                 }
                 setPreviewAside(true);
                 setPreviewFresh(false);
-                setTab('chat');
+                goToChat();
                 // The button went with the panel: focus lands on "Show
                 // preview", which brings it back, not on the page.
                 requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="dapti-preview-show"]')?.focus());
@@ -1725,6 +1809,7 @@ export function DaptiHome({
               locale={locale}
               showAttribution={showAttribution}
               narrow={narrow}
+              bare={keyboard !== null}
               overrideStore={showTabs ? null : choiceOverride}
               m={home}
               previewM={previewM}

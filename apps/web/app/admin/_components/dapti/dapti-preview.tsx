@@ -82,6 +82,7 @@ export function DaptiPreview({
   locale,
   showAttribution,
   narrow = false,
+  bare = false,
   overrideStore = null,
   tourFocus = null,
   veil = null,
@@ -108,6 +109,8 @@ export function DaptiPreview({
   showAttribution: boolean;
   /** On a phone: the form at the panel's size, without the device switch or the address bar. */
   narrow?: boolean;
+  /** On a phone with the keyboard open: the form alone, its bar back when the keyboard goes. */
+  bare?: boolean;
   /**
    * An option of a choice card the person is pointing at (a font, the
    * buttons' color): drawn on the form for now, in the frame only. Nothing
@@ -265,7 +268,7 @@ export function DaptiPreview({
     // A phone: one row (status dot, name, Copy link, Open, Open in the
     // builder, the pager and More), then the form edge to edge in the card.
     const phoneBar = (parts: PreviewBarParts | null) => (
-      <>
+      <div className={cn('shrink-0', bare && 'hidden')}>
         <PhoneBar
           name={shown?.name ?? ''}
           status={statusKind}
@@ -281,7 +284,7 @@ export function DaptiPreview({
           previewM={previewM}
         />
         {switcher}
-      </>
+      </div>
     );
     return (
       <section

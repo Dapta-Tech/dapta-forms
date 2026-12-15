@@ -39,6 +39,34 @@ import { OnboardingWizard } from './wizard';
 
 const m = getMessages('es').admin.onboarding;
 
+/**
+ * happy-dom keeps no session history: the entries the wizard adds, with the
+ * state of each, walked by `history.go` as a browser does (the move and its
+ * `popstate` come later, never inside the call).
+ */
+let entries: unknown[] = [];
+let at = 0;
+function stubHistory() {
+  entries = [null];
+  at = 0;
+  vi.spyOn(window.history, 'state', 'get').mockImplementation(() => entries[at]);
+  vi.spyOn(window.history, 'pushState').mockImplementation((state) => {
+    entries = [...entries.slice(0, at + 1), state];
+    at += 1;
+  });
+  vi.spyOn(window.history, 'replaceState').mockImplementation((state) => {
+    entries[at] = state;
+  });
+  vi.spyOn(window.history, 'go').mockImplementation((delta = 0) => {
+    setTimeout(() => {
+      at = Math.max(0, at + delta);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: entries[at] }));
+    }, 0);
+  });
+}
+/** Let the wizard take its steps back out and complete. */
+const settle = () => act(async () => new Promise((r) => setTimeout(r, 20)));
+
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 
@@ -82,6 +110,7 @@ async function wizardChatProp(): Promise<unknown> {
 
 beforeEach(() => {
   completeOnboardingAction.mockClear();
+  stubHistory();
   daptaWorkspaceId = 'ws-iam-1';
   vi.stubEnv('DAPTI_CHAT_ENABLED', 'true');
   vi.stubEnv('DAPTI_API_URL', 'https://dapti.example.com');
@@ -92,7 +121,36 @@ afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   host?.remove();
   root = undefined;
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
+});
+
+describe("the browser's back after the wizard", () => {
+  it('takes every step out of the history before it completes, so the home has none behind it', async () => {
+    await mount(true);
+    await reachLastScreen();
+    expect(at).toBeGreaterThan(0);
+    let depthAtCompletion = -1;
+    completeOnboardingAction.mockImplementationOnce(async () => {
+      depthAtCompletion = at;
+      return { ok: false as const };
+    });
+    await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    await settle();
+    // The redirect replaces the one entry left.
+    expect(depthAtCompletion).toBe(0);
+  });
+
+  it('counts the entries, not the steps: going back inside the wizard adds one too', async () => {
+    await mount(true);
+    await reachLastScreen();
+    await act(async () => (host!.querySelector('.pf__back') as HTMLButtonElement).click());
+    await reachLastScreen();
+    await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    await settle();
+    expect(at).toBe(0);
+    expect(completeOnboardingAction).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('the last screen of the wizard', () => {
@@ -112,6 +170,7 @@ describe('the last screen of the wizard', () => {
     await mount(true);
     await reachLastScreen();
     await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    await settle();
     expect(completeOnboardingAction).toHaveBeenCalledTimes(1);
     expect(completeOnboardingAction.mock.calls[0]![0]).toMatchObject({ template: 'blank', start: 'chat', cohort: 'dapta' });
   });
@@ -120,6 +179,7 @@ describe('the last screen of the wizard', () => {
     await mount(true);
     await reachLastScreen();
     await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    await settle();
     const retry = host!.querySelector('[role="alert"] button') as HTMLButtonElement;
     await act(async () => retry.click());
     expect(completeOnboardingAction).toHaveBeenCalledTimes(2);
@@ -131,6 +191,7 @@ describe('the last screen of the wizard', () => {
     await reachLastScreenWith(m.useCase.options.feedback);
     expect(host!.querySelector('.pf__content')!.querySelectorAll('button')).toHaveLength(1);
     await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    await settle();
     const input = completeOnboardingAction.mock.calls[0]![0];
     expect(input).toMatchObject({ template: 'customer-feedback', useCase: 'feedback' });
     expect(input).not.toHaveProperty('start');
@@ -140,6 +201,7 @@ describe('the last screen of the wizard', () => {
     await mount(false);
     await reachLastScreenWith(m.useCase.options.other);
     await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    await settle();
     expect(completeOnboardingAction.mock.calls[0]![0]).toMatchObject({ template: 'lead-qualifier', useCase: 'other' });
   });
 

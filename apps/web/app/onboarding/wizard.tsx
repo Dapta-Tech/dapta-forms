@@ -99,6 +99,10 @@ const FALLBACK_TEMPLATE: FormTemplateId = 'lead-qualifier';
 const QUESTION_STAGE = 2;
 const TEMPLATE_STAGE = 3;
 
+/** How many entries the wizard has added before this one, kept in the entry's own state. */
+const ENTRIES = 'wizardEntries';
+const entriesIn = (): number => Number(window.history.state?.[ENTRIES]) || 0;
+
 export function OnboardingWizard({
   messages: m,
   locale,
@@ -235,7 +239,33 @@ export function OnboardingWizard({
    * walk the steps; the popstate listener below is what makes the wizard follow.
    */
   const syncStepUrl = useCallback((nextIndex: number) => {
-    window.history.pushState(null, '', stepParam(nextIndex));
+    window.history.pushState({ [ENTRIES]: entriesIn() + 1 }, '', stepParam(nextIndex));
+  }, []);
+
+  /**
+   * Take the wizard's own entries back out, leaving its first one for the
+   * completion to replace: without it, the browser's back from the home walks
+   * into the steps of a wizard that is over, and the server bounces it home.
+   *
+   * Awaited BEFORE the completion starts: a history move in the middle of a
+   * server action makes Next's router drop the action's redirect.
+   */
+  const rewinding = useRef(false);
+  const rewind = useCallback(async () => {
+    const entries = entriesIn();
+    if (!entries) return;
+    rewinding.current = true;
+    await new Promise<void>((resolve) => {
+      // A browser that never answers must not hold the person here.
+      const timer = window.setTimeout(resolve, 1000);
+      window.addEventListener('popstate', () => {
+        window.clearTimeout(timer);
+        // After the router's own listener has taken the move.
+        window.setTimeout(resolve, 0);
+      }, { once: true });
+      window.history.go(-entries);
+    });
+    rewinding.current = false;
   }, []);
 
   // Stamp the FIRST screen on arrival — replace, not push, so question one and
@@ -253,6 +283,8 @@ export function OnboardingWizard({
   // `pending` is cleared like every other index move (see `back`).
   useEffect(() => {
     const onPop = () => {
+      // The wizard taking its entries out to finish: nobody went back.
+      if (rewinding.current) return;
       setPending(null);
       setIndex(stepIndexFromSearch(window.location.search, questions.length + 1));
     };
@@ -376,6 +408,7 @@ export function OnboardingWizard({
       // false, the interstitial below would never paint, the CTA would stay live
       // for the whole round trip, and a rejection would have nobody to catch it.
       startSubmit(async () => {
+        await rewind();
         // The answers travel WITH the completion, so the claim writes them in
         // its own single statement and cannot lose the last one to a PATCH still
         // in flight. `locale` so the created form is named like the card.
@@ -420,7 +453,7 @@ export function OnboardingWizard({
         }
       });
     },
-    [answers, cohort, locale, recommended, hub, flowProps],
+    [answers, cohort, locale, recommended, hub, flowProps, rewind],
   );
 
   // The resource hub's door where the home leads with Dapti: nothing to ask,

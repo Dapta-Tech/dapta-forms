@@ -199,6 +199,15 @@ describe('starting', () => {
 });
 
 describe('the website step', () => {
+  it('the field keeps its 44 px on a phone, where the row is a column', async () => {
+    await mount({ arrival: 'leads' });
+    const classes = q('dapti-script-website')!.className.split(' ');
+    expect(classes).toContain('h-11');
+    // `flex-1` in a column is the height's: it crushed the field to its text.
+    expect(classes).not.toContain('flex-1');
+    expect(classes).toContain('sm:flex-1');
+  });
+
   it('"No tengo web" goes on without a website and sends the first turn', async () => {
     await mount({ arrival: 'leads' });
     await click('dapti-script-no-website');
