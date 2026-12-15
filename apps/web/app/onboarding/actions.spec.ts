@@ -63,71 +63,37 @@ describe('completeOnboardingAction, the parked destination', () => {
     );
   });
 
-  it('opens the home on the demo draft the API built (`demo=`)', async () => {
-    completeOnboarding.mockResolvedValue({ completed: true, formId: null, demoFormId: 'demo-1' });
-    await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'other' })).rejects.toThrow(
-      /^NEXT_REDIRECT:\/admin\?start=chat&use_case=other&demo=demo-1$/,
-    );
-  });
-
-  it('names the demo without a use case too', async () => {
-    completeOnboarding.mockResolvedValue({ completed: true, formId: null, demoFormId: 'demo-1' });
-    await expect(completeOnboardingAction({ template: 'blank', start: 'chat' })).rejects.toThrow(
-      /^NEXT_REDIRECT:\/admin\?start=chat&demo=demo-1$/,
-    );
-  });
-
-  it('sends a double-submit to the same demo', async () => {
-    completeOnboarding.mockResolvedValue({ completed: false, formId: null, demoFormId: 'demo-1' });
-    await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads' })).rejects.toThrow(
-      /^NEXT_REDIRECT:\/admin\?start=chat&use_case=leads&demo=demo-1$/,
-    );
-  });
-
-  it('adds no demo when the API made none (an older API, a failed create)', async () => {
-    completeOnboarding.mockResolvedValue({ completed: true, formId: null, demoFormId: null });
+  it.each([
+    ['an API that still builds a demo', { completed: true, formId: null, demoFormId: 'demo-1' }],
+    ['a double-submit', { completed: false, formId: null }],
+  ])('names no form to the home: there is none yet (%s)', async (_name, answer) => {
+    completeOnboarding.mockResolvedValue(answer);
     await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads' })).rejects.toThrow(
       /^NEXT_REDIRECT:\/admin\?start=chat&use_case=leads$/,
     );
   });
 
-  it('keeps the template path on the builder, demo or not', async () => {
+  it('sends what they wrote to the API and never puts it in the address', async () => {
+    completeOnboarding.mockResolvedValue({ completed: true, formId: null });
+    const input = { template: 'blank', start: 'chat', useCase: 'other', purpose: 'Agendar visitas', industry: 'other', industryText: 'Agricultura' } as const;
+    await expect(completeOnboardingAction(input)).rejects.toThrow(/^NEXT_REDIRECT:\/admin\?start=chat&use_case=other$/);
+    expect(completeOnboarding).toHaveBeenCalledWith(input);
+  });
+
+  it('keeps the template path on the builder', async () => {
     completeOnboarding.mockResolvedValue({ completed: true, formId: 'f1' });
     await expect(completeOnboardingAction({ template: 'lead-qualifier', useCase: 'leads' })).rejects.toThrow(
       /^NEXT_REDIRECT:\/admin\/forms\/f1\/edit\?tour=1$/,
     );
   });
 
-  describe('a chat signup on its way to another destination (`next`)', () => {
-    beforeEach(() => completeOnboarding.mockResolvedValue({ completed: true, formId: null, demoFormId: null }));
-
-    it('asks the API for no demo and lands on the destination (the landing\'s «Connect your agent»)', async () => {
-      store.set('quill_next', '/admin/developers/keys');
-      await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads' })).rejects.toThrow(
-        /^NEXT_REDIRECT:\/admin\/developers\/keys$/,
-      );
-      expect(completeOnboarding).toHaveBeenCalledWith({ template: 'blank', start: 'chat', useCase: 'leads', demo: false });
-    });
-
-    it('still asks for the demo when nothing was parked', async () => {
-      await expect(completeOnboardingAction({ template: 'blank', start: 'chat' })).rejects.toThrow('NEXT_REDIRECT');
-      expect(completeOnboarding.mock.calls[0]?.[0]).not.toHaveProperty('demo');
-    });
-
-    it('leaves the hub flow alone: it builds no demo of its own', async () => {
-      store.set('quill_next', '/admin/playbooks/hook-de-dolor');
-      await expect(
-        completeOnboardingAction({ template: 'blank', start: 'chat', flow: 'hub', playbook: 'hook-de-dolor' }),
-      ).rejects.toThrow('NEXT_REDIRECT');
-      expect(completeOnboarding.mock.calls[0]?.[0]).not.toHaveProperty('demo');
-    });
-
-    it('leaves the template path alone', async () => {
-      store.set('quill_next', '/admin/developers/keys');
-      completeOnboarding.mockResolvedValue({ completed: true, formId: 'f1' });
-      await expect(completeOnboardingAction({ template: 'lead-qualifier' })).rejects.toThrow('NEXT_REDIRECT');
-      expect(completeOnboarding.mock.calls[0]?.[0]).not.toHaveProperty('demo');
-    });
+  it('lands a chat signup on its way to another destination there (the landing\'s «Connect your agent»)', async () => {
+    completeOnboarding.mockResolvedValue({ completed: true, formId: null });
+    store.set('quill_next', '/admin/developers/keys');
+    await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads' })).rejects.toThrow(
+      /^NEXT_REDIRECT:\/admin\/developers\/keys$/,
+    );
+    expect(completeOnboarding).toHaveBeenCalledWith({ template: 'blank', start: 'chat', useCase: 'leads' });
   });
 
   describe('a signup from the resource hub (the hub flow)', () => {

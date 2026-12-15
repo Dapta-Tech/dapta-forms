@@ -103,8 +103,22 @@ async function reachLastScreenWith(useCaseLabel: string) {
     const option = buttons.find((b) => b.textContent?.includes(useCaseLabel)) ?? buttons[0];
     if (!option) break;
     await act(async () => option.click());
+    // "Something else" asks what for before it goes on.
+    const own = host!.querySelector<HTMLInputElement>('[data-testid="onboarding-own-words"]');
+    if (own) {
+      await type(own, 'Agendar visitas');
+      await act(async () => (host!.querySelector('.ob__cta') as HTMLButtonElement).click());
+    }
   }
   expect(host!.querySelector(CREATE)).not.toBeNull();
+}
+
+/** Type into a controlled input, as React hears it. */
+async function type(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 }
 
 async function wizardChatProp(): Promise<unknown> {
@@ -259,7 +273,11 @@ describe('the last screen of the wizard', () => {
     await reachLastScreenWith(m.useCase.options.other);
     await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
     await settle();
-    expect(completeOnboardingAction.mock.calls[0]![0]).toMatchObject({ template: 'lead-qualifier', useCase: 'other' });
+    expect(completeOnboardingAction.mock.calls[0]![0]).toMatchObject({
+      template: 'lead-qualifier',
+      useCase: 'other',
+      purpose: 'Agendar visitas',
+    });
   });
 
   it('turns the option on only where the deployment has the chat and the workspace reaches Dapti', async () => {

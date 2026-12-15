@@ -357,6 +357,12 @@ export interface Me {
    */
   onboardingDemoFormId?: string | null;
   /**
+   * What the person wrote in the wizard in their own words: what they want the
+   * form for (under "Something else") and their industry. Sent to Dapti with
+   * the script's turns. Absent where the wizard or the API do not keep it.
+   */
+  onboardingAbout?: { purpose?: string; industry?: string } | null;
+  /**
    * First-touch acquisition tags, so the browser can attach them as analytics
    * GROUP properties. Without them the onboarding funnel cannot be sliced by
    * campaign, which is most of the reason to measure it.
@@ -411,7 +417,11 @@ export interface Me {
 export interface OnboardingProgress {
   role?: string | null;
   industry?: string | null;
+  /** Their industry in their own words, beside `industry: 'other'`; '' clears it. */
+  industryText?: string | null;
   useCase?: string | null;
+  /** What they want the form for in their own words, beside `useCase: 'other'`. */
+  purpose?: string | null;
   crm?: string | null;
   leadVolume?: string | null;
   leadSource?: string | null;
@@ -431,7 +441,11 @@ export interface OnboardingComplete {
   template: string;
   role?: string | null;
   industry?: string | null;
+  /** Their industry in their own words, beside `industry: 'other'`; '' clears it. */
+  industryText?: string | null;
   useCase?: string | null;
+  /** What they want the form for in their own words, beside `useCase: 'other'`. */
+  purpose?: string | null;
   crm?: string | null;
   leadVolume?: string | null;
   leadSource?: string | null;
@@ -450,8 +464,6 @@ export interface OnboardingComplete {
   playbookLocale?: 'es' | 'en';
   /** `chat`: the first form is born in the chat with Dapti, so the completion creates none. */
   start?: 'template' | 'chat';
-  /** `false` when the signup goes to a `next` destination: the chat path builds no demo. */
-  demo?: boolean;
 }
 
 export interface FormSummary {
@@ -1080,8 +1092,8 @@ export const adminApi = {
       b,
     ),
   completeOnboarding: (b: OnboardingComplete) =>
-    // `demoFormId`: on the chat path, the demo draft the home opens on.
-    req<{ completed: boolean; formId: string | null; demoFormId?: string | null }>(
+    // `formId` null on the chat path: the first form is made there, with Dapti.
+    req<{ completed: boolean; formId: string | null }>(
       'POST',
       '/v1/account/onboarding/complete',
       b,

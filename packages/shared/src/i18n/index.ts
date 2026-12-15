@@ -3968,10 +3968,10 @@ export interface FormsMessages {
       stages: { account: string; profile: string; firstForm: string };
       next: string;
       back: string;
-      /** Headline of the interstitial shown while the first form is created. */
+      /** Headline of the interstitial shown while the wizard completes (no form is born on Dapti's path). */
       creating: string;
       creatingSubtitle: string;
-      /** Shown in place of the interstitial when the form could not be created. */
+      /** Shown in place of the interstitial when the wizard could not complete. */
       error: { headline: string; body: string; retry: string };
       /** Announced to assistive tech as the wizard advances. */
       progress: string; // {current} {total}
@@ -3995,7 +3995,11 @@ export interface FormsMessages {
         helper: string;
         placeholder: string;
         search: string;
-        empty: string;
+        /** The row that takes what they typed when the list does not have it. */
+        useText: string; // {text}
+        /** The field under "Other": their industry in their own words, optional. */
+        ownLabel: string;
+        ownPlaceholder: string;
         options: {
           accounting: string;
           airlines_aviation: string;
@@ -4115,6 +4119,9 @@ export interface FormsMessages {
       useCase: {
         question: string;
         helper: string;
+        /** The field under "Something else": what they want the form for, in their own words. */
+        ownLabel: string;
+        ownPlaceholder: string;
         options: {
           leads: string;
           feedback: string;
@@ -7623,10 +7630,10 @@ export const en: FormsMessages = {
       stages: { account: 'Your account', profile: 'Get to know you', firstForm: 'Your first form' },
       next: 'Continue',
       back: 'Back',
-      creating: 'Building your form…',
-      creatingSubtitle: 'Setting up your questions. This only takes a second.',
+      creating: 'Getting everything ready…',
+      creatingSubtitle: 'Saving your answers. This only takes a second.',
       error: {
-        headline: 'We could not create your form',
+        headline: 'We could not finish',
         body: 'Your answers are saved. Try again. It is usually a passing connection problem.',
         retry: 'Try again',
       },
@@ -7648,10 +7655,12 @@ export const en: FormsMessages = {
       },
       industry: {
         question: 'What industry are you in?',
-        helper: 'Start typing to find yours.',
+        helper: 'Start typing to find yours. If it is not there, use what you typed.',
         placeholder: 'Search industries',
         search: 'Search',
-        empty: 'Nothing matches. Pick Other.',
+        useText: 'Use “{text}”',
+        ownLabel: 'Which one? (optional)',
+        ownPlaceholder: 'Example: farming',
         options: {
           accounting: 'Accounting',
           airlines_aviation: 'Airlines/Aviation',
@@ -7752,6 +7761,8 @@ export const en: FormsMessages = {
       useCase: {
         question: 'What do you want to use Forms for?',
         helper: 'We will set your first form up for exactly that.',
+        ownLabel: 'Tell us what for',
+        ownPlaceholder: 'Example: book visits to a property',
         options: {
           leads: 'Get more customers and leads',
           feedback: 'Collect feedback',
@@ -7761,8 +7772,8 @@ export const en: FormsMessages = {
         },
       },
       templates: {
-        question: "We'll build you a sample form",
-        helper: 'It shows everything dForms can do. Then you adapt it to your business or publish it as it is.',
+        question: "We'll build your first form",
+        helper: 'It starts from what you told us. You can change anything before you publish it.',
         cta: 'Create my form',
         options: {
           'lead-qualifier': {
@@ -11290,10 +11301,10 @@ export const es: FormsMessages = {
       stages: { account: 'Tu cuenta', profile: 'Conocerte', firstForm: 'Tu primer formulario' },
       next: 'Continuar',
       back: 'Atrás',
-      creating: 'Creando tu formulario…',
-      creatingSubtitle: 'Preparando tus preguntas. Solo toma un segundo.',
+      creating: 'Preparando todo…',
+      creatingSubtitle: 'Guardando tus respuestas. Solo toma un segundo.',
       error: {
-        headline: 'No pudimos crear tu formulario',
+        headline: 'No pudimos terminar',
         body: 'Tus respuestas están guardadas. Inténtalo de nuevo: casi siempre es la conexión.',
         retry: 'Reintentar',
       },
@@ -11315,10 +11326,12 @@ export const es: FormsMessages = {
       },
       industry: {
         question: '¿En qué industria estás?',
-        helper: 'Empieza a escribir para encontrar la tuya.',
+        helper: 'Empieza a escribir para encontrar la tuya. Si no está, usa lo que escribiste.',
         placeholder: 'Buscar industrias',
         search: 'Buscar',
-        empty: 'No hay coincidencias. Elige Otra.',
+        useText: 'Usar “{text}”',
+        ownLabel: '¿Cuál? (opcional)',
+        ownPlaceholder: 'Ejemplo: agricultura',
         options: {
           accounting: 'Contabilidad',
           airlines_aviation: 'Aerolíneas y aviación',
@@ -11419,6 +11432,8 @@ export const es: FormsMessages = {
       useCase: {
         question: '¿Para qué quieres usar Forms?',
         helper: 'Dejamos tu primer formulario listo para eso.',
+        ownLabel: 'Cuéntanos para qué',
+        ownPlaceholder: 'Ejemplo: agendar visitas a un inmueble',
         options: {
           leads: 'Captar clientes o leads',
           feedback: 'Recibir feedback',
@@ -11428,8 +11443,8 @@ export const es: FormsMessages = {
         },
       },
       templates: {
-        question: 'Te armamos un form de ejemplo',
-        helper: 'Con todo lo que puede hacer dForms. Después lo adaptas a tu empresa o lo publicas tal cual.',
+        question: 'Vamos a crear tu primer form',
+        helper: 'Parte de lo que nos contaste. Puedes cambiar lo que quieras antes de publicarlo.',
         cta: 'Crear mi form',
         options: {
           'lead-qualifier': {

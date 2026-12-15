@@ -98,9 +98,13 @@ function furthestStep(
  * pass an `undefined` check and blank an answer already given. Nothing in the
  * product ever needs to un-answer a question — the wizard has no clear button —
  * so "absent" and "explicitly null" mean the same thing here: do not write.
+ *
+ * The two texts a person writes (`purpose`, `industryText`) are the exception,
+ * and only because each belongs to ONE answer, `other`: they go when the
+ * question is answered with something else, or when the text comes empty.
  */
 function mergeAnswers(base: AccountOnboarding, patch: OnboardingProgressInput): AccountOnboarding {
-  return {
+  const { purpose, industryText, ...merged }: AccountOnboarding = {
     ...base,
     ...(patch.role != null ? { role: patch.role } : {}),
     ...(patch.industry != null ? { industry: patch.industry } : {}),
@@ -111,6 +115,13 @@ function mergeAnswers(base: AccountOnboarding, patch: OnboardingProgressInput): 
     ...(patch.phone ? { phone: patch.phone } : {}),
     ...(patch.template != null ? { template: patch.template } : {}),
     ...(patch.flow != null ? { flow: patch.flow } : {}),
+    ...(patch.purpose != null ? { purpose: patch.purpose } : {}),
+    ...(patch.industryText != null ? { industryText: patch.industryText } : {}),
+  };
+  return {
+    ...merged,
+    ...(merged.useCase === 'other' && purpose ? { purpose } : {}),
+    ...(merged.industry === 'other' && industryText ? { industryText } : {}),
   };
 }
 
@@ -259,7 +270,8 @@ export async function claimOnboardingComplete(
   db: Db,
   accountId: string,
   template: FormTemplateId,
-  answers: OnboardingProgressInput = {},
+  /** The wizard's answers, and the language they were read and given in. */
+  answers: OnboardingProgressInput & Pick<AccountOnboarding, 'locale'> = {},
   cohort?: OnboardingCohort,
   now: number = Date.now(),
 ): Promise<boolean> {
@@ -272,6 +284,7 @@ export async function claimOnboardingComplete(
   const merged: AccountOnboarding = {
     ...mergeAnswers(base, answers),
     flow: answers.flow ?? undefined,
+    ...(answers.locale ? { locale: answers.locale } : {}),
   };
   const next: AccountOnboarding = {
     ...merged,
@@ -309,13 +322,8 @@ export async function claimOnboardingComplete(
  *
  * Guarded on the field still being empty so a retry cannot repoint a workspace's
  * recorded first form at something built later. The guard is IN the statement,
- * not only in the read before it: the resource hub's demo
- * (`POST /v1/account/onboarding/demo`) can be asked for by two tabs at once,
- * and both may read an empty field. Only one write matches; the other learns
- * it lost and must not keep the form it built.
- *
- * `demo` marks the form as the onboarding demo draft (`formIsDemo`), which
- * analytics keep out of "the workspace's first form".
+ * not only in the read before it: two writes at once may both read an empty
+ * field, and only one of them may match.
  *
  * True when this call recorded `formId`; false when the field was already set
  * (by an earlier call or a concurrent one) or the account has no blob.
@@ -324,11 +332,10 @@ export async function recordOnboardingFormId(
   db: Db,
   accountId: string,
   formId: string,
-  opts: { demo?: boolean } = {},
 ): Promise<boolean> {
   const current = await getAccountOnboarding(db, accountId);
   if (!current?.onboarding || current.onboarding.formId) return false;
-  const next: AccountOnboarding = { ...current.onboarding, formId, ...(opts.demo ? { formIsDemo: true } : {}) };
+  const next: AccountOnboarding = { ...current.onboarding, formId };
   const unset =
     db.dialect === 'postgres'
       ? sql`onboarding->>'formId' IS NULL`

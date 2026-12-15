@@ -36,6 +36,7 @@ const BANK = [
     options: [
       { id: 'o-software', option_value: 'computer_software' },
       { id: 'o-retail', option_value: 'retail' },
+      { id: 'o-other', option_value: 'other' },
     ],
   },
   {
@@ -411,6 +412,35 @@ describe('DaptaSyncDelivery — worker-side', () => {
       lead_source: 'outbound',
       use_case: 'leads',
     });
+  });
+
+  it('complete: what they wrote in their own words never leaves, and changes nothing that does', async () => {
+    const answers = {
+      phone: '+573001234567',
+      industry: 'other',
+      crm: 'hubspot',
+      leadVolume: '201_500',
+      leadSource: 'outbound',
+      useCase: 'other',
+    } as const;
+    const sent: RecordedCall[][] = [];
+    for (const words of [{}, { industryText: 'Farming', purpose: 'Book visits' }]) {
+      const { accountId, memberId } = await seedAccount({});
+      await claimOnboardingComplete(db, accountId, 'blank', { ...answers, ...words }, 'cold');
+      await new DaptaSyncEffects(db, envWith()).enqueueComplete(accountId, memberId);
+      const calls: RecordedCall[] = [];
+      await newWorker(newDelivery(envWith(), calls)).drainOnce();
+      sent.push(calls);
+      await db.run(sql`DELETE FROM member`);
+      await db.run(sql`DELETE FROM account`);
+    }
+    expect(sent[1]).toEqual(sent[0]);
+    expect(JSON.stringify(sent)).not.toMatch(/Farming|Book visits/);
+    // The lists still get a value of theirs, never an empty one that would erase a field.
+    expect(sent[1]!.find((c) => c.method === 'POST')!.body).toMatchObject({
+      responses: expect.arrayContaining([{ question_id: 'q-industry', selected_option_ids: ['o-other'] }]),
+    });
+    expect(sent[1]!.at(-1)!.body).toMatchObject({ use_case: 'other', lead_source: 'outbound', phone: '+573001234567' });
   });
 
   it('skips a member with no external identity — the flow dies silently on unknown ids', async () => {
