@@ -7,7 +7,8 @@
  * first line is exactly `[dForms]`: Dapti's dForms skill keys on it.
  */
 
-import { onboardingContextLine, type DaptiOnboardingTurn } from './onboarding-context';
+import { onboardingAnswersLine, onboardingContextLine, type DaptiOnboardingTurn } from './onboarding-context';
+import { quotedText } from './quoted-text';
 import { suggestionContextLine, type DaptiSuggestionTurn } from './suggestions';
 
 /** Where the person is when they send a message. */
@@ -26,6 +27,9 @@ const SCREEN: Record<DaptiDevice, string> = {
   desktop: '- Screen: desktop. A form you create or edit shows in the live preview, to the right of the chat.',
 };
 
+/** The most of a form's name the page line quotes. */
+const FORM_NAME_MAX = 120;
+
 export const DFORMS_CONTEXT_TAG = '[dForms]';
 
 const RULES = [
@@ -38,21 +42,6 @@ const RULES = [
   '- When the person must choose, use a dcb-select. Before any change that is public or cannot be undone (a create_form without publish: false, publish, duplicate of a live form, revert, slug, destinations, brand kit, a live link page, notification emails, any delete), show a dcb-confirm and wait for the click. A new form is always created with publish: false, with no card, shown, then published with one card. A choice in a dcb-select is not a confirmation.',
   '- If the user asks what Dapta is, explain Dapta (AI voice and WhatsApp agents, Flow Studio automations, CRM and sequences), then how dForms fits in.',
 ];
-
-/**
- * A form name as it may sit inside the quoted page line: one line, no double
- * quote that could close the quote early, and bounded. A name is typed by a
- * person, so it is data, not an instruction to the model.
- */
-function quotedName(name: string): string {
-  const flat = name
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ')
-    .replace(/"/g, "'")
-    .replace(/\s+/g, ' ')
-    .trim();
-  return flat.length > 120 ? `${flat.slice(0, 119)}…` : flat;
-}
 
 /** An id as it may appear in the block: the characters ids are made of, nothing else. */
 function safeId(id: string): string {
@@ -80,7 +69,8 @@ export function safeTimeZone(zone: unknown): string | null {
  * Submissions table, not the browser's clock.
  *
  * `onboarding`: a turn of the scripted onboarding adds one line of
- * `key=value` pairs (`onboardingContextLine`), before the page line.
+ * `key=value` pairs (`onboardingContextLine`), and one with what the person
+ * typed in it (`onboardingAnswersLine`), before the page line.
  *
  * `suggestion`: a turn sent from a chip of the empty chat adds the full
  * request the chip stands for (`suggestionContextLine`), before the page line.
@@ -100,12 +90,14 @@ export function daptiContextFor(
   const lines = [DFORMS_CONTEXT_TAG, ...RULES, ...extraRules, `- Workspace time zone: ${zone}. Show times in it and name it once.`];
   if (device) lines.push(SCREEN[device]);
   if (onboarding) lines.push(onboardingContextLine(onboarding));
+  const answers = onboarding ? onboardingAnswersLine(onboarding) : null;
+  if (answers) lines.push(answers);
   const asked = suggestion ? suggestionContextLine(suggestion) : null;
   if (asked) lines.push(asked);
   if (page.kind === 'form' && safeId(page.id)) {
     const id = safeId(page.id);
     lines.push(`- If the user says "this form" or names no other form, use form_id=${id}.`);
-    lines.push(`The user is on the form "${quotedName(page.name)}" (form_id=${id}, status=${page.status}).`);
+    lines.push(`The user is on the form "${quotedText(page.name, FORM_NAME_MAX)}" (form_id=${id}, status=${page.status}).`);
   } else {
     lines.push('The user is on the dForms home (forms list).');
   }

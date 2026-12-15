@@ -1,20 +1,26 @@
-import type { DaptiOnboardingFlow, DaptiOnboardingStart, DaptiOnboardingTurn } from './onboarding-context';
+import type { BrandKit } from '@quill/types';
+import type { DaptiOnboardingAbout, DaptiOnboardingFlow, DaptiOnboardingStart, DaptiOnboardingTurn } from './onboarding-context';
+import type { DaptiScriptQuestion } from './onboarding-questions';
 import type { RecursosContext } from './script-recursos';
-import type { DaptiScriptDemo } from './demo-tour';
 
 /**
  * The scripted onboarding of the Dapti home: fixed steps the page draws by
  * itself (a question of Dapti with a block under it), and Dapti's model only
- * for the work inside a step (building the form). Copied from Dapta's own
- * text onboarding: the frontend owns the steps, the model never decides what
- * comes next.
+ * for the work inside a step (proposing the questions, building the form).
+ * Copied from Dapta's own text onboarding: the frontend owns the steps, the
+ * model never decides what comes next.
  *
  * Generic: a script is a definition (`DaptiScriptDefinition`), a list of steps
  * with the block each one draws and the step it hands to. This module keeps
  * the state, moves it, and keeps it per workspace in the browser's local
  * storage, so a reload in the middle of the script comes back on the same step
- * and a first turn that went out is never sent again. Once a script ends it
- * stays ended for that workspace: it never starts a second time.
+ * with everything answered, and a turn that went out is never sent again by
+ * itself. Once a script ends it stays ended for that workspace: it never
+ * starts a second time.
+ *
+ * A message the person types in the middle of it does not end it: Dapti
+ * answers, and the step waits under the answer (`anchors` keeps where in the
+ * conversation each step was answered).
  *
  * Pure apart from the storage helpers at the end (no React, no fetch).
  */
@@ -22,36 +28,91 @@ import type { DaptiScriptDemo } from './demo-tour';
 /** The blocks a step can draw. A new script may add its own. */
 export type DaptiScriptBlock =
   | 'url-input'
+  | 'questions-input'
   | 'scan-progress'
+  | 'business'
+  | 'logo-input'
+  | 'brand'
+  | 'questions'
   | 'build-progress'
   | 'next-steps'
-  | 'demo-build'
-  | 'demo-tour'
   | (string & {});
 
-/** What the person chose under the demo: the engine's three buttons. */
-export type DaptiDemoAction = 'adapt' | 'change' | 'publish';
+/** What the person types in a step before they send it, kept so a reload or a message in between loses none of it. */
+export interface DaptiScriptDrafts {
+  website?: string;
+  paste?: string;
+  business?: { business?: string; sells?: string; customers?: string };
+  logo?: string;
+  brand?: DaptiScriptBrandChoice;
+  add?: string;
+}
 
-/** Where a step's view sits: above the conversation, as the first turn's answer, or under the conversation. */
-export type DaptiScriptPlace = 'before' | 'turn' | 'after';
+/** The look the brand step shows and the person confirms or changes. */
+export interface DaptiScriptBrandChoice {
+  logo?: string;
+  primaryColor?: string;
+  background?: string;
+  /** A dForms font id. */
+  fontFamily?: string;
+}
 
 /** What the steps of a script gathered. Every field optional: each step adds its own. */
 export interface DaptiScriptData {
   /** The wizard's answer, in the contract's words. */
   start: DaptiOnboardingStart;
-  /** The validated website, or null once the person said they have none. Absent before the question is answered. */
+  /** The validated website, or null without one. Absent before the question is answered, and with questions of their own. */
   website?: string | null;
-  /** Why there is no website: the person said so, or wrote a placeholder or a social profile. */
+  /** Why there is no website: the person said so, or gave a social profile. `placeholder` only in a script kept from before. */
   noWebsite?: 'skipped' | 'placeholder' | 'social';
-  /** What was read of the website's brand, for the step that shows it (null: nothing could be read). */
+  /** The social profile they gave, as they wrote it. */
+  social?: string;
+  /** The website could not be read: it is kept, and Dapti is told of neither a website nor the lack of one. */
+  unread?: boolean;
+  /** "I already have my questions": the list is theirs (`questions`), and Dapti proposes none. */
+  own?: boolean;
+  /** What they pasted, for their bubble. */
+  pasted?: string;
+  /** What they said of their business, and what the wizard knows of it. */
+  about?: DaptiOnboardingAbout;
+  /** The business step was answered (with a name of `about`, or skipped). */
+  businessGiven?: boolean;
+  /** The address of their logo, or null when they skipped it. */
+  logo?: string | null;
+  /** What was read of the website's brand (null: nothing could be read, or there is no website). */
   brand?: DaptiScriptBrand | null;
-  /** The brand read was saved as the workspace brand kit, so the new form is born with it. */
+  /** The workspace's brand kit as the brand step found it (null: none yet). */
+  kit?: BrandKit | null;
+  /** The workspace's public page is live: it wears the kit too. */
+  pageLive?: boolean;
+  /** The look the person confirmed. */
+  brandChoice?: DaptiScriptBrandChoice;
+  /** The workspace brand kit is the look they confirmed, so the new form is born with it. */
   brandApplied?: boolean;
-  /** The form the first turn created. */
+  /** It could not be saved: the form starts without it. */
+  brandFailed?: boolean;
+  /** The list to build: Dapti's proposal, their own, and what they added. */
+  questions?: DaptiScriptQuestion[];
+  /** The proposal did not come: no list, or the free messages ran out. */
+  askFailed?: 'failed' | 'gate';
+  /** They are writing their questions in place of the proposal. */
+  writing?: boolean;
+  /** The last build left no form: back on the list. */
+  buildFailed?: boolean;
+  /** Turns of the script that failed: from the second one on, the way out shows. */
+  failures?: number;
+  /** A form that was left half built, and whether it has anything to publish. */
+  partial?: { publishable: boolean };
+  /** The form is built: its questions and its ending are saved. */
+  ready?: boolean;
+  /** Dapti's last answer waits on a card of its own: the script's buttons do not show under it. */
+  cardOpen?: boolean;
+  drafts?: DaptiScriptDrafts;
+  /** The form Dapti made. */
   formId?: string;
   /** The extra card the person opened under the next steps. */
   panel?: 'layout' | 'design' | null;
-  /** The form's public link, once published from the next steps. */
+  /** The form's public link, once published (from the next steps or from Dapti's own card). */
   published?: { formId: string; url: string };
   /** `recursos` only: the guide the person came for (`guide=` of the context line). */
   guide?: string;
@@ -69,6 +130,8 @@ export interface DaptiScriptData {
    * two cards instead.
    */
   recsTurn?: 'pending' | 'sent' | 'done';
+  /** `recursos` only: a form is published already, so the guide comes without the offer to build one. */
+  noOffer?: boolean;
   /** `recursos` only: the person took the form the offer proposed. */
   offerAccepted?: boolean;
   /**
@@ -84,20 +147,10 @@ export interface DaptiScriptData {
    */
   pdf?: 'pending' | 'started';
   /**
-   * The demo form the script opened on (`demo-tour.ts`): shown in the preview,
-   * named on every turn of its conversation (`onboarding_demo=`). Absent when
-   * the wizard made none (a deployment without templates, a failed create),
-   * and dropped when the form is deleted: the script goes on as before demos.
+   * Only in a script kept from when the onboarding opened on a demo form: its
+   * conversation still names it (`onboarding_demo=`). No new script has one.
    */
-  demo?: DaptiScriptDemo;
-  /** What the person chose under the demo. */
-  demoAction?: DaptiDemoAction;
-  /**
-   * The walk through the demo in the preview: `started` once it began (a
-   * reload never plays it again), then how it ended. Absent: never played (a
-   * phone, where it waits for "See the tour").
-   */
-  tour?: 'started' | 'completed' | 'stopped';
+  demo?: { formId: string };
 }
 
 /** What the scan shows of a brand: only what was found. */
@@ -114,7 +167,6 @@ export interface DaptiScriptBrand {
 export interface DaptiScriptStep {
   id: string;
   block: DaptiScriptBlock;
-  place: DaptiScriptPlace;
   /** The step after this one, once it has what it needs; null ends the script. */
   next: (data: DaptiScriptData) => string | null;
 }
@@ -129,14 +181,24 @@ export interface DaptiScriptDefinition {
 export type DaptiScriptEnd =
   /** Its last step was answered. */
   | 'finished'
-  /** The person typed something of their own: it went to Dapti as a normal turn. */
+  /** The person typed something of their own and it ended the script (only one kept from before). */
   | 'cut'
   /** "New conversation", or another conversation opened from the history. */
   | 'left'
-  /** The first turn made no form: the conversation goes on freely. */
+  /** "I'll finish later". */
+  | 'later'
+  /** The first turn made no form (only one kept from before). */
   | 'no_form'
-  /** A script left running in a tab for too long. */
+  /** A script left running in a tab for too long, or on a step that no longer exists. */
   | 'expired';
+
+/** A turn of the script's conversation that is out, and what it was for. */
+export interface DaptiScriptTurnOut {
+  /** `questions`: Dapti proposes them. `build`: Dapti builds the form. `typed`: the person's own words. */
+  kind: 'questions' | 'build' | 'typed';
+  text: string;
+  at: number;
+}
 
 export interface DaptiScriptState {
   v: 1;
@@ -148,7 +210,14 @@ export interface DaptiScriptState {
   trail: string[];
   data: DaptiScriptData;
   startedAt: number;
-  /** When the first turn went out. Set before it is sent: a reload never sends it again. */
+  /** How many messages the conversation had when each step was answered: where its transcript goes. */
+  anchors?: Record<string, number>;
+  /** The turn that is out now, stored before it is sent: a reload looks for its answer and never sends it again. */
+  turn?: DaptiScriptTurnOut;
+  /** The messages that asked for the questions and for the build, to know their answers in the conversation. */
+  askTexts?: string[];
+  buildTexts?: string[];
+  /** When the first turn went out. */
   firstTurnAt?: number;
   /** The conversation the first turn started; the script's views show only in it. */
   conversationId?: string | null;
@@ -159,32 +228,35 @@ export function scriptStep(def: DaptiScriptDefinition, id: string): DaptiScriptS
   return def.steps.find((s) => s.id === id) ?? null;
 }
 
-/** A new script at its first step, or at `from` (a demo starts at its own). */
-export function startScript(def: DaptiScriptDefinition, data: DaptiScriptData, now: number = Date.now(), from?: string): DaptiScriptState {
-  const first = from ? scriptStep(def, from) : def.steps[0];
-  if (!first) throw new Error(`The ${def.flow} script has no step ${from ?? 'at all'}.`);
+/** A new script at its first step. */
+export function startScript(def: DaptiScriptDefinition, data: DaptiScriptData, now: number = Date.now()): DaptiScriptState {
+  const first = def.steps[0];
+  if (!first) throw new Error(`The ${def.flow} script has no steps.`);
   return { v: 1, flow: def.flow, status: 'running', step: first.id, trail: [first.id], data, startedAt: now };
 }
 
 /**
  * The current step got what it asked for: its data is merged in and the script
  * moves to the step it hands to, or ends there. A script that is not running,
- * or a step that is not the current one, changes nothing.
+ * or a step that is not the current one, changes nothing. `at` is how many
+ * messages the conversation has now.
  */
 export function advanceScript(
   def: DaptiScriptDefinition,
   state: DaptiScriptState,
   from: string,
   patch: Partial<DaptiScriptData> = {},
+  at: number = 0,
 ): DaptiScriptState {
   if (state.status !== 'running' || state.step !== from) return state;
   const step = scriptStep(def, from);
   if (!step) return endScript(state, 'finished');
   const data = { ...state.data, ...patch };
+  const anchors = { ...state.anchors, [from]: at };
   const nextId = step.next(data);
   const next = nextId ? scriptStep(def, nextId) : null;
-  if (!next) return { ...state, data, status: 'done', endedBy: 'finished' };
-  return { ...state, data, step: next.id, trail: state.trail.includes(next.id) ? state.trail : [...state.trail, next.id] };
+  if (!next) return { ...state, data, anchors, status: 'done', endedBy: 'finished' };
+  return { ...state, data, anchors, step: next.id, trail: state.trail.includes(next.id) ? state.trail : [...state.trail, next.id] };
 }
 
 /** Change the current step's data without moving (an extra card opened under the next steps). */
@@ -192,30 +264,52 @@ export function patchScript(state: DaptiScriptState, patch: Partial<DaptiScriptD
   return state.status === 'running' ? { ...state, data: { ...state.data, ...patch } } : state;
 }
 
+/** Back to a step already answered (the list, after a build that left no form), everything gathered kept. */
+export function backToStep(state: DaptiScriptState, step: string, patch: Partial<DaptiScriptData> = {}): DaptiScriptState {
+  if (state.status !== 'running') return state;
+  const at = state.trail.indexOf(step);
+  const { [step]: _answered, ...anchors } = state.anchors ?? {};
+  return { ...state, step, trail: at < 0 ? [...state.trail, step] : state.trail.slice(0, at + 1), anchors, data: { ...state.data, ...patch } };
+}
+
 /** End the script where it is. An ended script keeps how it ended first. */
 export function endScript(state: DaptiScriptState, by: DaptiScriptEnd): DaptiScriptState {
   return state.status === 'running' ? { ...state, status: 'done', endedBy: by } : state;
 }
 
-/** The first turn goes out now: from here on, nothing sends it again. */
-export function markFirstTurn(state: DaptiScriptState, now: number = Date.now()): DaptiScriptState {
-  return state.firstTurnAt ? state : { ...state, firstTurnAt: now };
+/** A turn goes out now: from here on, nothing sends it again by itself. */
+export function startTurn(state: DaptiScriptState, kind: DaptiScriptTurnOut['kind'], text: string, now: number = Date.now()): DaptiScriptState {
+  const add = (list: string[] | undefined) => (list?.includes(text) ? list : [...(list ?? []), text]);
+  return {
+    ...state,
+    firstTurnAt: state.firstTurnAt ?? now,
+    turn: { kind, text, at: now },
+    ...(kind === 'questions' ? { askTexts: add(state.askTexts) } : {}),
+    ...(kind === 'build' ? { buildTexts: add(state.buildTexts) } : {}),
+  };
 }
 
-/** The first turn's conversation, once Dapti named it. Only the first name counts. */
+/** The turn that was out is over. */
+export function endTurn(state: DaptiScriptState): DaptiScriptState {
+  if (!state.turn) return state;
+  const { turn: _over, ...rest } = state;
+  return rest;
+}
+
+/** The script's conversation, once Dapti named it. Only the first name counts. */
 export function nameScriptConversation(state: DaptiScriptState, conversationId: string): DaptiScriptState {
   return state.conversationId ? state : { ...state, conversationId };
 }
 
-/** The step's place in the definition, for the views (`before`, `turn`, `after`). */
-export function placeOf(def: DaptiScriptDefinition, id: string): DaptiScriptPlace | null {
-  return scriptStep(def, id)?.place ?? null;
+/** The steps the person answers before the form is built, its list of questions included. */
+export function beforeBuild(state: DaptiScriptState): boolean {
+  return state.step !== 'build' && state.step !== 'next';
 }
 
 /**
  * Whether the script's views belong to the conversation on screen: while it
  * runs before its first turn (there is no conversation yet), in the
- * conversation its first turn (or the message that cut it) started, and in
+ * conversation its first turn (or a message typed before it) started, and in
  * between, until Dapti names that conversation. A script left with no
  * conversation of its own is marked `NO_CONVERSATION` and shows nowhere.
  */
@@ -223,75 +317,77 @@ export function scriptOwns(state: DaptiScriptState | null, conversationId: strin
   if (!state) return false;
   if (state.conversationId) return state.conversationId === conversationId;
   if (conversationId !== null) return false;
-  // Ended by a message that went out (typed, or sent by the next steps): its
-  // conversation is the script's, once Dapti names it.
   if (state.status === 'running') return true;
-  if (state.endedBy !== 'cut' && state.endedBy !== 'finished') return false;
+  // Ended by a message that went out: its conversation is the script's, once Dapti names it.
+  if (state.endedBy !== 'cut' && state.endedBy !== 'finished' && state.endedBy !== 'later') return false;
   return Boolean(state.firstTurnAt) || declinedOnScreen(state);
 }
 
 /**
- * A resource hub script the person ended with "No, thanks" before anything
- * went to Dapti: its steps and Dapti's goodbye stay above the free chat, for
+ * A resource hub script that ended before anything went to Dapti, with "No,
+ * thanks" or with no offer to make: its steps stay above the free chat, for
  * as long as a running script would (`SCRIPT_MAX_AGE_MS`), then the home is
  * the start page again.
  */
 export function declinedOnScreen(state: DaptiScriptState, now: number = Date.now()): boolean {
-  return Boolean(state.data.offerDeclined) && !state.firstTurnAt && now - state.startedAt <= SCRIPT_MAX_AGE_MS;
+  return Boolean(state.data.offerDeclined || state.data.noOffer) && !state.firstTurnAt && now - state.startedAt <= SCRIPT_MAX_AGE_MS;
 }
 
 /** The `conversationId` of a script that ended with no conversation of its own: it belongs to none. */
 export const NO_CONVERSATION = '-';
 
 /**
- * What the turn the person sends now tells Dapti (`DaptiOnboardingTurn`):
- *  - `first`: the script's own first turn, with `onboarding_start`;
- *  - `cut`: a message of their own before the first turn went out, with what
- *    the script gathered and no `onboarding_start`;
- *  - nothing once the first turn went out: the context is in the thread.
+ * What the turn the person sends now tells Dapti (`DaptiOnboardingTurn`),
+ * everything the script gathered so far included:
+ *  - `questions`: propose the list, write nothing;
+ *  - `build`: build the form with the list in the message;
+ *  - `typed`: words of their own before the build, on the step they are on.
  */
-export function scriptTurn(state: DaptiScriptState, kind: 'first' | 'cut'): DaptiOnboardingTurn {
-  // A demo is edited, never built: its turns name it and never ask to build.
-  const demo = demoTurn(state);
-  if (demo) return demo;
+export function scriptTurn(state: DaptiScriptState, kind: DaptiScriptTurnOut['kind']): DaptiOnboardingTurn {
   const d = state.data;
   const turn: DaptiOnboardingTurn = { flow: state.flow };
-  if (kind === 'first') turn.start = d.start;
-  else turn.useCase = d.start;
+  if (kind === 'build') {
+    turn.start = d.start;
+    if (d.questions?.length) turn.questions = d.questions.length;
+  } else {
+    turn.useCase = d.start;
+    if (kind === 'questions' || state.step === 'questions') turn.step = 'questions';
+  }
   withWebsite(turn, d);
+  if (d.about && Object.values(d.about).some(Boolean)) turn.about = d.about;
+  return withGuide(turn, state);
+}
+
+/** The website the script knows, or that the person has none (`no_website=1`), and whether the kit is their brand. */
+function withWebsite(turn: DaptiOnboardingTurn, d: DaptiScriptData): void {
+  // A site that could not be read, and a social profile: neither. Dapti must not ask for one again.
+  if (d.website) {
+    if (!d.unread) turn.website = d.website;
+  } else if (d.website === null && d.noWebsite !== 'social') {
+    turn.noWebsite = true;
+  }
+  if (d.brandApplied) turn.brand = 'applied';
+}
+
+function withGuide(turn: DaptiOnboardingTurn, state: DaptiScriptState): DaptiOnboardingTurn {
   if (state.flow === 'recursos') {
-    if (d.guide) turn.guide = d.guide;
-    if (d.adSpend) turn.adSpend = d.adSpend;
+    if (state.data.guide) turn.guide = state.data.guide;
+    if (state.data.adSpend) turn.adSpend = state.data.adSpend;
   }
   return turn;
 }
 
-/** The website the script knows, its brand applied, or that the person has none (`no_website=1`). */
-function withWebsite(turn: DaptiOnboardingTurn, d: DaptiScriptData): void {
-  if (d.website) {
-    turn.website = d.website;
-    if (d.brandApplied) turn.brand = 'applied';
-  } else if (d.website === null) {
-    // "I don't have a website", a placeholder or a social profile: none to ask for.
-    turn.noWebsite = true;
-  }
-}
-
 /**
- * What every turn of a demo's conversation tells Dapti: the demo, the website
- * once it is known and whether its brand was applied (`onboarding_demo=`,
- * `website=`, `brand=`). Null when the script has no demo.
+ * What every turn of a kept demo's conversation tells Dapti: the demo, the
+ * website once it is known and whether its brand was applied
+ * (`onboarding_demo=`). Null when the script has no demo.
  */
 export function demoTurn(state: DaptiScriptState): DaptiOnboardingTurn | null {
   const d = state.data;
   if (!d.demo) return null;
   const turn: DaptiOnboardingTurn = { flow: state.flow, demo: d.demo.formId };
   withWebsite(turn, d);
-  if (state.flow === 'recursos') {
-    if (d.guide) turn.guide = d.guide;
-    if (d.adSpend) turn.adSpend = d.adSpend;
-  }
-  return turn;
+  return withGuide(turn, state);
 }
 
 /**
@@ -308,31 +404,28 @@ export function scriptContextOwns(state: DaptiScriptState | null, conversationId
 }
 
 /**
- * The demo form is gone (deleted in the builder, in another tab): the script
- * goes on as it did before demos. Before anything went to Dapti it starts over
- * at the website question, the general script's first step, drawn without the
- * demo's steps; with the website already asked it keeps its step, and its first
- * turn builds a form as the general one does. After that the turns just stop
- * naming it.
+ * The script's form is gone (deleted in the builder, in another tab): the
+ * turns stop naming it, and a script on its build or on its next steps goes
+ * back to the list, with everything else it knows.
  */
-export function dropDemo(state: DaptiScriptState): DaptiScriptState {
-  const d = state.data;
-  if (!d.demo) return state;
-  const { demo, demoAction: _action, tour: _tour, ...rest } = d;
-  const before = state.status === 'running' && !state.firstTurnAt;
-  if (!before) return { ...state, data: rest.formId === demo.formId ? withoutForm(rest) : rest };
-  const data = withoutForm(rest);
-  if (state.step === 'demo' || state.step === 'tour') {
-    const trail = state.trail.filter((t) => t !== 'demo' && t !== 'tour' && t !== 'website');
-    return { ...state, data, step: 'website', trail: [...trail, 'website'] };
-  }
-  if (state.step === 'next') return { ...state, data, status: 'done', endedBy: 'no_form' };
-  return { ...state, data };
+export function dropForm(state: DaptiScriptState): DaptiScriptState {
+  const { formId: _formId, published: _published, partial: _partial, ready: _ready, demo: _demo, ...data } = state.data;
+  const next = { ...state, data };
+  return state.status === 'running' && !beforeBuild(state) ? backToStep(next, 'questions') : next;
 }
 
-function withoutForm(data: DaptiScriptData): DaptiScriptData {
-  const { formId: _formId, published: _published, ...rest } = data;
-  return rest;
+/**
+ * A script kept by an older build of the page, as this one can go on with it:
+ * a step that no longer exists (the demo's) ends it, and a build that never
+ * had a list of questions is back on the list, unless its form is there.
+ */
+export function adoptKept(def: DaptiScriptDefinition, state: DaptiScriptState): DaptiScriptState {
+  if (state.status !== 'running') return state;
+  if (!scriptStep(def, state.step)) return endScript(state, 'expired');
+  if (state.step === 'build' && !state.turn && !state.data.formId && !state.data.questions?.length) {
+    return backToStep(state, 'questions', { askFailed: 'failed' });
+  }
+  return state;
 }
 
 // --- Storage -------------------------------------------------------------------

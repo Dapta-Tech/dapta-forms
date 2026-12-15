@@ -21,7 +21,7 @@ import { switchWorkspaceAction } from './workspace-actions';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { onboardingUseCase } from '@/lib/dapti/onboarding-context';
 import { loadRecursosArrival } from '@/lib/dapti/recursos-server';
-import { demoFromConfig } from '@/lib/dapti/demo-tour';
+import { onboardingArrival } from '@/lib/dapti/onboarding-arrival';
 import { hasNoOwnForm } from '@/lib/dapti/first-form';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
@@ -29,9 +29,6 @@ import { WorkspaceReady } from '@/components/workspace-switch';
 import { hasPublishedForm, onboardingQuiet } from '@/lib/onboarding-quiet';
 
 export const dynamic = 'force-dynamic';
-
-/** A form id as the API takes it: anything else in `demo=` is not looked up. */
-const DEMO_FORM_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 /**
  * The home only: on a phone the chat with Dapti docks its composer to the
@@ -55,7 +52,6 @@ export default async function AdminHome({
     flow?: string | string[];
     guide?: string | string[];
     pdf?: string | string[];
-    demo?: string | string[];
   }>;
 }) {
   const locale = await getLocale();
@@ -118,22 +114,7 @@ export default async function AdminHome({
             pdf: params.pdf === '1',
           })
         : null;
-    // The demo draft the wizard made for the chat path (`demo=<form id>`),
-    // read here once: what it has and the walk through it ride with the
-    // arrival. Gone (deleted since), unreadable or absent: the general script
-    // of before demos.
-    const demo =
-      !recursos && fromOnboarding && useCase && typeof params.demo === 'string' && DEMO_FORM_ID.test(params.demo)
-        ? await adminApi
-            .getForm(params.demo)
-            .then((form) => (form?.id ? demoFromConfig(form.id, form.draftConfig ?? form.config) : null))
-            .catch(() => null)
-        : null;
-    const arrival = recursos
-      ? ({ flow: 'recursos', useCase: recursos.useCase, recursos } as const)
-      : fromOnboarding && useCase
-        ? ({ flow: 'general', useCase, demo } as const)
-        : null;
+    const arrival = fromOnboarding ? onboardingArrival({ me, useCase, recursos, hasLiveForm: hasPublishedForm(forms) }) : null;
     return (
       // From `md` up the home is one screen that never scrolls as a document
       // (`data-dapti-home`, read by the shell in admin-shell.tsx): this box
@@ -187,12 +168,8 @@ export default async function AdminHome({
           analytics={{
             signupCohort: signupCohort(me.onboardingCompletedAt),
             // The onboarding demo is not the person's first form: it exists
-            // before they made anything (`lib/dapti/first-form.ts`). An API
-            // older than `onboardingDemoFormId` leaves the `demo=` it landed with.
-            firstForm: hasNoOwnForm(
-              forms,
-              me.onboardingDemoFormId !== undefined ? me.onboardingDemoFormId : demo?.formId,
-            ),
+            // before they made anything (`lib/dapti/first-form.ts`).
+            firstForm: hasNoOwnForm(forms, me.onboardingDemoFormId),
             // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
             fromOnboarding,
           }}
