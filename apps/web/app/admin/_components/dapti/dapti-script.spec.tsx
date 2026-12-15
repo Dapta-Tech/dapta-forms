@@ -15,6 +15,7 @@ import type { OnboardingUseCase } from '@quill/types';
 import type { DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
 import { daptiContextFor } from '@/lib/dapti/context';
 import { GENERAL_SCRIPT } from '@/lib/dapti/script-general';
+import { storeInflight } from '@/lib/dapti/conversation-store';
 import { advanceScript, markFirstTurn, nameScriptConversation, readScript, startScript, storeScript } from '@/lib/dapti/script';
 
 const { brandAction, publishAction, previewFetch, downloadSpy, captured } = vi.hoisted(() => ({
@@ -129,6 +130,7 @@ async function flush() {
 
 beforeEach(() => {
   window.localStorage.clear();
+  window.sessionStorage.clear();
   sent = [];
   captured.length = 0;
   brandAction.mockReset();
@@ -347,6 +349,18 @@ describe('a reload in the middle of the script', () => {
     expect(sent).toEqual([{ text: es.script.firstTurn.other, onboarding: { flow: 'general', start: 'other', noWebsite: true } }]);
   });
 
+  it('a first turn still in flight in this tab is not taken as failed', async () => {
+    const built = advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: null });
+    storeScript(WS, markFirstTurn(built));
+    storeInflight(WS, { conversationId: null, question: es.script.firstTurn.leads, sentAt: Date.now() });
+    await mount({ arrival: null });
+    expect(readScript(WS)!.turnFailed).toBeUndefined();
+    // Nothing in flight any more and no form: nobody is building it.
+    storeInflight(WS, null);
+    await mount({ arrival: null });
+    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'build', turnFailed: true });
+  });
+
   it('on the next steps: they show again in the conversation the script started', async () => {
     const built = advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: null });
     const next = advanceScript(GENERAL_SCRIPT, nameScriptConversation(markFirstTurn(built), 'c1'), 'build', { formId: 'f1' });
@@ -430,6 +444,21 @@ describe('the first turn', () => {
     });
     expect(readScript(WS)).toMatchObject({ status: 'running', step: 'next', conversationId: 'c1', data: { formId: 'f1' } });
     expect(events()).toContain('onboarding_script_form_created');
+  });
+
+  it('one that ended with no answer is kept as failed, and a retry that builds the form goes on', async () => {
+    await mount({ arrival: 'leads' });
+    await click('dapti-script-no-website');
+    expect(readScript(WS)!.turnFailed).toBeUndefined();
+    act(() => handle.onTurnEnd(false));
+    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'build', turnFailed: true });
+    // "Try again" under the error sends the same words: still the script's first turn.
+    let turn: DaptiOnboardingTurn | null = null;
+    act(() => void (turn = handle.onboardingFor(es.script.firstTurn.leads)));
+    expect(turn).toMatchObject({ start: 'leads' });
+    act(() => handle.onFormCreated('f1'));
+    act(() => handle.onTurnEnd(true));
+    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'next', data: { formId: 'f1' } });
   });
 
   it('a turn that made no form ends the script; the chat goes on freely', async () => {

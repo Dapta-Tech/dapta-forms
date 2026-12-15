@@ -67,7 +67,7 @@ import { ReferralMoments } from '@/components/referral/referral-moments';
 import type { ReferralSurface } from '@/components/referral/use-referral-copy';
 import type { Workspace } from '@/lib/admin-api';
 import { captureEvent } from '@/lib/product-analytics';
-import { markQuiet, SCRIPT_HOME_PATH, scriptArrival, scriptOnScreen, subscribeScripts } from '@/lib/dapti/script';
+import { markQuiet, SCRIPT_HOME_PATH, scriptArrival, scriptLeads, scriptOnScreen, subscribeScripts } from '@/lib/dapti/script';
 import { daptiTurnHolds } from '@/lib/dapti/turn-activity';
 import type { OnboardingMenuHold } from '@/lib/onboarding-quiet';
 import { IS_DAPTA_BRAND } from '@/lib/product-name';
@@ -1352,6 +1352,12 @@ export function AdminShell({
     () => dapti && !!currentAccountId && scriptOnScreen(currentAccountId, pathname, search),
     () => dapti && pathname === SCRIPT_HOME_PATH && scriptArrival(search),
   );
+  // The script is leading the person to a form: on screen, and its first turn did not fail.
+  const onboardingScriptLeads = useSyncExternalStore(
+    subscribeScripts,
+    () => dapti && !!currentAccountId && scriptLeads(currentAccountId, pathname, search),
+    () => dapti && pathname === SCRIPT_HOME_PATH && scriptArrival(search),
+  );
   // The class on <html> (`SCRIPT_QUIET_CLASS`) follows: on for the arrival,
   // off for another page, another workspace or a script that ended (here or
   // in another tab). Read from the store, not from the render: the
@@ -1673,10 +1679,12 @@ export function AdminShell({
   );
 
   // "I'll finish later" waits only on the home while the script is on its way
-  // to a form. On any other page, or with no script in this browser, nothing
-  // leads the person, so it shows at once.
+  // to a form. On any other page, with no script in this browser, or once the
+  // script's first turn failed, nothing leads the person, so it shows at once.
+  // CSS keeps it off only until the script is read (`untilScriptRead`): read
+  // and still shown, its first turn failed.
   const exitWaits = menuHeld && !menuHold.exitDue && !exitOverdue;
-  const exitShown = menuHeld && !(exitWaits && onboardingScript);
+  const exitShown = menuHeld && !(exitWaits && onboardingScriptLeads);
 
   return (
     // In the builder the shell is exactly one screen tall and never scrolls as
@@ -1797,7 +1805,7 @@ export function AdminShell({
         {menuHeld && exitShown ? (
           <OnboardingExit
             m={messages.onboardingBar}
-            untilScriptRead={exitWaits}
+            untilScriptRead={exitWaits && !onboardingScript}
             onLeft={() => setLeftAccount(currentAccountId ?? '')}
           />
         ) : null}

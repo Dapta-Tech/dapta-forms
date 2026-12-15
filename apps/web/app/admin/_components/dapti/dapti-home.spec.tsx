@@ -1765,6 +1765,32 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
       expect(streamPosts()).toHaveLength(0);
     });
 
+    it('is kept as failed when Dapti answers nothing, and still is after a reload', async () => {
+      // No stream pushed: the route answers 502.
+      storeScript('acme', atBuild());
+      await mountIn();
+      expect(streamPosts()).toHaveLength(1);
+      expect(readScript('acme')).toMatchObject({ status: 'running', step: 'build', turnFailed: true });
+      await remount();
+      expect(streamPosts()).toHaveLength(1);
+      expect(readScript('acme')).toMatchObject({ status: 'running', step: 'build', turnFailed: true });
+    });
+
+    it('dropped mid answer, it fails only once its stored answer was looked for and not found', async () => {
+      const stream = heldStream();
+      storeScript('acme', atBuild());
+      serveFlight(Number.POSITIVE_INFINITY);
+      await mountIn();
+      await act(async () => {
+        stream.push([USAGE_FREE, { data: { type: 'conversation_id', conversation_id: 'c-fly' } }]);
+        stream.close();
+      });
+      await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'recovering');
+      expect(readScript('acme')!.turnFailed).toBeUndefined();
+      await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'lost');
+      expect(readScript('acme')).toMatchObject({ status: 'running', step: 'build', turnFailed: true });
+    });
+
     it('keeps the form and the end of a turn that ended while the person was on another page', async () => {
       const stream = heldStream();
       storeScript('acme', atBuild());

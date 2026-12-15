@@ -29,6 +29,7 @@ import {
   deleteNotificationSetting,
   discardDraft,
   duplicateForm,
+  endGuidedOnboardingIfPublished,
   getAccountMember,
   getAccountPublicCode,
   getFormById,
@@ -1047,6 +1048,11 @@ export class AdminCrudController {
     const p = await this.auth.resolveHost(req);
     const existing = await getFormById(this.db, p.accountId, id);
     if (!existing) return; // idempotent — already gone (204)
+    // A form that was published ends the guided onboarding even if nobody
+    // loaded the dashboard in between. Never a reason to keep the form.
+    await endGuidedOnboardingIfPublished(this.db, p.accountId).catch((err: unknown) =>
+      this.log.warn(`failed to end the guided onboarding of ${p.accountId}: ${String(err)}`),
+    );
     await deleteForm(this.db, p.accountId, id);
   }
 

@@ -12,6 +12,7 @@ import {
   saveOnboardingProgress,
   claimOnboardingComplete,
   recordOnboardingFormId,
+  endGuidedOnboardingIfPublished,
   finishGuidedOnboarding,
   readGuidedOnboarding,
 } from './onboarding';
@@ -450,6 +451,36 @@ describe('the guided onboarding (the part after the wizard, in the chat)', () =>
     expect(await read()).toEqual({ hasForm: false });
     expect(await finishGuidedOnboarding(db, OTHER_ACCOUNT, ME, 8000)).toBe(false);
     expect(await getAccountOnboarding(db, OTHER_ACCOUNT)).toEqual({ onboarding: null, completedAt: null });
+  });
+
+  it('recording the first form never undoes an end that lands while it does', async () => {
+    await guided();
+    // The person leaves right after `recordOnboardingFormId` read the record.
+    let read1 = true;
+    const racing = Object.create(db) as Db;
+    racing.get = async (q) => {
+      const row = await db.get(q);
+      if (read1) {
+        read1 = false;
+        await finishGuidedOnboarding(db, ACCOUNT, ME, 8000);
+      }
+      return row as never;
+    };
+    expect(await recordOnboardingFormId(racing, ACCOUNT, 'form_x', { demo: true })).toBe(true);
+    expect(await blob()).toMatchObject({ formId: 'form_x', formIsDemo: true, guidedBy: ME, guidedEndedAt: 8000 });
+  });
+
+  it('a published form about to be deleted ends it; a draft, or another workspace\'s form, does not', async () => {
+    await guided();
+    await addForm('draft', false);
+    expect(await endGuidedOnboardingIfPublished(db, ACCOUNT, 8000)).toBe(false);
+    expect(await endGuidedOnboardingIfPublished(db, OTHER_ACCOUNT, 8000)).toBe(false);
+    expect((await blob())?.guidedEndedAt).toBeUndefined();
+    await addForm('live', true);
+    expect(await endGuidedOnboardingIfPublished(db, ACCOUNT, 8000)).toBe(true);
+    expect((await blob())?.guidedEndedAt).toBe(8000);
+    expect(await endGuidedOnboardingIfPublished(db, ACCOUNT, 9999)).toBe(false);
+    expect((await blob())?.guidedEndedAt).toBe(8000);
   });
 
   it('ends with the first published form, and stays ended once that form is deleted', async () => {

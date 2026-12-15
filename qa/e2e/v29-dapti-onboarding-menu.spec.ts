@@ -1,6 +1,9 @@
 import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * No menu while the chat with Dapti leads a person to their first form, end to
@@ -17,6 +20,7 @@ import path from 'node:path';
  */
 
 const API = `http://localhost:${process.env.QA_DAPTI_API_PORT ?? '4410'}`;
+const MOCK = `http://localhost:${process.env.QA_DAPTI_MOCK_PORT ?? '4499'}`;
 const SHOTS = process.env.QA_ONBOARDING_MENU_SHOTS;
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1000) < 768;
@@ -48,6 +52,20 @@ async function guidedWorkspace(request: APIRequestContext, email: string, body: 
   });
   expect(done.ok(), await done.text()).toBeTruthy();
   return user;
+}
+
+/**
+ * Give a workspace the identity-service id a real one has, as qa/dev-dapti.sh
+ * does for the first: without it no turn leaves for Dapti.
+ */
+async function linkToDapti(user: ReturnType<typeof asUser>): Promise<void> {
+  const { accountId } = (await (await user.get('/v1/me')).json()) as { accountId: string };
+  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const Database = createRequire(path.join(repo, 'packages/db/package.json'))('better-sqlite3');
+  const db = new Database(path.join(repo, '.data/qa-dapti.db'));
+  const done = db.prepare('UPDATE account SET external_id = ? WHERE id = ?').run(randomUUID(), accountId);
+  db.close();
+  expect(done.changes).toBe(1);
 }
 
 async function signIn(page: Page, email: string): Promise<void> {
@@ -214,6 +232,60 @@ test('in the middle of the script, with no form yet, the way out waits on the ho
   await expectMenu(page);
   await page.goto('/admin');
   await expectMenu(page);
+});
+
+test.afterEach(async ({ request }) => {
+  await request.post(`${MOCK}/__reset`);
+});
+
+for (const mode of ['down', 'ghost', 'nousage']) {
+  test(`when Dapti fails on the first turn (${mode}) and there is no form, the way out is there at once and after a reload`, async ({
+    page,
+    request,
+  }) => {
+    await request.post(`${MOCK}/__reset`);
+    await request.post(`${MOCK}/__mode`, { data: { mode } });
+    const email = freshEmail(mode);
+    const user = await guidedWorkspace(request, email, { flow: 'hub' });
+    await linkToDapti(user);
+    await signIn(page, email);
+    await page.goto('/admin?start=chat&use_case=leads');
+    await expect(page.locator('[data-dapti-script-running]').first()).toBeAttached();
+    await expect(exit(page)).toHaveCount(0);
+    await page.getByTestId('dapti-script-no-website').click();
+    await expect(exit(page)).toBeVisible();
+    expect(await (await request.get(`${MOCK}/__requests`)).json()).toHaveLength(1);
+    expect(await (await user.get('/v1/forms')).json()).toHaveLength(0);
+    await expectNoMenu(page);
+    await shot(page, `failed-${mode}`);
+
+    await page.reload();
+    // The error is gone with the page: "Build my form" sends the turn again.
+    await expect(page.getByTestId('dapti-script-send-first')).toBeVisible();
+    await expect(exit(page)).toBeVisible();
+    await shot(page, `failed-${mode}-reload`);
+    await exit(page).click();
+    await expectMenu(page);
+    await page.reload();
+    await expectMenu(page);
+  });
+}
+
+test('while Dapti is really building the form, the way out still waits, a reload included', async ({ page, request }) => {
+  await request.post(`${MOCK}/__reset`);
+  await request.post(`${MOCK}/__mode`, { data: { mode: 'slow' } });
+  const email = freshEmail('slow');
+  await linkToDapti(await guidedWorkspace(request, email, { flow: 'hub' }));
+  await signIn(page, email);
+  await page.goto('/admin?start=chat&use_case=leads');
+  await page.getByTestId('dapti-script-no-website').click();
+  const answer = page.getByTestId('dapti-assistant-message').last();
+  await expect(answer).toHaveAttribute('data-status', 'streaming');
+  await expect(answer).toContainText('Listo');
+  await expect(exit(page)).toHaveCount(0);
+  await page.reload();
+  await expect(answer).toHaveAttribute('data-status', 'still_working');
+  await expect(exit(page)).toHaveCount(0);
 });
 
 test('an invited member has the menu from the start', async ({ page, request }) => {

@@ -150,6 +150,14 @@ export interface DaptiScriptState {
   startedAt: number;
   /** When the first turn went out. Set before it is sent: a reload never sends it again. */
   firstTurnAt?: number;
+  /**
+   * The first turn ended without an answer (Dapti down, a connection lost and
+   * nothing stored, Stop) and made no form. The script stays on its step, so
+   * sending it again goes on from there, but nothing is leading the person to
+   * a form any more: the shell offers the way out (`scriptLeads`). It stays
+   * once set: a button that was offered is not taken away by a retry.
+   */
+  turnFailed?: true;
   /** The conversation the first turn started; the script's views show only in it. */
   conversationId?: string | null;
   endedBy?: DaptiScriptEnd;
@@ -200,6 +208,12 @@ export function endScript(state: DaptiScriptState, by: DaptiScriptEnd): DaptiScr
 /** The first turn goes out now: from here on, nothing sends it again. */
 export function markFirstTurn(state: DaptiScriptState, now: number = Date.now()): DaptiScriptState {
   return state.firstTurnAt ? state : { ...state, firstTurnAt: now };
+}
+
+/** The first turn ended with no answer (`turnFailed`). Changes nothing before it went out, after its step, or once a form exists. */
+export function failFirstTurn(state: DaptiScriptState): DaptiScriptState {
+  if (state.status !== 'running' || state.step !== 'build' || !state.firstTurnAt || state.data.formId || state.turnFailed) return state;
+  return { ...state, turnFailed: true };
 }
 
 /** The first turn's conversation, once Dapti named it. Only the first name counts. */
@@ -445,6 +459,15 @@ export function scriptArrival(search: string): boolean {
  */
 export function scriptOnScreen(workspace: string, pathname: string, search: string): boolean {
   return pathname === SCRIPT_HOME_PATH && (scriptArrival(search) || scriptRunning(workspace));
+}
+
+/**
+ * Whether the script on screen is leading the person to a form now: on screen,
+ * and its first turn did not fail (`turnFailed`). While it is, and there is no
+ * form yet, the shell keeps "I'll finish later" back.
+ */
+export function scriptLeads(workspace: string, pathname: string, search: string): boolean {
+  return scriptOnScreen(workspace, pathname, search) && !readScript(workspace)?.turnFailed;
 }
 
 const scriptListeners = new Set<() => void>();

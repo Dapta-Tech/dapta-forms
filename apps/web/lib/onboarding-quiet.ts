@@ -85,8 +85,9 @@ export async function onboardingQuietFor(
 
 /**
  * How long the script on the home may go without a form before the way out
- * shows anyway. Dapti builds one in a couple of minutes: past this, something
- * failed or the person is stuck, and nobody stays without a menu.
+ * shows anyway. Dapti builds one in a couple of minutes: past this the person
+ * is stuck, and nobody stays without a menu. A first turn that failed does not
+ * wait for it (`scriptLeads` in lib/dapti/script.ts).
  */
 export const ONBOARDING_EXIT_GRACE_MS = 10 * 60 * 1000;
 
@@ -103,7 +104,8 @@ export interface OnboardingMenuHold {
  *
  * `exitDue` only matters on the home with the onboarding script on screen, the
  * one place that is leading the person to a form. Anywhere else (another page,
- * another device, a script that ended) the shell offers the way out at once.
+ * another device, a script that ended or whose first turn failed) the shell
+ * offers the way out at once.
  */
 export function onboardingMenuHold({
   guided,

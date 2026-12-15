@@ -651,6 +651,19 @@ describe('the guided onboarding: /v1/me and POST /v1/account/onboarding/finish-l
     await c.deleteForm(asOwner(), id);
     expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
   });
+
+  it('ends too when that form is published and deleted before the person loads the dashboard', async () => {
+    const c = await finishInChat();
+    await c.deleteForm(asMember(), await publishOne(c));
+    expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
+  });
+
+  it('deleting a draft ends nothing', async () => {
+    const c = await finishInChat();
+    const draft = await c.createForm(asOwner(), { name: 'Draft', config: { version: 1, steps: [] } });
+    await c.deleteForm(asOwner(), draft.id);
+    expect((await c.me(asOwner()))?.guidedOnboarding).toEqual({ hasForm: false });
+  });
 });
 
 describe('the wizard and the demo seed are mutually exclusive', () => {

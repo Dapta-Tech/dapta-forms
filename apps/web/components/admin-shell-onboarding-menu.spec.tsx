@@ -226,6 +226,24 @@ describe('the way out', () => {
     expect(exit()).not.toBeNull();
   });
 
+  it('is there as soon as the first turn fails with no form, and after a reload, where CSS does not hide it', async () => {
+    const script = startScript(GENERAL_SCRIPT, { start: 'leads' });
+    storeScript(WS, script);
+    await render(early());
+    expect(exit()).toBeNull();
+    await act(async () => storeScript(WS, { ...script, turnFailed: true }));
+    expect(exit()).not.toBeNull();
+    expect(exit()!.closest('[data-quiet-while-script]')).toBeNull();
+    // Another load of the page.
+    await act(async () => root!.unmount());
+    root = undefined;
+    host!.remove();
+    await render(early());
+    expect(exit()).not.toBeNull();
+    expect(exit()!.closest('[data-quiet-while-script]')).toBeNull();
+    expectNoMenu();
+  });
+
   it('on a reload in the middle of the script it is in the markup but not painted until the script is read', () => {
     const at = (hold: OnboardingMenuHold) =>
       new DOMParser()
