@@ -1,0 +1,12 @@
+/* file: /wp-content/themes/hello-elementor/style.min.css */
+a{color:#c36}
+[type=button]:focus,[type=button]:hover,[type=submit]:focus,[type=submit]:hover,button:focus,button:hover{color:#fff;background-color:#c36}
+/* file: /wp-content/uploads/elementor/css/post-5.css */
+.elementor-kit-5{--e-global-color-primary:#FFCE00;--e-global-color-secondary:#54595F;--e-global-color-text:#6F6F6F;--e-global-color-accent:#61CE70}
+@font-face{font-family: 'Visby CF'}
+/* file: /wp-content/uploads/elementor/css/post-4096.css */
+.elementor-4096 .elementor-element.elementor-element-0d62924:not(.elementor-motion-effects-element-type-background), .elementor-4096 .elementor-element.elementor-element-0d62924 > .elementor-motion-effects-container > .elementor-motion-effects-layer{background-color:#000000}
+.elementor-4096 .elementor-element.elementor-element-2b7261e .elementor-button{background-color:var( --e-global-color-primary );font-family:"Visby CF", Sans-serif;fill:#030303;color:#030303}
+.elementor-4096 .elementor-element.elementor-element-e5dd10d:not(.elementor-motion-effects-element-type-background), .elementor-4096 .elementor-element.elementor-element-e5dd10d > .elementor-motion-effects-container > .elementor-motion-effects-layer{background-color:var( --e-global-color-primary )}
+.elementor-4096 .elementor-element.elementor-element-e5dd10d::before, .elementor-4096 .elementor-element.elementor-element-e5dd10d > .elementor-background-video-container::before, .elementor-4096 .elementor-element.elementor-element-e5dd10d > .e-con-inner > .elementor-background-video-container::before, .elementor-4096 .elementor-element.elementor-element-e5dd10d > .elementor-background-slideshow::before, .elementor-4096 .elementor-element.elementor-element-e5dd10d > .e-con-inner > .elementor-background-slideshow::before, .elementor-4096 .elementor-element.elementor-element-e5dd10d > .elementor-motion-effects-container > .elementor-motion-effects-layer::before{background-color:#000000}
+.elementor-4096 .elementor-element.elementor-element-4c38625:not(.elementor-motion-effects-element-type-background), .elementor-4096 .elementor-element.elementor-element-4c38625 > .elementor-motion-effects-container > .elementor-motion-effects-layer{background-color:#000000}

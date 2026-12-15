@@ -153,18 +153,17 @@ describe('readWebsiteBranding over a full site', () => {
 
     expect(b.url).toBe('https://acme.example/');
     expect(b.siteName).toBe('Acme Rockets');
-    // The two strongest logos are the header one and the JSON-LD one, both
-    // high: what the header shows comes first.
-    expect(b.logos.slice(0, 2).map((l) => [l.url, l.source, l.confidence])).toEqual([
-      ['https://acme.example/img/acme-logo.svg', 'header_img', 'high'],
-      ['https://acme.example/brand/logo-full.png', 'json_ld', 'high'],
+    // The header's logo is a clear one, so it is the only one offered.
+    expect(b.logos.map((l) => [l.url, l.source, l.confidence, l.tone])).toEqual([
+      ['https://acme.example/img/acme-logo.svg', 'header_img', 'high', 'dark'],
     ]);
-    const byUrl = new Map(b.logos.map((l) => [l.url, l]));
-    expect(byUrl.get('https://acme.example/img/client-logo-globex.png')?.confidence).toBe('low');
+    // It was chosen over the JSON-LD logo, also high: what the header shows
+    // comes first. A client's logo is not even a candidate.
+    const byUrl = new Map(readPage(ACME_HTML, 'https://acme.example/').logos.map((l) => [l.url, l]));
+    expect(byUrl.get('https://acme.example/brand/logo-full.png')).toMatchObject({ source: 'json_ld', confidence: 'high' });
+    expect(byUrl.has('https://acme.example/img/client-logo-globex.png')).toBe(false);
     expect(byUrl.get('https://acme.example/img/footer-logo.png')?.confidence).toBe('low');
     expect(byUrl.get('https://acme.example/apple-touch-icon.png')?.source).toBe('apple_touch_icon');
-    expect(byUrl.get('https://acme.example/icon-512.png')?.source).toBe('manifest_icon');
-    expect(byUrl.has('https://acme.example/mono.png')).toBe(false);
     // Markup inside a script is not a tag.
     expect(byUrl.has('https://acme.example/fake-logo.png')).toBe(false);
     // A share card is not a logo.
@@ -212,6 +211,17 @@ describe('readWebsiteBranding over a full site', () => {
     let t = 1_000_000;
     await readWebsiteBranding(new URL('https://acme.example/'), { fetch, now: () => t++ });
     for (const a of asked) expect(a.deadline).toBeLessThanOrEqual(1_000_000 + WEBSITE_READ_BUDGET_MS);
+  });
+
+  it("offers the manifest's icon when the page shows no logo, and not its monochrome one", async () => {
+    const { fetch } = fixtures({
+      'https://acme.example/': { body: '<title>Acme</title><link rel="manifest" href="/site.webmanifest"><p>Hi</p>' },
+      'https://acme.example/site.webmanifest': { body: ACME_MANIFEST, type: 'application/manifest+json' },
+      ...ACME_IMAGES,
+    });
+    const b = await readWebsiteBranding(new URL('https://acme.example/'), { fetch });
+    expect(b.logos.find((l) => l.url === 'https://acme.example/icon-512.png')?.source).toBe('manifest_icon');
+    expect(b.logos.some((l) => l.url === 'https://acme.example/mono.png')).toBe(false);
   });
 
   it('keeps going when a stylesheet or the manifest fails', async () => {
@@ -354,7 +364,7 @@ describe('readWebsiteBranding on harder pages', () => {
   it('names a typeface dForms does not offer without mapping it', async () => {
     const { fetch } = fixtures({ 'https://font.example/': { body: '<style>body{font-family:"Comic Sans MS",cursive}</style>' } });
     const b = await readWebsiteBranding(new URL('https://font.example/'), { fetch });
-    expect(b.fonts).toEqual({ detected: ['Comic Sans MS'], fontFamily: null });
+    expect(b.fonts).toEqual({ detected: ['Comic Sans MS'], fontFamily: null, original: 'Comic Sans MS', closest: 'inter' });
     expect(b.notes.join(' ')).toMatch(/not one of the typefaces dForms offers/);
   });
 
@@ -669,10 +679,13 @@ describe('finding the logo a form can show', () => {
     const b = await readWebsiteBranding(new URL('https://dapta.example/'), { fetch });
     expect(b.suggested.logo).toBe('https://dapta.example/wp-content/uploads/2024/12/dapta_logo.png');
     expect(b.logos[0]).toMatchObject({ source: 'header_img', confidence: 'high' });
-    // The JSON-LD logo is still listed, but nothing vouches for it.
-    expect(b.logos.find((l) => l.source === 'json_ld')).toMatchObject({ confidence: 'medium' });
+    // The header's is clear, so it is the only one offered.
+    expect(b.logos).toHaveLength(1);
+    const page = readPage(DAPTA_HTML, 'https://dapta.example/');
+    // The JSON-LD logo was a candidate, but nothing vouches for it.
+    expect(page.logos.find((l) => l.source === 'json_ld')).toMatchObject({ confidence: 'medium' });
     // A share card that does not look like a logo is not a candidate.
-    expect(b.logos.some((l) => l.source === 'og_image')).toBe(false);
+    expect(page.logos.some((l) => l.source === 'og_image')).toBe(false);
   });
 
   it('trusts the JSON-LD logo when its path names a logo, its file the site, or the page shows it', () => {
@@ -796,7 +809,6 @@ describe('finding the logo a form can show', () => {
     const b = await readWebsiteBranding(new URL('https://css.example/'), { fetch });
     expect(b.logos.map((l) => [l.url, l.source, l.confidence])).toEqual([
       ['https://css.example/static/img/brand.png', 'css_background', 'high'],
-      ['https://css.example/static/css/sister.png', 'css_background', 'low'],
     ]);
     expect(b.suggested.logo).toBe('https://css.example/static/img/brand.png');
   });
