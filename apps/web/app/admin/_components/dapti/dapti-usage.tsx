@@ -233,7 +233,8 @@ const MEMORY_NOTICE_FADE_MS = 300;
 
 /**
  * One line, once per person: what Dapti remembers, and where to see it. It
- * leaves by itself, and waits while someone is pointing at it or on its link.
+ * leaves by itself, and waits while someone is pointing at it, on its link, or
+ * has a dialog over it.
  */
 export function DaptiMemoryNotice({ m, href, onGone }: { m: DaptiMessages; href: string | null; onGone: () => void }) {
   const [held, setHeld] = useState(false);
@@ -242,11 +243,18 @@ export function DaptiMemoryNotice({ m, href, onGone }: { m: DaptiMessages; href:
   gone.current = onGone;
   useEffect(() => {
     if (held) return;
-    const fade = window.setTimeout(() => setLeaving(true), MEMORY_NOTICE_MS);
-    const leave = window.setTimeout(() => gone.current(), MEMORY_NOTICE_MS + MEMORY_NOTICE_FADE_MS);
+    let timer = 0;
+    const count = () => {
+      timer = window.setTimeout(() => {
+        // Behind an announcement or on another browser tab nobody read it: count again.
+        if (document.hidden || document.querySelector('[aria-modal="true"], dialog[open]')) return count();
+        setLeaving(true);
+        timer = window.setTimeout(() => gone.current(), MEMORY_NOTICE_FADE_MS);
+      }, MEMORY_NOTICE_MS);
+    };
+    count();
     return () => {
-      window.clearTimeout(fade);
-      window.clearTimeout(leave);
+      window.clearTimeout(timer);
       setLeaving(false);
     };
   }, [held]);

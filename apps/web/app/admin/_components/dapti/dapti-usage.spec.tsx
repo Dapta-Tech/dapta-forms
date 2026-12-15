@@ -447,7 +447,7 @@ describe('the memory note', () => {
     expect(calledPaths()).toEqual(['/api/dapti/memory-notice']);
   });
 
-  it('leaves by itself after a moment, but not while someone is on its link', async () => {
+  it('leaves by itself after a moment, but not while someone is on its link or a dialog covers it', async () => {
     fetchMock.mockResolvedValue(json({ ok: true }));
     await mount(setup({ showMemoryNotice: true }));
     await settle();
@@ -458,6 +458,13 @@ describe('the memory note', () => {
       await act(async () => void vi.advanceTimersByTime(MEMORY_NOTICE_MS * 4));
       expect(q('[data-testid="dapti-memory-notice"]')).not.toBeNull();
       await act(async () => link.blur());
+      // Under an announcement nobody reads it.
+      const dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      document.body.append(dialog);
+      await act(async () => void vi.advanceTimersByTime(MEMORY_NOTICE_MS * 3));
+      expect(q('[data-testid="dapti-memory-notice"]')).not.toBeNull();
+      dialog.remove();
       await act(async () => void vi.advanceTimersByTime(MEMORY_NOTICE_MS - 100));
       expect(q('[data-testid="dapti-memory-notice"]')).not.toBeNull();
       await act(async () => void vi.advanceTimersByTime(1000));
