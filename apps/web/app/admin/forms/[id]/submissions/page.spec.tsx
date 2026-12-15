@@ -72,6 +72,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 import SubmissionsRoute from './page';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 const FORM_ID = 'form_1';
 const PAGE_SIZE = 25;
@@ -547,12 +548,15 @@ describe('response panel', () => {
   beforeEach(() => vi.clearAllMocks());
 
   /** Render the data child for one URL and return its element tree. */
-  async function tree(searchParams: Record<string, string>): Promise<unknown> {
+  async function tree(searchParams: Record<string, string>, rows: Record<string, unknown> = {}): Promise<unknown> {
     getForm.mockResolvedValue({
       id: FORM_ID,
       config: {
         version: 1,
-        steps: [{ key: 'story', type: 'textarea', question: 'Tell us', required: false }],
+        steps: [
+          { key: 'story', type: 'textarea', question: 'Tell us', required: false },
+          ...(rows.items ? [{ key: 'email', type: 'email', question: 'Email', required: false }] : []),
+        ],
       },
     });
     listSubmissions.mockResolvedValue({
@@ -563,6 +567,7 @@ describe('response panel', () => {
       total: 2,
       limit: PAGE_SIZE,
       offset: 0,
+      ...rows,
     });
     me.mockResolvedValue({ accountId: 'acc-1', role: 'owner', timezone: 'UTC' });
     const shell = await SubmissionsRoute({
@@ -649,6 +654,24 @@ describe('response panel', () => {
     };
     walk(t);
     expect(keys).toEqual(['story', 'story']);
+  });
+
+  it('hides who answered and every answer from session recordings', async () => {
+    const t = await tree({}, { items: [{ ...submission('s0'), data: { story: 'Zebra', email: 'zebra@example.com' } }] });
+    const shown: string[] = [];
+    const inClear: string[] = [];
+    const walk = (n: unknown, hidden: boolean) => {
+      if (Array.isArray(n)) return n.forEach((c) => walk(c, hidden));
+      if (typeof n === 'string') return void (hidden ? shown : inClear).push(n);
+      if (!isElement(n)) return;
+      const p = n.props as { children?: unknown; className?: unknown; title?: unknown };
+      const marked = hidden || String(p.className ?? '').split(' ').includes(PRIVATE);
+      walk(p.title, marked);
+      walk(p.children, marked);
+    };
+    walk(t, false);
+    expect(shown.filter((s) => /zebra/i.test(s)).sort()).toEqual(expect.arrayContaining(['Zebra', 'zebra@example.com']));
+    expect(inClear.filter((s) => /zebra/i.test(s))).toEqual([]);
   });
 
   it('marks every row with its response and gives it a keyboard way in', async () => {

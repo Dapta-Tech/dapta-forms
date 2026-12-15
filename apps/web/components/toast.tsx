@@ -6,13 +6,14 @@ type ToastType = 'success' | 'error' | 'info';
 interface Toast {
   id: number;
   type: ToastType;
-  message: string;
+  message: ReactNode;
 }
 
 interface ToastApi {
-  toast: (message: string, type?: ToastType) => void;
-  success: (message: string) => void;
-  error: (message: string) => void;
+  /** Words that came from outside the app (an endpoint's reply) go in an element with the `PRIVATE` mark. */
+  toast: (message: ReactNode, type?: ToastType) => void;
+  success: (message: ReactNode) => void;
+  error: (message: ReactNode) => void;
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
@@ -25,7 +26,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const remove = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
   const toast = useCallback(
-    (message: string, type: ToastType = 'info') => {
+    (message: ReactNode, type: ToastType = 'info') => {
       const id = ++seq.current;
       setToasts((t) => [...t, { id, type, message }]);
       // Errors linger a little longer than successes.

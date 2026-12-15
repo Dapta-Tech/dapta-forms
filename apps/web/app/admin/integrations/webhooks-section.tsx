@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { formatDateTime, t, type FormsMessages, type Locale } from '@quill/shared';
 import type { AccountWebhook } from '@/lib/admin-api';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 type Msgs = FormsMessages['admin']['connections']['webhooks'];
 
@@ -137,7 +138,7 @@ function WebhookTable({
                       <span
                         dir="ltr"
                         title={w.url}
-                        className="block max-w-[420px] truncate text-xs text-muted-foreground"
+                        className={`${PRIVATE} block max-w-[420px] truncate text-xs text-muted-foreground`}
                       >
                         {w.url}
                       </span>
@@ -188,7 +189,8 @@ function WebhookTable({
                         title={`${t(m.lastFailure, {
                           date: formatDateTime(w.failures.lastAt, { locale, timeZone }),
                         })}${w.failures.lastError ? `\n${w.failures.lastError}` : ''}`}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-destructive/40 bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive"
+                        // The endpoint's own words ride in the title.
+                        className={`${PRIVATE} inline-flex items-center gap-1.5 rounded-full border border-destructive/40 bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive`}
                       >
                         <i aria-hidden className="pi pi-exclamation-triangle" style={{ fontSize: 11 }} />
                         {t(m.failedCount, { n: w.failures.count })}

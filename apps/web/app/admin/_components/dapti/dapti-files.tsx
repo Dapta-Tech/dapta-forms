@@ -6,6 +6,7 @@ import { daptiFileBytes, daptiFileMimeType, safeDaptiFileName } from '@/lib/dapt
 import { useToast } from '@/components/toast';
 import type { DaptiMessages } from './dapti-blocks';
 import { daptiButton } from './dapti-buttons';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 /**
  * The files and reports of one Dapti answer, drawn under its text: a card per
@@ -52,7 +53,7 @@ function FileCard({ doc, m }: { doc: DaptiDocument; m: DaptiMessages }) {
     <div
       data-testid="dapti-file"
       data-file-name={name}
-      className="flex w-full flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-3 sm:flex-nowrap sm:p-4"
+      className={`${PRIVATE} flex w-full flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-3 sm:flex-nowrap sm:p-4`}
     >
       <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-signal/15 text-foreground">
         <i className={`pi ${doc.kind === 'csv' ? 'pi-table' : 'pi-file'}`} style={{ fontSize: 16 }} />
@@ -86,7 +87,7 @@ function ArtifactCard({ artifact, m }: { artifact: DaptiArtifact; m: DaptiMessag
       </span>
       <span className="min-w-0 flex-1">
         <span className="sr-only">{m.cards.artifactLabel}: </span>
-        <span className="block break-words font-semibold text-foreground">{artifact.title}</span>
+        <span className={`${PRIVATE} block break-words font-semibold text-foreground`}>{artifact.title}</span>
         <span className="block text-sm text-muted-foreground">{m.cards.artifactBody}</span>
       </span>
     </div>

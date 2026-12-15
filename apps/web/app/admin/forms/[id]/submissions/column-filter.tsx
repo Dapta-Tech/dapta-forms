@@ -68,6 +68,7 @@ import {
 } from './filters';
 import type { FilterColumn, FilterOption } from './filter-columns';
 import { FOCUSABLE_SELECTOR } from '@/lib/focusable';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 export type FilterLabels = FormsMessages['admin']['submissions']['filters'] & {
   completed: string;
@@ -632,13 +633,12 @@ function ChoiceMenu({
               key={o.value}
               className={OPTION_ROW}
               data-testid="filter-option"
-              data-value={o.value}
             >
               <Checkbox
                 checked={selected.includes(o.value)}
                 onChange={(e) => toggle(o.value, e.target.checked)}
               />
-              <span className="min-w-0 flex-1 break-words">{o.label}</span>
+              <span className={`${PRIVATE} min-w-0 flex-1 break-words`}>{o.label}</span>
               <Share count={o.count} percent={o.percent} />
             </label>
           ))
@@ -916,6 +916,8 @@ interface Chip {
   id: string;
   column: string;
   value: string;
+  /** The value is an answer or a search for one: hidden from session recordings. */
+  private?: boolean;
   without: ViewFilter;
 }
 
@@ -977,6 +979,7 @@ function chipsOf(host: Host): Chip[] {
       id: c.id,
       column: c.label,
       value: values.map(label).join(', '),
+      private: true,
       without: { ...f, answers: withAnswer(f.answers, c.key, []) },
     });
   }
@@ -985,6 +988,7 @@ function chipsOf(host: Host): Chip[] {
       id: 'search',
       column: labels.searchChip,
       value: f.search,
+      private: true,
       without: { ...f, search: null },
     });
   }
@@ -1040,7 +1044,7 @@ export function FilterBar({
               key={c.id}
               data-testid="filter-chip"
               data-chip={c.id}
-              className="inline-flex h-8 max-w-full items-center gap-1 rounded-full border border-input bg-card pl-3 pr-1.5 text-xs"
+              className={`${c.private ? `${PRIVATE} ` : ''}inline-flex h-8 max-w-full items-center gap-1 rounded-full border border-input bg-card pl-3 pr-1.5 text-xs`}
             >
               <span className="min-w-0 truncate">
                 <span className="text-muted-foreground">{c.column}: </span>

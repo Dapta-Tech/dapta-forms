@@ -12,6 +12,7 @@ import {
   DEFAULT_ANALYTICS_HOST,
   type AnalyticsIdentity,
 } from './product-analytics';
+import { PRIVATE } from './replay-privacy';
 
 describe('resolveProductAnalytics', () => {
   it('is OFF when nothing is configured', () => {
@@ -109,6 +110,43 @@ describe('buildAnalyticsSnippet: environment on every event', () => {
     const bare = { event: 'x' };
     expect(beforeSend(bare)).toBe(bare);
     expect(beforeSend(null)).toBeNull();
+  });
+
+  it('cleans each event as it leaves', () => {
+    vi.stubGlobal('location', { origin: 'https://app.example.com' });
+    const beforeSend = initConfig('prd').before_send as (e: unknown) => unknown;
+    const event = {
+      event: '$autocapture',
+      properties: {
+        $current_url: 'https://app.example.com/admin/forms/1/submissions?f.role=Nurse&sort=oldest',
+        $elements_chain: 'a:attr__href="https://hooks.example.com/catch/12?api_key=s3cr3t"nth-child="1"',
+      },
+    };
+    const out = JSON.stringify(beforeSend(event));
+    expect(out).not.toMatch(/Nurse|catch|s3cr3t/);
+    expect(out).toContain('sort=oldest');
+  });
+
+  it('hands the recorder masks that work, and records no console', () => {
+    const config = initConfig('prd');
+    expect(config.enable_recording_console_log).toBe(false);
+    const recording = config.session_recording as Record<string, unknown> & {
+      maskTextFn(s: string, e: unknown): string;
+      maskInputFn(s: string, e: unknown): string;
+      maskAttributeFn(n: string, v: string, e: unknown): string;
+    };
+    expect(recording).toMatchObject({ maskAllInputs: true, maskTextSelector: '*', recordHeaders: false, recordBody: false });
+    const marked = { closest: (q: string) => (q === `.${PRIVATE}` ? {} : null) };
+    const plain = { closest: () => null };
+    expect(recording.maskTextFn('Ana', marked)).toBe('***');
+    expect(recording.maskTextFn('Ana', plain)).toBe('Ana');
+    expect(recording.maskInputFn('Ana', plain)).toBe('***');
+    expect(recording.maskAttributeFn('title', 'Ana', marked)).toBe('***');
+    expect(recording.maskAttributeFn('title', 'Ana', plain)).toBe('Ana');
+  });
+
+  it('asks for no feature flags: that request carries the first address unmasked', () => {
+    expect(initConfig('prd').advanced_disable_feature_flags).toBe(true);
   });
 
   it('escapes the value it interpolates', () => {
