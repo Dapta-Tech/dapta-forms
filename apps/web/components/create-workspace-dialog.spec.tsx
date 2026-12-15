@@ -15,6 +15,8 @@ const actions = vi.hoisted(() => ({
 const switcher = vi.hoisted(() => ({ land: vi.fn() }));
 vi.mock('@/app/admin/workspace-actions', () => actions);
 vi.mock('@/components/workspace-switch', () => ({ useWorkspaceSwitch: () => switcher }));
+const editors = vi.hoisted(() => ({ flush: vi.fn(async () => true) }));
+vi.mock('@/lib/use-autosave', () => ({ flushOpenEditors: () => editors.flush() }));
 
 import { CreateWorkspaceDialog } from './create-workspace-dialog';
 
@@ -70,5 +72,61 @@ describe('CreateWorkspaceDialog on success', () => {
     // A later render (the dialog's parent drawing again) does not land twice.
     act(() => root!.render(<Host />));
     expect(switcher.land).toHaveBeenCalledTimes(1);
+  });
+
+  // Asked for from a page of one form, the answer comes with that page drawn
+  // for the new workspace: not found, and the dialog goes with the admin.
+  it('lands even when the answer takes the page and the dialog away', async () => {
+    actions.createWorkspaceAction.mockImplementationOnce(async () => {
+      root!.unmount();
+      return { ok: true as const, accountId: 'acc-new', name: 'Nuevo' };
+    });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root!.render(<Host />));
+    const form = document.querySelector<HTMLFormElement>('[data-testid="create-workspace-form"]')!;
+    form.querySelector<HTMLInputElement>('input[name="name"]')!.value = 'Nuevo';
+    await act(async () => {
+      form.requestSubmit();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(switcher.land).toHaveBeenCalledTimes(1);
+    expect(switcher.land).toHaveBeenCalledWith({ name: 'Nuevo', accountId: 'acc-new' });
+    root = null;
+  });
+
+  it('creates nothing while an editor on the page cannot save, and says so', async () => {
+    editors.flush.mockResolvedValueOnce(false);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root!.render(<Host />));
+    const form = document.querySelector<HTMLFormElement>('[data-testid="create-workspace-form"]')!;
+    form.querySelector<HTMLInputElement>('input[name="name"]')!.value = 'Nuevo';
+    await act(async () => {
+      form.requestSubmit();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(actions.createWorkspaceAction).not.toHaveBeenCalled();
+    expect(switcher.land).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe(m.switchErrorUnsaved);
+  });
+
+  it('a call that never got an answer says so, and the dialog stays usable', async () => {
+    actions.createWorkspaceAction.mockRejectedValueOnce(new Error('network error'));
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root!.render(<Host />));
+    const form = document.querySelector<HTMLFormElement>('[data-testid="create-workspace-form"]')!;
+    form.querySelector<HTMLInputElement>('input[name="name"]')!.value = 'Nuevo';
+    await act(async () => {
+      form.requestSubmit();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(switcher.land).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe(m.createErrorFailed);
+    expect(document.querySelector<HTMLButtonElement>('[data-testid="create-workspace-submit"]')!.disabled).toBe(false);
   });
 });

@@ -6,8 +6,12 @@ import { Modal } from '@/components/modal';
 import { Button } from '@/components/ui/button';
 import { createWorkspaceAction, type CreateWorkspaceState } from '@/app/admin/workspace-actions';
 import { useWorkspaceSwitch } from '@/components/workspace-switch';
+import { callAction, isTransportError } from '@/lib/call-action';
+import { flushOpenEditors } from '@/lib/use-autosave';
 
 type Messages = FormsMessages['admin']['chrome']['workspaces'];
+/** `UNSAVED`: an editor on the page could not save, so nothing was created. */
+type DialogState = CreateWorkspaceState | { ok: false; code: 'UNSAVED' };
 
 /**
  * "New workspace": one field, then you are in it. On success the cookie
@@ -29,10 +33,6 @@ export function CreateWorkspaceDialog({
   onClose: () => void;
   m: Messages;
 }) {
-  const [state, action, pending] = useActionState<CreateWorkspaceState, FormData>(
-    createWorkspaceAction,
-    null,
-  );
   const formRef = useRef<HTMLFormElement>(null);
   const { land } = useWorkspaceSwitch();
 
@@ -42,19 +42,28 @@ export function CreateWorkspaceDialog({
 
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const landedFor = useRef<CreateWorkspaceState>(null);
 
-  // Created and entered: land on its home, once per answer. The dialog closes
-  // first: left open under the switch overlay, its Tab trap would pull focus
-  // off the overlay, Escape would still close it, and the `aria-hidden` it
-  // puts on the rest of the page would hide "Switching to {name}" from a
-  // screen reader.
-  useEffect(() => {
-    if (!state?.ok || landedFor.current === state) return;
-    landedFor.current = state;
-    closeRef.current();
-    land({ name: state.name, accountId: state.accountId });
-  }, [state, land]);
+  // Created and entered: land on its home. Here, in the call itself, and not in
+  // an effect on its answer: that answer brings the page behind drawn again for
+  // the new workspace, and a page of one form is a 404 there, which takes this
+  // dialog away before an effect could run and left the person on "Not found".
+  //
+  // The dialog closes first: left open under the switch overlay, its Tab trap
+  // would pull focus off the overlay, Escape would still close it, and the
+  // `aria-hidden` it puts on the rest of the page would hide "Switching to
+  // {name}" from a screen reader.
+  const [state, action, pending] = useActionState<DialogState, FormData>(async (_prev, formData) => {
+    // As every switch does: edits go out while the cookie names this workspace.
+    if (!(await flushOpenEditors())) return { ok: false, code: 'UNSAVED' };
+    // A long ceiling: giving up on one still being created invites a second.
+    const res = await callAction(() => createWorkspaceAction(null, formData), { timeoutMs: 60_000 });
+    if (isTransportError(res)) return { ok: false, code: 'FAILED' };
+    if (res?.ok) {
+      closeRef.current();
+      land({ name: res.name, accountId: res.accountId });
+    }
+    return res;
+  }, null);
 
   const errorMessage =
     state && !state.ok
@@ -64,7 +73,9 @@ export function CreateWorkspaceDialog({
           ? m.createErrorInvalid
           : state.code === 'REJECTED'
             ? state.message
-            : m.createErrorFailed
+            : state.code === 'UNSAVED'
+              ? m.switchErrorUnsaved
+              : m.createErrorFailed
       : null;
 
   return (
