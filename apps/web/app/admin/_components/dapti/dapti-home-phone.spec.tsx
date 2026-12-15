@@ -305,8 +305,8 @@ describe('the count on the Preview tab', () => {
       expect(qa('dapti-assistant-message').at(-1)!.textContent).toContain(text);
     });
   /** A turn whose stream drops before its answer, found again in the stored conversation. */
-  async function dropAndRecover(question: string, over: Record<string, unknown>) {
-    streams.push(sse([{ data: { type: 'conversation_id', conversation_id: 'conv-1' } }]));
+  async function dropAndRecover(question: string, over: Record<string, unknown>, before: SseFrame[] = []) {
+    streams.push(sse([{ data: { type: 'conversation_id', conversation_id: 'conv-1' } }, ...before]));
     stored = [{ role: 'user', text: question, createdAt: Date.now() }, reply(over)];
     await ask(question);
     await answered('Aquí está tu form.');
@@ -342,6 +342,49 @@ describe('the count on the Preview tab', () => {
     await ask('Crea el form');
     await dropAndRecover('¿Dónde está?', { tools });
     expect(count()).toBe('1');
+  });
+
+  it('adds one for an answer found again that changed the brand kit, and reads the form in the preview again', async () => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    const reads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/forms/frm_1').length;
+    const before = reads();
+    await dropAndRecover('Cambia mi marca', { formIds: [], tools: [{ name: 'dforms_update_brand_kit', status: 'done' }] });
+    expect(count()).toBe('2');
+    expect(reads()).toBe(before + 1);
+  });
+
+  it.each([
+    ['a write that failed', [{ name: 'dforms_update_brand_kit', status: 'failed' }]],
+    ['the notifications of the workspace', [{ name: 'dforms_update_notification', status: 'done' }]],
+    ['a list of forms', [{ name: 'dforms_list_forms', status: 'done' }]],
+  ])('adds none for an answer found again that names no form and left the preview as it was (%s)', async (_name, tools) => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    await dropAndRecover('Otra cosa', { formIds: [], tools });
+    expect(count()).toBe('1');
+  });
+
+  it('adds none for a brand kit found again with no form in the preview', async () => {
+    await mount();
+    await dropAndRecover('Cambia mi marca', { formIds: [], tools: [{ name: 'dforms_update_brand_kit', status: 'done' }] });
+    streams.push(writes());
+    await ask('Crea el form');
+    expect(count()).toBe('1');
+  });
+
+  it('adds one, not two, for a change the stream told before it dropped', async () => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    const told = turn('dforms_update_form', { input: { form_id: 'frm_1' } }).slice(1, 3);
+    // The stored answer kept no step of it: what the stream said still counts.
+    await dropAndRecover('Cambia el color', { tools: [] }, told);
+    expect(count()).toBe('2');
+    await dropAndRecover('Cambia la letra', { tools: [{ name: 'dforms_update_form', status: 'done' }] }, told);
+    expect(count()).toBe('3');
   });
 
   it('adds one for an answer found again that opens another form', async () => {

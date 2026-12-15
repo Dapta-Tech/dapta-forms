@@ -232,9 +232,18 @@ export const MEMORY_NOTICE_MS = 5000;
 const MEMORY_NOTICE_FADE_MS = 300;
 const MEMORY_NOTICE_TICK_MS = 250;
 
-/** Nobody can read it now: another browser tab, a dialog over it, or the phone's menu (no `aria-modal`: the page under it is inert). */
+/**
+ * Nobody can read it now: another browser tab, a dialog, the phone's menu (no
+ * `aria-modal`: the page under it is inert), or anything else drawn over its
+ * middle (the phone's Conversations sheet).
+ */
 function noticeCovered(note: HTMLElement | null): boolean {
-  return document.hidden || document.querySelector('[aria-modal="true"], dialog[open]') !== null || Boolean(note?.closest('[inert]'));
+  if (document.hidden || document.querySelector('[aria-modal="true"], dialog[open]')) return true;
+  if (!note) return false;
+  if (note.closest('[inert]')) return true;
+  const box = note.getBoundingClientRect();
+  const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return top !== null && !note.contains(top);
 }
 
 /**

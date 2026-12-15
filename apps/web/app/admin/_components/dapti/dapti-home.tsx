@@ -979,15 +979,17 @@ export function DaptiHome({
       if (wroteThisTurn.current || replyWroteDforms(reply)) router.refresh();
       wroteThisTurn.current = false;
       setHistoryVersion((n) => n + 1);
+      const wroteForm = reply.tools.some((t) => t.status === 'done' && leavesForm(t.name));
+      // A write that names no form (the brand kit) is about the one in the preview: read again, as live.
+      const refreshed = wroteForm && !reply.formIds.length && inPreview !== null;
+      if (refreshed) setVersion((n) => n + 1);
       // The same rule as a turn that ended live (`onTurnEnd`).
       const asks = closing !== null;
       setWaiting(asks);
       if (!narrowNow(narrowRef.current)) return;
       // An answer that only links to the form already in the preview changed nothing.
       const open = reply.formIds.filter((id) => !closedRef.current.includes(id));
-      const changed =
-        changedLive ||
-        (open.length > 0 && (open[open.length - 1] !== inPreview || reply.tools.some((t) => t.status === 'done' && leavesForm(t.name))));
+      const changed = changedLive || refreshed || (open.length > 0 && (wroteForm || open[open.length - 1] !== inPreview));
       if (changed && tabRef.current === 'chat') setPreviewNews((n) => n + 1);
     },
     [props, router, reportEmptyTurn],

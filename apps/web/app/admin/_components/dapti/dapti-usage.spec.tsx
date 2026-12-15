@@ -497,6 +497,7 @@ describe('the memory note', () => {
       vi.useRealTimers();
       document.querySelectorAll('[data-test-cover]').forEach((el) => el.remove());
       delete (document as unknown as { hidden?: boolean }).hidden;
+      vi.restoreAllMocks();
     });
 
     it.each([0.3, 1.9, 2.55])('start when the dialog over it closes, wherever that falls (%s)', async (at) => {
@@ -524,6 +525,19 @@ describe('the memory note', () => {
       await pass(MEMORY_NOTICE_MS * 1.3);
       expect(note()).not.toBeNull();
       host!.removeAttribute('inert');
+      await readsInFull();
+    });
+
+    it("start when what is drawn over it goes (the phone's Conversations sheet: a dialog with no aria-modal, and nothing inert)", async () => {
+      vi.spyOn(note()!, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 600, 300, 32));
+      const sheet = document.createElement('div');
+      let top: Element | null = sheet;
+      const at = vi.spyOn(document, 'elementFromPoint').mockImplementation(() => top);
+      await pass(MEMORY_NOTICE_MS * 1.3);
+      expect(note()).not.toBeNull();
+      expect(at).toHaveBeenCalledWith(166, 616);
+      // Its own words are not something over it.
+      top = note()!.querySelector('span');
       await readsInFull();
     });
 
