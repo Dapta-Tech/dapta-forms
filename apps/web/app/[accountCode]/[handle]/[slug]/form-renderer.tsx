@@ -73,6 +73,7 @@ import {
   useCampaignUtm,
   sameCampaign,
   captureUtm,
+  answerError,
   captureDefaults,
   withAnswer,
   capturePrefill,
@@ -437,7 +438,7 @@ export function FormRenderer({
   const stepRef = useRef<FormStep | undefined>(undefined);
   stepRef.current = step;
 
-  const err = (code: string) => m.errors[code as keyof typeof m.errors] ?? m.errors.required;
+  const err = (code: string, step: FormStep) => answerError(m, code, step);
 
   const track = useCallback(
     // `stepIndex` is the position in THIS session's runtimeSteps (visible-step)
@@ -503,8 +504,7 @@ export function FormRenderer({
     // index the restored answers no longer reach).
     const draft = resume ? readAnswerDraft(sessionKey, sessionId) : null;
     const restored = draft?.answers ?? {};
-    // The draft last: a question's own mount-time default (a slider's) has
-    // already landed in `a` by now, and must not replace what was answered.
+    // The draft last: it is what was answered.
     if (Object.keys(seed).length > 0 || Object.keys(restored).length > 0) {
       setAnswers((a) => ({ ...seed, ...a, ...restored }));
     }
@@ -958,7 +958,7 @@ export function FormRenderer({
     if (next !== answers) setAnswers(next);
     const check = validateAnswerCode(step, next[step.key], next);
     if (!check.ok) {
-      setError(err(check.code));
+      setError(err(check.code, step));
       return;
     }
     setError(null);
@@ -1397,9 +1397,6 @@ export function FormRenderer({
                           onFieldChange={(field, v) => answerOnScreen(member.key, field, v)}
                           // A pick records the answer; the screen's button moves on.
                           onSelect={(v) => answerOnScreen(member.key, member.key, v)}
-                          // A slider's default is written when it mounts, which is
-                          // not an answer: it arms nothing and clears nothing.
-                          onSeed={(v: AnswerValue) => setAnswers((a) => ({ ...a, [member.key]: v }))}
                           dropdownPlaceholder={m.dropdownPlaceholder}
                           dropdownEmpty={m.dropdownEmpty}
                           locale={locale}
@@ -1412,7 +1409,7 @@ export function FormRenderer({
                         {/* Quiet per question: the summary below is the one alert. */}
                         {code ? (
                           <p className="pf__error" id={memberId(member.key, 'e')}>
-                            {err(code)}
+                            {err(code, member)}
                           </p>
                         ) : null}
                       </div>

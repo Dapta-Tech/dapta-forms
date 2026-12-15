@@ -5,8 +5,10 @@
  * the additive `selectionMode` flag (single = radios, multiple = checkboxes);
  * "Dropdown" stays its own type. Icons are PrimeIcons (verified present).
  */
-import type { FormFieldType, FormStep } from '@quill/engine';
+import type { FormConfig, FormFieldType, FormStep } from '@quill/engine';
 import { createEmptyStep, inlineLinksPlainText } from '@quill/engine';
+import { getMessages, t } from '@quill/shared';
+import { clientLocale } from '@/lib/client-locale';
 import type { BuilderMessages, GalleryItemId } from './builder-messages';
 
 export interface GalleryItem {
@@ -129,11 +131,28 @@ export function isInputlessType(type: FormFieldType): boolean {
 }
 
 /**
- * Build a fresh step from a gallery pick — reuses the engine's `createEmptyStep`
- * (unique key + per-type defaults) then applies the gallery's `selectionMode`.
+ * The label a new option starts with ("Option 3"). Respondents read it, so it
+ * speaks the FORM's language; a form on Auto (no language) has none to follow
+ * and takes the editor's, like the rest of the canvas. Only the label: the
+ * stored value is `option_3` in every language, which is what the engine's
+ * `isDerivedOptionValue` knows as a value nobody wrote.
  */
-export function stepFromGalleryItem(item: GalleryItem, taken: ReadonlySet<string>): FormStep {
+export function newOptionLabel(n: number, language: FormConfig['language']): string {
+  return t(getMessages(language ?? clientLocale()).admin.editor.options.newLabel, { n });
+}
+
+/**
+ * Build a fresh step from a gallery pick — reuses the engine's `createEmptyStep`
+ * (unique key + per-type defaults) then applies the gallery's `selectionMode`
+ * and the form language's option label.
+ */
+export function stepFromGalleryItem(
+  item: GalleryItem,
+  taken: ReadonlySet<string>,
+  language: FormConfig['language'],
+): FormStep {
   const step = createEmptyStep(item.type, taken);
+  if (step.options) step.options = step.options.map((o, i) => ({ ...o, label: newOptionLabel(i + 1, language) }));
   if (item.type === 'multiple_choice') {
     step.selectionMode = item.selectionMode ?? 'single';
   }

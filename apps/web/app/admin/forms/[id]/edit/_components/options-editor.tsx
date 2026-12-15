@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { FormOption, FormOptionLayout } from '@quill/engine';
+import type { FormConfig, FormOption, FormOptionLayout } from '@quill/engine';
 import { isDerivedOptionValue, uniqueKey } from '@quill/engine';
 import { Button } from '@/components/ui/button';
 import { HelpTip } from '@/components/ui/help-tip';
@@ -10,6 +10,7 @@ import { TextField, NumberField } from './fields';
 import { IconPicker } from './icon-picker';
 import { OptionsImportModal } from './options-import-modal';
 import { SortableList, SortableRow } from './sortable';
+import { newOptionLabel } from './question-types';
 import type { EditorMessages } from './messages';
 
 /**
@@ -39,6 +40,7 @@ export function OptionsEditor({
   showPoints = true,
   showIcon = false,
   layout = 'list',
+  language,
   m,
 }: {
   options: FormOption[];
@@ -73,6 +75,8 @@ export function OptionsEditor({
   showIcon?: boolean;
   /** Gates which icon kinds the picker offers — images are card-only. */
   layout?: FormOptionLayout;
+  /** The form's language (absent = Auto): what a new option is called. */
+  language?: FormConfig['language'];
   m: EditorMessages['options'];
 }) {
   const ids = options.map((_, i) => `opt-${i}`);
@@ -102,7 +106,7 @@ export function OptionsEditor({
     // not a cosmetic duplicate - it makes "which option did they pick"
     // unanswerable, for the renamer and for the stored answer alike.
     const value = uniqueKey(`option_${n}`, new Set(options.map((o) => o.value)));
-    onChange([...options, { label: `Option ${n}`, value, points: 0 }]);
+    onChange([...options, { label: newOptionLabel(n, language), value, points: 0 }]);
   }
   function reorder(from: number, to: number) {
     const next = [...options];

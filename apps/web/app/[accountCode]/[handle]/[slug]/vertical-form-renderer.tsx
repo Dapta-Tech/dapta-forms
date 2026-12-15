@@ -85,6 +85,7 @@ import {
   submitFinal,
   useCampaignUtm,
   captureUtm,
+  answerError,
   captureDefaults,
   withAnswer,
   capturePrefill,
@@ -328,12 +329,12 @@ export function VerticalFormRenderer({
   const viewTracked = useRef(false);
   const startTracked = useRef(false);
   // Keys whose answer was SEEDED by the page, not given by the person: a
-  // slider's mount-time default, a step's configured `defaultValue`, and a URL
-  // prefill (a `name` step's subfields map to the step's own key). A seeded
-  // value submits, but it is not "answered by the respondent": it must not tick
-  // the progress counter and must never trip a terminal cut on load. Any real
-  // interaction with the step (`setAnswer`) removes it from this set, even
-  // re-picking the option that was already the default.
+  // step's configured `defaultValue`, and a URL prefill (a `name` step's
+  // subfields map to the step's own key). A seeded value submits,
+  // but it is not "answered by the respondent": it must not tick the progress
+  // counter and must never trip a terminal cut on load. Any real interaction
+  // with the step (`setAnswer`) removes it from this set, even re-picking the
+  // option that was already the default.
   const seededKeys = useRef<Set<string>>(new Set());
   const partialSent = useRef(false);
   const completeSent = useRef<Set<string>>(new Set()); // one step_complete per step
@@ -351,8 +352,8 @@ export function VerticalFormRenderer({
 
   /**
    * Answered by the RESPONDENT: has content AND is not in `seededKeys`. A
-   * default, a URL prefill or a slider's mount value doesn't count until the
-   * person touches the question.
+   * default or a URL prefill doesn't count until the person touches the
+   * question.
    */
   const answeredByUser = (s: FormStep) => hasContent(s, answers) && !seededKeys.current.has(s.key);
 
@@ -397,7 +398,7 @@ export function VerticalFormRenderer({
   const gateRef = useRef(gate);
   gateRef.current = gate;
 
-  const err = (code: string) => m.errors[code as keyof typeof m.errors] ?? m.errors.required;
+  const err = (code: string, step: FormStep) => answerError(m, code, step);
 
   const track = useCallback(
     (type: string, stepIndex?: number, stepKey?: string) => {
@@ -450,9 +451,7 @@ export function VerticalFormRenderer({
     // no terminal cut), exactly as it was.
     const draft = resume ? readAnswerDraft(sessionKey, sessionId) : null;
     const restored = draft?.answers ?? {};
-    // The draft last: a question's own mount-time default (a slider's) has
-    // already landed in `a` and in `seededKeys` by now, and must not replace
-    // what was answered, nor leave a moved slider counted as untouched.
+    // The draft last: it is what was answered, and it says what was only seeded.
     // Decided per STEP, not per answer key: `seededKeys` holds step keys, and a
     // `name` step stores its answer under its subfields (`firstname`, ...), never
     // under its own key. Walking the answer keys would leave a prefilled name
@@ -984,7 +983,7 @@ export function VerticalFormRenderer({
       key={step.key}
       step={step}
       index={steps.findIndex((s) => s.key === step.key)}
-      error={errors[step.key] ? err(errors[step.key] as string) : null}
+      error={errors[step.key] ? err(errors[step.key] as string, step) : null}
       stepViewSent={stepViewSent}
       track={track}
       onBlur={(e) => onQuestionBlur(step, e)}
@@ -1010,13 +1009,6 @@ export function VerticalFormRenderer({
           // (and in an embed) it would scroll the host to the field.
           phoneAutoFocus={false}
           showFieldLabels
-          // Mount-time seeding (slider default) is not an interaction:
-          // write the answer silently — no start/complete events, no
-          // progress tick, no terminal cut (seededKeys).
-          onSeed={(v: AnswerValue) => {
-            seededKeys.current.add(step.key);
-            setAnswers((a) => ({ ...a, [step.key]: v }));
-          }}
           onChange={(v: AnswerValue) =>
             setAnswer(
               step,

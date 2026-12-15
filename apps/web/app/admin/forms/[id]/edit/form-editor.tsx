@@ -860,7 +860,7 @@ export function FormEditor({
   }
   function addFromGallery(item: GalleryItem) {
     mutate((c) => {
-      const step = stepFromGalleryItem(item, new Set(c.steps.map((s) => s.key)));
+      const step = stepFromGalleryItem(item, new Set(c.steps.map((s) => s.key)), c.language);
       // Vertical: reveals are anchored last, so a new QUESTION lands before
       // them — appending blindly would file it after the end-reveal, i.e.
       // "after the results screen", a position that does not exist.
@@ -1588,6 +1588,7 @@ export function FormEditor({
                     index={selected}
                     steps={config.steps}
                     layout={layout}
+                    language={config.language}
                     scoringEnabled={scoringEnabled}
                     onUpdate={(patch) => patchStep(selected, patch)}
                     onOptionLabel={(optionIndex, label) => setOptionLabel(selected, optionIndex, label)}
