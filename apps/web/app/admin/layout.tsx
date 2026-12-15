@@ -22,6 +22,7 @@ import { PH_ID_COOKIE, referralCodeOfLink, sanitizeLandingDistinctId } from '@/l
 import { referralBannerVisible } from '@/lib/referral-banner';
 import { resolveProductAnalytics } from '@/lib/product-analytics';
 import { ProductAnalytics } from '@/components/analytics/product-analytics';
+import { DocumentLang } from '@/components/document-lang';
 import { PlatformGtm, resolvePlatformGtmId } from '@/components/analytics/platform-gtm';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { restoreProbeScript } from '@/lib/dapti/conversation-store';
@@ -121,6 +122,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
 
   return (
     <ToastProvider>
+      {/* Reached from the wizard with no reload, the document may still say the wizard's language. */}
+      <DocumentLang locale={locale} />
       {/* Same tags GTM gets on the wizard, minus the signup event: this layout
           wraps every dashboard page, so the campaign is available to any tag
           the container fires later — but the account here is of any age. */}

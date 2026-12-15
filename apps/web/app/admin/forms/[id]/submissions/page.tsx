@@ -46,6 +46,7 @@ import {
 } from './filters';
 import { choiceColumnId, filterColumns, filterScope } from './filter-columns';
 import { ClearFiltersButton, FilterBar, FilterHost, FilterTh, ResponseSearch, SearchSlot } from './column-filter';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 export const dynamic = 'force-dynamic';
 
@@ -591,7 +592,7 @@ function SubmissionsData({
                     <span className="inline-flex items-start gap-2">
                       <span className="flex flex-col">
                         {identity ? (
-                          <span className="max-w-56 truncate font-medium text-foreground">{identity}</span>
+                          <span className={`${PRIVATE} max-w-56 truncate font-medium text-foreground`}>{identity}</span>
                         ) : null}
                         <span className={identity ? 'text-xs text-muted-foreground' : 'text-muted-foreground'}>
                           {formatDateTime(when, { locale, timeZone })}
@@ -636,7 +637,7 @@ function SubmissionsData({
                         key={s.key}
                         data-cell
                         data-answer-key={s.key}
-                        className={`${TD} truncate transition-colors hover:bg-primary/10 in-data-sheet:whitespace-normal`}
+                        className={`${TD} ${PRIVATE} truncate transition-colors hover:bg-primary/10 in-data-sheet:whitespace-normal`}
                         style={questionWidth(i, true)}
                         title={text}
                       >

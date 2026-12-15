@@ -23,6 +23,7 @@ import { useEffect, useState } from 'react';
 import type { SubmissionFile } from '@quill/types';
 import { Modal } from '@/components/modal';
 import { Button } from '@/components/ui/button';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 export interface PreviewLabels {
   loading: string;
@@ -86,7 +87,7 @@ export function FilePreviewView({
   const size = readableSize(file.size);
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex h-[70dvh] items-center justify-center overflow-auto rounded-lg border border-border bg-muted/30 p-2 sm:h-[75dvh]">
+      <div className={`${PRIVATE} flex h-[70dvh] items-center justify-center overflow-auto rounded-lg border border-border bg-muted/30 p-2 sm:h-[75dvh]`}>
         <PreviewBody
           file={file}
           docx={docx}
@@ -290,7 +291,7 @@ export function FilePreviewModal({
   }, [isDocx, previewUrl]);
 
   return (
-    <Modal open onClose={onClose} title={file.name} labelId="file-preview-title" size="2xl">
+    <Modal open onClose={onClose} title={file.name} titleClassName={PRIVATE} labelId="file-preview-title" size="2xl">
       <FilePreviewView
         file={file}
         docx={docx}

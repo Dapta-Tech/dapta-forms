@@ -215,11 +215,14 @@ async function walkQualified(page: Page, email: string): Promise<string> {
   await answerName(page);
   await chooseProblem(page, 'Cold leads follow-up');
 
-  // Slider shows the problema-specific question VARIANT and seeds its default (100).
+  // Slider shows the problema-specific question VARIANT and starts on its default
+  // (100), which answers nothing until it is touched: Space chooses it as is.
   await expect(
     page.getByRole('heading', { name: /how many cold leads do you get per month/i }),
   ).toBeVisible();
   await expect(page.locator('input[type="range"]')).toHaveValue('100');
+  await page.locator('input[type="range"]').press('Space');
+  await expect(page.locator('.pf-slider__pill-num')).toHaveText('100');
   await page.getByRole('button', { name: 'Next', exact: true }).click();
 
   // Industry is a searchable dropdown; selecting auto-advances.
@@ -341,6 +344,7 @@ test('personal email inserts the website step before phone', async ({ page }) =>
   await expect(
     page.getByRole('heading', { name: /how many cold leads do you get per month/i }),
   ).toBeVisible();
+  await page.locator('input[type="range"]').press('Space'); // required: untouched, it would be refused
   await page.getByRole('button', { name: 'Next', exact: true }).click();
 
   await page.getByRole('combobox').click();

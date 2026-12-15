@@ -26,3 +26,14 @@ export function clientLocale(): Locale {
   if (typeof document !== 'undefined' && /(?:^|;\s*)quill_locale=es\b/.test(document.cookie)) return 'es';
   return 'en';
 }
+
+/**
+ * The language the page says it is in: every surface keeps `<html lang>` on the
+ * one it is written in (`components/document-lang.tsx`). For the error screens,
+ * which replace a surface they know nothing about, the wizard included (its
+ * language is not in the cookie yet). On a translated page it is the language
+ * the person is reading in: the translator writes it there.
+ */
+export function documentLocale(): Locale {
+  return typeof document !== 'undefined' && document.documentElement.lang.startsWith('es') ? 'es' : 'en';
+}

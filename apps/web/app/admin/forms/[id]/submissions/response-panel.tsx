@@ -35,6 +35,7 @@ import { RESPONSE_PARAM, SHEET_VIEW, VIEW_PARAM } from './viewer-params';
 import { SelectionBar, SelectionProvider, useSelection, type SelectionLabels } from './table-selection';
 import { arrowDirection, cellGrid, clampCursor, moveCursor, revealCell, type Cursor } from './sheet-cursor';
 import { useSheetSignal } from './column-filter';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 export interface PanelLabels {
   responseTitle: string;
@@ -803,17 +804,17 @@ export function PanelHeader({
       <div key={detail.id} className="flex animate-response-in items-center gap-3">
         <span
           aria-hidden
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-foreground"
+          className={`${PRIVATE} flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-foreground`}
           data-testid="response-avatar"
         >
           {mark ?? <i className="pi pi-user" style={{ fontSize: 16 }} />}
         </span>
         <div className="min-w-0">
-          <h2 id={LABEL_ID} className="truncate text-lg font-semibold tracking-tight">
+          <h2 id={LABEL_ID} className={`${PRIVATE} truncate text-lg font-semibold tracking-tight`}>
             {title}
           </h2>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            {contact ? <span className="truncate">{contact}</span> : null}
+            {contact ? <span className={`${PRIVATE} truncate`}>{contact}</span> : null}
             {contact ? (
               <span aria-hidden className="text-faint">
                 ·
@@ -963,7 +964,7 @@ export function ResponseDetailView({
               data-focused={a.key === focusKey ? '' : undefined}
             >
               <p className="text-xs leading-5 text-muted-foreground">{a.label}</p>
-              <div className="mt-1">
+              <div className={`${PRIVATE} mt-1`}>
                 <AnswerValueView
                   answer={a}
                   responseId={detail.id}
@@ -1013,7 +1014,7 @@ export function ResponseDetailView({
                     target="_blank"
                     rel="noopener noreferrer"
                     title={detail.page.href}
-                    className="min-w-0 break-words font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
+                    className={`${PRIVATE} min-w-0 break-words font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground`}
                   >
                     {detail.page.text}
                     {detail.page.host ? (
@@ -1027,7 +1028,7 @@ export function ResponseDetailView({
                     <i aria-hidden className="pi pi-external-link ml-1.5 inline-block" style={{ fontSize: 11 }} />
                   </a>
                 ) : (
-                  <span className="min-w-0 break-words">{detail.page.text}</span>
+                  <span className={`${PRIVATE} min-w-0 break-words`}>{detail.page.text}</span>
                 )}
                 {detail.hubspotCookie ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-signal/20 px-2 py-0.5 text-2xs font-medium text-foreground">

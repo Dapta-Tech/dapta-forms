@@ -103,6 +103,50 @@ afterEach(() => {
   document.documentElement.style.removeProperty(SWITCHING_LABEL_VAR);
 });
 
+// The action that moves the cookie answers with the page drawn again for the
+// new workspace. From a page of one form that is the not-found page, which
+// takes the whole admin, the provider included, off the screen.
+describe('a switch whose page goes away under it', () => {
+  it('still lands, with the overlay over the page left behind', async () => {
+    mount();
+    await act(async () => {
+      await api!.switchTo({ name: 'Beta Studio', accountId: 'acc-b' }, async () => {
+        root!.unmount();
+        return { accountId: 'acc-b' };
+      });
+    });
+    root = null;
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith('/admin');
+    expect(document.documentElement.classList.contains(SWITCHING_CLASS)).toBe(true);
+    expect(document.documentElement.style.getPropertyValue(SWITCHING_LABEL_VAR)).toBe('"Switching to Beta Studio"');
+    expect(JSON.parse(sessionStorage.getItem(PENDING_KEY)!)).toMatchObject({ accountId: 'acc-b', name: 'Beta Studio' });
+  });
+
+  it('lands on a workspace just created the same way', () => {
+    mount();
+    const { land } = api!;
+    act(() => root!.unmount());
+    root = null;
+    land({ name: 'Nuevo', accountId: 'acc-new' });
+    expect(go).toHaveBeenCalledWith('/admin');
+    expect(document.documentElement.classList.contains(SWITCHING_CLASS)).toBe(true);
+  });
+
+  it('goes nowhere and leaves nothing over the page when the switch was refused', async () => {
+    mount();
+    await act(async () => {
+      await api!.switchTo({ name: 'Beta Studio', accountId: 'acc-b' }, async () => {
+        root!.unmount();
+        return { error: 'forbidden' };
+      });
+    });
+    root = null;
+    expect(go).not.toHaveBeenCalled();
+    expect(document.documentElement.classList.contains(SWITCHING_CLASS)).toBe(false);
+  });
+});
+
 describe('switching', () => {
   it('puts the overlay up at once, names the workspace, and makes the page behind it inert', async () => {
     mount();

@@ -15,6 +15,7 @@ import { loadConnectIntegrationsAction, type ConnectIntegrationsData } from './c
 import { ConnectEmailsSection } from './connect-emails-section';
 import { Field, PanelSection, TextField } from './fields';
 import type { EditorMessages } from './messages';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 /**
  * The editor's Connect tab (Typeform parity): per-form Integrations (webhook +
@@ -522,6 +523,7 @@ function TrackingSection({
         <Field label={mc.posthogKeyLabel} hint={mc.posthogKeyHelp}>
           <TextField
             data-testid="tracking-posthog-key"
+            className={PRIVATE}
             value={tracking.posthogKey ?? ''}
             placeholder="phc_..."
             maxLength={128}

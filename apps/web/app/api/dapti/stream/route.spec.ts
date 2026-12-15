@@ -78,6 +78,15 @@ describe('POST /api/dapti/stream', () => {
     expect(body.context_injection.split('\n').at(-1)).toBe('The user is on the form "Leads Q1" (form_id=frm_1, status=draft).');
   });
 
+  it('tells Dapti which screen the person is on, and nothing when the browser does not say', async () => {
+    upstream.mockImplementation(async () => new Response(sseText(createFormTurn()), { headers: { 'content-type': 'text/event-stream' } }));
+    await POST(post({ question: 'hola', device: 'phone' }));
+    await POST(post({ question: 'hola' }));
+    const [phone, unknown] = upstream.mock.calls.map((call) => JSON.parse(call[1].body).context_injection as string);
+    expect(phone).toContain('- Screen: phone');
+    expect(unknown).not.toContain('- Screen:');
+  });
+
   it('falls back to the home line when the form cannot be read', async () => {
     await POST(post({ question: 'hola', formId: 'frm_missing' }));
     const body = JSON.parse(upstream.mock.calls[0]![1].body);

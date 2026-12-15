@@ -13,6 +13,7 @@ import { demoFromConfig } from '@/lib/dapti/demo-tour';
 import { DEMO_LEADS_CONFIG, sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
 import { resetHomeSnapshotsForTests } from '@/lib/dapti/home-snapshot';
 import { resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
+import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 import { scriptKey } from '@/lib/dapti/script';
 import { resetRailAutoCollapseForTests } from '@/lib/rail-auto-collapse';
 import { DaptiHome } from './dapti-home';
@@ -33,6 +34,9 @@ let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 let narrow = true;
 let streams: (Response | Promise<Response>)[] = [];
+/** The conversation as Dapti keeps it, and what its read waits for. */
+let stored: unknown[] = [];
+let storedHeld: Promise<void> | null = null;
 const fetchMock = vi.fn();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const sse = (frames: SseFrame[]) => new Response(sseText(frames), { status: 200, headers: { 'content-type': 'text/event-stream' } });
@@ -56,6 +60,10 @@ async function mount(arrival: DaptiScriptArrival | null = null) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
+  await draw(arrival);
+}
+/** Mounted already, it is the page the server sends again (`router.refresh`). */
+async function draw(arrival: DaptiScriptArrival | null = null) {
   await act(async () =>
     root!.render(
       <DaptiHome
@@ -90,6 +98,8 @@ const lastBody = () => JSON.parse(String(fetchMock.mock.calls.filter(([url]) => 
 beforeEach(() => {
   narrow = true;
   streams = [];
+  stored = [];
+  storedHeld = null;
   sessionStorage.clear();
   localStorage.removeItem(scriptKey('acme'));
   resetHomeSnapshotsForTests();
@@ -107,6 +117,10 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string) => {
     if (url === '/api/dapti/stream') return streams.shift() ?? json({ error: 'x' }, 502);
+    if (url === '/api/dapti/conversations/conv-1') {
+      await storedHeld;
+      return json({ conversationId: 'conv-1', messages: stored });
+    }
     const found = FORMS[/^\/api\/dapti\/forms\/(.+)$/.exec(url)?.[1] ?? ''];
     return found ? json(found) : json({ error: 'NOT_FOUND' }, 404);
   });
@@ -199,6 +213,58 @@ describe('the tab only changes on a tap', () => {
     expect(q('dapti-preview-dot')).toBeNull();
   });
 
+  it('an answer found again after a dropped connection leaves Preview open', async () => {
+    const timing = { ...DAPTI_RECOVERY_TIMING };
+    Object.assign(DAPTI_RECOVERY_TIMING, { pollMs: 10, dropWindowMs: 2_000 });
+    try {
+      streams.push(writes());
+      await mount();
+      await ask('Crea el form');
+      let release!: (r: Response) => void;
+      streams.push(new Promise<Response>((r) => (release = r)));
+      await ask('Crea una carpeta');
+      await tap('dapti-tab-preview');
+      const reply = { role: 'assistant', text: 'Creé la carpeta.', tools: [], formIds: [], previewAside: true, documents: [], artifacts: [] };
+      stored = [
+        { role: 'user', text: 'Crea una carpeta', createdAt: Date.now() },
+        { ...reply, createdAt: Date.now() + 1 },
+      ];
+      // The stream ends with the tool still running: no answer in it.
+      await act(async () => release(sse(turn('dforms_create_folder', {}).slice(0, 2))));
+      await vi.waitFor(async () => {
+        await settle();
+        expect(qa('dapti-assistant-message').at(-1)!.textContent).toContain('Creé la carpeta.');
+      });
+      expect(tab()).toBe('preview');
+    } finally {
+      Object.assign(DAPTI_RECOVERY_TIMING, timing);
+    }
+  });
+
+  it('a conversation read again behind the page leaves Preview open', async () => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    // Away and back: drawn from what the home showed, then read again.
+    await act(async () => root!.unmount());
+    host!.remove();
+    let answer!: () => void;
+    storedHeld = new Promise<void>((r) => (answer = r));
+    stored = [
+      { role: 'user', text: 'Crea el form', createdAt: 1 },
+      { role: 'assistant', text: 'Listo.', createdAt: 2, tools: [], formIds: ['frm_1'], documents: [], artifacts: [] },
+      { role: 'user', text: 'Crea una carpeta', createdAt: 3 },
+      { role: 'assistant', text: 'Creé la carpeta.', createdAt: 4, tools: [], formIds: [], previewAside: true, documents: [], artifacts: [] },
+    ];
+    await mount();
+    await tap('dapti-tab-preview');
+    expect(tab()).toBe('preview');
+    await act(async () => answer());
+    await settle();
+    expect(qa('dapti-assistant-message')).toHaveLength(2);
+    expect(tab()).toBe('preview');
+  });
+
   it('a turn the script sends by itself leaves Preview open', async () => {
     await mount({ flow: 'general', useCase: 'leads', demo: DEMO });
     let release!: (r: Response) => void;
@@ -238,6 +304,97 @@ describe("the browser's back", () => {
     await tap('dapti-tab-chat');
     expect(tab()).toBe('chat');
     expect(back).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the entry of the preview, when it is not the plain back', () => {
+  const go = (state: unknown) => act(async () => window.dispatchEvent(new PopStateEvent('popstate', { state })));
+  const open = async () => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    await tap('dapti-tab-preview');
+  };
+
+  it('forward into it opens the preview again, and back closes it', async () => {
+    await open();
+    const entry = window.history.state;
+    const push = vi.spyOn(window.history, 'pushState');
+    await go(null);
+    expect(tab()).toBe('chat');
+    await go(entry);
+    expect(tab()).toBe('preview');
+    await go(null);
+    expect(tab()).toBe('chat');
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('stays marked when the page is read again at the end of a turn', async () => {
+    await open();
+    const marked = window.history.state;
+    expect(marked).toBeTruthy();
+    // Next writes the entry over with its own state on a refresh.
+    window.history.replaceState(null, '', window.location.href);
+    await draw();
+    await settle();
+    expect(window.history.state).toEqual(marked);
+  });
+
+  it('a page loaded on it opens on Chat and leaves it once', async () => {
+    await open();
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    await act(async () => root!.unmount());
+    host!.remove();
+    stored = [
+      { role: 'user', text: 'Crea el form', createdAt: 1 },
+      { role: 'assistant', text: 'Listo.', createdAt: 2, tools: [], formIds: ['frm_1'], documents: [], artifacts: [] },
+    ];
+    await mount();
+    expect(tab()).toBe('chat');
+    expect(back).toHaveBeenCalledTimes(1);
+    await draw();
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the keyboard', () => {
+  let viewport: EventTarget & { height: number; scale: number };
+  beforeEach(() => {
+    viewport = Object.assign(new EventTarget(), { height: 700, scale: 1, offsetTop: 0 });
+    vi.stubGlobal('visualViewport', viewport);
+  });
+  async function keyboard(open: boolean) {
+    viewport.height = open ? 380 : 700;
+    await act(async () => void viewport.dispatchEvent(new Event('resize')));
+    await act(async () => new Promise((r) => setTimeout(r, 40)));
+  }
+  const dockHidden = () => q('dapti-dock')!.classList.contains('hidden');
+
+  it("the website's field puts the docked box away and brings itself and its button into view", async () => {
+    await mount({ flow: 'general', useCase: 'leads', demo: DEMO });
+    await tap('dapti-demo-adapt');
+    const field = q('dapti-script-website')!;
+    const list = q('dapti-log')!;
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
+    list.getBoundingClientRect = () => new DOMRect(0, 60, 375, 200);
+    field.getBoundingClientRect = () => new DOMRect(0, 60 + 500 - list.scrollTop, 340, 44);
+    q('dapti-script-website-submit')!.getBoundingClientRect = () => new DOMRect(0, 60 + 552 - list.scrollTop, 340, 44);
+    list.scrollTop = 0;
+    expect(dockHidden()).toBe(false);
+    await act(async () => field.focus());
+    await keyboard(true);
+    expect(dockHidden()).toBe(true);
+    // The button ends at 596, with 8 px of air under it.
+    expect(list.scrollTop).toBe(404);
+    await keyboard(false);
+    expect(dockHidden()).toBe(false);
+  });
+
+  it("the composer's own keyboard leaves the docked box where it is", async () => {
+    await mount();
+    await act(async () => q('dapti-input')!.focus());
+    await keyboard(true);
+    expect(dockHidden()).toBe(false);
   });
 });
 

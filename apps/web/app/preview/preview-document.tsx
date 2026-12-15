@@ -5,6 +5,7 @@ import type { FormConfig as PublicFormConfig } from '@quill/types';
 import { FormRenderer } from '@/app/[accountCode]/[handle]/[slug]/form-renderer';
 import { VerticalFormRenderer } from '@/app/[accountCode]/[handle]/[slug]/vertical-form-renderer';
 import { isTextEntry, revealInScrollers } from '@/lib/keyboard-reveal';
+import { useDocumentLang } from '@/components/document-lang';
 import {
   PREVIEW_ACCOUNT_CODE,
   PREVIEW_CHANNEL,
@@ -90,6 +91,8 @@ export function PreviewDocument() {
       document.removeEventListener('focusin', soon);
     };
   }, []);
+
+  useDocumentLang(input?.locale);
 
   // The renderer is remounted whenever the requested screen changes — `startAt`
   // is a mount-time hint by contract, so navigation is a fresh mount, exactly

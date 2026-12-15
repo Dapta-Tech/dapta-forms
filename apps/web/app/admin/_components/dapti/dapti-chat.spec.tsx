@@ -22,6 +22,7 @@ import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 import { resumedChatMessages } from '@/lib/dapti/resume';
 import { liveTurnFor, resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
 import type { DaptiChatTurn } from './dapti-chat';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -792,6 +793,21 @@ describe('DaptiChat confirm cards', () => {
     await mountWith({ m: en });
     await type('Muéstrame las respuestas');
     expect(document.querySelector('[data-testid="dapti-responses-all"]')?.textContent).toContain(es.renders.responsesAll);
+  });
+
+  it('hides from recordings the question and the answer that read responses, not the turn before', async () => {
+    fetchMock
+      .mockResolvedValueOnce(answerTurn('Listo, creé Leads Q1.', [{ name: 'dforms_create_form', status: 'done' }]))
+      .mockResolvedValueOnce(answerTurn('Laura respondió que sí.', [{ name: 'dforms_list_responses', status: 'done' }]));
+    await mountWith();
+    await type('Crea un form de leads');
+    await type('¿Qué respondió Laura?');
+    const hidden = (text: string) => {
+      const at = qa('p').find((p) => p.textContent === text)!;
+      return at.closest(`.${PRIVATE}`) !== null;
+    };
+    expect([hidden('Crea un form de leads'), hidden('Listo, creé Leads Q1.')]).toEqual([false, false]);
+    expect([hidden('¿Qué respondió Laura?'), hidden('Laura respondió que sí.')]).toEqual([true, true]);
   });
 
   it('keeps the answer language over a card that names a form written in another one', async () => {

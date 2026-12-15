@@ -46,7 +46,10 @@ const m = getMessages('es').admin.onboarding;
  */
 let entries: unknown[] = [];
 let at = 0;
+/** What a tag that counts page views on `popstate` gets to see. */
+const tag = vi.fn();
 function stubHistory() {
+  tag.mockClear();
   entries = [null];
   at = 0;
   vi.spyOn(window.history, 'state', 'get').mockImplementation(() => entries[at]);
@@ -77,6 +80,8 @@ async function mount(chat: boolean, hub: { playbook: string; playbookLocale: 'es
   await act(async () => {
     root!.render(<OnboardingWizard messages={m} locale="es" cohort="dapta" chat={chat} hub={hub} />);
   });
+  // Listening once the page is interactive, as its tags do.
+  window.addEventListener('popstate', tag);
 }
 
 const CREATE = '[data-testid="onboarding-create"]';
@@ -121,6 +126,7 @@ afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   host?.remove();
   root = undefined;
+  window.removeEventListener('popstate', tag);
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
@@ -141,6 +147,18 @@ describe("the browser's back after the wizard", () => {
     expect(depthAtCompletion).toBe(0);
   });
 
+  it('keeps that move to itself: a tag counting page views sees no step one at the end', async () => {
+    await mount(true);
+    await reachLastScreen();
+    await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    await settle();
+    expect(at).toBe(0);
+    expect(tag).not.toHaveBeenCalled();
+    // Only that one: a real back after it is heard again.
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    expect(tag).toHaveBeenCalledTimes(1);
+  });
+
   it('counts the entries, not the steps: going back inside the wizard adds one too', async () => {
     await mount(true);
     await reachLastScreen();
@@ -150,6 +168,45 @@ describe("the browser's back after the wizard", () => {
     await settle();
     expect(at).toBe(0);
     expect(completeOnboardingAction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a wizard address loaded again (a reload on a step, a deep link)', () => {
+  const replace = vi.fn();
+
+  async function load() {
+    const page = await OnboardingPage({ searchParams: Promise.resolve({ step: '3' }) });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => root!.render(page));
+    await settle();
+  }
+
+  beforeEach(() => {
+    replace.mockClear();
+    vi.spyOn(window.location, 'replace').mockImplementation(replace);
+  });
+
+  it('takes out the steps of before the reload, then starts over on the first entry', async () => {
+    entries = [null, { wizardEntries: 1 }, { wizardEntries: 2 }];
+    at = 2;
+    replace.mockImplementation(() => expect(at).toBe(0));
+    await load();
+    expect(at).toBe(0);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith('/onboarding');
+  });
+
+  it('with no steps behind it, starts over in place', async () => {
+    await load();
+    expect(window.history.go).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith('/onboarding');
+  });
+
+  it('is not the wizard, nor anything that counts a view of it', async () => {
+    await load();
+    expect(host!.innerHTML).toBe('');
   });
 });
 

@@ -83,6 +83,8 @@ import { DaptiWorkspaceChanged } from './dapti-workspace';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
 import { suggestionTurnFor, type DaptiSuggestionTurn } from '@/lib/dapti/suggestions';
 import { isEmptyAnswer, noteTurnEvent, NO_TURN_FACTS, type DaptiEmptyTurn, type DaptiTurnFacts } from '@/lib/dapti/empty-turn';
+import { PRIVATE } from '@/lib/replay-privacy';
+import { privateTurnsFrom } from '@/lib/dapti/private-turns';
 
 /**
  * The side padding around the column, the same for the log and every row of
@@ -1420,6 +1422,7 @@ export function DaptiChat({
   // A confirm card is answered by its own buttons only: typing something else
   // leaves it open until a newer card or a change made by Dapti replaces it.
   const confirmStates = useMemo(() => daptiConfirmStates(messages), [messages]);
+  const privateFrom = privateTurnsFrom(messages);
   const confirmChoices = useMemo(() => daptiConfirmChoices(messages), [messages]);
   // A card's click is sent in fixed protocol words (`Cancelo`); its bubble
   // says what it did, in the card's language. Those clicks say nothing about
@@ -1681,7 +1684,7 @@ export function DaptiChat({
                 // an `sr-only` box placed at the end of a flex row stuck out
                 // 1 px past the column (its -1 px margin), and that pixel gave
                 // the whole message list a side-to-side scrollbar.
-                <div key={msg.id} data-testid="dapti-user-message">
+                <div key={msg.id} data-testid="dapti-user-message" className={i >= privateFrom ? PRIVATE : undefined}>
                   <p className="sr-only">{m.you}</p>
                   <div className="flex justify-end">
                     <UserBubble text={bubbleText(i)} m={m} />
@@ -1691,6 +1694,7 @@ export function DaptiChat({
                 <Fragment key={msg.id}>
                 <AssistantMessage
                   message={msg}
+                  hidden={i >= privateFrom}
                   m={m}
                   answer={answerAfter(messages, i)}
                   confirmStates={confirmStates[i] ?? []}
@@ -1820,6 +1824,7 @@ function lastFenceIndex(segments: ReturnType<typeof splitDaptiSegments>): number
 
 function AssistantMessage({
   message,
+  hidden = false,
   m: platformMessages,
   answer,
   confirmStates,
@@ -1847,6 +1852,8 @@ function AssistantMessage({
   formCard = null,
 }: {
   message: DaptiChatMessage;
+  /** The answer may repeat responses or credentials: hidden from session recordings (`privateTurnsFrom`). */
+  hidden?: boolean;
   m: DaptiMessages;
   answer: string | null;
   /** The state of each confirm card of the message, in order (`daptiConfirmStates`). */
@@ -1938,7 +1945,7 @@ function AssistantMessage({
       {segments.length ? (
         // The cards beside the text draw this app's public links as the text does.
         <DaptiLinksProvider value={linkChips}>
-          <div className="w-full min-w-0">
+          <div className={cn(hidden && PRIVATE, 'w-full min-w-0')}>
             {segments.map((seg, i) => {
               switch (seg.kind) {
                 case 'markdown':

@@ -1,6 +1,7 @@
 import Script from 'next/script';
 import { attributionEventProps, attributionSchema } from '@quill/types';
 import { buildGtmSnippet, js } from '@/components/tracking/tracking-scripts';
+import { HIDE_REWIND_SNIPPET } from '@/lib/onboarding-history';
 
 /**
  * Dapta's own Google Tag Manager container for PLATFORM pages — login,
@@ -172,7 +173,7 @@ export function PlatformGtm({
   return (
     <>
       <Script id="platform-gtm" data-testid="platform-gtm" strategy="afterInteractive">
-        {prelude + buildGtmSnippet(gtmId)}
+        {HIDE_REWIND_SNIPPET + prelude + buildGtmSnippet(gtmId)}
       </Script>
       <noscript data-testid="platform-gtm-noscript">
         <iframe

@@ -174,8 +174,11 @@ test('slider left high (default 50) → score wins → redirected to /p1', async
   await stubExampleDotCom(page);
   await openCover(page, form.url);
 
-  // Untouched slider keeps its seeded default of 50 (inside the +5 band).
+  // The slider starts on 50 (inside the +5 band) and Space chooses it as is;
+  // untouched, it would have no value and score nothing.
   await expect(page.locator('input[type="range"]')).toBeVisible();
+  await expect(page.locator('.pf-slider__pill-num')).toHaveCount(0);
+  await page.locator('input[type="range"]').press('Space');
   await expect(page.locator('.pf-slider__pill-num')).toHaveText('50');
   await continueStep(page);
 

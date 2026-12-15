@@ -21,7 +21,7 @@ import { onAccent, DEFAULT_ACCENT, getMessages, resolveThemeMode } from '@quill/
 import { resolveFormLabels } from '@quill/shared';
 import { clientLocale } from '@/lib/client-locale';
 import { cn } from '@/lib/cn';
-import { galleryIdForStep, iconForStep, hasOptions } from './question-types';
+import { galleryIdForStep, iconForStep, hasOptions, newOptionLabel } from './question-types';
 import { maxStepPoints } from './scoring-util';
 import type { BuilderMessages } from './builder-messages';
 import { tb } from './builder-messages';
@@ -156,7 +156,6 @@ export function CanvasQuestion({
           config={config}
           step={step}
           index={index}
-          accent={chrome.accent}
           eyebrow={false}
           listCap={chrome.listCap}
           onUpdate={onUpdate}
@@ -298,7 +297,6 @@ export function CanvasScreen({
                   config={config}
                   step={step}
                   index={i}
-                  accent={chrome.accent}
                   onUpdate={(patch) => onUpdateStep(i, patch)}
                   onOptionLabel={(optionIndex, label) => onOptionLabel(i, optionIndex, label)}
                   m={m}
@@ -461,7 +459,6 @@ function QuestionEditableBody({
   config,
   step,
   index,
-  accent,
   eyebrow = true,
   listCap,
   onePage = false,
@@ -472,7 +469,6 @@ function QuestionEditableBody({
   config: FormConfig;
   step: FormStep;
   index: number;
-  accent: string;
   /**
    * The one-page canvas: a `name` step's `fieldLabels` show above its inputs,
    * as the public one-page form shows them. Slides never passes it.
@@ -509,7 +505,7 @@ function QuestionEditableBody({
     // Deduped for the same reason as the settings panel's Add: `n` counts the
     // current options, so a delete-then-add mints a value a sibling still holds.
     const value = uniqueKey(`option_${n}`, new Set((step.options ?? []).map((o) => o.value)));
-    onUpdate({ options: [...(step.options ?? []), { label: `Option ${n}`, value, points: 0 }] });
+    onUpdate({ options: [...(step.options ?? []), { label: newOptionLabel(n, config.language), value, points: 0 }] });
   }
   function removeOption(i: number) {
     onUpdate({ options: (step.options ?? []).filter((_, oi) => oi !== i) });
@@ -709,7 +705,7 @@ function QuestionEditableBody({
             </button>
           </div>
         ) : step.type === 'slider' ? (
-          <SliderPreview step={step} accent={accent} />
+          <SliderPreview step={step} prompt={getMessages(config.language ?? clientLocale()).renderer.sliderPrompt} />
         ) : step.type === 'message' ? (
           <AutoTextarea
             value={step.helper ?? ''}
@@ -893,7 +889,6 @@ export function CanvasPage({
             config={config}
             step={step}
             index={i}
-            accent={accent}
             onUpdate={(patch) => onUpdateStep(i, patch)}
             onePage
             onOptionLabel={(optionIndex, label) => onOptionLabel(i, optionIndex, label)}
@@ -1321,23 +1316,22 @@ function NamePreview({
   );
 }
 
-function SliderPreview({ step, accent }: { step: FormStep; accent: string }) {
+/** The slider as a respondent finds it: not answered, the handle resting on its default. */
+function SliderPreview({ step, prompt }: { step: FormStep; prompt: string }) {
   const { min, max } = sliderBounds(step);
   // Clamped: a stored default outside the bounds would otherwise drive `pct`
-  // far past 100 and stretch the filled track clean out of the card (V5-A2).
+  // far past 100 and push the handle clean out of the card (V5-A2).
   const value = clampSliderValue(step, step.default ?? min);
   const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
     <div className="flex flex-col gap-3 py-2">
-      <div className="flex items-baseline gap-2">
-        <span className="text-3xl font-semibold text-foreground">{value}</span>
-        {step.sliderUnitLabel ? <span className="text-sm text-muted-foreground">{step.sliderUnitLabel}</span> : null}
-      </div>
+      <p className="text-center text-base font-semibold text-muted-foreground" data-testid="canvas-slider-prompt">
+        {prompt}
+      </p>
       <div className="relative h-2 w-full rounded-full bg-muted">
-        <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${pct}%`, background: accent }} />
         <span
-          className="absolute top-1/2 h-5 w-5 -translate-y-1/2 rounded-full border-2 border-card shadow"
-          style={{ left: `calc(${pct}% - 10px)`, background: accent }}
+          className="absolute top-1/2 h-5 w-5 -translate-y-1/2 rounded-full border-2 border-muted-foreground bg-card shadow"
+          style={{ left: `calc(${pct}% - 10px)` }}
         />
       </div>
       <div className="flex justify-between text-xs text-muted-foreground">
