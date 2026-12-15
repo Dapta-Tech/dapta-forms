@@ -788,7 +788,7 @@ export function BuildProgressBlock({ m, message, form = null }: { m: DaptiMessag
           })}
         </ul>
       ) : null}
-      {progress === 'writing' ? <p className="mt-2 text-xs text-muted-foreground">{m.steps.writing}</p> : null}
+      {atOnce && progress === 'writing' ? <p className="mt-2 text-xs text-muted-foreground">{m.steps.writing}</p> : null}
     </div>
   );
 }

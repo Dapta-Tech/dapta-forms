@@ -90,6 +90,8 @@ async function fillBusinessFields(page: Page) {
 }
 async function publish(page: Page) {
   await expect(at(page, 'publish')).toBeVisible({ timeout: 20_000 });
+  // The card comes into view by itself, above the composer: nobody has to look for it.
+  await expect(at(page, 'publish')).toBeInViewport();
   await at(page, 'publish').click();
   await expect(at(page, 'link')).toContainText('/f/');
 }
@@ -116,6 +118,7 @@ test('without a website: the business, the brand, the questions approved, the fo
   await at(page, 'brand-confirm').click();
 
   await expect(at(page, 'question')).toHaveCount(5);
+  await expect(at(page, 'approve')).toBeInViewport();
   // One card: the one Dapti ended on gives way to it.
   await expect(page.locator('[data-dcb-type="dcb-select"]')).toHaveCount(0);
   await at(page, 'add-question').click();

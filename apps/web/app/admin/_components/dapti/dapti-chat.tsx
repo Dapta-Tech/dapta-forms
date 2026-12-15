@@ -102,6 +102,8 @@ const COMPOSER_FOCUS =
 const PINNED_SLACK_PX = 32;
 /** How long a question that waits stays in sight while it grows (a card's pictures loading). */
 const WAITING_STICK_MS = 8000;
+/** A scroll this soon after a wheel, a finger or a key in the list is the person's. */
+const GESTURE_MS = 500;
 
 const COMPOSER_MAX_PX = 160;
 
@@ -667,8 +669,11 @@ export function DaptiChat({
   /** Until when a question that waits is kept in sight as it grows (`waitingScroll`). */
   const stickUntil = useRef(0);
   const column = useRef<HTMLDivElement | null>(null);
+  /** When the person last touched the list themselves (wheel, finger, key). */
+  const gestureAt = useRef(0);
   const releaseStick = useCallback(() => {
     stickUntil.current = 0;
+    gestureAt.current = Date.now();
   }, []);
   /** Where the list was at its last scroll, to tell the person going up from the list moving down. */
   const lastTop = useRef(0);
@@ -678,6 +683,9 @@ export function DaptiChat({
     const up = el.scrollTop < lastTop.current - 2;
     lastTop.current = el.scrollTop;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= PINNED_SLACK_PX;
+    // The content changed under the list and it did not follow yet (a card
+    // landing right after the last words): nobody went up, so it stays pinned.
+    if (!atBottom && pinned.current && el.scrollHeight !== lastHeight.current && Date.now() - gestureAt.current > GESTURE_MS) return;
     // On its own way down: only the arrival counts.
     if (!atBottom && !up && Date.now() < autoUntil.current) return;
     // Going up to read lets go of a question kept in sight too: nothing
@@ -754,6 +762,7 @@ export function DaptiChat({
       return;
     }
     stickUntil.current = Date.now() + WAITING_STICK_MS;
+    autoUntil.current = Date.now() + 800;
     el.scrollIntoView({ block: 'end', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }, [waitingScroll]);
 

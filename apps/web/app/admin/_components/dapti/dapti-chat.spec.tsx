@@ -1698,6 +1698,39 @@ describe('DaptiChat, following what comes in', () => {
     await settle();
   });
 
+  it('a card that lands before the list followed the last words does not leave the person above it', async () => {
+    const live = liveStream();
+    fetchMock.mockResolvedValueOnce(live.response);
+    await mount();
+    const log = q('[data-testid="dapti-log"]') as HTMLElement;
+    const box = geometry(log);
+    await send('Hola');
+    // The content came in and the browser moved the list on its own (a shorter
+    // answer, then the card), all before this event: nobody scrolled.
+    box.height = 1400;
+    box.top = 650;
+    await act(async () => log.dispatchEvent(new Event('scroll')));
+    await act(async () => live.push(sseText([USAGE_FREE, { data: { type: 'llm_token', data: { token: 'Algo. ' } } }])));
+    await settle();
+    expect(box.top).toBe(1100);
+    expect(q('[data-testid="dapti-new-messages"]')).toBeNull();
+    // The same with their finger on the list is theirs: it stays where they left it.
+    box.height = 1600;
+    box.top = 400;
+    await act(async () => {
+      log.dispatchEvent(new Event('wheel', { bubbles: true }));
+      log.dispatchEvent(new Event('scroll'));
+    });
+    await act(async () => live.push(sseText([{ data: { type: 'llm_token', data: { token: 'Más.' } } }])));
+    await settle();
+    expect(box.top).toBe(400);
+    await act(async () => {
+      live.push(sseText([{ data: { type: 'final_response', conversation_id: 'conv-1', content: 'Algo. Más.' } }, { data: { type: 'done' } }]));
+      live.close();
+    });
+    await settle();
+  });
+
   it('scrolled back down by hand, the button goes and the list follows again', async () => {
     const live = liveStream();
     fetchMock.mockResolvedValueOnce(live.response);
