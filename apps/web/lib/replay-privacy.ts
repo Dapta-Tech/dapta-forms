@@ -45,7 +45,10 @@ export const REPLAY_READABLE = { 'data-replay-readable': '' } as const;
  *
  *  - `text`, `input`, `attr`: the recorder's three masks.
  *  - `address`: hides the values of the query params that carry an answer, a
- *    search or a credential. The submissions filters live in the address bar.
+ *    search or a credential. The submissions filters live in the address bar,
+ *    and a signed file address carries the name of the uploaded file.
+ *  - `request`: the same for a request the recorder lists. One to another site
+ *    keeps no query at all: we do not know what its params hold.
  *  - `event`: the same for every event as it leaves, plus the words and
  *    attributes autocapture read from unmarked elements.
  *
@@ -56,18 +59,19 @@ export const REPLAY_PRIVACY_JS =
   `var P='.${PRIVATE}',R='[data-replay-readable]';` +
   // Attributes that can hold a value. The rest (class, style, id, svg paths) is layout.
   `var A=/^(value|href|xlink:href|src|srcset|rr_src|srcdoc|title|alt|placeholder|label|name|content|action|download|cite|poster|aria-(label|description|valuetext|placeholder|roledescription)|data-.+)$/i;` +
-  `var Q=/([?&#](?:f\\.[^=&#]*|f%2e[^=&#]*|search|q|code|state|email|phone|token|access_token|refresh_token|key|api_?key|secret|password|sig|signature|x-amz-[a-z-]+)=)[^&#\\s"']*/gi;` +
+  `var Q=/([?&#](?:f\\.[^=&#]*|f%2e[^=&#]*|answers|search|q|code|state|email|phone|token|access_token|refresh_token|key|api_?key|secret|password|sig|signature|x-amz-[a-z-]+|response-content-disposition)=)[^&#\\s"']*/gi;` +
   `var M=/[^\\s@<>"'=:\\/]{1,64}(?:@|%40)[^\\s@<>"'=:\\/]{1,200}\\.[a-z]{2,}/gi;` +
   `var K=/\\b(?:sk|pk|rk|pat|phx|whsec|dforms|xox[a-z]|gh[a-z]|github_pat|shpat|eyJ)[-_A-Za-z0-9][-_.A-Za-z0-9]{7,}/g;` +
   `var T=/[A-Za-z0-9_-]{20,}/g;` +
   `var W=/(https?:\\/\\/[^\\/\\s"'<>?#]+)([\\/?#][^\\s"'<>]+)/gi;` +
   `function star(s){return String(s).replace(/\\S/g,'*')}` +
   `function address(s){return String(s).replace(Q,'$1***')}` +
+  `function request(s){s=address(s);return /^https?:/i.test(s)&&(s+'/').indexOf(location.origin+'/')!==0?s.replace(/[?#].*$/,'?***'):s}` +
   `function light(s){return address(s).replace(M,star).replace(K,star)}` +
   // A link to another site keeps its path, so a click on the docs still says which page, unless it reads as a webhook or holds a key. Our own admin paths keep their ids (the recorder makes every href absolute).
   `function keys(s){return s.replace(T,function(m){return /\\d/.test(m)&&/[a-z]/i.test(m)?star(m):m})}` +
   `function link(s){return light(String(s).replace(W,function(m,a,b){return a+(/hook/i.test(m)?star(b):a===location.origin&&/^\\/admin\\b/.test(b)?b:keys(b))}))}` +
-  `function words(s){return keys(String(s).replace(W,function(m,a,b){return a+star(b)}).replace(M,star).replace(K,star))}` +
+  `function words(s){return keys(address(String(s).replace(W,function(m,a,b){return a+star(b)})).replace(M,star).replace(K,star))}` +
   `function has(e,q){return !e||!e.closest||!!e.closest(q)}` +
   `function text(s,e){return has(e,P)?star(s):words(s)}` +
   `function input(s,e){return !e||!e.closest||e.type==='password'||has(e,P)||!has(e,R)?star(s):words(s)}` +
@@ -86,7 +90,7 @@ export const REPLAY_PRIVACY_JS =
   `var o={};Object.keys(v).forEach(function(x){o[address(x)]=walk(v[x],/^\\$exception/.test(k)?k:x,d+1)});return o}` +
   // The recorder's own event is compressed by now and was masked node by node.
   `function event(e){if(e&&e.event!=='$snapshot')['properties','$set','$set_once'].forEach(function(k){if(e[k])e[k]=walk(e[k],k,0)});return e}` +
-  `return{text:text,input:input,attr:attr,address:address,event:event}})()`;
+  `return{text:text,input:input,attr:attr,address:address,request:request,event:event}})()`;
 
 /**
  * The recorder's options, as source, over a `p` that holds the functions
@@ -101,4 +105,4 @@ export const REPLAY_PRIVACY_JS =
 export const REPLAY_OPTIONS_JS =
   `{maskAllInputs:true,maskInputFn:p.input,maskTextSelector:'*',maskTextFn:p.text,` +
   `maskAllElementAttributes:false,maskAttributeFn:p.attr,captureJsonLd:false,recordHeaders:false,recordBody:false,` +
-  `maskCapturedNetworkRequestFn:function(r){if(r&&r.name)r.name=p.address(r.name);return r}}`;
+  `maskCapturedNetworkRequestFn:function(r){if(r&&r.name)r.name=p.request(r.name);return r}}`;

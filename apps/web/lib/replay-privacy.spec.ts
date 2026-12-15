@@ -4,6 +4,7 @@
  * runs them: from the source the loader snippet carries.
  */
 import { describe, expect, it } from 'vitest';
+import { apiQueryString } from '@/app/admin/forms/[id]/submissions/filters';
 import { PRIVATE, REPLAY_OPTIONS_JS, REPLAY_PRIVACY_JS } from './replay-privacy';
 
 interface Privacy {
@@ -22,6 +23,9 @@ function el(html: string, selector = '[data-at]'): Element {
 }
 
 const HOOK = 'https://hooks.example.com/catch/12/abc?api_key=s3cr3t';
+/** A file preview as the API signs it: the original name rides in the query. */
+const FILE =
+  'https://files.example.com/uploads/a/9f3c.pdf?X-Amz-Expires=300&X-Amz-Signature=abc123&response-content-disposition=inline%3B%20filename%3D%22Ana%20Ruiz%20CV.pdf%22%3B%20filename%2A%3DUTF-8%27%27Ana%2520Ruiz.pdf&response-content-type=application%2Fpdf';
 
 describe('the mark', () => {
   const marked = () => el(`<div class="x ${PRIVATE}"><a data-at href="/x">Blue</a></div>`);
@@ -69,6 +73,11 @@ describe('unmarked text', () => {
     expect(out).toContain('https://hooks.example.com');
     expect(out).toMatch(/^Send \*+ to /);
   });
+
+  it('loses the key of a path with no host, as an endpoint echoes it', () => {
+    const out = privacy.text('Cannot POST /hooks/sales?api_key=Kd93jfa82&page=2', p());
+    expect(out).toBe('Cannot POST /hooks/sales?api_key=***&page=2');
+  });
 });
 
 describe('unmarked attributes', () => {
@@ -86,6 +95,19 @@ describe('unmarked attributes', () => {
     expect(privacy.attr('href', 'https://docs.example.com/forms/share', a)).toBe('https://docs.example.com/forms/share');
     expect(privacy.attr('href', HOOK, a)).not.toMatch(/catch|s3cr3t/);
     expect(privacy.attr('href', 'https://example.com/t/A1b2C3d4E5f6G7h8I9j0K1', a)).not.toContain('A1b2');
+  });
+});
+
+describe('the Export link of a filtered view', () => {
+  const href = `/admin/forms/1/submissions/export${apiQueryString({ answers: JSON.stringify({ role: ['Nurse'] }), search: 'Ana', sort: 'oldest' })}`;
+
+  it('carries neither the answers nor the search, in a recording or a click', () => {
+    expect(href).toContain('Nurse');
+    expect(privacy.attr('href', href, el('<a data-at></a>'))).toBe('/admin/forms/1/submissions/export?answers=***&search=***&sort=oldest');
+    const e = { event: '$autocapture', properties: { $elements: [{ attr__href: href }], $elements_chain: `a:attr__href="${href}"nth-child="1"` } };
+    const out = JSON.stringify(privacy.event(e));
+    expect(out).not.toMatch(/Nurse|Ana/);
+    expect(out).toContain('sort=oldest');
   });
 });
 
@@ -152,6 +174,17 @@ describe('the recorder options', () => {
   });
 
   it('clean the page addresses and the requests the recorder lists', () => {
-    expect(options.maskCapturedNetworkRequestFn({ name: 'https://app.example.com/x?search=Ana&a=1' }).name).toBe('https://app.example.com/x?search=***&a=1');
+    expect(options.maskCapturedNetworkRequestFn({ name: `${location.origin}/x?search=Ana&a=1` }).name).toBe(`${location.origin}/x?search=***&a=1`);
+    expect(options.maskCapturedNetworkRequestFn({ name: '/x?search=Ana&a=1' }).name).toBe('/x?search=***&a=1');
+  });
+
+  it('keep no query of a request to another site', () => {
+    expect(options.maskCapturedNetworkRequestFn({ name: FILE }).name).toBe('https://files.example.com/uploads/a/9f3c.pdf?***');
+    expect(options.maskCapturedNetworkRequestFn({ name: 'https://cdn.example.com/a.js' }).name).toBe('https://cdn.example.com/a.js');
+  });
+
+  it('hide the name of an uploaded file in any address', () => {
+    expect(privacy.address(FILE)).not.toMatch(/Ana|Ruiz|abc123/);
+    expect(privacy.attr('src', FILE, el('<img data-at>'))).not.toMatch(/Ana|Ruiz/);
   });
 });

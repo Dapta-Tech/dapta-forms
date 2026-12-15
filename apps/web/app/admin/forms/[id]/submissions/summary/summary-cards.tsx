@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import type { QuestionSummary, SummaryBucket } from '@quill/engine';
 import { t, type Locale } from '@quill/shared';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 /**
  * The static cards of the Summary (choices, scales, files and bookings), and
@@ -96,7 +97,10 @@ function barOpacity(count: number, top: number): number {
   return Math.round((0.3 + 0.7 * (count / top)) * 100) / 100;
 }
 
-/** One labelled bar: the share of the people who answered. */
+/**
+ * One labelled bar: the share of the people who answered. Hidden from session
+ * recordings: an answer that is not one of the form's options shows as it came.
+ */
 function Bar({
   label,
   percent,
@@ -141,7 +145,7 @@ function Bar({
     </>
   );
   return (
-    <li data-testid="summary-option">
+    <li data-testid="summary-option" className={PRIVATE}>
       {href ? (
         <Link
           href={href}

@@ -18,15 +18,15 @@ describe('privateTurnsFrom', () => {
   });
 
   it.each(['dforms_list_responses', 'dforms_search_answers', 'dforms_export_responses_csv', 'dforms_list_deliveries', 'dforms_list_webhooks', 'dforms_list_notifications', 'generate_csv'])(
-    'starts at the answer that ran %s, and stays on',
+    'starts at the question whose answer ran %s, and stays on',
     (tool) => {
-      expect(privateTurnsFrom([user('a'), dapti('b', 'dforms_list_forms'), user('c'), dapti('d', tool), user('e'), dapti('f')])).toBe(3);
+      expect(privateTurnsFrom([user('a'), dapti('b', 'dforms_list_forms'), user('c'), dapti('d', tool), user('e'), dapti('f')])).toBe(2);
     },
   );
 
   it('starts with the call, before its result or any text', () => {
     const running = { ...dapti('', 'dforms_get_response'), status: 'streaming' as const };
-    expect(privateTurnsFrom([user('a'), running])).toBe(1);
+    expect(privateTurnsFrom([user('a'), running])).toBe(0);
   });
 
   it('hides a response card with no tool on record, and a dForms tool nobody classified', () => {

@@ -158,7 +158,10 @@ function js(value: unknown): string {
  * Credentials and respondents' answers stay out of both the recordings and the
  * autocaptured events: `replay-privacy.ts` holds the rules and the mark a
  * screen puts on what it must hide. The browser console is not recorded: what
- * a library or the browser logs cannot be masked.
+ * a library or the browser logs cannot be masked. Feature flags are off: the
+ * admin reads none, and their request sends the first address this browser
+ * opened, filters and all, without going through `before_send`. A survey or an
+ * experiment targeted by flag needs that address cleaned first.
  */
 export function buildAnalyticsSnippet(
   key: string,
@@ -172,7 +175,7 @@ export function buildAnalyticsSnippet(
     // live session id into a first-party cookie the server can read, so the
     // API's events link to this session's recording. It fires again on every
     // rotation, so the cookie never names a session that has ended.
-    `!function(p){posthog.init(${js(key)},{api_host:${js(host)},person_profiles:'always',enable_recording_console_log:false,session_recording:${REPLAY_OPTIONS_JS},before_send:function(e){p.event(e);if(e&&e.properties)e.properties.environment=${js(environment)};return e},loaded:function(ph){ph.onSessionId(function(id){document.cookie=${js(`${ANALYTICS_SESSION_COOKIE}=`)}+encodeURIComponent(id)+';path=/;SameSite=Lax'+(location.protocol==='https:'?';Secure':'')})}})}(${REPLAY_PRIVACY_JS});`
+    `!function(p){posthog.init(${js(key)},{api_host:${js(host)},person_profiles:'always',advanced_disable_feature_flags:true,enable_recording_console_log:false,session_recording:${REPLAY_OPTIONS_JS},before_send:function(e){p.event(e);if(e&&e.properties)e.properties.environment=${js(environment)};return e},loaded:function(ph){ph.onSessionId(function(id){document.cookie=${js(`${ANALYTICS_SESSION_COOKIE}=`)}+encodeURIComponent(id)+';path=/;SameSite=Lax'+(location.protocol==='https:'?';Secure':'')})}})}(${REPLAY_PRIVACY_JS});`
   );
 }
 

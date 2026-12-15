@@ -633,7 +633,6 @@ function ChoiceMenu({
               key={o.value}
               className={OPTION_ROW}
               data-testid="filter-option"
-              data-value={o.value}
             >
               <Checkbox
                 checked={selected.includes(o.value)}

@@ -34,11 +34,16 @@ function readsPrivate(message: DaptiChatMessage): boolean {
 }
 
 /**
- * The index of the first message to hide, `Infinity` when there is none. Every
- * message after it is hidden too: a later question or answer may repeat what
- * was read without reading it again.
+ * The index of the first message to hide, `Infinity` when there is none: the
+ * question whose answer read something private, since it may name a respondent.
+ * Every message after it is hidden too: a later question or answer may repeat
+ * what was read without reading it again.
+ *
+ * It is known only once the answer reads, so a question is in clear in the
+ * recording from the moment it is sent until then.
  */
 export function privateTurnsFrom(messages: readonly DaptiChatMessage[]): number {
   const at = messages.findIndex(readsPrivate);
-  return at < 0 ? Infinity : at;
+  if (at < 0) return Infinity;
+  return messages[at - 1]?.role === 'user' ? at - 1 : at;
 }
