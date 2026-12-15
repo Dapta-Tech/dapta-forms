@@ -129,4 +129,53 @@ describe('CreateWorkspaceDialog on success', () => {
     expect(document.querySelector('[role="alert"]')!.textContent).toBe(m.createErrorFailed);
     expect(document.querySelector<HTMLButtonElement>('[data-testid="create-workspace-submit"]')!.disabled).toBe(false);
   });
+
+  const type = (value: string) =>
+    act(async () => {
+      const input = document.querySelector<HTMLInputElement>('input[name="name"]')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const mountAndSubmit = async (name: string) => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root!.render(<Host />));
+    await type(name);
+    await act(async () => {
+      document.querySelector<HTMLFormElement>('[data-testid="create-workspace-form"]')!.requestSubmit();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  };
+
+  it('keeps the name typed when it was not created, so trying again is one click', async () => {
+    editors.flush.mockResolvedValueOnce(false);
+    await mountAndSubmit('Nuevo');
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    expect(document.querySelector<HTMLInputElement>('input[name="name"]')!.value).toBe('Nuevo');
+  });
+
+  // Closed, the page behind could be edited again after its edits went out, and
+  // the landing would take the person away from that last one.
+  it('does not close while the workspace is being created', async () => {
+    let answer!: (r: { ok: true; accountId: string; name: string }) => void;
+    actions.createWorkspaceAction.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    await mountAndSubmit('Nuevo');
+    const dialog = () => document.querySelector('[role="dialog"]');
+    const cancel = [...document.querySelectorAll('button')].find((b) => b.textContent === m.createCancel)!;
+    expect(cancel.disabled).toBe(true);
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      document.querySelector<HTMLButtonElement>('button[aria-hidden]')!.click();
+    });
+    expect(closes).toBe(0);
+    expect(dialog()).not.toBeNull();
+    await act(async () => {
+      answer({ ok: true, accountId: 'acc-new', name: 'Nuevo' });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(closes).toBe(1);
+    expect(dialog()).toBeNull();
+    expect(switcher.land).toHaveBeenCalledTimes(1);
+  });
 });

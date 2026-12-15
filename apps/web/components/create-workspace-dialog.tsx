@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useRef } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import type { FormsMessages } from '@quill/shared';
 import { Modal } from '@/components/modal';
 import { Button } from '@/components/ui/button';
@@ -33,11 +33,13 @@ export function CreateWorkspaceDialog({
   onClose: () => void;
   m: Messages;
 }) {
-  const formRef = useRef<HTMLFormElement>(null);
+  // Held here: React empties the form once its action answers, and a refusal
+  // would take the name typed with it.
+  const [name, setName] = useState('');
   const { land } = useWorkspaceSwitch();
 
   useEffect(() => {
-    if (!open) formRef.current?.reset();
+    if (!open) setName('');
   }, [open]);
 
   const closeRef = useRef(onClose);
@@ -65,6 +67,12 @@ export function CreateWorkspaceDialog({
     return res;
   }, null);
 
+  // Not while one is being created: the edits behind it already went out, so
+  // anything edited on the page from here would be left behind by the landing.
+  const close = () => {
+    if (!pending) onClose();
+  };
+
   const errorMessage =
     state && !state.ok
       ? state.code === 'FORBIDDEN'
@@ -79,14 +87,16 @@ export function CreateWorkspaceDialog({
       : null;
 
   return (
-    <Modal open={open} onClose={onClose} title={m.createTitle} labelId="create-workspace-title" portal>
+    <Modal open={open} onClose={close} title={m.createTitle} labelId="create-workspace-title" portal>
       <p className="-mt-2 mb-4 text-sm text-muted-foreground">{m.createSubtitle}</p>
-      <form ref={formRef} action={action} className="flex flex-col gap-4" data-testid="create-workspace-form">
+      <form action={action} className="flex flex-col gap-4" data-testid="create-workspace-form">
         <label className="flex flex-col gap-1.5 text-sm">
           <span className="font-medium">{m.createNameLabel}</span>
           <input
             name="name"
             type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
             required
             maxLength={80}
             autoComplete="off"
@@ -101,7 +111,7 @@ export function CreateWorkspaceDialog({
           </p>
         ) : null}
         <div className="flex items-center justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={close} disabled={pending}>
             {m.createCancel}
           </Button>
           <Button type="submit" disabled={pending || state?.ok === true} className="min-w-[120px]" data-testid="create-workspace-submit">
