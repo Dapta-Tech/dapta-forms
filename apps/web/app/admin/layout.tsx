@@ -28,7 +28,7 @@ import { daptiChatEnabled } from '@/lib/dapti/config';
 import { restoreProbeScript } from '@/lib/dapti/conversation-store';
 import { scriptProbeScript } from '@/lib/dapti/script';
 import { switchProbeScript } from '@/lib/workspace-switch';
-import { onboardingQuietFor } from '@/lib/onboarding-quiet';
+import { onboardingMenuHold, onboardingQuietFor } from '@/lib/onboarding-quiet';
 import { WorkspaceSwitchProvider } from '@/components/workspace-switch';
 
 /** The pop-up's "Read the docs" link in this language (`AnnouncementCopy.docsHref`), or null for none. */
@@ -85,11 +85,21 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   // And so is the quiet start of a new workspace (`lib/onboarding-quiet.ts`):
   // the forms are read only in the 24 hours after the wizard, to learn whether
   // one is published yet; an older workspace costs no request.
+  //
+  // The menu is apart: whether the chat with Dapti is still leading this person
+  // to their first form (`onboardingMenuHold`) comes with `me`.
+  const now = Date.now();
+  const onboardingMenu = onboardingMenuHold({
+    guided: me.guidedOnboarding,
+    dapti: daptiChatEnabled(),
+    completedAt: me.onboardingCompletedAt,
+    now,
+  });
   const [workspaces, announcement, playbooks, onboardingQuiet] = await Promise.all([
     adminApi.listWorkspaces().catch(() => []),
     adminApi.announcement().catch(() => null),
     adminApi.playbooks().catch(() => null),
-    onboardingQuietFor(me.onboardingCompletedAt, Date.now(), () => adminApi.listForms()),
+    onboardingQuietFor(me.onboardingCompletedAt, now, () => adminApi.listForms()),
   ]);
 
   // Product analytics is scoped to the dashboard on purpose — mounting it here
@@ -159,6 +169,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         timezone={me.timezone}
         canClaim={isAdminRole(me.role) && me.accessGrant !== 'staff'}
         message={chrome.timezoneAutoSet}
+        quiet={onboardingMenu !== null}
       />
       {/* The home with the chat, reloaded with a conversation kept in the tab:
           before the first paint, the empty start page the server drew is
@@ -193,6 +204,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         railArrival={railArrival}
         dapti={daptiChatEnabled()}
         onboardingQuiet={onboardingQuiet}
+        onboardingMenu={onboardingMenu}
+        locale={locale}
         themePref={await getThemePref()}
         messages={chrome}
         accountNav={adminMessages.account.nav}

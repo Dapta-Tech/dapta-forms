@@ -3050,6 +3050,20 @@ export const accountOnboardingSchema = z.object({
    * before the person has made anything. Absent on a template form's record.
    */
   formIsDemo: z.boolean().optional(),
+  /**
+   * The member whose wizard handed over to the chat with Dapti, where their
+   * first form is made (the guided onboarding). While it is on, the dashboard
+   * shows this person no menu. Written by the winning claim only. Absent on
+   * every wizard that ended anywhere else and on every account from before
+   * this field: those always have the menu.
+   */
+  guidedBy: z.string().max(100).nullable().optional(),
+  /**
+   * Epoch-ms the guided onboarding ended: the person left it for later, or
+   * their workspace published its first form. Written once, never cleared, so
+   * every device agrees and the menu never goes away again.
+   */
+  guidedEndedAt: z.number().int().nonnegative().nullable().optional(),
 });
 export type AccountOnboarding = z.infer<typeof accountOnboardingSchema>;
 
@@ -3132,6 +3146,8 @@ export const onboardingCompleteSchema = z.object({
    * as the landing's «Connect your agent»), so the chat path builds no demo
    * draft: nobody would see it, and it would count as a created form. Absent
    * means the demo is built, as before. Tolerant like the fields above.
+   * It also keeps the guided onboarding off (`guidedBy`): the chat does not
+   * lead a person who lands somewhere else, so their menu is there at once.
    */
   demo: z.boolean().optional().catch(undefined),
 });

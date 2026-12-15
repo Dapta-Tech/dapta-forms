@@ -406,6 +406,20 @@ export interface FormsMessages {
       openNav: string;
       /** Toast when the first admin's browser seeds the workspace zone. // {zone} */
       timezoneAutoSet: string;
+      /**
+       * The bar that takes the menu's place while the chat with Dapti leads a
+       * new workspace's first form.
+       */
+      onboardingBar: {
+        /** The account button's name: its menu has the language and log out. */
+        account: string;
+        language: string;
+        /** Ends the onboarding and brings the menu back. */
+        finishLater: string;
+        /** The exit or the language could not be stored. */
+        saveError: string;
+        backToDapti: string;
+      };
       /** The colour-scheme toggle. `next` names what one more click will do, so an
        *  icon-only control still announces its effect rather than only its state. */
       theme: {
@@ -4450,6 +4464,13 @@ export const en: FormsMessages = {
     chrome: {
       collapse: 'Collapse sidebar',
       timezoneAutoSet: 'Workspace timezone set to {zone}. Change it in Account settings or on the submissions page.',
+      onboardingBar: {
+        account: 'Account and language',
+        language: 'Language',
+        finishLater: "I'll finish later",
+        saveError: 'Could not save that. Check your connection and try again.',
+        backToDapti: 'Back to Dapti',
+      },
       expand: 'Expand sidebar',
       openNav: 'Open navigation',
       theme: {
@@ -8105,6 +8126,13 @@ export const es: FormsMessages = {
     chrome: {
       collapse: 'Contraer barra lateral',
       timezoneAutoSet: 'Zona horaria del workspace fijada en {zone}. Cámbiala en Ajustes de cuenta o en la página de respuestas.',
+      onboardingBar: {
+        account: 'Cuenta e idioma',
+        language: 'Idioma',
+        finishLater: 'Lo termino después',
+        saveError: 'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.',
+        backToDapti: 'Volver a Dapti',
+      },
       expand: 'Expandir barra lateral',
       openNav: 'Abrir navegación',
       theme: {

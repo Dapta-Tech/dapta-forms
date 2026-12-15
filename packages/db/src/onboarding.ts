@@ -20,7 +20,7 @@
  */
 import { sql } from 'drizzle-orm';
 import type { Db } from './client';
-import { jsonParam, parseJsonColumn } from './forms';
+import { jsonParam, liveStepCountSql, parseJsonColumn } from './forms';
 import {
   accountOnboardingSchema,
   ONBOARDING_COHORTS,
@@ -262,6 +262,8 @@ export async function claimOnboardingComplete(
   answers: OnboardingProgressInput = {},
   cohort?: OnboardingCohort,
   now: number = Date.now(),
+  /** `guidedBy`: the member the chat with Dapti takes over from here (see `readGuidedOnboarding`). */
+  opts: { guidedBy?: string } = {},
 ): Promise<boolean> {
   const current = await getAccountOnboarding(db, accountId);
   if (!current) return false;
@@ -283,6 +285,7 @@ export async function claimOnboardingComplete(
     ...(cohort && ONBOARDING_COHORTS[cohort]
       ? { cohort, sources: answerSources(merged, cohort) ?? undefined }
       : {}),
+    ...(opts.guidedBy ? { guidedBy: opts.guidedBy } : {}),
   };
 
   // The guard, not the read above, is what makes this single-winner: a caller
@@ -337,6 +340,70 @@ export async function recordOnboardingFormId(
     sql`UPDATE account SET onboarding = ${jsonParam(next)}
         WHERE id = ${accountId} AND ${unset}
         RETURNING id`,
+  );
+  return Boolean(written);
+}
+
+/** The guided onboarding as the dashboard reads it; `hasForm` is any form, published or not. */
+export interface GuidedOnboarding {
+  hasForm: boolean;
+}
+
+/**
+ * The guided onboarding of `memberId` in this workspace, or null when it is
+ * not on: it is another member's, it ended, or there never was one (every
+ * account from before it).
+ *
+ * A published form ends it, and that is recorded here, on the read that finds
+ * it, rather than in each of the ways a form goes live (the dashboard, the
+ * chat, an agent over MCP, a form created live). Recorded and not only
+ * answered: the form may be deleted or reverted later, and the menu must not
+ * go away again because of it.
+ */
+export async function readGuidedOnboarding(
+  db: Db,
+  accountId: string,
+  memberId: string,
+  onboarding: AccountOnboarding | null,
+  now: number = Date.now(),
+): Promise<GuidedOnboarding | null> {
+  if (!onboarding?.guidedBy || onboarding.guidedBy !== memberId || onboarding.guidedEndedAt != null) return null;
+  const row = await db.get<{ forms: number | string; live: number | string | null }>(
+    sql`SELECT COUNT(*) AS forms, SUM(CASE WHEN ${liveStepCountSql(db)} > 0 THEN 1 ELSE 0 END) AS live
+        FROM form WHERE account_id = ${accountId}`,
+  );
+  if (Number(row?.live ?? 0) > 0) {
+    await finishGuidedOnboarding(db, accountId, memberId, now);
+    return null;
+  }
+  return { hasForm: Number(row?.forms ?? 0) > 0 };
+}
+
+/**
+ * End the guided onboarding of `memberId`, for good. True on the call that
+ * ended it; false when there was none of theirs to end.
+ *
+ * One guarded statement that sets one key, not a read-modify-write of the
+ * blob: two tabs (or a click and a publish) can end it at once, and the first
+ * date wins.
+ */
+export async function finishGuidedOnboarding(
+  db: Db,
+  accountId: string,
+  memberId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const at = String(Math.trunc(now));
+  const written = await db.get<{ id: string }>(
+    db.dialect === 'postgres'
+      ? sql`UPDATE account SET onboarding = jsonb_set(onboarding, '{guidedEndedAt}', CAST(${at} AS jsonb))
+            WHERE id = ${accountId} AND onboarding->>'guidedBy' = ${memberId}
+              AND onboarding->>'guidedEndedAt' IS NULL
+            RETURNING id`
+      : sql`UPDATE account SET onboarding = json_set(onboarding, '$.guidedEndedAt', json(${at}))
+            WHERE id = ${accountId} AND json_extract(onboarding, '$.guidedBy') = ${memberId}
+              AND json_extract(onboarding, '$.guidedEndedAt') IS NULL
+            RETURNING id`,
   );
   return Boolean(written);
 }

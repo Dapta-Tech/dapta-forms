@@ -79,11 +79,16 @@ export default async function AdminHome({
   ]);
   // A new workspace's quiet start shows no announcement, its banner included
   // (`lib/onboarding-quiet.ts`, the same answer the layout gives the shell).
-  const quietStart = onboardingQuiet({
-    completedAt: me.onboardingCompletedAt,
-    hasPublishedForm: hasPublishedForm(forms),
-    now: Date.now(),
-  });
+  // The same while the chat leads the person to their first form, however long
+  // that takes: no announcement and no card that leads away from it.
+  const guided = daptiOn && !!me.guidedOnboarding;
+  const quietStart =
+    guided ||
+    onboardingQuiet({
+      completedAt: me.onboardingCompletedAt,
+      hasPublishedForm: hasPublishedForm(forms),
+      now: Date.now(),
+    });
   const bannerCopy =
     !quietStart && announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
 
@@ -162,17 +167,19 @@ export default async function AdminHome({
             // The two banners of the home without the chat, made small and
             // with a close button, in the chat's column: as wide as the
             // composer and the recent conversations (`StartBanners`).
-            <StartBanners
-              accountId={me.accountId}
-              m={start}
-              closed={await getClosedHomeCards(me.accountId)}
-              announcement={
-                announcement?.banner && bannerCopy
-                  ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
-                  : null
-              }
-              className={DAPTI_COLUMN}
-            />
+            guided ? null : (
+              <StartBanners
+                accountId={me.accountId}
+                m={start}
+                closed={await getClosedHomeCards(me.accountId)}
+                announcement={
+                  announcement?.banner && bannerCopy
+                    ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
+                    : null
+                }
+                className={DAPTI_COLUMN}
+              />
+            )
           }
           previewM={getMessages(locale).admin.editor.preview}
           builderHref="/admin/forms"

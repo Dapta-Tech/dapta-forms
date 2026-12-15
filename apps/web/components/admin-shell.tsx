@@ -33,6 +33,7 @@ import {
   type AnnouncementRailItem,
   type AnnouncementVideo,
   type FormsMessages,
+  type Locale,
 } from '@quill/shared';
 import { AppSwitcher } from '@/components/app-switcher';
 import { BrandMark, BrandWordmark } from '@/components/brand/brand';
@@ -42,6 +43,7 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
 import { McpLogos } from '@/components/mcp-logos';
 import { MOBILE_TOP_BAR_ACTIONS_ID, MOBILE_TOP_BAR_TABS_ID } from '@/components/mobile-top-bar';
+import { OnboardingAccountMenu, OnboardingBack, OnboardingExit } from '@/components/onboarding-bar';
 import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { IntegrationLogos } from '@/components/integration-logos';
 import {
@@ -67,6 +69,7 @@ import type { Workspace } from '@/lib/admin-api';
 import { captureEvent } from '@/lib/product-analytics';
 import { markQuiet, SCRIPT_HOME_PATH, scriptArrival, scriptOnScreen, subscribeScripts } from '@/lib/dapti/script';
 import { daptiTurnHolds } from '@/lib/dapti/turn-activity';
+import type { OnboardingMenuHold } from '@/lib/onboarding-quiet';
 import { IS_DAPTA_BRAND } from '@/lib/product-name';
 import { PLATFORM_URL, suiteHref } from '@/lib/suite';
 import type { ThemePref } from '@/lib/theme';
@@ -343,6 +346,17 @@ function navRowClass(collapsed: boolean, state: 'active' | 'idle', padY = 'py-2.
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+/** Whether the clock reached `at` (epoch ms) while this is mounted; null never does. */
+function useReached(at: number | null): boolean {
+  const [reached, setReached] = useState<number | null>(null);
+  useEffect(() => {
+    if (at === null) return;
+    const timer = setTimeout(() => setReached(at), Math.max(0, at - Date.now()));
+    return () => clearTimeout(timer);
+  }, [at]);
+  return at !== null && reached === at;
 }
 
 /** Whether the viewport is at least `px` wide, read after mount (false on the server). */
@@ -1107,6 +1121,8 @@ export function AdminShell({
   productHunt = IS_DAPTA_BRAND,
   dapti = false,
   onboardingQuiet = false,
+  onboardingMenu = null,
+  locale = 'en',
   children,
 }: {
   user: ShellUser | null;
@@ -1163,6 +1179,16 @@ export function AdminShell({
    * toast or celebration. Absent or false, as before.
    */
   onboardingQuiet?: boolean;
+  /**
+   * The chat with Dapti is leading this person to their first form
+   * (`onboardingMenuHold` in `lib/onboarding-quiet.ts`, read by the layout):
+   * no rail, no phone menu and no drawer, on any page, and none of what
+   * `onboardingQuiet` holds back. A slim bar stays (components/onboarding-bar.tsx).
+   * Null or absent: the menu, as before.
+   */
+  onboardingMenu?: OnboardingMenuHold | null;
+  /** The active language, for the bar's language choice. */
+  locale?: Locale;
   children: ReactNode;
 }) {
   // Tagged once for both rails (desktop and drawer), like the other suite doors.
@@ -1179,14 +1205,23 @@ export function AdminShell({
     setDrawerAccount(currentAccountId);
     setDrawerOpen(false);
   }
+  // No menu while the onboarding holds it. It comes back with the server's
+  // next answer (the first form published), or at once when the person leaves:
+  // `leftAccount` is this load's own memory of that click, until the refresh
+  // it asks for lands.
+  const [leftAccount, setLeftAccount] = useState<string | null>(null);
+  const menuHold = onboardingMenu && leftAccount !== (currentAccountId ?? '') ? onboardingMenu : null;
+  const menuHeld = menuHold !== null;
+  const exitOverdue = useReached(menuHold && !menuHold.exitDue ? menuHold.exitDueAt : null);
+  const loadQuiet = onboardingQuiet || onboardingMenu !== null;
   // The quiet start, as this load first saw it for this workspace. A later
   // server render of the same workspace (a refresh after the first form is
   // published from the chat) does not end it: what it lets through waits for
   // the next load, so nothing pops up or pushes the page down at that moment.
   // Another workspace (a switch) is read again from its own answer.
-  const [quietStart, setQuietStart] = useState({ account: currentAccountId, quiet: onboardingQuiet });
-  if (quietStart.account !== currentAccountId) setQuietStart({ account: currentAccountId, quiet: onboardingQuiet });
-  const newAccountQuiet = quietStart.account === currentAccountId ? quietStart.quiet : onboardingQuiet;
+  const [quietStart, setQuietStart] = useState({ account: currentAccountId, quiet: loadQuiet });
+  if (quietStart.account !== currentAccountId) setQuietStart({ account: currentAccountId, quiet: loadQuiet });
+  const newAccountQuiet = quietStart.account === currentAccountId ? quietStart.quiet : loadQuiet;
   const navGroups = useNavGroupsOpen(pathname);
   const listedWorkspace = currentAccountId ? workspaces.find((w) => w.accountId === currentAccountId) : undefined;
   // From the list, or from the session when the list failed to load: staff in
@@ -1637,6 +1672,12 @@ export function AdminShell({
     </div>
   );
 
+  // "I'll finish later" waits only on the home while the script is on its way
+  // to a form. On any other page, or with no script in this browser, nothing
+  // leads the person, so it shows at once.
+  const exitWaits = menuHeld && !menuHold.exitDue && !exitOverdue;
+  const exitShown = menuHeld && !(exitWaits && onboardingScript);
+
   return (
     // In the builder the shell is exactly one screen tall and never scrolls as
     // a page: <main> becomes a column, the referral banner (when shown) takes
@@ -1655,29 +1696,43 @@ export function AdminShell({
     // conversation) escapes the clip and the document grows. Read from the
     // page's markup, so the server's first paint already has it, and the
     // home without the chat (and a phone, which locks itself) is untouched.
+    //
+    // While the onboarding holds the menu there is no rail: the bar is on top
+    // at every width, so the shell stays a column.
     <div
-      className={
+      className={cn(
         studio
-          ? 'flex h-dvh flex-col overflow-hidden md:flex-row'
-          : 'flex min-h-dvh flex-col md:flex-row md:has-[[data-dapti-home]]:relative md:has-[[data-dapti-home]]:h-dvh md:has-[[data-dapti-home]]:overflow-clip'
-      }
+          ? 'flex h-dvh flex-col overflow-hidden'
+          : 'flex min-h-dvh flex-col md:has-[[data-dapti-home]]:relative md:has-[[data-dapti-home]]:h-dvh md:has-[[data-dapti-home]]:overflow-clip',
+        !menuHeld && 'md:flex-row',
+      )}
     >
       {/* Mobile top bar (<768px). Inert while the drawer is open so focus can't
-          escape the modal (WCAG 2.4.3 / APG modal-dialog). */}
+          escape the modal (WCAG 2.4.3 / APG modal-dialog).
+          While the onboarding holds the menu it is the shell's only chrome, at
+          every width: the same element (the chat's tabs and buttons live in
+          its slots, and must not move when the menu comes back) with the menu
+          button and the workspace chip out and the onboarding's parts in. */}
       <header
-        inert={drawerOpen || undefined}
+        inert={(drawerOpen && !menuHeld) || undefined}
         data-testid="mobile-top-bar"
-        className="group/topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 has-[[data-top-bar-tabs]]:gap-1 max-[359px]:has-[[data-top-bar-tabs]]:px-2 md:hidden"
+        data-onboarding-bar={menuHeld || undefined}
+        className={cn(
+          'group/topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 has-[[data-top-bar-tabs]]:gap-1 max-[359px]:has-[[data-top-bar-tabs]]:px-2',
+          menuHeld ? 'shrink-0 flex-wrap md:h-[52px] md:flex-nowrap md:px-4 md:py-0' : 'md:hidden',
+        )}
       >
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(true)}
-          aria-label={messages.openNav}
-          aria-expanded={drawerOpen}
-          className="flex h-11 w-11 items-center justify-center rounded-md text-foreground hover:bg-muted active:scale-[0.98]"
-        >
-          <i aria-hidden className="pi pi-bars" style={{ fontSize: 20 }} />
-        </button>
+        {menuHeld ? null : (
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label={messages.openNav}
+            aria-expanded={drawerOpen}
+            className="flex h-11 w-11 items-center justify-center rounded-md text-foreground hover:bg-muted active:scale-[0.98]"
+          >
+            <i aria-hidden className="pi pi-bars" style={{ fontSize: 20 }} />
+          </button>
+        )}
         {/* A page's segmented control (the home's Chat and Preview tabs), right
             after the menu. Empty on every other page, and then it takes no room. */}
         <div id={MOBILE_TOP_BAR_TABS_ID} className="flex min-w-0 flex-1 empty:hidden" />
@@ -1701,7 +1756,11 @@ export function AdminShell({
         {/* Which workspace this is, on a phone too (the switcher lives in the
             drawer): with several workspaces, and always for staff, with the
             Staff mark when it is entered by the staff grant. Opens the drawer. */}
-        {mobileWorkspace ? (
+        {menuHeld ? (
+          pathname !== SCRIPT_HOME_PATH ? (
+            <OnboardingBack m={messages.onboardingBar} />
+          ) : null
+        ) : mobileWorkspace ? (
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -1733,7 +1792,18 @@ export function AdminShell({
         {/* A page's own actions on a phone, beside the title instead of on a
             row of their own (the home's chat portals Conversations and New
             conversation here). Empty on every other page. */}
-        <div id={MOBILE_TOP_BAR_ACTIONS_ID} className="ml-auto flex items-center gap-1 empty:hidden" />
+        {/* Empty, it still pushes the onboarding's own parts to the end. */}
+        <div id={MOBILE_TOP_BAR_ACTIONS_ID} className={cn('ml-auto flex items-center gap-1', !menuHeld && 'empty:hidden')} />
+        {menuHeld && exitShown ? (
+          <OnboardingExit
+            m={messages.onboardingBar}
+            untilScriptRead={exitWaits}
+            onLeft={() => setLeftAccount(currentAccountId ?? '')}
+          />
+        ) : null}
+        {menuHeld ? (
+          <OnboardingAccountMenu user={user} locale={locale} m={messages.onboardingBar} logOut={messages.profileMenu.logOut} />
+        ) : null}
       </header>
 
       {/* Desktop sidebar — flush, bordered, collapsible rail.
@@ -1750,7 +1820,8 @@ export function AdminShell({
           widens OVER the canvas rather than pushing it. Reflowing a
           one-screen, `overflow-hidden` three-column builder every time the
           pointer passes the left edge is not something anyone could work in. */}
-      {studio ? <div aria-hidden className="hidden w-[64px] shrink-0 md:block" /> : null}
+      {studio && !menuHeld ? <div aria-hidden className="hidden w-[64px] shrink-0 md:block" /> : null}
+      {menuHeld ? null : (
       <aside
         ref={railRef}
         onPointerEnter={studio ? onRailPointerEnter : undefined}
@@ -1818,9 +1889,10 @@ export function AdminShell({
         </nav>
         {renderFooter(railCollapsed)}
       </aside>
+      )}
 
       {/* Mobile drawer + backdrop */}
-      {drawerOpen ? (
+      {drawerOpen && !menuHeld ? (
         <button
           type="button"
           aria-hidden
@@ -1829,6 +1901,7 @@ export function AdminShell({
           className="fixed inset-0 z-40 bg-background/80 md:hidden"
         />
       ) : null}
+      {menuHeld ? null : (
       <aside
         ref={drawerRef}
         // Built like the desktop rail: header and footer fixed, the nav between
@@ -1886,9 +1959,10 @@ export function AdminShell({
         </nav>
         {renderFooter(false, () => setDrawerOpen(false))}
       </aside>
+      )}
 
       <main
-        inert={drawerOpen || undefined}
+        inert={(drawerOpen && !menuHeld) || undefined}
         className={
           studio
             ? 'flex min-h-0 min-w-0 flex-1 flex-col bg-background'
