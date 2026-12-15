@@ -370,7 +370,7 @@ describe('the walk through the preview', () => {
     expect(ofKind('onboarding_script_demo_tour_stopped')[0]!.props).toMatchObject({ by: 'close' });
   });
 
-  it('on a phone never moves by itself: "See the tour" opens Preview and plays it, and gives Chat back at the end', async () => {
+  it('on a phone never moves by itself: "See the tour" opens Preview and plays it, and stays there at the end', async () => {
     vi.useFakeTimers();
     reducedMotion = true;
     await mount({ arrival: ARRIVAL, phone: true });
@@ -384,6 +384,13 @@ describe('the walk through the preview', () => {
     expect(handle.tourFocus!.key).toBe(DEMO_COVER_KEY);
     expect(ofKind('onboarding_script_demo_tour_started')[0]!.props).toMatchObject({ trigger: 'chip' });
     await walk(DEMO.stops.length + 1);
+    expect(handle.tourFocus).toBeNull();
+    // No one asked for Chat: the preview stays, and says the buttons wait there.
+    expect(showPreview).not.toHaveBeenCalledWith(false);
+    expect(handle.waitsOnChat).toBe(true);
+    // Closing the walk is a tap: that one goes back to Chat.
+    await click('dapti-demo-tour-open');
+    await click('dapti-demo-tour-close');
     expect(showPreview).toHaveBeenLastCalledWith(false);
   });
 

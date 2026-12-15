@@ -42,6 +42,7 @@ import {
 } from '@/lib/dapti/recovery';
 import { DaptiLiveTurn, keepLiveTurn, releaseLiveTurn, type DaptiTurnView } from '@/lib/dapti/live-turn';
 import { markDaptiTurn } from '@/lib/dapti/turn-activity';
+import { leavesForm } from '@/lib/dapti/preview-sync';
 import { resumedChatMessages } from '@/lib/dapti/resume';
 import type { DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
 import { nameInflight } from '@/lib/dapti/conversation-store';
@@ -76,6 +77,7 @@ import { DAPTI_COLUMN } from './dapti-layout';
 import { DaptiMarkdown, type DaptiLinkChipSetup } from './dapti-markdown';
 import { DaptiLinksProvider } from './dapti-public-link';
 import { DaptiSteps } from './dapti-steps';
+import type { PhoneKeyboard } from './phone-keyboard';
 import { DaptiLimitScreen, DaptiMemoryNotice, DaptiUsageMeter, formatCount } from './dapti-usage';
 import { DaptiWorkspaceChanged } from './dapti-workspace';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
@@ -320,6 +322,8 @@ export function DaptiChat({
   onMessages,
   dock = false,
   collapsed = false,
+  keyboard = null,
+  formCard = null,
   onDockResize,
   allowance = null,
   carry,
@@ -402,6 +406,17 @@ export function DaptiChat({
    * composer stays, and it sends to the same conversation.
    */
   collapsed?: boolean;
+  /**
+   * The phone's keyboard is open for the composer (the bar keeps the box and
+   * drops the notes under it) or for another field (the bar steps aside: the
+   * room left is for that field, its question and its button).
+   */
+  keyboard?: PhoneKeyboard;
+  /**
+   * The way to the form from the chat, on a phone: drawn under the last answer
+   * that made or changed one.
+   */
+  formCard?: ReactNode;
   /** The docked bar's height in px, each time it changes; 0 without a dock. */
   onDockResize?: (height: number) => void;
   /**
@@ -700,6 +715,18 @@ export function DaptiChat({
     observer.observe(inner);
     return () => observer.disconnect();
   }, []);
+  // The keyboard (or the bar under the list) took part of the list: it stays
+  // at its end, where the question is. A field of the list being typed in is
+  // brought into view by the home instead (`revealField`).
+  useEffect(() => {
+    const el = scroller.current;
+    if (!dock || !el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current && !el.contains(document.activeElement)) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [dock]);
 
   const messagesOut = useRef(onMessages);
   messagesOut.current = onMessages;
@@ -1036,6 +1063,7 @@ export function DaptiChat({
             formId,
             timezone: browserTimezone(),
             liteUpgradeAck: liteAck.current,
+            device: dock ? 'phone' : 'desktop',
             ...(whatIsDapta ? { whatIsDapta } : {}),
             ...(workspace ? { workspaceId: workspace.accountId } : {}),
             ...(onboarding ? { onboarding } : {}),
@@ -1159,7 +1187,7 @@ export function DaptiChat({
         turn.run((v) => v.end(end));
       }
     },
-    [formId, setMessages, onQuestion, view, workspace],
+    [formId, setMessages, onQuestion, view, workspace, dock],
   );
 
   // The script's first turn goes out through the same `send` as a typed message.
@@ -1367,6 +1395,10 @@ export function DaptiChat({
   const answerIndexes = messages.flatMap((msg, i) => (msg.role === 'assistant' ? [i] : []));
   const firstAnswer = scriptedAnswer ? (answerIndexes[scriptedAnswer.answerIndex ?? 0] ?? -1) : -1;
   // The steps after the recommendations go under Dapti's first answer, or at the end without one.
+  // The last answer that made or changed a form: the card to see it goes under it.
+  const formAt = formCard
+    ? messages.reduce((at, msg, i) => (msg.role === 'assistant' && msg.status === 'done' && msg.tools.some((x) => x.status === 'done' && leavesForm(x.name)) ? i : at), -1)
+    : -1;
   const betweenAt = scriptBetween ? (answerIndexes[0] ?? -1) : -1;
   // The composer counts like the server (trimmed): a counter from 2,000
   // characters, and past the limit Send is off with a line that says why.
@@ -1551,7 +1583,7 @@ export function DaptiChat({
           </div>
         </div>
       ) : null}
-      {usage || showMemoryNotice ? (
+      {(usage || showMemoryNotice) && keyboard !== 'composer' ? (
         <div className={cn(bandBg, 'pb-3', side)} data-testid="dapti-footer">
           <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-1.5')}>
             {usage ? <DaptiUsageMeter usage={usage} m={m} locale={setup?.locale} /> : null}
@@ -1687,6 +1719,7 @@ export function DaptiChat({
                     i === lastIndex && backOnTab !== null && workspace ? t(m.workspace.sendAgain, { tab: workspace.name }) : null
                   }
                   scripted={i === firstAnswer ? scriptedAnswer : null}
+                  formCard={i === formAt ? formCard : null}
                 />
                 {i === betweenAt ? scriptBetween : null}
                 </Fragment>
@@ -1722,7 +1755,7 @@ export function DaptiChat({
           // on its own surface, and drawn on down past the screen's edge: the
           // page under it never shows below the bar, whatever iOS reports
           // while its keyboard or toolbars move.
-          className="fixed inset-x-0 z-20 bg-muted pb-[env(safe-area-inset-bottom)]"
+          className={cn('fixed inset-x-0 z-20 bg-muted pb-[env(safe-area-inset-bottom)]', keyboard === 'aside' && 'hidden')}
           style={{ bottom: 'var(--dapti-kb, 0px)' }}
         >
           <div aria-hidden data-testid="dapti-dock-cover" className="absolute inset-x-0 top-full h-[100dvh] bg-muted" />
@@ -1814,6 +1847,7 @@ function AssistantMessage({
   workspaceCard = null,
   workspaceNote = null,
   scripted = null,
+  formCard = null,
 }: {
   message: DaptiChatMessage;
   /** The answer may repeat responses or credentials: hidden from session recordings (`privateTurnsFrom`). */
@@ -1857,6 +1891,8 @@ function AssistantMessage({
   workspaceNote?: string | null;
   /** The script's first answer (`DaptiChat`'s `scriptedAnswer`). */
   scripted?: DaptiScriptedAnswer | null;
+  /** The way to the form this answer left (`DaptiChat`'s `formCard`). */
+  formCard?: ReactNode;
 }) {
   const all = splitDaptiSegments(message.text);
   // The closing choice card of the script's first answer: the next steps under
@@ -1947,13 +1983,16 @@ function AssistantMessage({
                   // place in the tree, so it is never drawn again from the
                   // start (a publish card's pictures back to their outline).
                   return (
+                    <Fragment key={i}>
+                    {/* A question that waits stays last, its buttons at the bottom. */}
+                    {i === waitingAt ? formCard : null}
                     <div
-                      key={i}
                       data-dapti-waiting={i === waitingAt ? '' : undefined}
                       className={cn('mt-3 first:mt-0 empty:hidden', i === waitingAt && 'scroll-mb-[calc(var(--dapti-dock-h,0px)+0.75rem)]')}
                     >
                       {view}
                     </div>
+                    </Fragment>
                   );
                 }
               }
@@ -1961,6 +2000,7 @@ function AssistantMessage({
           </div>
         </DaptiLinksProvider>
       ) : null}
+      {formCard && waitingAt < 0 ? <div className="w-full">{formCard}</div> : null}
       <DaptiAttachments documents={message.documents} artifacts={message.artifacts} m={m} />
       {message.status === 'unavailable' ? (
         <div className="rounded-2xl border border-border bg-card p-4 text-sm text-foreground" data-testid="dapti-unavailable" role="alert">

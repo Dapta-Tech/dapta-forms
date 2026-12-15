@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { FormConfig as PublicFormConfig } from '@quill/types';
 import { FormRenderer } from '@/app/[accountCode]/[handle]/[slug]/form-renderer';
 import { VerticalFormRenderer } from '@/app/[accountCode]/[handle]/[slug]/vertical-form-renderer';
+import { isTextEntry, revealInScrollers } from '@/lib/keyboard-reveal';
 import { useDocumentLang } from '@/components/document-lang';
 import {
   PREVIEW_ACCOUNT_CODE,
@@ -51,6 +52,44 @@ export function PreviewDocument() {
     // reply can never land in the gap before we can hear it.
     announce();
     return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  // The frame on a phone with the keyboard open is a strip: the field being
+  // typed in is brought into view with its button, after the frame shrinks and
+  // when the focus moves on. While it lasts the form's own bar (logo and
+  // progress) steps aside, or it takes the room of the question. Read from the
+  // frame having shrunk, not from the focus alone: tapping the button takes the
+  // focus first, and the button must not move under that finger.
+  useEffect(() => {
+    let width = 0;
+    let tallest = 0;
+    const reveal = () => {
+      if (window.innerWidth !== width) {
+        width = window.innerWidth;
+        tallest = 0;
+      }
+      tallest = Math.max(tallest, window.innerHeight);
+      const field = document.activeElement;
+      const short = window.innerHeight <= KEYBOARD_FRAME_PX && tallest - window.innerHeight > KEYBOARD_SHRINK_PX;
+      if (!short) document.documentElement.classList.remove(TYPING);
+      if (!short || !isTextEntry(field)) return;
+      document.documentElement.classList.add(TYPING);
+      const buttons = field.closest('.pf__inner, form')?.querySelectorAll('.pf__btn');
+      revealInScrollers(field, buttons?.[buttons.length - 1] ?? null);
+    };
+    reveal();
+    let frame = 0;
+    const soon = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(reveal);
+    };
+    window.addEventListener('resize', soon);
+    document.addEventListener('focusin', soon);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', soon);
+      document.removeEventListener('focusin', soon);
+    };
   }, []);
 
   useDocumentLang(input?.locale);
@@ -105,6 +144,11 @@ export function PreviewDocument() {
   );
 }
 
+/** With the keyboard open a phone's frame is shorter than this, and by this much shorter than it was. */
+const KEYBOARD_FRAME_PX = 420;
+const KEYBOARD_SHRINK_PX = 40;
+const TYPING = 'preview-typing';
+
 const SCROLLBAR_RESET = `
   html, body { scrollbar-width: none !important; -ms-overflow-style: none !important; }
   * { scrollbar-width: none !important; }
@@ -113,6 +157,7 @@ const SCROLLBAR_RESET = `
      previewed — it sat on the attribution badge. Hidden here only: this rule
      lives in the preview DOCUMENT, so the admin and public pages keep theirs. */
   nextjs-portal { display: none !important; }
+  .${TYPING} .pf__topbar { display: none; }
 `;
 
 /* ── Inertness ─────────────────────────────────────────────────────────────

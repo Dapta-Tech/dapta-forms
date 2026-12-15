@@ -141,7 +141,7 @@ describe('DaptiChat', () => {
     expect(sent).toMatchObject({ question: 'Crea un form de leads', conversationId: null, formId: null });
     // The browser sends the chip's short line and which chip it was, never the
     // full request: the server reads that from the catalog.
-    expect(Object.keys(sent).sort()).toEqual(['conversationId', 'formId', 'liteUpgradeAck', 'question', 'suggestion', 'timezone']);
+    expect(Object.keys(sent).sort()).toEqual(['conversationId', 'device', 'formId', 'liteUpgradeAck', 'question', 'suggestion', 'timezone']);
     expect(sent.suggestion).toEqual({ id: 'leads', locale: 'es' });
     expect(init.body).not.toContain(es.suggestions[0]!.prompt.slice(0, 40));
     expect(JSON.stringify(init.headers).toLowerCase()).not.toContain('authorization');

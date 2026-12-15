@@ -119,7 +119,8 @@ export function UrlInputBlock({
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? 'dapti-script-website-error' : undefined}
           data-testid="dapti-script-website"
-          className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-base sm:text-sm"
+          // `flex-1` only in the row: in a phone's column it took the height from `h-11`.
+          className="h-11 min-w-0 shrink-0 rounded-xl border border-border bg-background px-3 text-base sm:flex-1 sm:shrink sm:text-sm"
         />
         <button type="submit" disabled={!value.trim()} data-testid="dapti-script-website-submit" className={daptiButton('primary')}>
           {m.websiteSubmit}
@@ -489,6 +490,10 @@ export interface DaptiScriptHandle {
    * moves or changes its scale when the bar comes or goes.
    */
   tourBarSlot: boolean;
+  /** The demo's buttons wait for the person in the chat (the walk is not playing): Preview says so on a phone. */
+  waitsOnChat: boolean;
+  /** The script is sending a turn by itself right now (no tap behind it): the page stays on the tab it is on. */
+  sendingAlone: () => boolean;
   /**
    * Dapti is building the demo now (`demoBuildTiming`): the preview follows
    * the build, screen by screen, and is not the person's yet.
@@ -595,6 +600,7 @@ export function useDaptiScript({
   phone = false,
   previewInSight = false,
   onShowPreview,
+  formCard = null,
 }: {
   /** The workspace's account id: the script is kept under it. */
   workspace: string;
@@ -617,6 +623,8 @@ export function useDaptiScript({
   previewInSight?: boolean;
   /** Bring the preview into sight (`true`: the Preview tab on a phone, the preview again where it was closed) or go back to the chat. */
   onShowPreview?: (show: boolean) => void;
+  /** The way to the form on a phone (`DaptiFormCard`), drawn where the script says it is ready. */
+  formCard?: ReactNode;
 }): DaptiScriptHandle {
   // An arrival is drawn at once (the server's render too): no empty start page first.
   const [state, setState] = useState<DaptiScriptState | null>(() => (arrival ? arrivalScript(arrival, 0) : null));
@@ -889,20 +897,23 @@ export function useDaptiScript({
   // in-flight marker, the preview, the counter) works the same.
   const sentRef = useRef(false);
   const [unsent, setUnsent] = useState(false);
-  const sendFirstTurn = useCallback(() => {
+  const alone = useRef(false);
+  const sendFirstTurn = useCallback((byItself = false) => {
     const s = stateRef.current;
     const send = sendRef.current;
     if (!s || s.status !== 'running' || s.step !== 'build' || !send) return;
     sentRef.current = false;
     commit(markFirstTurn(s));
+    alone.current = byItself;
     send(firstTurnTextRef.current);
+    alone.current = false;
     // Refused before it went out (another tab moved the workspace): the person sends it.
     setUnsent(!sentRef.current);
   }, [sendRef, commit]);
   const firstTurnAt = state?.firstTurnAt;
   useEffect(() => {
     // Read from the ref: an effect run twice (strict mode) must not send it twice.
-    if (step === 'build' && !firstTurnAt && !stateRef.current?.firstTurnAt) sendFirstTurn();
+    if (step === 'build' && !firstTurnAt && !stateRef.current?.firstTurnAt) sendFirstTurn(true);
   }, [step, firstTurnAt, sendFirstTurn]);
 
   // The resource hub's recommendations (decision 5: Dapti writes them, with
@@ -926,7 +937,9 @@ export function useDaptiScript({
       return;
     }
     recsSentRef.current = false;
+    alone.current = true;
     send(recsMessageRef.current);
+    alone.current = false;
     if (!recsSentRef.current) {
       const now = stateRef.current;
       if (now) commit(recursosRecsDone(now));
@@ -1229,8 +1242,9 @@ export function useDaptiScript({
         screen: index,
         by,
       });
-      // A phone walked it on the Preview tab: the buttons wait on Chat.
-      if (phoneRef.current && (by === 'end' || by === 'close')) showPreviewRef.current?.(false);
+      // Closed by the person on a phone: back to Chat, where the buttons are. A
+      // walk that ends by itself leaves them on the form (`waitsOnChat` says so).
+      if (phoneRef.current && by === 'close') showPreviewRef.current?.(false);
     },
     [commit, capture],
   );
@@ -1358,6 +1372,7 @@ export function useDaptiScript({
               publishingText={m.script.publishing}
               onAction={(a) => void demoAct(a)}
               onOpenTour={openTour}
+              formCard={formCard}
             />,
           );
         }
@@ -1409,7 +1424,7 @@ export function useDaptiScript({
       (afterRecs.size ? late : early).push(
         <ScriptMessage key="build-send" step="build">
           <div className={DAPTI_ACTIONS}>
-            <button type="button" onClick={sendFirstTurn} data-testid="dapti-script-send-first" className={daptiButton('primary')}>
+            <button type="button" onClick={() => sendFirstTurn()} data-testid="dapti-script-send-first" className={daptiButton('primary')}>
               {m.script.buildSend}
             </button>
           </div>
@@ -1446,6 +1461,7 @@ export function useDaptiScript({
     demoPublish,
     demoAct,
     openTour,
+    formCard,
   ]);
 
   const before = scriptViews?.before ?? null;
@@ -1543,6 +1559,8 @@ export function useDaptiScript({
     tourFocus,
     tourBar,
     tourBarSlot,
+    waitsOnChat: owns && running && state?.step === 'tour' && tourIndex === null,
+    sendingAlone: () => alone.current,
     building,
     buildFocus,
     previewVeil: building && buildAt < 1 ? m.script.demo.previewBuilding : null,

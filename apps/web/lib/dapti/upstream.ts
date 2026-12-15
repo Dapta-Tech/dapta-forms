@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DaptiChatConfig } from './config';
+import { DAPTI_DEVICES, type DaptiDevice } from './context';
 import { DAPTI_MAX_QUESTION_CHARS } from './long-message';
 import { parseOnboardingTurn, type DaptiOnboardingTurn } from './onboarding-context';
 import { parseSuggestionTurn, type DaptiSuggestionTurn } from './suggestions';
@@ -36,6 +37,8 @@ export interface DaptiChatInput {
    * the catalog into the context. Absent on every other turn.
    */
   suggestion?: DaptiSuggestionTurn;
+  /** The screen it was sent from; anything but the two known values is dropped. */
+  device?: DaptiDevice;
 }
 
 /** Long enough for a pasted brief; past it a message is refused, not cut (the composer counts to the same number). */
@@ -81,6 +84,8 @@ export function parseDaptiChatInput(body: unknown): DaptiChatInput | null {
   if (workspaceId) input.workspaceId = workspaceId;
   if (onboarding) input.onboarding = onboarding;
   if (suggestion) input.suggestion = suggestion;
+  const device = DAPTI_DEVICES.find((d) => d === b.device);
+  if (device) input.device = device;
   return input;
 }
 

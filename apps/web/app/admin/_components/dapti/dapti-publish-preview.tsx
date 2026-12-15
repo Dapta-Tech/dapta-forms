@@ -277,18 +277,21 @@ const INPUT_RADIUS = { sharp: '0.12em', soft: '0.5em', round: '0.9em' } as const
 const BUTTON_RADIUS = { sharp: '0.12em', soft: '0.5em', round: '999px' } as const;
 
 /** One version's first screen: logo, first question, two fields and the button, in its own colours, font and shapes. */
-function FormThumbnail({
+export function FormThumbnail({
   config,
   label,
   m,
   locale,
   draft = false,
+  caption = true,
 }: {
   config: FormConfig;
   label: string;
   m: DaptiMessages;
   locale: Locale;
   draft?: boolean;
+  /** Off where the host names the picture itself (the phone's form card). */
+  caption?: boolean;
 }) {
   const props = formDesignProps(config.branding);
   const vars = props.style as Record<string, string>;
@@ -336,11 +339,13 @@ function FormThumbnail({
     : t(m.renders.thumbnailAltEmpty, { state: label });
 
   return (
-    <figure className="m-0 min-w-0" data-testid="dapti-publish-thumb" data-state={draft ? 'draft' : 'published'}>
-      <figcaption className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
-        <span aria-hidden className={draft ? 'h-2 w-2 rounded-full bg-signal' : 'h-2 w-2 rounded-full bg-muted-foreground/60'} />
-        {label}
-      </figcaption>
+    <figure className="m-0 min-w-0" data-testid={caption ? 'dapti-publish-thumb' : undefined} data-state={draft ? 'draft' : 'published'}>
+      {caption ? (
+        <figcaption className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
+          <span aria-hidden className={draft ? 'h-2 w-2 rounded-full bg-signal' : 'h-2 w-2 rounded-full bg-muted-foreground/60'} />
+          {label}
+        </figcaption>
+      ) : null}
       {props.fontFace ? <style>{props.fontFace}</style> : null}
       <div
         role="img"

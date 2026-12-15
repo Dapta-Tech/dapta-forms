@@ -72,6 +72,7 @@ import {
   stepParam,
   wizardQuestions,
 } from '@/lib/onboarding';
+import { hideRewind, pushStep, rewindSteps } from '@/lib/onboarding-history';
 import type { HubEntry } from '@/lib/hub-entry';
 import {
   USE_CASE_TEMPLATE,
@@ -234,19 +235,20 @@ export function OnboardingWizard({
    * move (matching the adminpanel) is what makes the browser's own back/forward
    * walk the steps; the popstate listener below is what makes the wizard follow.
    */
-  const syncStepUrl = useCallback((nextIndex: number) => {
-    window.history.pushState(null, '', stepParam(nextIndex));
-  }, []);
+  const syncStepUrl = pushStep;
 
   // Stamp the FIRST screen on arrival — replace, not push, so question one and
   // the bare `/onboarding` are one history entry and browser-back from it still
   // EXITS the wizard instead of stepping to itself. Idempotent under
-  // StrictMode's double mount: same URL both times. The server page redirects
-  // any direct `?step=N` load back to bare `/onboarding` first, so this is the
-  // only writer of the first entry.
+  // StrictMode's double mount: same URL both times. A direct `?step=N` load goes
+  // back to bare `/onboarding` first (`WizardRestart`), so this is the only
+  // writer of the first entry.
   useEffect(() => {
     window.history.replaceState(null, '', stepParam(0));
   }, []);
+
+  // Before any other listener of the page, this component's own included.
+  useEffect(hideRewind, []);
 
   // The browser's back/forward buttons move the wizard, not just the URL — the
   // half the adminpanel is missing. Clamped to the screens that exist, and
@@ -376,6 +378,12 @@ export function OnboardingWizard({
       // false, the interstitial below would never paint, the CTA would stay live
       // for the whole round trip, and a rejection would have nobody to catch it.
       startSubmit(async () => {
+        // The wizard's own entries come out, leaving its first one for the
+        // completion's redirect to replace: the browser's back from the home
+        // never walks into the steps of a wizard that is over. BEFORE the
+        // completion starts: a history move in the middle of a server action
+        // makes Next's router drop the action's redirect.
+        await rewindSteps();
         // The answers travel WITH the completion, so the claim writes them in
         // its own single statement and cannot lose the last one to a PATCH still
         // in flight. `locale` so the created form is named like the card.

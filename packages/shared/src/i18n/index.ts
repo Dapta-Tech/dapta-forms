@@ -726,6 +726,8 @@ export interface FormsMessages {
         tabsLabel: string;
         tabChat: string;
         tabPreview: string;
+        /** The button of the card that opens the form from the chat on a phone. */
+        viewForm: string;
         /** Accessible name of the preview panel. */
         previewLabel: string;
         previewEmpty: string;
@@ -4639,6 +4641,7 @@ export const en: FormsMessages = {
         tabsLabel: 'Chat and preview',
         tabChat: 'Chat',
         tabPreview: 'Preview',
+        viewForm: 'View my form',
         previewLabel: 'Live preview',
         previewEmpty: 'Your form shows up here while Dapti builds it.',
         previewLoading: 'Loading the form',
@@ -8293,6 +8296,7 @@ export const es: FormsMessages = {
         tabsLabel: 'Chat y vista previa',
         tabChat: 'Chat',
         tabPreview: 'Vista previa',
+        viewForm: 'Ver mi form',
         previewLabel: 'Vista previa en vivo',
         previewEmpty: 'Aquí verás tu form mientras Dapti lo arma.',
         previewLoading: 'Cargando el form',

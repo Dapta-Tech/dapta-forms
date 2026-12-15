@@ -272,12 +272,13 @@ describe('the home that is only the chat', () => {
 
   it('sizes the phone panel to the visible viewport: the iOS keyboard shortens it and the page is put back at the top', async () => {
     narrow = true;
-    const listeners: Record<string, () => void> = {};
+    const onResize: (() => void)[] = [];
     const vv = {
       height: 700,
+      scale: 1,
       offsetTop: 0,
       addEventListener: (type: string, fn: () => void) => {
-        listeners[type] = fn;
+        if (type === 'resize') onResize.push(fn);
       },
       removeEventListener: () => {},
     };
@@ -292,14 +293,14 @@ describe('the home that is only the chat', () => {
     // The keyboard opens (300 px) and Safari scrolls the page to the box.
     vv.height = 400;
     Object.defineProperty(window, 'scrollY', { value: 280, configurable: true });
-    await act(async () => listeners.resize!());
+    await act(async () => onResize.forEach((fn) => fn()));
     await settle();
     expect(parseInt(panels.style.height, 10)).toBe(before - 300);
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
     // A short screen with the keyboard up: no floor pushes the panel behind
     // the composer, where the locked page could never reach it.
     vv.height = 4;
-    await act(async () => listeners.resize!());
+    await act(async () => onResize.forEach((fn) => fn()));
     await settle();
     expect(panels.style.height).toBe('0px');
     Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });

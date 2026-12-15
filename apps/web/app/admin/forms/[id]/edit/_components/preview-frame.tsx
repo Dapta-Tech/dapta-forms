@@ -680,8 +680,9 @@ export function PreviewFrame({
 
         {/* `min-h` rather than `min-h-0`: on a narrow admin window this column
             has no definite height, and a stage of zero height would compute a
-            scale of nothing. */}
-        <div className={cn('flex min-h-[420px] flex-1 overflow-hidden bg-panel', panel ? 'p-0' : 'p-3')}>
+            scale of nothing. Not for the panel fit on a phone: with the
+            keyboard open its room is far less than that floor. */}
+        <div className={cn('flex min-h-[420px] flex-1 overflow-hidden bg-panel', panel ? 'p-0 max-md:min-h-0' : 'p-3')}>
           {/* The stage is sized by the PANEL and never by the frame it holds —
               the framed box is taken OUT OF FLOW for exactly that reason. In
               flow, shrinking the frame would shrink the stage that measured it,
