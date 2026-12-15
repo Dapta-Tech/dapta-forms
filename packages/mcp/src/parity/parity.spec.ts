@@ -470,15 +470,15 @@ describe('get_website_branding', () => {
   it('passes what the site shows, with its own text cleaned as untrusted', async () => {
     const out = structured<{
       site_name: string;
-      logos: Array<{ url: string; confidence: string }>;
+      logos: Array<{ url: string; confidence: string; tone: string | null }>;
       colors: { primary: string };
-      fonts: { font_family: string };
+      fonts: { font_family: string; original: string | null; closest: string | null };
       suggested: Record<string, string>;
     }>(await member.callTool({ name: 'get_website_branding', arguments: { url: 'acme.example' } }));
     expect(out.site_name).toBe('Acme Corp');
-    expect(out.logos[0]).toMatchObject({ url: 'https://acme.example/logo.svg', confidence: 'high' });
+    expect(out.logos[0]).toMatchObject({ url: 'https://acme.example/logo.svg', confidence: 'high', tone: 'light' });
     expect(out.colors.primary).toBe('#ff5500');
-    expect(out.fonts.font_family).toBe('inter');
+    expect(out.fonts).toMatchObject({ font_family: 'inter', original: 'Gotham Pro', closest: 'inter' });
     expect(out.suggested).toEqual({
       logo: 'https://acme.example/logo.svg',
       primaryColor: '#ff5500',
@@ -490,10 +490,12 @@ describe('get_website_branding', () => {
 
   it('says what to ask for when the site shows nothing', async () => {
     const r = (await owner.callTool({ name: 'get_website_branding', arguments: { url: 'https://nothing.example' } })) as {
-      structuredContent: { logos: unknown[]; notes: string[] };
+      structuredContent: { logos: unknown[]; fonts: unknown; notes: string[] };
       content: { text: string }[];
     };
     expect(r.structuredContent.logos).toEqual([]);
+    // An API without the typeface stand-in yet still answers.
+    expect(r.structuredContent.fonts).toEqual({ detected: [], font_family: null, original: null, closest: null });
     expect(r.structuredContent.notes.join(' ')).toMatch(/No logo was found/);
     expect(r.content[0]!.text).toMatch(/no logo, no brand colour/);
   });

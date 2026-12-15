@@ -165,14 +165,16 @@ export interface BrandKitView {
 export interface WebsiteBrandingView {
   url: string;
   siteName: string | null;
-  logos: Array<{ url: string; source: string; confidence: 'high' | 'medium' | 'low'; https: boolean }>;
+  /** `tone`: whether the logo itself is light or dark; null or absent when it could not be told. */
+  logos: Array<{ url: string; source: string; confidence: 'high' | 'medium' | 'low'; https: boolean; tone?: 'light' | 'dark' | null }>;
   colors: {
     primary: string | null;
     background: string | null;
     foreground: string | null;
     candidates: Array<{ value: string; sources: string[] }>;
   };
-  fonts: { detected: string[]; fontFamily: string | null };
+  /** `original` and `closest`: the site's main typeface when dForms does not offer it, and the fontFamily that looks most like it. */
+  fonts: { detected: string[]; fontFamily: string | null; original?: string | null; closest?: string | null };
   suggested: { logo?: string; primaryColor?: string; background?: string; foreground?: string; fontFamily?: string };
   notes: string[];
 }

@@ -520,7 +520,10 @@ export type { BrandKit };
 export interface WebsiteBrandingView {
   url: string;
   siteName: string | null;
-  fonts: { detected: string[]; fontFamily: string | null };
+  /** The logo candidates, the likeliest first. `tone`: whether the logo itself is light or dark, null when it could not be told. */
+  logos?: Array<{ url: string; tone?: 'light' | 'dark' | null }>;
+  /** `original` and `closest`: the site's typeface when dForms has no match, and the fontFamily that looks most like it. */
+  fonts: { detected: string[]; fontFamily: string | null; original?: string | null; closest?: string | null };
   suggested: {
     logo?: string;
     primaryColor?: string;
