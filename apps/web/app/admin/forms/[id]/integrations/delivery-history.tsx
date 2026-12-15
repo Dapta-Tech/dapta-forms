@@ -11,6 +11,7 @@ import { WEBHOOK_PING_ACTION } from '@quill/types';
 import type { DeliveryKind, DeliveryStatus, FormDelivery } from '@/lib/admin-api';
 import { loadDeliveryHistoryAction } from './actions';
 import { deliveryActionLabel, describeDeliveryReason } from './delivery-reason';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 type Msgs = FormsMessages['admin']['integrations'];
 
@@ -387,7 +388,7 @@ function DeliveryRow({
           one detail that says what to fix. Shown on every row that did not
           land, including a skipped partial the chip leaves out. */}
       {missed ? (
-        <p data-testid="delivery-reason" className="px-3 pb-2 text-[11px] leading-relaxed text-muted-foreground">
+        <p data-testid="delivery-reason" className={`${PRIVATE} px-3 pb-2 text-[11px] leading-relaxed text-muted-foreground`}>
           {d.lastError ? describeDeliveryReason(d.kind, d.lastError, m) : m.historyNoReason}
         </p>
       ) : null}
@@ -424,7 +425,7 @@ function BodyBlock({
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-[11px] font-medium text-foreground">{label}</span>
       {body ? (
-        <pre className="max-h-56 overflow-auto rounded-md border border-border bg-background/60 p-2 text-[11px] leading-relaxed text-muted-foreground">
+        <pre className={`${PRIVATE} max-h-56 overflow-auto rounded-md border border-border bg-background/60 p-2 text-[11px] leading-relaxed text-muted-foreground`}>
           {formatBody(body)}
         </pre>
       ) : (

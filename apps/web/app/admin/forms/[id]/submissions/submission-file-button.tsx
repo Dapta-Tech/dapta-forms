@@ -21,6 +21,7 @@ import type { SubmissionFile } from '@quill/types';
 import { submissionFileUrlAction } from './actions';
 import { FilePreviewModal, type PreviewLabels } from './file-preview-modal';
 import { callAction, isTransportError } from '@/lib/call-action';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 export interface FileButtonLabels extends PreviewLabels {
   downloadFailed: string;
@@ -96,7 +97,7 @@ export function SubmissionFileButton({
         onClick={() => void open()}
         disabled={busy}
         title={failed ? labels.downloadFailed : `${labels.download}: ${name}`}
-        className="inline-flex max-w-full items-center gap-1.5 truncate text-left underline decoration-dotted underline-offset-2 hover:decoration-solid disabled:opacity-60"
+        className={`${PRIVATE} inline-flex max-w-full items-center gap-1.5 truncate text-left underline decoration-dotted underline-offset-2 hover:decoration-solid disabled:opacity-60`}
       >
         <i aria-hidden className="pi pi-paperclip shrink-0" style={{ fontSize: 11 }} />
         <span className="truncate">{name}</span>

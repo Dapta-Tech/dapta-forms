@@ -20,6 +20,7 @@ import {
   TokenConnectForm,
   salesforceProblem,
 } from './connect-forms';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 // Re-exported for the callers that learned it here before the connect forms
 // moved out to be shared with a form's Connect tab.
@@ -579,7 +580,7 @@ function ConnectedView({
         </div>
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <dl className="min-w-0 space-y-0.5 text-sm">
+        <dl className={`${PRIVATE} min-w-0 space-y-0.5 text-sm`}>
           {status.label ? (
             <dd className="font-medium text-foreground [overflow-wrap:anywhere]">
               {fill(labelTemplate ?? m.connectedAs, { label: status.label })}

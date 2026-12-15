@@ -80,6 +80,7 @@ import {
   pingWebhookAction,
   saveIntegrationsAction,
 } from './actions';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 type Msgs = FormsMessages['admin']['integrations'];
 
@@ -2070,6 +2071,7 @@ export function WebhookCard({
       <Field label={m.webhookUrl}>
         <Input
           type="url"
+          className={PRIVATE}
           value={state.url}
           placeholder={m.webhookUrlPlaceholder}
           aria-invalid={urlError ? true : undefined}
@@ -2109,6 +2111,7 @@ export function WebhookCard({
       <Field label={m.webhookSecret} help={m.webhookSecretHelp}>
         <Input
           type="text"
+          className={PRIVATE}
           value={state.secret}
           autoComplete="off"
           placeholder={state.hasSecret ? m.webhookSecretSetPlaceholder : undefined}

@@ -78,6 +78,7 @@ import { publishFormSave, useCombinedSave } from '@/lib/integrations-save-status
 import { runDestinationWrite } from '@/lib/integrations-save-queue';
 import { ConnectTabMark } from './_components/connect-tab-mark';
 import './_components/builder.css';
+import { REPLAY_READABLE } from '@/lib/replay-privacy';
 
 const AUTOSAVE_MS = 900;
 
@@ -1182,6 +1183,7 @@ export function FormEditor({
             // `field-sizing` measures the real text where the browser has it;
             // the `size` attribute is the approximation everywhere else.
             size={Math.min(28, Math.max(8, name.length + 1))}
+            {...REPLAY_READABLE}
             className="min-w-[8ch] max-w-[28ch] shrink rounded-md [field-sizing:content] border border-transparent bg-transparent px-1.5 py-1 text-base font-semibold tracking-tight hover:border-border focus-visible:border-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           {unpublished ? (
@@ -1478,7 +1480,7 @@ export function FormEditor({
                   })()}
                   <DeviceToggle device={device} onChange={setDevice} m={bm} />
                 </div>
-                <div className="flex-1 px-4 py-6 sm:px-8">
+                <div className="flex-1 px-4 py-6 sm:px-8" {...REPLAY_READABLE}>
                   {selectedStep && selected != null ? (
                     layout === 'vertical' ? (
                       // The one-page canvas IS the page: every question stacked

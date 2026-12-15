@@ -15,6 +15,7 @@
  */
 
 import { deploymentEnvironment, type DeploymentEnvironment } from '@quill/shared';
+import { REPLAY_OPTIONS_JS, REPLAY_PRIVACY_JS } from './replay-privacy';
 
 /**
  * The cookie that carries the browser's analytics session id to the server.
@@ -153,6 +154,11 @@ function js(value: unknown): string {
  * pageview of a session would still carry the previous deployment's value,
  * since it fires before a queued `register` replays. `before_send` is set at
  * init, persists nothing, and runs on each event as it leaves.
+ *
+ * Credentials and respondents' answers stay out of both the recordings and the
+ * autocaptured events: `replay-privacy.ts` holds the rules and the mark a
+ * screen puts on what it must hide. The browser console is not recorded: what
+ * a library or the browser logs cannot be masked.
  */
 export function buildAnalyticsSnippet(
   key: string,
@@ -166,7 +172,7 @@ export function buildAnalyticsSnippet(
     // live session id into a first-party cookie the server can read, so the
     // API's events link to this session's recording. It fires again on every
     // rotation, so the cookie never names a session that has ended.
-    `posthog.init(${js(key)},{api_host:${js(host)},person_profiles:'always',before_send:function(e){if(e&&e.properties)e.properties.environment=${js(environment)};return e},loaded:function(ph){ph.onSessionId(function(id){document.cookie=${js(`${ANALYTICS_SESSION_COOKIE}=`)}+encodeURIComponent(id)+';path=/;SameSite=Lax'+(location.protocol==='https:'?';Secure':'')})}});`
+    `!function(p){posthog.init(${js(key)},{api_host:${js(host)},person_profiles:'always',enable_recording_console_log:false,session_recording:${REPLAY_OPTIONS_JS},before_send:function(e){p.event(e);if(e&&e.properties)e.properties.environment=${js(environment)};return e},loaded:function(ph){ph.onSessionId(function(id){document.cookie=${js(`${ANALYTICS_SESSION_COOKIE}=`)}+encodeURIComponent(id)+';path=/;SameSite=Lax'+(location.protocol==='https:'?';Secure':'')})}})}(${REPLAY_PRIVACY_JS});`
   );
 }
 

@@ -7,6 +7,7 @@ import { cn } from '@/lib/cn';
 import { clientLocale } from '@/lib/client-locale';
 import type { DaptiMessages } from './dapti-blocks';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 /**
  * The bodies of the two data cards (`dcb-metrics`, `dcb-responses`), drawn
@@ -129,7 +130,7 @@ export function ResponsesBody({ block, m }: { block: Extract<DaptiBlock, { type:
   return (
     <div data-testid="dapti-responses">
       {block.title ? <p className="mb-1 font-semibold text-foreground [overflow-wrap:anywhere]">{block.title}</p> : null}
-      <ul aria-label={block.title || r.responsesLabel} className="flex flex-col gap-2">
+      <ul aria-label={block.title || r.responsesLabel} className={cn(PRIVATE, 'flex flex-col gap-2')}>
         {block.rows.map((row, i) => {
           const summary = rowSummary(row);
           const line = [row.time, summary].filter(Boolean).join(' · ');

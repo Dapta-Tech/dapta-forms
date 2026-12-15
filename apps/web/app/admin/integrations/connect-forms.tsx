@@ -20,6 +20,7 @@ import {
   connectSalesforceAction,
   startGoogleSheetsAuthAction,
 } from './actions';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 type Msgs = FormsMessages['admin']['connections'];
 
@@ -148,6 +149,7 @@ export function TokenConnectForm({
       <Input
         id={id}
         type="password"
+        className={PRIVATE}
         value={token}
         autoComplete="off"
         placeholder={m.tokenPlaceholder}
@@ -241,6 +243,7 @@ export function SalesforceConnectForm({
       <Input
         id={id}
         type={opts.secret ? 'password' : 'text'}
+        className={PRIVATE}
         value={value}
         autoComplete="off"
         spellCheck={false}
@@ -417,6 +420,7 @@ export function GoHighLevelConnectForm({
         <Input
           id="ghl-token"
           type="password"
+          className={PRIVATE}
           value={token}
           autoComplete="off"
           spellCheck={false}
@@ -432,6 +436,7 @@ export function GoHighLevelConnectForm({
         <Input
           id="ghl-location"
           type="text"
+          className={PRIVATE}
           value={locationId}
           autoComplete="off"
           spellCheck={false}
