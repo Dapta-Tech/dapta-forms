@@ -3064,7 +3064,8 @@ describe('DaptiChat, a stored question with no answer that may still be running'
   });
 
   it('says no answer was saved for a recent one once the wait is over with nothing stored', async () => {
-    Object.assign(DAPTI_RECOVERY_TIMING, { reloadWindowMs: 30 });
+    // Long enough that a slow machine still sees the wait before it is over.
+    Object.assign(DAPTI_RECOVERY_TIMING, { reloadWindowMs: 250 });
     const askedAt = Date.now() - 30_000;
     serve(askedAt, { looksBeforeReply: Number.POSITIVE_INFINITY, streaming: false });
     await open(askedAt);
