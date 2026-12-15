@@ -464,9 +464,9 @@ export function useDaptiScript({
         const found = s.conversationId
           ? await pollStoredReply({ conversationId: s.conversationId, question: turn.text, sentAt: turn.at }, { windowMs: 0, signal: mine.signal })
           : null;
-        const made =
-          found?.reply.formIds[0] ??
-          (await callAction(() => findOnboardingFormAction(Date.now() - turn.at, workspace)).catch(() => null));
+        const stored = found?.reply.formIds[0];
+        const res = stored ? null : await callAction(() => findOnboardingFormAction(Date.now() - turn.at, workspace));
+        const made = stored ?? (isTransportError(res) ? null : res);
         const now = building();
         if (!now) break;
         if (made) {
