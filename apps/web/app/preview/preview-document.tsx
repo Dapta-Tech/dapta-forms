@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { FormConfig as PublicFormConfig } from '@quill/types';
 import { FormRenderer } from '@/app/[accountCode]/[handle]/[slug]/form-renderer';
 import { VerticalFormRenderer } from '@/app/[accountCode]/[handle]/[slug]/vertical-form-renderer';
+import { useDocumentLang } from '@/components/document-lang';
 import {
   PREVIEW_ACCOUNT_CODE,
   PREVIEW_CHANNEL,
@@ -51,6 +52,8 @@ export function PreviewDocument() {
     announce();
     return () => window.removeEventListener('message', onMessage);
   }, []);
+
+  useDocumentLang(input?.locale);
 
   // The renderer is remounted whenever the requested screen changes — `startAt`
   // is a mount-time hint by contract, so navigation is a fresh mount, exactly

@@ -9,6 +9,7 @@ import { NEXT_COOKIE } from '@/lib/return-path';
 import { currentOnboardingCohort } from '@/lib/dapta-onboarding';
 import { resolveProductAnalytics } from '@/lib/product-analytics';
 import { ProductAnalytics } from '@/components/analytics/product-analytics';
+import { DocumentLang } from '@/components/document-lang';
 import { PlatformGtm, resolvePlatformGtmId } from '@/components/analytics/platform-gtm';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { OnboardingWizard } from './wizard';
@@ -75,6 +76,8 @@ export default async function OnboardingPage({
 
   return (
     <>
+      {/* The root layout only knows a saved language, and nobody here has one yet. */}
+      <DocumentLang locale={locale} />
       {/* The only surface that passes `signupAccountId`: this page renders once
           per brand-new workspace, and its first paint is the conversion the ad
           platforms are optimizing for. The tags come from `account.attribution`
