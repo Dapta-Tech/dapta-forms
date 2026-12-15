@@ -6,7 +6,7 @@
  * Read from the first bytes the reader already fetched to check the image: a
  * PNG is inflated as far as those bytes go and an SVG's paints are listed. No
  * image library. JPEG, WebP and AVIF are not decoded: null, nothing is
- * guessed from them.
+ * guessed from them, and whoever shows the logo has to look at it.
  */
 import { constants, inflateSync } from 'node:zlib';
 
@@ -76,7 +76,9 @@ function paintOf(samples: Sample[]): LogoPaint {
   if (!total) return { tone: null, color: null };
   // The white (or black) part of a logo is usually its lettering: it decides
   // the tone even next to a coloured mark, which shows on either background.
-  const tone: LogoTone = white + black > total * 0.08 ? (white > black ? 'light' : 'dark') : pale > total / 2 ? 'light' : 'dark';
+  // White inside a coloured badge is seen on any background: no tone.
+  const badge = white > black && chroma > total * 0.6;
+  const tone: LogoTone | null = badge ? null : white + black > total * 0.08 ? (white > black ? 'light' : 'dark') : pale > total / 2 ? 'light' : 'dark';
   let color: string | null = null;
   if (chroma > total * 0.06) {
     const top = [...buckets.values()].reduce((best, b) => (b.weight > best.weight ? b : best));
@@ -199,7 +201,11 @@ function pngPaint(body: Buffer): LogoPaint | null {
   const solid = all.filter((p) => p[3] >= 128);
   if (!solid.length) return null;
   const asSample = ([r, g, b]: [number, number, number, number]): Sample => ({ r, g, b, weight: 1 });
-  if (solid.length < all.length * 0.98) return paintOf(solid.map(asSample));
+  if (solid.length < all.length * 0.98) {
+    const paint = paintOf(solid.map(asSample));
+    // Lettering leaves most of its box empty: a fuller one is a badge, seen on a white page too.
+    return paint.tone === 'light' && solid.length > all.length * 0.7 ? { ...paint, tone: null } : paint;
+  }
   // No transparency: the image brings its own background, the colour of its
   // first pixels. The mark is what differs from it.
   const [r, g, b] = all[0]!;
@@ -244,6 +250,10 @@ function svgPaint(text: string): LogoPaint | null {
     return tag.match(/\sfill\s*=\s*["']([^"']{1,40})/i)?.[1] ?? null;
   };
   const samples: Sample[] = [];
+  // A shape painted with a gradient, or a first shape as wide as the drawing,
+  // may be what white lettering sits on.
+  let backed = false;
+  const viewWidth = Number(text.match(/<svg\b[^<>]*?\sviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)/i)?.[1]) || Infinity;
   /** The fill each open group hands down. */
   const inherited: string[] = ['#000000'];
   for (const m of text.matchAll(/<(\/?)(svg|g|path|rect|circle|ellipse|polygon|text|defs|clipPath|mask|image)\b([^<>]*)>/gi)) {
@@ -265,11 +275,21 @@ function svgPaint(text: string): LogoPaint | null {
     if (parent === 'defs') continue;
     const paint = /^\s*none\s*$/i.test(fill) ? attrs.match(/\sstroke\s*=\s*["']([^"']{1,40})/i)?.[1] : fill;
     const rgb = paint ? svgRgb(paint) : null;
-    if (!rgb) continue;
+    if (!rgb) {
+      backed ||= /^\s*url\(/i.test(paint ?? '');
+      continue;
+    }
     const d = attrs.match(/\sd\s*=\s*["']([^"']*)/i)?.[1];
+    if (!samples.length && chromatic(...rgb)) {
+      const xs = d && d.length <= 80 ? [...d.matchAll(/[MHL]\s*(-?[\d.]+)/g)].map((m) => Number(m[1])) : [];
+      const width = attrs.match(/\swidth\s*=\s*["']([\d.]+%?)/i)?.[1];
+      backed ||= width === '100%' || Math.max(Number(width) || 0, Math.max(...xs) - Math.min(...xs)) >= viewWidth * 0.9;
+    }
     samples.push({ r: rgb[0], g: rgb[1], b: rgb[2], weight: 20 + Math.min(d?.length ?? 60, 4000) });
   }
-  return samples.length ? paintOf(samples) : null;
+  if (!samples.length) return null;
+  const paint = paintOf(samples);
+  return backed && paint.tone === 'light' ? { ...paint, tone: null } : paint;
 }
 
 /** The paint of an image from its first bytes, or null when it cannot be told. */

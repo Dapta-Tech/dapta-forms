@@ -142,7 +142,7 @@ const websiteOutput = z.object({
         tone: z
           .enum(['light', 'dark'])
           .nullable()
-          .describe('Whether the logo itself is light (it needs a dark background to be seen) or dark (it needs a light one); null when it could not be told.'),
+          .describe('Whether the logo itself is light (it needs a dark background to be seen) or dark (it needs a light one); null when it could not be told (a JPEG or WebP is not decoded) or it is a badge seen on either: look at the logo before choosing the background.'),
       }),
     )
     .describe(

@@ -1,5 +1,5 @@
 /**
- * The website branding reader over twelve real home pages of different trades
+ * The website branding reader over fifteen real home pages of different trades
  * (Elementor, Astra, Blocksy, WPBakery, Shopify, Wix, Bootstrap, Brizy,
  * Astro), saved and trimmed to the markup and CSS that decide the answer, with
  * the businesses' names changed. The colour and logo expected of each were
@@ -20,13 +20,13 @@ const DIR = join(__dirname, '__fixtures__', 'websites');
 type Rgb = [number, number, number];
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 
-/** A PNG drawn like a logo: a mark in `accent`, lettering in `ink`, on `box` or on nothing. */
-function logoPng({ ink, accent, box }: { ink?: string; accent?: string; box?: string }): Buffer {
+/** A PNG drawn like a logo: a mark in `accent`, lettering in `ink`, on `box` or on nothing. `round` leaves the box's sides clear. */
+function logoPng({ ink, accent, box, round }: { ink?: string; accent?: string; box?: string; round?: boolean }): Buffer {
   const [width, height] = [64, 32];
   const rows = Buffer.alloc(height * (1 + width * 4));
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const color = y < 8 || y >= 24 || x >= 56 ? box : x < 24 ? (accent ?? ink) : (ink ?? accent);
+      const color = round && (x < 4 || x >= 60) ? undefined : y < 8 || y >= 24 || x >= 56 ? box : x < 24 ? (accent ?? ink) : (ink ?? accent);
       if (color) rows.set([...rgb(color), 255], y * (1 + width * 4) + 1 + x * 4);
     }
   }
@@ -200,6 +200,24 @@ const SITES: Site[] = [
     background: '#ffffff',
     font: { original: 'Assistant', closest: 'inter', fontFamily: null },
   },
+  {
+    // Elementor, black and yellow: the icon library's stylesheets come first, and one button is black.
+    name: 'cycling',
+    logo: /\/logo-02\.webp$/,
+    paint: { ink: '#ffffff' },
+    tone: 'light',
+    color: '#ffe900',
+    font: { original: null, closest: null, fontFamily: null },
+  },
+  {
+    // More of the page is painted in the slate of its text than in the blue of its logo.
+    name: 'software',
+    logo: /\/Logo_azul_9fdba69445\.svg$/,
+    paint: { accent: '#009dff' },
+    tone: 'dark',
+    color: '#009dff',
+    font: { original: null, closest: null, fontFamily: null },
+  },
 ];
 
 describe('the brand of real websites', () => {
@@ -214,6 +232,49 @@ describe('the brand of real websites', () => {
     expect(b.fonts).toMatchObject(font);
     expect(b.notes.some((n) => /needs a dark background/.test(n))).toBe(tone === 'light');
     if (font.original) expect(b.notes.join(' ')).toContain(`${font.original}, which is not one of the typefaces dForms offers. The closest one is ${font.closest}`);
+  });
+});
+
+describe('the colour a site declares', () => {
+  const colors = async (html: string, logo: Parameters<typeof logoPng>[0] = { ink: '#777777' }) => {
+    const fetch: WebsiteFetcher = async (url) => (/\.png$/.test(url) ? answer(url, 'image/png', logoPng(logo)) : answer(url, 'text/html', html));
+    return (await readWebsiteBranding(new URL('https://acme.example/'), { fetch })).colors;
+  };
+  const body = (inner: string) => `<body>${inner}${'<p><span></span></p>'.repeat(20)}</body>`;
+
+  it('puts the theme-color before a brand variable one rule paints', async () => {
+    const b = await readWebsiteBranding(new URL('https://delivery.example/'), { fetch: saved('delivery', /touch-icon/, { accent: '#ff284e', box: '#ff284e' }) });
+    expect(b.colors.primary).toBe('#ff441f');
+    expect(b.colors.candidates.map((c) => c.value)).toContain('#34c85a');
+  });
+
+  it('puts a brand variable the page uses before one black button', async () => {
+    const css = ':root{--brand:#ffe900}.price{color:var(--brand)}.btn{background:#000}';
+    expect((await colors(`<style>${css}</style>${body('<a class="btn"></a><b class="price"></b>')}`)).primary).toBe('#ffe900');
+    // With no colour of its own, the site is a black one.
+    expect((await colors(`<style>.btn{background:#000}</style>${body('<a class="btn"></a>')}`)).primary).toBe('#000000');
+  });
+
+  it("does not take a library's dark button for the brand's black", async () => {
+    const css = '.btn-dark{background-color:#343a40}.btn{background-color:#212529}.hero{background-color:#f9e168}';
+    expect((await colors(`<style>${css}</style>${body('<a class="btn btn-dark"></a><div class="hero"></div>')}`)).primary).toBe('#f9e168');
+  });
+});
+
+describe('a hostile page', () => {
+  const timed = async (html: string) => {
+    const start = performance.now();
+    await readWebsiteBranding(new URL('https://acme.example/'), { fetch: async (url) => answer(url, 'text/html', html) });
+    return performance.now() - start;
+  };
+  // A regex that backtracks holds the API for seconds or minutes on these; linear, each takes milliseconds.
+  it.each([
+    ['a font-family value of spaces', `<style>body{font-family:a${' '.repeat(900_000)}b}</style>`],
+    ['headings full of <', `<h1>${'<'.repeat(1990)}</h1>`.repeat(750)],
+    ['a logo file of digits', `<header><img class="logo" src="/${'1'.repeat(1500)}a.png"></header>`],
+    ['an endless title', `<title>${'verifica'.repeat(150_000)}</title>`],
+  ])('reads %s without holding the process', async (_, html) => {
+    expect(await timed(html)).toBeLessThan(1000);
   });
 });
 
@@ -270,6 +331,38 @@ describe('a page that is not the business website', () => {
     expect(unreadablePage({ ...signs, title: 'Un momento de calma | Spa', hasPasswordField: false })).toBeNull();
     expect(unreadablePage({ ...signs, title: 'Log in to Acme', hasPasswordField: false, linkCount: 6 })).toMatch(/login page/);
   });
+
+  const bare = { url: 'https://acme.example/', title: '', html: '', hasPasswordField: false, hasTextField: false, linkCount: 0 };
+  it.each([
+    'Radware Captcha Page',
+    'One moment, please...',
+    'Robot Challenge Screen',
+    'Human Verification',
+    'Access to this page has been denied',
+    'Robot or human?',
+    'Vercel Security Checkpoint',
+    'Verificando que eres humano',
+    'Sucuri WebSite Firewall - Access Denied',
+    'Just a moment...',
+    'Acme | Verifica que no eres un robot',
+  ])('refuses the block page titled "%s", on any site', (title) => {
+    expect(unreadablePage({ ...bare, title })).toMatch(/check for robots/);
+    // The same words over a whole site are the business's own.
+    expect(unreadablePage({ ...bare, title, linkCount: 40 })).toBeNull();
+  });
+
+  it('reads a business whose name or page sounds like a login or a check', () => {
+    const form = { ...bare, hasTextField: true, linkCount: 12 };
+    expect(unreadablePage({ ...form, title: 'Entrar en forma | Gimnasio Acme' })).toBeNull();
+    expect(unreadablePage({ ...form, title: 'Acceder con confianza - Acme Seguros' })).toBeNull();
+    expect(unreadablePage({ ...bare, title: 'Security Checks Ltd | Background screening', linkCount: 40 })).toBeNull();
+    expect(unreadablePage({ ...bare, title: 'Acme Dental', hasPasswordField: true, linkCount: 6 })).toBeNull();
+    expect(unreadablePage({ ...bare, title: 'Acme', url: 'https://acme.example/auth/', linkCount: 60 })).toBeNull();
+    expect(unreadablePage({ ...form, title: 'Acceder a tu cuenta | Acme' })).toMatch(/login page/);
+    expect(unreadablePage({ ...form, title: 'Entrar' })).toMatch(/login page/);
+    // A login a script draws has no fields in its markup.
+    expect(unreadablePage({ ...bare, title: 'Acme', url: 'https://acme.example/login' })).toMatch(/login page/);
+  });
 });
 
 describe('what a logo is painted with', () => {
@@ -291,6 +384,19 @@ describe('what a logo is painted with', () => {
     expect(svg('<path d="M0 0h9v9z"/>')).toEqual({ tone: 'dark', color: null });
     // A clip path is not drawn.
     expect(svg('<defs><clipPath id="c"><path fill="#f00" d="M0 0h9v9z"/></clipPath></defs><path fill="#fff" d="M0 0h9v9z"/>')).toMatchObject({ color: null });
+  });
+
+  it('gives no tone to a badge, seen on any background', () => {
+    // White lettering on a coloured shape with clear corners.
+    expect(logoPaint(logoPng({ ink: '#ffffff', box: '#ff441f', round: true }))).toEqual({ tone: null, color: '#ff441f' });
+    expect(logoPaint(logoPng({ ink: '#e05090', box: '#ffffff', round: true }))).toEqual({ tone: null, color: '#e05090' });
+    const svg = (body: string) => logoPaint(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 20">${body}</svg>`));
+    const word = `<path fill="white" d="M4 4${'h9v9z'.repeat(60)}"/>`;
+    expect(svg(`<path d="M100 0H0V20H100V0Z" fill="#FC3554"/>${word}`)).toMatchObject({ tone: null });
+    expect(svg(`<rect width="100" height="20" fill="#FC3554"/>${word}`)).toMatchObject({ tone: null });
+    expect(svg(`<path d="M9 9c1 1 2 2 3 3z" fill="url(#g)"/>${word}`)).toMatchObject({ tone: null });
+    // A small coloured mark beside the lettering backs nothing.
+    expect(svg(`<rect width="10" height="10" fill="#FC3554"/>${word}`)).toMatchObject({ tone: 'light' });
   });
 
   it('guesses nothing from a broken image or a format it does not decode', () => {
@@ -323,6 +429,52 @@ describe('other companies on the page', () => {
   });
 });
 
+describe('whose logo it is', () => {
+  const read = (body: string) => readPage(`<title>Acme</title>${body}`, 'https://acme.example/').logos.map((l) => l.url);
+  /** A header whose own logo is an SVG too large to store. */
+  const drawn = `<header><a href="/" aria-label="Acme"><svg class="logo" viewBox="0 0 9 9"><path d="${'M0 0h9v9z'.repeat(1200)}"/></svg></a></header>`;
+
+  it('leaves out the one of a sign in button', () => {
+    expect(read(`${drawn}<main><img src="/img/microsoftLogo.svg" alt="Sign up with Microsoft"></main>`)).toEqual([]);
+    expect(read('<main><img src="/img/microsoftLogo.svg"><img class="logo" src="/img/outlook.png"></main>')).toEqual([]);
+  });
+
+  it("leaves out one or two nobody vouches for when the header draws the business's own", () => {
+    const partners = '<main><img class="logo" src="/a/globex-logo.png"><img class="logo" src="/a/initech-logo.png"></main>';
+    expect(read(drawn + partners)).toEqual([]);
+    expect(read(`${drawn}${partners}<footer><img src="/img/logo-white.png"></footer>`)).toEqual(['https://acme.example/img/logo-white.png']);
+    expect(read(`${drawn}<main><img src="/a/acme-logo.png"></main>`)).toEqual(['https://acme.example/a/acme-logo.png']);
+  });
+
+  it('does not take the alt of a client that names the business for its own', () => {
+    const clients = ['globex', 'initech', 'umbrella'].map((c) => `<img src="/a/${c}-logo.png" alt="${c}, cliente de Acme">`).join('');
+    expect(read(`${drawn}<section class="clientes">${clients}</section>`)).toEqual([]);
+    expect(read(`${drawn}<section>${clients}</section>`)).toEqual([]);
+  });
+
+  it("puts the business's own before the one in the header of a demo", async () => {
+    const html =
+      '<title>Acme</title><script type="application/ld+json">{"@type":"Organization","name":"Acme","logo":"/images/Acme.png"}</script>' +
+      '<main><div class="store-header"><img class="store-logo" src="/mockup/terra-logo.svg" alt=""></div></main>';
+    const fetch: WebsiteFetcher = async (url) => (/\.(?:png|svg)/.test(url) ? answer(url, 'image/png', logoPng({ ink: '#101010' })) : answer(url, 'text/html', html));
+    const b = await readWebsiteBranding(new URL('https://acme.example/'), { fetch });
+    expect(b.suggested.logo).toBe('https://acme.example/images/Acme.png');
+    // With nothing but a place in a header to vouch for it, the other likely one stays listed.
+    const other = await readWebsiteBranding(new URL('https://acme.example/'), {
+      fetch: async (url) => (url.endsWith('/') ? answer(url, 'text/html', html.replace('Acme.png', 'brand-logo.png')) : fetch(url, {} as never)),
+    });
+    expect(other.logos.map((l) => l.url).sort()).toEqual(['https://acme.example/images/brand-logo.png', 'https://acme.example/mockup/terra-logo.svg']);
+  });
+
+  it("keeps a wide header logo whose class says icon, and not a menu's", () => {
+    const svg = (attrs: string) => `<svg ${attrs} viewBox="0 0 9 9"><path d="M0 0h9v9z"/></svg>`;
+    const header = (inner: string) => `<header><a class="acme-logo-link" href="/inicio-2" aria-label="Logo de Acme">${inner}</a></header>`;
+    expect(read(header(svg('width="79" height="28" class="icon-gradient"')))).toHaveLength(1);
+    expect(read(header(svg('width="24" height="24" class="icon"')))).toHaveLength(0);
+    expect(read(header(svg('class="icon icon-menu"')))).toHaveLength(0);
+  });
+});
+
 describe('the stylesheets and the typefaces', () => {
   it("reads the site's own stylesheets when there are more than it can, keeping their order", () => {
     const stock = Array.from({ length: 20 }, (_, i) => `https://s.example/wp-content/plugins/p${i}/style.css`);
@@ -331,6 +483,12 @@ describe('the stylesheets and the typefaces', () => {
     expect(picked.slice(-2)).toEqual(own);
     expect(picked.length).toBeLessThan(stock.length);
     expect(picked[0]).toBe(stock[0]);
+  });
+
+  it("leaves an icon library's stylesheets for last, wherever they are served from", () => {
+    const library = ['https://s.example/wp-content/uploads/font-awesome/v6/css/svg-with-js.css', 'https://use.fontawesome.com/releases/v6/css/all.css', 'https://use.fontawesome.com/releases/v6/css/v4-shims.css'];
+    const own = [1, 2, 3, 4].map((n) => `https://s.example/wp-content/uploads/elementor/css/post-${n}.css`);
+    expect(pickStylesheets([...library, ...own])).toEqual(own);
   });
 
   it('names the typeface dForms offers that looks most like another', () => {

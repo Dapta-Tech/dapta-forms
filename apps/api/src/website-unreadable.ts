@@ -18,14 +18,32 @@ export function isProfileHost(hostname: string): boolean {
   return PROFILE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
 }
 
-/** Titles of the pages that check a visitor is not a robot, or turn one away. */
-const WALL_TITLE =
-  /^\s*(?:(?:just a moment|un momento)\s*(?:\.{3}|\u2026)|attention required|access denied|acceso denegado|verifying your connection|verify(?:ing)? (?:that )?you are (?:a )?human|confirm you are human|are you (?:a )?(?:human|robot)|checking your browser|security check|robot check|pardon our interruption|request blocked|403 forbidden|ddos-guard)/i;
+/**
+ * Titles of the pages that check a visitor is not a robot, or turn one away,
+ * as the usual services write them. Words a business could use too, so they
+ * count only on a page with hardly any links.
+ */
+const WALL_TITLE = new RegExp(
+  [
+    String.raw`captcha|(?:just a moment|un momento)\s*(?:\.{3}|…)|(?:one moment,? please|un momento,? por favor)`,
+    String.raw`attention required|access denied|acceso (?:denegado|bloqueado)|access to this page has been (?:denied|blocked)|you have been blocked|request blocked|403 forbidden`,
+    String.raw`verifying your connection|verify(?:ing)? (?:that )?you are (?:not )?(?:a )?(?:human|robot)|confirm you are (?:a )?human|are you (?:a )?(?:human|robot)`,
+    String.raw`(?:human|bot|robot) (?:verification|challenge|check)|robot or human|human or robot|verificaci[oó]n (?:humana|de seguridad)`,
+    String.raw`(?:verifica\w*|comprob\w*|confirm\w*|demuestr\w*) que (?:no )?(?:eres|es|seas|sea) (?:un |una )?(?:persona|human[oa]|robot)|(?:no )?eres un robot`,
+    String.raw`checking your browser|(?:comprobando|verificando) (?:tu|su) navegador|security check(?:point)?\b|pardon our interruption|ddos-guard|website firewall`,
+  ].join('|'),
+  'i',
+);
+/** A page that turns a visitor away links to a help page or two, never a menu. */
+const WALL_MAX_LINKS = 10;
 const WALL_MARKUP = /\/cdn-cgi\/challenge-platform\/[^"'\s]{0,80}\/orchestrate\/|id=["'](?:challenge-form|cf-challenge|sec-if-cpt-container|px-captcha)["']|_Incapsula_Resource/i;
 
-/** A part of a title that only says "log in": "Acceder a un crédito" names a service, not a login. */
+/**
+ * A part of a title that only says "log in". `Acceder` and `entrar` say more
+ * than that ("Acceder a un crédito", "Entrar en forma"): they need an account after them.
+ */
 const LOGIN_TITLE =
-  /^(?:log ?in|log ?on|sign ?in|iniciar sesi[oó]n|inicia sesi[oó]n|inicio de sesi[oó]n|ingresar|acceder|entrar)(?:\s+(?:to|into|with|a tu cuenta|en|con)\b.*)?$/i;
+  /^(?:(?:log ?in|log ?on|sign ?in|iniciar sesi[oó]n|inicia sesi[oó]n|inicio de sesi[oó]n)(?:\s+(?:to|into|with|a|en|con)\b.*)?|(?:ingresar|acceder|entrar)(?:\s+(?:a|al|en|con)\s+(?:(?:tu|su|mi|la|el)\s+)?(?:cuenta|usuario|perfil|panel|portal|plataforma|correo|contrase[nñ]a|google|facebook)\b.*)?)$/i;
 const saysLogin = (title: string | null) => !!title && title.split(/\s*[|\u00b7\u2022\u2039\u203a\u2013\u2014]\s*|\s-\s/).some((part) => LOGIN_TITLE.test(part.trim()));
 const LOGIN_PATH = /\/(?:login|log-in|signin|sign-in|iniciar-sesion|inicio-sesion|wp-login\.php|accounts\/login|users\/sign_in|auth)(?:[/.?]|$)/i;
 
@@ -44,7 +62,9 @@ export interface PageSigns {
 
 /** Why a page that did load says nothing about the business's brand, or null for a page that does. */
 export function unreadablePage(p: PageSigns): string | null {
-  if (WALL_TITLE.test(p.title ?? '') || (p.linkCount < 5 && WALL_MARKUP.test(p.html))) {
+  // A title can be as long as the page: its start says what it is.
+  const title = p.title?.slice(0, 300) ?? null;
+  if ((p.linkCount < WALL_MAX_LINKS && WALL_TITLE.test(title ?? '')) || (p.linkCount < 5 && WALL_MARKUP.test(p.html))) {
     return 'The website answered with a check for robots instead of its page, so it could not be read.';
   }
   let path = '';
@@ -55,8 +75,14 @@ export function unreadablePage(p: PageSigns): string | null {
   }
   // A shop's home may hold a login box: alone it makes no login page. The
   // page's address or its title has to say so, or there is nothing else on it.
-  const named = LOGIN_PATH.test(path) || saysLogin(p.title);
-  if ((p.hasPasswordField && (named || p.linkCount < 8)) || (named && p.hasTextField && p.linkCount < 15) || (named && LOGIN_PATH.test(path))) {
+  const atLogin = LOGIN_PATH.test(path);
+  const named = atLogin || saysLogin(title);
+  const login =
+    (p.hasPasswordField && (named || p.linkCount < 5)) ||
+    (named && p.hasTextField && p.linkCount < 15) ||
+    // A login a script draws has no fields in its markup, and hardly a link.
+    (atLogin && p.linkCount < 5);
+  if (login) {
     return 'That address shows a login page, not the website, so it could not be read.';
   }
   return null;

@@ -183,7 +183,9 @@ const OTHERS_TEXT =
   /\b(?:clientes?|clients?|customers?|aliados?|aliadas?|alianzas?|partners?|socios|marcas|brands|sponsors?|patrocina\w*|conf[ií]an|trusted|medios? de pago|formas? de pago|m[eé]todos? de pago|payment methods?|integra(?:ciones|tions)|certifica\w*|acreditaciones|awards?|premios|reconocimientos|as seen|featured in|convenios|proveedores)\b/i;
 /** Payment methods, review sites, social networks and tools whose logos sit on other companies' pages. */
 const OTHERS_BRAND =
-  /(?:^|[^a-z])(?:visa|mastercard|maestro|amex|american[ _-]?express|diners(?:[ _-]?club)?|discover|paypal|mercado[ _-]?pago|mercado[ _-]?libre|pse|pagos?pse|nequi|daviplata|bancolombia|davivienda|efecty|baloto|payu|wompi|epayco|stripe|klarna|apple[ _-]?pay|google[ _-]?(?:pay|play)?|app[ _-]?store|shop[ _-]?pay|webpay|transbank|khipu|yape|plin|oxxo|spei|pix|addi|sistecredito|kueski|shopify|woocommerce|wordpress|elementor|wix|hubspot|zapier|slack|notion|openai|chatgpt|claude|anthropic|gemini|meta|facebook|instagram|whatsapp|tiktok|youtube|linkedin|twitter|pinterest|telegram|tripadvisor|trustpilot|trustindex|booking|rappi|uber[ _-]?eats|didi|icontec|iqnet|iso[ _-]?\d{4,5})(?:[^a-z]|$)/i;
+  /(?:^|[^a-z])(?:visa|mastercard|maestro|amex|american[ _-]?express|diners(?:[ _-]?club)?|discover|paypal|mercado[ _-]?pago|mercado[ _-]?libre|pse|pagos?pse|nequi|daviplata|bancolombia|davivienda|efecty|baloto|payu|wompi|epayco|stripe|klarna|apple[ _-]?pay|google[ _-]?(?:pay|play)?|app[ _-]?store|shop[ _-]?pay|webpay|transbank|khipu|yape|plin|oxxo|spei|pix|addi|sistecredito|kueski|shopify|woocommerce|wordpress|elementor|wix|hubspot|zapier|slack|notion|openai|chatgpt|microsoft|outlook|office[ _-]?365|gmail|salesforce|mailchimp|zoho|github|claude|anthropic|gemini|meta|facebook|instagram|whatsapp|tiktok|youtube|linkedin|twitter|pinterest|telegram|tripadvisor|trustpilot|trustindex|booking|rappi|uber[ _-]?eats|didi|icontec|iqnet|iso[ _-]?\d{4,5})(?:[^a-z]|$)/i;
+/** True when a file name or an alt names one of them (`microsoftLogo.svg` reads as two words). */
+const namesOther = (text: string) => OTHERS_BRAND.test(text.replace(/([a-z])([A-Z])/g, '$1 $2'));
 const HEADERISH = /(^|[\s_-])(header|navbar|nav|masthead|topbar|site-head)([\s_-]|$)/i;
 /** A header of something inside the page (a section, a card, a dialog), not the site's. */
 const INNER_HEADER = /(?:section|card|modal|popup|entry|post|article|page|widget|block|panel|accordion|tab|table|product|offcanvas|dialog)s?[-_]+header/i;
@@ -243,12 +245,13 @@ function iconSized(attrs: Record<string, string>): boolean {
   return (w !== null && w < 48) || (h !== null && h < 20);
 }
 
-/** A small square, or a drawing its classes call an icon. */
+/** A small square, or a drawing of no known size its classes call an icon. */
 function iconSquare(attrs: Record<string, string>): boolean {
-  if (/(?:^|[\s_-])icons?(?:$|[\s_-])/i.test(attrs.class ?? '')) return true;
   const w = pxAttr(attrs.width);
   const h = pxAttr(attrs.height);
-  return w !== null && h !== null && w <= 32 && h <= 32 && Math.abs(w - h) <= 4;
+  // The size says more than a class (`icon-gradient` on a wide wordmark).
+  if (w === null || h === null) return /(?:^|[\s_-])icons?(?:$|[\s_-])/i.test(attrs.class ?? '');
+  return w <= 32 && h <= 32 && Math.abs(w - h) <= 4;
 }
 
 interface Frame {
@@ -407,7 +410,7 @@ export function scanHtml(html: string, pageUrl?: string): Scan {
     const closing = html[lt + 1] === '/';
     if (closing) {
       if (/^h[1-6]$/.test(name) && headingFrom >= 0) {
-        othersHeading = OTHERS_TEXT.test(html.slice(headingFrom, Math.min(lt, headingFrom + 2000)).replace(/<[^>]*>/g, ' '));
+        othersHeading = OTHERS_TEXT.test(html.slice(headingFrom, Math.min(lt, headingFrom + 2000)).replace(/<[^<>]*>/g, ' '));
         headingFrom = -1;
       }
       // Close up to the nearest open element of that name; a stray closing tag closes nothing.
@@ -664,6 +667,14 @@ function isPale(hex: string): boolean {
   return Math.min(c.r, c.g, c.b) > 0xb4;
 }
 
+/** A bluish grey: what a design system writes its text and footers in. */
+function isSlate(hex: string): boolean {
+  const c = parseColor(hex)!;
+  const max = Math.max(c.r, c.g, c.b);
+  const min = Math.min(c.r, c.g, c.b);
+  return c.b === max && c.g >= c.r && (max - min) / (255 - Math.abs(max + min - 255)) < 0.3;
+}
+
 /** Every literal colour inside a declaration's value. */
 function colorsIn(value: string): string[] {
   const out: string[] = [];
@@ -781,7 +792,7 @@ const STOCK_COLORS = new Set(
     '7f54b3 720eec 96588a a46497 a00 2ea3f2 0274be 4169e1 ' +
     // Bootstrap 3, 4 and 5, Swiper, a browser's own links.
     '337ab7 23527c 286090 2e6da4 5cb85c 449d44 5bc0de 31b0d5 f0ad4e ec971f d9534f c9302c 007bff 0069d9 0056b3 28a745 17a2b8 ffc107 dc3545 ' +
-    '0d6efd 0a58ca 0b5ed7 198754 157347 0dcaf0 6610f2 d63384 fd7e14 20c997 6f42c1 007aff 0000ee ' +
+    '343a40 212529 0d6efd 0a58ca 0b5ed7 198754 157347 0dcaf0 6610f2 d63384 fd7e14 20c997 6f42c1 007aff 0000ee ' +
     // WhatsApp, Facebook, X, YouTube, LinkedIn, Pinterest, Instagram, Telegram.
     '25d366 128c7e 075e54 1877f2 3b5998 1da1f2 00acee 0084b4 c4302b cd201f 0a66c2 0077b5 0976b4 bd081c e60023 e1306c e4405f 8a3ab9 0088cc'
   )
@@ -837,13 +848,17 @@ const ICON_FONT =
 /** Names that are a file's or a tool's, not a typeface's: a weight on its own, Wix's ids, the icon sets of themes. */
 const NOT_A_FAMILY = /^(?:regular|medium|bold|light|thin|black|semi-?bold|book|italic|body|heading|font\d*|wf_[0-9a-f]+|wfont_.+|orig_.+|astra|wpxpress|star|woocommerce|revicons|et-?modules|etmodules|ui-[a-z-]+|blinkmacsystemfont|emoji|var\b.*)$/i;
 
+/** Characters of a `font-family` list looked at: the first name is at its start. */
+const MAX_FAMILY_LIST = 200;
+
 /**
  * The first family of a `font-family` list, without quotes. The names
  * next/font generates (`__Inter_d65c78`, `__DM_Sans_Fallback_1a2b3c`) read as
  * the typeface they load.
  */
 export function firstFamily(value: string): string | null {
-  let first = value.split(',')[0]?.trim().replace(/^["']|["']$/g, '').trim();
+  // Cut first: the value is a stranger's, and a long run of spaces makes `\s+fallback` take quadratic time.
+  let first = value.slice(0, MAX_FAMILY_LIST).split(',')[0]?.trim().replace(/^["']|["']$/g, '').trim();
   // Astro and Turbopack name theirs `DM Sans-fc27f012972928cd` and add fallbacks of it.
   first = first?.replace(/-[0-9a-f]{8,}\b.*$/i, '').replace(/\s+fallback\b.*$/i, '').trim();
   const next = first?.match(/^__(.+?)(?:_Fallback)?_[0-9a-f]{6}$/i);
@@ -1270,6 +1285,8 @@ export interface PageFacts {
   svgTooLarge: boolean;
   /** How surely each image is the business's own logo (its name in the file, the header's link home), by URL. */
   ownership: Map<string, number>;
+  /** Images something ties to the business: named after it, or in the link home. */
+  proven: Set<string>;
   usage: PageUsage;
   /** Why this is not the business's page (a login, a check for robots), or null. */
   unreadable: string | null;
@@ -1328,6 +1345,10 @@ function ownWords(pageUrl: string, names: Array<string | null | undefined>): str
 /** A path that names a logo: `logo`, `isotipo`, `imagotipo`, `brand-mark`. */
 const LOGO_PATH = /logo|isotipo|imagotipo|brand[-_]?mark/i;
 
+/** A file named only `logo`, with its colour, place or size at most: nobody else's name on it. */
+const PLAIN_LOGO_WORD = String.raw`(?:logo|logotipo|isotipo|imagotipo|site|web|website|main|header|footer|top|white|black|blanco|negro|color|dark|light|final|new|nuevo|\d{1,4}(?:x\d{0,4})?)`;
+const PLAIN_LOGO_FILE = new RegExp(String.raw`^${PLAIN_LOGO_WORD}(?:[-_ ]+${PLAIN_LOGO_WORD})*\.[a-z]{3,4}$`, 'i');
+
 /** The path of a URL, decoded; the whole string when it is not one. */
 function pathOf(url: string): string {
   try {
@@ -1365,6 +1386,7 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     return words.some((w) => t.includes(w));
   };
   const ownership = new Map<string, number>();
+  const proven = new Set<string>();
   /** Logos outside the header that nothing ties to the business. */
   const strangers = new Map<string, string>();
 
@@ -1382,7 +1404,10 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     // sized, or with a path, class or alt that names an icon or a language.
     const file = pathOf(src ?? '').split('/').pop() ?? '';
     const label = `${a.alt ?? ''} ${a.title ?? ''}`;
-    const own = named(`${file} ${label}`);
+    // An alt proves less than a file name: over a client's logo it can name the
+    // business too (`Globex, cliente de Acme`).
+    const labelled = (!inOthers || (inHome && inHeader)) && !namesOther(file) && !OTHERS_TEXT.test(label) && named(label);
+    const own = named(file) || labelled;
     const homeMark =
       inHome &&
       (inHeader || (own && !inFooter)) &&
@@ -1393,12 +1418,14 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     if (!self && !inLogo && !homeMark) continue;
     // Another company's logo is never offered: in a wall of clients, partners
     // or payment methods, or named after one, unless it names the business.
-    if (!own && (inOthers || OTHERS_BRAND.test(`${file} ${label}`)) && !(homeMark && !inOthers)) continue;
+    if (!own && (inOthers || namesOther(`${file} ${label}`)) && !(homeMark && !inOthers)) continue;
     const url = absolute(src, base);
     if (url) {
-      const score = (homeMark ? 4 : 0) + (own ? 3 : 0) + (self ? 2 : 0);
+      const plain = PLAIN_LOGO_FILE.test(file);
+      const score = (homeMark ? 4 : 0) + (own ? 3 : 0) + (self ? 2 : 0) + (plain ? 0.5 : 0);
       ownership.set(url, Math.max(ownership.get(url) ?? 0, score));
-      if (!own && !inHeader && !homeMark) strangers.set(url, file.replace(/-\d+x\d+(?=\.)/, ''));
+      if (own || homeMark) proven.add(url);
+      if (!own && !inHeader && !homeMark && !(inFooter && plain)) strangers.set(url, file.replace(/-\d+x\d+(?=\.)/, ''));
     }
     if (inOthers) add(src, 'img', 'low');
     else if (inHeader || homeMark) add(src, 'header_img', 'high');
@@ -1407,8 +1434,9 @@ export function readPage(html: string, pageUrl: string): PageFacts {
   }
 
   // Three or more different logos in the body, none named after the business,
-  // are a wall of other companies' whatever its markup calls it.
-  if (new Set(strangers.values()).size >= 3) {
+  // are a wall of other companies' whatever its markup calls it. Where the
+  // header draws the business's own as an SVG, so is a single one.
+  if (new Set(strangers.values()).size >= 3 || scan.svgs.some((s) => s.inLogo && s.inHeader)) {
     for (let i = logos.length - 1; i >= 0; i--) if (strangers.has(logos[i]!.url) && logos[i]!.source === 'img') logos.splice(i, 1);
   }
 
@@ -1443,6 +1471,11 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     const file = path.slice(path.lastIndexOf('/') + 1);
     const vouched = LOGO_PATH.test(path) || nameTokens.some((t) => file.includes(t)) || shown.some((s) => sameImage(s, url));
     add(url, 'json_ld', vouched ? 'high' : 'medium');
+    // Named after the business, it comes before a header's logo named after something else (the shop of a demo).
+    if (named(file)) {
+      proven.add(url);
+      ownership.set(url, Math.max(ownership.get(url) ?? 0, 2.5));
+    }
   }
 
   const stylesheets: string[] = [];
@@ -1508,6 +1541,7 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     googleFonts,
     svgTooLarge,
     ownership,
+    proven,
     usage: scan.usage,
     unreadable: unreadablePage({
       url: pageUrl,
@@ -1524,13 +1558,16 @@ export function readPage(html: string, pageUrl: string): PageFacts {
 const STOCK_SHEET =
   /\/plugins\/|\/wp-includes\/|\/themes\/(?:hello-elementor|astra|divi|blocksy|generatepress|kadence|oceanwp|twenty[\w-]+)\/|bootstrap|font-?awesome|\bicons?\b|swiper|slick|owl\.|animate|normalize|reset|jquery|fancybox|lightbox|\/aos|select2|cookie|consent|recaptcha/i;
 
+/** Hosts that serve libraries, whatever the path. */
+const LIBRARY_HOST = /^https?:\/\/(?:[\w-]+\.)*(?:fontawesome\.com|bootstrapcdn\.com|cdnjs\.cloudflare\.com|jsdelivr\.net|unpkg\.com|code\.jquery\.com)[/:]/i;
+
 /**
  * The stylesheets worth reading, in page order: the site's own first (a page
  * builder writes the brand's colours in files of its own, linked after a dozen
  * of the theme's and the plugins').
  */
 export function pickStylesheets(sheets: string[]): string[] {
-  const stock = (url: string) => STOCK_SHEET.test(pathOf(url)) && !/\/uploads\//i.test(pathOf(url));
+  const stock = (url: string) => STOCK_SHEET.test(pathOf(url)) || LIBRARY_HOST.test(url);
   const unique = [...new Set(sheets)];
   const picked = new Set([...unique.filter((u) => !stock(u)), ...unique.filter(stock)].slice(0, MAX_STYLESHEETS));
   return unique.filter((u) => picked.has(u));
@@ -1831,9 +1868,12 @@ export function assembleBranding(
   const loading = all.filter((l) => checks.get(l.url) !== 'bad');
   const pick = pickLogo(loading, checks);
   const logo = pick?.url;
-  // A clear logo of the business is the only one offered.
-  const clear = pick?.confidence === 'high';
-  const ranked = (clear ? [pick] : loading.slice(0, MAX_LOGOS)).map((l) => ({ ...l, tone: toneOf(l.url, paints) }));
+  // A clear logo of the business is the only one offered. One that only sits
+  // in a header may be a demo's: the other likely ones stay beside it, another
+  // size of the same image aside.
+  const sizeless = (url: string) => url.replace(/-\d{2,4}x\d{2,4}(?=\.[a-z]{3,4}$)/i, '');
+  const likely = loading.filter((l) => l === pick || (l.confidence === 'high' && l.https && sizeless(l.url) !== sizeless(pick!.url)));
+  const ranked = (pick?.confidence !== 'high' ? loading.slice(0, MAX_LOGOS) : page.proven.has(pick.url) ? [pick] : likely.slice(0, MAX_LOGOS)).map((l) => ({ ...l, tone: toneOf(l.url, paints) }));
 
   const scores = new Map<string, { score: number; shown: boolean; sources: Set<ColorSource> }>();
   const vote = (hex: string | null | undefined, source: ColorSource, weight: number, shown = true) => {
@@ -1841,17 +1881,19 @@ export function assembleBranding(
     const entry = scores.get(hex) ?? { score: 0, shown: false, sources: new Set<ColorSource>() };
     // What a tag declares is the site's own choice; what its CSS holds may be the theme's.
     const declared = source === 'theme_color' || source === 'tile_color' || source === 'manifest' || source === 'logo';
-    entry.score += declared ? weight : STOCK_COLORS.has(hex) ? weight * 0.1 : isPale(hex) ? weight * 0.4 : weight;
+    entry.score += declared ? weight : STOCK_COLORS.has(hex) ? weight * 0.1 : isPale(hex) || isSlate(hex) ? weight * 0.4 : weight;
     entry.shown ||= shown;
     entry.sources.add(source);
     scores.set(hex, entry);
   };
-  vote(page.themeColor, 'theme_color', 6);
+  // What the site declares, and its logo, outweigh one brand variable painted by one rule.
+  vote(page.themeColor, 'theme_color', 8);
   // A variable named after the brand that nothing on the page is painted with is a theme's leftover.
   const blind = page.usage.elements < MIN_USAGE_ELEMENTS;
-  const painted = (hex: string) => blind || css.surfaces.has(hex) || css.buttons.includes(hex) || (css.frequency.get(hex) ?? 0) >= 2;
+  const buttons = new Set(css.buttons);
+  const painted = (hex: string) => blind || css.surfaces.has(hex) || buttons.has(hex) || (css.frequency.get(hex) ?? 0) >= 2;
   for (const hex of new Set(css.brandVars)) vote(hex, 'css_brand_variable', painted(hex) ? 5 : 2, painted(hex));
-  for (const hex of new Set(css.buttons)) vote(hex, 'button', 4);
+  for (const hex of buttons) vote(hex, 'button', 4);
   vote(page.tileColor, 'tile_color', 3);
   vote(manifest?.themeColor, 'manifest', 3);
   for (const hex of new Set(css.links)) vote(hex, 'link', 2);
@@ -1865,23 +1907,30 @@ export function assembleBranding(
     const near = [...scores.entries()]
       .filter(([hex, e]) => e.shown && colorDistance(hex, inLogo) < 48)
       .sort((a, b) => b[1].score - a[1].score)[0];
-    vote(near?.[0] ?? inLogo, 'logo', 4);
+    vote(near?.[0] ?? inLogo, 'logo', 8);
   }
   // The page's background is not its brand's colour, unless the site says so.
   const pageBg = css.background ? scores.get(css.background) : undefined;
   if (pageBg && !pageBg.sources.has('theme_color')) pageBg.score *= 0.3;
   // A black and white brand: its buttons are black, and the only colours are
   // a link's or a detail's.
-  const dark = css.darkButtons[0];
-  const stands = (e: { score: number; shown: boolean; sources: Set<ColorSource> }) =>
-    e.shown && e.score >= 3 && [...e.sources].some((x) => x !== 'link' && x !== 'css_frequency');
-  if (dark && ![...scores.values()].some(stands)) scores.set(dark, { score: 100, shown: true, sources: new Set(['button']) });
+  const shown = [...scores].filter(([hex, e]) => e.shown && !STOCK_COLORS.has(hex));
+  // A library's own dark button says black only where the page shows no colour at all.
+  const dark = css.darkButtons.find((hex) => !STOCK_COLORS.has(hex)) ?? (shown.length ? undefined : css.darkButtons[0]);
+  const stands = ([hex, e]: [string, { score: number; shown: boolean; sources: Set<ColorSource> }]) =>
+    e.shown &&
+    ((e.score >= 3 && [...e.sources].some((x) => x !== 'link' && x !== 'css_frequency')) ||
+      // A brand variable some rule of the page uses is a colour the brand chose, however little it paints.
+      (e.sources.has('css_brand_variable') && !STOCK_COLORS.has(hex) && !isPale(hex) && !isSlate(hex)));
+  if (dark && ![...scores].some(stands)) scores.set(dark, { score: 100, shown: true, sources: new Set(['button']) });
   // A stock colour is worth showing only where nothing better was found.
   if ([...scores].some(([hex, e]) => e.shown && !STOCK_COLORS.has(hex))) {
     for (const [hex, e] of scores) if (STOCK_COLORS.has(hex) && e.score < 2) scores.delete(hex);
   }
+  // On a tie, the colour the logo or the theme-color backs.
+  const said = (sources: Set<ColorSource>) => Number(sources.has('logo')) + Number(sources.has('theme_color'));
   const candidates = [...scores.entries()]
-    .sort((a, b) => Number(b[1].shown) - Number(a[1].shown) || b[1].score - a[1].score)
+    .sort((a, b) => Number(b[1].shown) - Number(a[1].shown) || b[1].score - a[1].score || said(b[1].sources) - said(a[1].sources))
     .slice(0, 6)
     .map(([value, e]) => ({ value, sources: [...e.sources] }));
   const primary = candidates[0] && scores.get(candidates[0].value)!.shown ? candidates[0].value : null;
