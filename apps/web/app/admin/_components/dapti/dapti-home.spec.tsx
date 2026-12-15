@@ -24,6 +24,7 @@ import { DEMO_LEADS_CONFIG, sseText, USAGE_FREE, type SseFrame } from '@/lib/dap
 import { demoFromConfig } from '@/lib/dapti/demo-tour';
 import type { FormConfig } from '@quill/engine';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
+import { DaptiInfoContext, type DaptiInfo } from '@/components/announcement/dapti-info';
 import { DaptiHome, type DaptiAnalyticsContext } from './dapti-home';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 import { resetHomeSnapshotsForTests } from '@/lib/dapti/home-snapshot';
@@ -110,26 +111,28 @@ let narrow = false;
 
 const analytics: DaptiAnalyticsContext = { signupCohort: '2026-11', firstForm: true, fromOnboarding: false };
 
-async function mount(allowance: DaptiAllowance = null) {
+async function mount(allowance: DaptiAllowance = null, info: DaptiInfo | null = null) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      <DaptiHome
-        m={messages.home.dapti}
-        home={messages.home.daptiHome}
-        previewM={messages.editor.preview}
-        builderHref="/admin/forms"
-        daptaUrl={null}
-        accountId="acme"
-        accountCode="acme-code"
-        locale="es"
-        timeZone="UTC"
-        showAttribution
-        analytics={analytics}
-        allowance={allowance}
-      />,
+      <DaptiInfoContext.Provider value={info}>
+        <DaptiHome
+          m={messages.home.dapti}
+          home={messages.home.daptiHome}
+          previewM={messages.editor.preview}
+          builderHref="/admin/forms"
+          daptaUrl={null}
+          accountId="acme"
+          accountCode="acme-code"
+          locale="es"
+          timeZone="UTC"
+          showAttribution
+          analytics={analytics}
+          allowance={allowance}
+        />
+      </DaptiInfoContext.Provider>,
     );
   });
 }
@@ -2198,6 +2201,22 @@ describe('DaptiHome, the chat height on a desktop', () => {
     expect(panels.style.getPropertyValue('--dapti-desktop-h')).toBe('');
     expect(home.style.minHeight).toBe('');
     expect(scrolled.filter((el) => el === home)).toHaveLength(0);
+  });
+
+  it('carries the "What is Dapti?" button on the start page and in a conversation, only where the shell offers it', async () => {
+    streams.push(sse(writeTurn('dforms_list_forms', {})));
+    const opened: (HTMLElement | null)[] = [];
+    await mount(null, { label: '¿Qué es Dapti?', open: (opener) => opened.push(opener) });
+    const button = () => q('[data-testid="dapti-actions"] [data-testid="dapti-info"]') as HTMLButtonElement | null;
+    expect(button()!.getAttribute('aria-label')).toBe('¿Qué es Dapti?');
+    await ask('¿Qué forms tengo?');
+    expect(q('[data-testid="dapti-actions"]')!.getAttribute('data-bar')).toBe('true');
+    await act(async () => button()!.click());
+    expect(opened).toEqual([button()]);
+    await act(async () => root!.unmount());
+    host!.remove();
+    await mount();
+    expect(button()).toBeNull();
   });
 
   it('pins the chat’s bar at the top in a conversation: its own surface and a line under it', async () => {

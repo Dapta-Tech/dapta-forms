@@ -2848,19 +2848,23 @@ export function runtimeScreens(config: FormConfig, answers: Answers): FormStep[]
 }
 
 /**
- * The steps a COMPLETED response walked, as the server can reconstruct them
- * from the final answers: `runtimeSteps`, cut after the first `terminal` step.
- *
- * The cut is the lenient reading of both layouts. Slides finalize the moment a
- * terminal step (or a screen holding one) is completed, answered or not; the
- * one-page layout cuts at the first terminal step that holds an answer. Cutting
- * at the first terminal step on the path, whatever it holds, never asks for a
- * step either layout would have let the person skip.
+ * Slides submit every visible field on the first terminal screen together.
+ * On a vertical page validation stays lenient at an optional terminal, while
+ * receipts follow the renderer through an empty terminal to the next field.
  */
+export function submissionPath(config: FormConfig, answers: Answers, purpose: 'validation' | 'receipt') {
+  const steps: FormStep[] = [];
+  for (const screen of runtimeScreens(config, answers)) {
+    steps.push(...screen);
+    const terminal = screen.find((step) => step.terminal && step.type !== 'checkbox' &&
+      (purpose === 'validation' || config.layout !== 'vertical' || hasContent(step, answers)));
+    if (terminal) return { steps, terminal };
+  }
+  return { steps, terminal: undefined };
+}
+
 export function answeredPath(config: FormConfig, answers: Answers): FormStep[] {
-  const path = runtimeSteps(config, answers);
-  const cut = path.findIndex((s) => s.terminal && s.type !== 'checkbox');
-  return cut >= 0 ? path.slice(0, cut + 1) : path;
+  return submissionPath(config, answers, 'validation').steps;
 }
 
 /** Why a completed response does not stand, or ok. */
@@ -3245,4 +3249,14 @@ export function isCheckboxChecked(value: AnswerValue | undefined): boolean {
 /** An unchecked checkbox answer. `false` counts, though it is never stored. */
 function isCheckboxEmpty(value: unknown): boolean {
   return value == null || value === '' || value === false;
+}
+
+/** A populated answer. The renderer tracks user interaction separately. */
+export function hasContent(step: FormStep, answers: Answers): boolean {
+  if (step.type === 'name') {
+    return nameFields(step).some((f) => String(answers[f] ?? '').trim() !== '');
+  }
+  const v = answers[step.key];
+  if (Array.isArray(v)) return v.length > 0;
+  return v != null && String(v).trim() !== '';
 }

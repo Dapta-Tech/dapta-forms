@@ -269,10 +269,11 @@ describe('the shipped list', () => {
     expect(a.cta).toBe('/admin');
     expect(a.completesOnVisit).toBe(false);
     expect(a.daptaOnly).toBe(true);
-    // Its animation has words: one per language.
+    // A narrated video: one per language, the same in both themes.
     expect(a.visual.localized).toBe(true);
-    expect(localizedAnnouncementVideo(a.visual, 'es').src).toBe('/announcements/announce-dapti-es');
-    expect(localizedAnnouncementVideo(a.visual, 'en').src).toBe('/announcements/announce-dapti-en');
+    expect(a.visual.narrated).toBe(true);
+    expect(localizedAnnouncementVideo(a.visual, 'es')).toEqual({ ...a.visual, src: '/announcements/dapti-video-es' });
+    expect(localizedAnnouncementVideo(a.visual, 'en').src).toBe('/announcements/dapti-video-en');
   });
 
   it('leaves an animation without words alone', () => {

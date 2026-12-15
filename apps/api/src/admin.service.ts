@@ -297,7 +297,8 @@ export class AdminService {
       // without a demo. Never for the hub's flow, which makes none here.
       if (input.start === 'chat') {
         const demoFormId =
-          recorded ?? (state?.onboarding?.flow === 'hub' ? null : await this.awaitRecordedForm(p.accountId));
+          recorded ??
+          (state?.onboarding?.flow === 'hub' || input.demo === false ? null : await this.awaitRecordedForm(p.accountId));
         return { completed: false, formId: null, demoFormId };
       }
       return { completed: false, formId: recorded };
@@ -319,6 +320,10 @@ export class AdminService {
     // is the playbook's script, which never shows one.
     if (input.start === 'chat') {
       if (input.flow === 'hub') return { completed: true, formId: null };
+      // On its way to another destination (`demo: false`, the web's `next`):
+      // the home never opens, so a demo would sit unseen in Forms and count as
+      // a created form. Dapti opened later starts on its plain home.
+      if (input.demo === false) return { completed: true, formId: null, demoFormId: null };
       const demoFormId = await this.createDemo(p, input);
       return { completed: true, formId: null, demoFormId };
     }

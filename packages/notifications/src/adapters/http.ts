@@ -1,4 +1,5 @@
 import { createHash, createHmac } from 'node:crypto';
+import { TransactionalEmailError } from '../email.port';
 import type { EmailAttachment, EmailMessage, EmailProvider, EmailResult } from '../email.port';
 import { normalizeRecipients } from '../util';
 
@@ -50,11 +51,11 @@ export interface HttpEmailOptions {
  *     delivered (the original behavior — preserved as the default).
  *   - `transactional-v1` POSTs the managed transactional contract and reads the
  *     JSON response: `accepted`/`delivered` and valid idempotent duplicates
- *     count as dispatched; `blocked_by_policy` or a malformed 2xx body THROW so
- *     the durable outbox retries instead of silently dropping the mail.
+ *     count as dispatched. A policy block is a permanent refusal. A malformed
+ *     2xx still throws so the outbox can record the failure.
  *
  * A non-2xx response or a network error THROWS (the durable outbox worker
- * catches it and retries — B1/DM1); failures are never swallowed to
+ * records the failure and retries transient errors). Failures never resolve to
  * `delivered:false`, which would look like success and silently drop the mail.
  */
 export class HttpEmailProvider implements EmailProvider {
@@ -163,21 +164,37 @@ export class HttpEmailProvider implements EmailProvider {
       throw new Error('transactional email service authentication is not configured');
     }
 
+    // Bound the entire exchange well inside the worker's five-minute lease.
+    const signal = AbortSignal.timeout(15_000);
     let res: Response;
+    let body: unknown;
     try {
       res = await this.fetchImpl(this.opts.endpoint, {
         method: 'POST',
+        signal,
         headers: {
           'content-type': 'application/json',
           ...authHeaders,
         },
         body: requestBody,
       });
-    } catch (err) {
-      // Network/transport error — surface so the outbox worker retries.
-      throw err instanceof Error ? err : new Error(`transactional email failed: ${String(err)}`);
+      // A refused request is classified by HTTP status alone, even if the
+      // server returns a broken or stalled error page.
+      if (res.status >= 200 && res.status < 300) {
+        body = await res.json().catch((err: unknown) => {
+          if (err instanceof SyntaxError) return null;
+          throw err;
+        });
+      } else {
+        void res.body?.cancel().catch(() => undefined);
+      }
+    } catch {
+      // Transport errors can contain endpoint details. Keep them out of the log.
+      throw new TransactionalEmailError(
+        signal.aborted ? 'transactional email timed out' : 'transactional email transport failed',
+        'transient',
+      );
     }
-    const body = await res.json().catch(() => null);
     return interpretTransactionalResponse(res.status, body);
   }
 }
@@ -245,7 +262,6 @@ interface TransactionalResponseBody {
   id?: string;
   /** Informational — set alongside status `accepted`/`delivered` on an idempotent replay. */
   duplicate?: boolean;
-  blockedReason?: string;
 }
 
 /**
@@ -269,7 +285,12 @@ export function interpretTransactionalResponse(
 ): EmailResult {
   // Non-2xx is a transport failure — never interpret a body status past it.
   if (httpStatus < 200 || httpStatus >= 300) {
-    throw new Error(`transactional email failed: HTTP ${httpStatus}`);
+    const transient = httpStatus === 408 || httpStatus === 425 || httpStatus === 429 ||
+      (httpStatus >= 500 && httpStatus < 600);
+    throw new TransactionalEmailError(
+      `transactional email failed: HTTP ${httpStatus}`,
+      transient ? 'transient' : 'permanent',
+    );
   }
 
   const b = (body ?? {}) as TransactionalResponseBody;
@@ -282,13 +303,11 @@ export function interpretTransactionalResponse(
     return { delivered: true, messageId, driver: 'http' };
   }
   if (status === 'blocked_by_policy') {
-    throw new Error(
-      `transactional email blocked by policy${b.blockedReason ? `: ${b.blockedReason}` : ''}`,
-    );
+    throw new TransactionalEmailError('transactional email blocked by policy', 'permanent');
   }
   if (status) {
-    throw new Error(`transactional email returned unexpected status: ${status}`);
+    throw new TransactionalEmailError('transactional email returned unexpected status', 'transient');
   }
   // 2xx but no status field — a malformed success. Do not silently drop.
-  throw new Error('transactional email returned a malformed response (no status)');
+  throw new TransactionalEmailError('transactional email returned a malformed response (no status)', 'transient');
 }

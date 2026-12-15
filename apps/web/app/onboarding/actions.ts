@@ -83,8 +83,15 @@ export async function completeOnboardingAction(
   input: OnboardingComplete,
 ): Promise<CompleteOnboardingFailure> {
   let target: string;
+  // Read before the completion: a signup on its way to another destination (the
+  // landing's «Connect your agent» asks for the API keys) never sees the Dapti
+  // home, so the API is told to build no demo draft for it. The hub's playbook
+  // arrival is left alone: its flow builds none already.
+  const pendingNext = safeNextPath((await cookies()).get(NEXT_COOKIE)?.value);
+  const body: OnboardingComplete =
+    pendingNext && input.start === 'chat' && input.flow !== 'hub' ? { ...input, demo: false } : input;
   try {
-    const result = await adminApi.completeOnboarding(input);
+    const result = await adminApi.completeOnboarding(body);
     target = result.formId
       ? `/admin/forms/${result.formId}/edit?tour=1`
       : // The first form is left to the chat with Dapti, which leads the home.

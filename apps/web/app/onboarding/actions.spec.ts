@@ -94,6 +94,38 @@ describe('completeOnboardingAction, the parked destination', () => {
     );
   });
 
+  describe('a chat signup on its way to another destination (`next`)', () => {
+    beforeEach(() => completeOnboarding.mockResolvedValue({ completed: true, formId: null, demoFormId: null }));
+
+    it('asks the API for no demo and lands on the destination (the landing\'s «Connect your agent»)', async () => {
+      store.set('quill_next', '/admin/developers/keys');
+      await expect(completeOnboardingAction({ template: 'blank', start: 'chat', useCase: 'leads' })).rejects.toThrow(
+        /^NEXT_REDIRECT:\/admin\/developers\/keys$/,
+      );
+      expect(completeOnboarding).toHaveBeenCalledWith({ template: 'blank', start: 'chat', useCase: 'leads', demo: false });
+    });
+
+    it('still asks for the demo when nothing was parked', async () => {
+      await expect(completeOnboardingAction({ template: 'blank', start: 'chat' })).rejects.toThrow('NEXT_REDIRECT');
+      expect(completeOnboarding.mock.calls[0]?.[0]).not.toHaveProperty('demo');
+    });
+
+    it('leaves the hub flow alone: it builds no demo of its own', async () => {
+      store.set('quill_next', '/admin/playbooks/hook-de-dolor');
+      await expect(
+        completeOnboardingAction({ template: 'blank', start: 'chat', flow: 'hub', playbook: 'hook-de-dolor' }),
+      ).rejects.toThrow('NEXT_REDIRECT');
+      expect(completeOnboarding.mock.calls[0]?.[0]).not.toHaveProperty('demo');
+    });
+
+    it('leaves the template path alone', async () => {
+      store.set('quill_next', '/admin/developers/keys');
+      completeOnboarding.mockResolvedValue({ completed: true, formId: 'f1' });
+      await expect(completeOnboardingAction({ template: 'lead-qualifier' })).rejects.toThrow('NEXT_REDIRECT');
+      expect(completeOnboarding.mock.calls[0]?.[0]).not.toHaveProperty('demo');
+    });
+  });
+
   describe('a signup from the resource hub (the hub flow)', () => {
     beforeEach(() => completeOnboarding.mockResolvedValue({ completed: true, formId: null }));
 

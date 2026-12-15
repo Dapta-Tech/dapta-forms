@@ -1,4 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { isIP } from 'node:net';
+import { domainToASCII } from 'node:url';
 import type { Db } from '@quill/db';
 import {
   getMemberByHandle,
@@ -14,6 +16,9 @@ import {
   getAccountOwner,
 } from '@quill/db';
 import {
+  submissionPath,
+  validateAnswerCode,
+  isHiddenStep,
   canonicalizeAnswer,
   computeScore,
   hasScoringSignal,
@@ -23,6 +28,7 @@ import {
   summarizeAnswers,
   validateSubmission,
   hasEmailShapedTail,
+  type Answers,
   type FormConfig,
 } from '@quill/engine';
 import {
@@ -326,7 +332,7 @@ export class SubmissionService {
     const reCompleted = !partial && row.wasCompletedBefore;
 
     if (!partial && !reCompleted) {
-      const respondentEmail = pickEmail(data);
+      const respondentEmail = pickEmail(config, data);
       // The same full name the form's own `[name]` token shows, for the
       // `{{respondentName}}` token in either email. Null when no name was asked.
       const respondentName = respondentFullName(config.steps, data) || null;
@@ -716,15 +722,74 @@ function overLongAnswer(
   return null;
 }
 
-/** Best-effort pick the respondent's email out of the answers for the receipt. */
-function pickEmail(data: Record<string, unknown>): string | null {
-  for (const [key, value] of Object.entries(data)) {
-    if (typeof value !== 'string') continue;
-    if (/@/.test(value) && (key.toLowerCase().includes('email') || hasEmailShapedTail(value))) {
-      return value;
+/**
+ * A receipt needs a whole mailbox, even when the answer key contains "email".
+ * Select the field from the form before validating its answer. Never change
+ * the recipient because the chosen answer is absent or malformed.
+ */
+function pickEmail(config: FormConfig, data: Answers): string | null {
+  const { steps, terminal } = submissionPath(config, data, 'receipt');
+  // Use the same field precedence on and off the active branch. Legacy
+  // work_email fields count even if this particular submission skipped one.
+  const receiptField = (questions: typeof steps) =>
+    questions.find((step) => step.type === 'email') ??
+    questions.find((step) => step.key.toLowerCase() === 'email') ??
+    questions.find((step) => step.key.toLowerCase().includes('email'));
+  const field = receiptField(steps);
+  // Preserve an explicitly configured hidden address for prefilled forms,
+  // never as a substitute for an empty or malformed visible email field.
+  const hidden = config.steps.filter((step) => step.type === 'email' && isHiddenStep(step));
+  if (!field && hidden.length > 0) {
+    const visibleEmail = receiptField(config.steps.filter((step) => !isHiddenStep(step)));
+    if (visibleEmail || hidden.length > 1) return null;
+    if (terminal && hidden[0]) {
+      // Hidden fields never belong to a screen. Keep their authored cutoff.
+      const end = config.steps.findIndex((step) => step.key === terminal.key);
+      if (end < 0 || config.steps.indexOf(hidden[0]) > end) return null;
     }
   }
-  return null;
+  // An optional blank terminal can end vertical validation before this field.
+  if (field?.type === 'email' && !validateAnswerCode(field, data[field.key], data).ok) return null;
+  const selected = field ?? hidden[0];
+  let value: unknown = selected ? data[selected.key] : undefined;
+  if (!selected) {
+    // Older forms can collect a mailbox in a plain text answer. Only a
+    // single unambiguous candidate among declared questions is eligible.
+    const candidates = steps
+      .map((step) => data[step.key])
+      .filter((answer): answer is string => typeof answer === 'string' && answer.includes('@'));
+    if (candidates.length !== 1 || !hasEmailShapedTail(candidates[0]!)) return null;
+    value = candidates[0];
+  }
+  if (typeof value !== 'string' || /[\r\n]/.test(value)) return null;
+  const address = value.trim();
+  return isReceiptAddress(address) ? address : null;
+}
+
+function isReceiptAddress(address: string): boolean {
+  const at = address.lastIndexOf('@');
+  if (at < 1 || Buffer.byteLength(address) > 254 || /[\p{Cc}\p{Cs}]/u.test(address)) return false;
+  const local = address.slice(0, at);
+  if (Buffer.byteLength(local) > 64) return false;
+  const domain = address.slice(at + 1);
+  // A quoted local part may contain spaces, punctuation and even another @.
+  if (!/^"(?:[^"\\]|\\.)+"$/u.test(local)) {
+    if (/[",:;<>()[\]\\@\s]/.test(local)) return false;
+    if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  }
+
+  if (domain.startsWith('[') && domain.endsWith(']')) {
+    const literal = domain.slice(1, -1);
+    return /^IPv6:/i.test(literal) ? isIP(literal.slice(5)) === 6 : isIP(literal) === 4;
+  }
+  // Check international domains in ASCII without rewriting the recipient.
+  // Reject URL delimiters first since domainToASCII can discard a path or query.
+  if (/[\s%/\\?#]/.test(domain)) return false;
+  const host = /[^\p{ASCII}]/u.test(domain) ? domainToASCII(domain) : domain;
+  if (!host.includes('.') || host.includes('..') || Buffer.byteLength(local) + 1 + host.length > 254) return false;
+  return host.split('.').every(
+    (label) => label.length <= 63 && !label.startsWith('-') && !label.endsWith('-') && /^[a-z0-9-]+$/i.test(label),
+  );
 }
 
 /**

@@ -20,8 +20,9 @@ import './announcement.css';
 
 /**
  * The announcement pop-up: a dialog over the dashboard with the looping
- * animation on top, the title, one line, the button to the announcement's
- * route and a close button.
+ * animation on top (or, for `visual.narrated`, a video the person plays with
+ * sound), the title, one line, the button to the announcement's route, an
+ * optional "Read the docs" link and a close button.
  *
  * Built on the shared `Modal`, portalled to <body> (so nothing in the page's
  * stacking contexts can paint over it, see lib/layers.ts), with its focus
@@ -51,6 +52,8 @@ export function AnnouncementModal({
   visual,
   closeLabel,
   theme,
+  docs = null,
+  onDemand = false,
 }: {
   open: boolean;
   /** After it closed, however. The close is already reported. */
@@ -68,12 +71,22 @@ export function AnnouncementModal({
   closeLabel: string;
   /** The theme the server painted, so the poster matches before any script runs. */
   theme: ThemePref;
+  /** "Read the docs", beside the button, opened in a new tab. Null: no link. */
+  docs?: { href: string; label: string; newTab: string } | null;
+  /**
+   * Opened because the person asked for it (Dapti's "What is Dapti?"), not
+   * because it was due: nothing is reported against the announcement (no
+   * `seen`, no close, no follow, in the database or in analytics), so asking
+   * for it again never changes what the announcement itself does. Its button
+   * only closes it: the person is already where it leads.
+   */
+  onDemand?: boolean;
 }) {
   // `Modal` calls one `onClose` for Escape and for a click outside; a capture
   // listener on the window sees the key first and says which it was.
   const via = useRef<AnnouncementDismissVia | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open || onDemand) return;
     reportAnnouncement(id, 'seen');
     captureAnnouncementSeen(id, 'modal');
     markAnnouncementShownThisSession(id);
@@ -82,11 +95,13 @@ export function AnnouncementModal({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, id]);
+  }, [open, id, onDemand]);
 
   const close = (how: AnnouncementDismissVia) => {
-    reportAnnouncement(id, 'dismissed');
-    captureAnnouncementDismissed(id, how);
+    if (!onDemand) {
+      reportAnnouncement(id, 'dismissed');
+      captureAnnouncementDismissed(id, how);
+    }
     via.current = null;
     onClosed();
   };
@@ -104,7 +119,12 @@ export function AnnouncementModal({
       overlayClassName="items-end justify-center p-0 sm:items-center sm:p-6"
       panelClassName="ann-pop flex max-h-[calc(100dvh-1rem)] flex-col overflow-y-auto rounded-t-2xl border border-border bg-popover shadow-2xl sm:max-h-[calc(100dvh-3rem)] sm:max-w-[640px] sm:rounded-2xl"
     >
-      <div data-testid="announcement-modal" data-announcement={id} className="relative flex flex-1 flex-col">
+      <div
+        data-testid="announcement-modal"
+        data-announcement={id}
+        data-on-demand={onDemand || undefined}
+        className="relative flex flex-1 flex-col"
+      >
         {/* First in the panel: `Modal` focuses the first button it finds. A
             chip, not a bare icon, so it reads over both themes of the art. */}
         {/* Sticky, so a short screen that scrolls the panel (a phone held
@@ -121,33 +141,62 @@ export function AnnouncementModal({
             <i aria-hidden className="pi pi-times" style={{ fontSize: 14 }} />
           </button>
         </div>
-        <AnnouncementMedia visual={visual} theme={theme} className="w-full shrink-0 border-b border-border" />
+        {visual.narrated ? (
+          <NarratedMedia visual={visual} label={copy.title} className="w-full shrink-0 border-b border-border" />
+        ) : (
+          <AnnouncementMedia visual={visual} theme={theme} className="w-full shrink-0 border-b border-border" />
+        )}
         <div className="flex flex-1 flex-col p-6 sm:p-8">
           <h2 id={labelId} className="text-xl font-semibold leading-snug text-foreground sm:text-2xl">
             {copy.title}
           </h2>
           <p className="mt-2 text-muted-foreground">{copy.body}</p>
-          <div className="mt-auto pt-6 sm:mt-0">
-            <Link
-              href={cta}
-              data-testid="announcement-cta"
-              onClick={() => {
-                if (completesOnVisit) {
-                  // The rail files the visit when the route is reached.
-                  markAnnouncementSurface('modal');
-                } else {
-                  // No visit will be filed: the button is the follow.
-                  markAnnouncementFollowed(id);
-                  reportAnnouncement(id, 'clicked');
-                  captureAnnouncementClicked(id, 'modal');
-                }
-                close('cta');
-              }}
-              className={`${buttonVariants({ variant: 'default' })} w-full sm:w-auto`}
-            >
-              {copy.cta}
-              <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
-            </Link>
+          <div className="mt-auto flex flex-col gap-2 pt-6 sm:mt-0 sm:flex-row sm:items-center sm:gap-3">
+            {onDemand ? (
+              <button
+                type="button"
+                data-testid="announcement-cta"
+                onClick={() => close('cta')}
+                className={`${buttonVariants({ variant: 'default' })} w-full sm:w-auto`}
+              >
+                {copy.cta}
+                <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
+              </button>
+            ) : (
+              <Link
+                href={cta}
+                data-testid="announcement-cta"
+                onClick={() => {
+                  if (completesOnVisit) {
+                    // The rail files the visit when the route is reached.
+                    markAnnouncementSurface('modal');
+                  } else {
+                    // No visit will be filed: the button is the follow.
+                    markAnnouncementFollowed(id);
+                    reportAnnouncement(id, 'clicked');
+                    captureAnnouncementClicked(id, 'modal');
+                  }
+                  close('cta');
+                }}
+                className={`${buttonVariants({ variant: 'default' })} w-full sm:w-auto`}
+              >
+                {copy.cta}
+                <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
+              </Link>
+            )}
+            {docs ? (
+              <a
+                href={docs.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="announcement-docs"
+                className={`${buttonVariants({ variant: 'outline' })} w-full sm:w-auto`}
+              >
+                {docs.label}
+                <i aria-hidden className="pi pi-external-link" style={{ fontSize: 12 }} />
+                <span className="sr-only"> {docs.newTab}</span>
+              </a>
+            ) : null}
           </div>
         </div>
       </div>
@@ -302,6 +351,49 @@ export function AnnouncementMedia({
           <source src={`${base}.mp4`} type="video/mp4" />
         </video>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * A narrated video (`visual.narrated`): meant to be watched with sound, so the
+ * person starts it. The poster and the player's own controls, nothing loaded
+ * until play is pressed (`preload="none"`: the pop-up costs the page no
+ * megabytes), no autoplay, no loop. One file for both themes, on a neutral
+ * light frame that matches the video's own background in dark mode too.
+ * Reduced motion changes nothing: it never moves on its own anyway. Closing
+ * the pop-up unmounts it, which stops it.
+ */
+export function NarratedMedia({
+  visual,
+  label,
+  className,
+}: {
+  visual: AnnouncementVideo;
+  /** The player's accessible name: what the video is about. */
+  label: string;
+  className?: string;
+}) {
+  const poster = `${visual.src}-poster.jpg`;
+  return (
+    <div
+      data-testid="announcement-media"
+      data-narrated="true"
+      className={`ann-media relative overflow-hidden bg-[#f4f4f5] ${className ?? ''}`}
+      style={{ aspectRatio: `${visual.width} / ${visual.height}` }}
+    >
+      <video
+        controls
+        playsInline
+        preload="none"
+        poster={poster}
+        aria-label={label}
+        width={visual.width}
+        height={visual.height}
+        className="absolute inset-0 h-full w-full object-contain"
+      >
+        <source src={`${visual.src}.mp4`} type="video/mp4" />
+      </video>
     </div>
   );
 }

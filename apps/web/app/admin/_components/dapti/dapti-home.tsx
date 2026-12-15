@@ -44,6 +44,7 @@ import type { EditorMessages } from '../../forms/[id]/edit/_components/messages'
 import { DaptiChat, type DaptiChatCarry, type DaptiChatTurn, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiHistory } from './dapti-history';
+import { DaptiInfoButton } from '@/components/announcement/dapti-info';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
 import { DaptiChoiceProvider, createChoiceOverrideStore } from './dapti-choice';
 import { DaptiRecent } from './dapti-recent';
@@ -1436,6 +1437,9 @@ export function DaptiHome({
             <span className="truncate">Dapti</span>
           </span>
         ) : null}
+        {/* "What is Dapti?": the pop-up that introduces Dapti, on demand
+            (the shell's, `DaptiInfoContext`; nothing outside the shell). */}
+        <DaptiInfoButton />
         {canShowPreview ? (
           <button
             type="button"

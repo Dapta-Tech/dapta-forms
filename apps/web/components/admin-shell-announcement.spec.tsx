@@ -402,7 +402,7 @@ describe('AdminShell: an announcement that points at the home', () => {
     followed: false,
     copy: copy().items[DAPTI],
     closeLabel: copy().close,
-    visual: { kind: 'video', src: '/announcements/announce-dapti', width: 1280, height: 720 },
+    visual: { kind: 'video', src: '/announcements/dapti-video-en', width: 1280, height: 720, narrated: true },
   };
 
   it('opens on the home and reports no visit for landing there', async () => {

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { HttpEmailProvider, SubmissionNotifier, TransactionalEmailError } from '@quill/notifications';
 import {
   claimDueOutbox,
   createDb,
@@ -70,7 +72,8 @@ describe('OutboxWorker claim fencing', () => {
       deliver: async () => {
         deliveryStarted!();
         await deliveryBlocked;
-        if (settlement === 'retry' || settlement === 'failed') throw new Error(settlement);
+        if (settlement === 'retry') throw new TransactionalEmailError('transport failed', 'transient');
+        if (settlement === 'failed') throw new Error(settlement);
         if (settlement === 'skipped') throw new OutboxSkipError(settlement);
       },
     } as unknown as EmailEffects;
@@ -326,6 +329,154 @@ describe('OutboxWorker claim fencing', () => {
 
     expect(await worker.drainOnce(now)).toBe(50);
     expect(deliveries).toBe(50);
+  });
+});
+
+describe('managed email retries', () => {
+  const start = 1_000_000;
+  const minute = 60_000;
+  const payload = JSON.stringify({
+    submissionId: 'sub-1',
+    formName: 'Contact',
+    to: ['Lead+Tag@example.org'],
+    respondentEmail: 'Lead+Tag@example.org',
+  });
+
+  async function queue(maxAttempts?: number) {
+    return enqueueOutbox(db, {
+      kind: 'email', action: 'submission_confirmed', accountId: 'account', payload,
+      now: start, maxAttempts,
+    });
+  }
+
+  function workerFor(transport: typeof fetch, profile: 'transactional-v1' | 'generic' = 'transactional-v1') {
+    const provider = new HttpEmailProvider({
+      endpoint: 'https://example.org/api/internal/email/send',
+      profile, clientId: 'fixture', signingSecret: randomUUID(), fromEmail: 'forms@example.org',
+    }, transport);
+    const effects = new EmailEffects(new SubmissionNotifier(provider), db, provider);
+    const worker = new OutboxWorker(db, { NODE_ENV: 'test' } as never, effects, {} as DestinationEffects);
+    replaceLog(worker);
+    return worker;
+  }
+
+  it('survives 114 minutes of HTTP 500 across worker restarts with one row and key', async () => {
+    const id = await queue();
+    const keys: string[] = [];
+    let now = start;
+    const transport: typeof fetch = async (_, init) => {
+      const body = JSON.parse(String(init?.body));
+      keys.push(body.idempotencyKey);
+      return now < start + 114 * minute
+        ? new Response('unavailable', { status: 500 })
+        : Response.json({ status: 'accepted', duplicate: true });
+    };
+    for (const [index, offset] of [1, 16, 61, 121].entries()) {
+      const worker = workerFor(transport);
+      expect(await worker.drainOnce(now)).toBe(1);
+      const nextAttemptAt = start + offset * minute;
+      expect(await listOutbox(db)).toEqual([expect.objectContaining({
+        id, status: 'pending', attempts: index + 1, maxAttempts: 5, nextAttemptAt,
+        updatedAt: now, claimedAt: null, claimedBy: null, payload,
+        lastError: 'transactional email failed: HTTP 500',
+      })]);
+      expect(await worker.drainOnce(nextAttemptAt - 1)).toBe(0);
+      now = nextAttemptAt;
+    }
+    expect(await workerFor(transport).drainOnce(now)).toBe(1);
+    expect((await listOutbox(db))[0]).toMatchObject({ id, status: 'done', lastError: null });
+    expect(keys).toEqual(Array(5).fill('submission:sub-1:confirmed:lead+tag@example.org'));
+  });
+
+  it('honors a lower row limit and never reclaims the failed row after recovery', async () => {
+    await queue(2);
+    const worker = workerFor(async () => new Response(null, { status: 503 }));
+    await worker.drainOnce(start);
+    await worker.drainOnce(start + minute);
+    expect((await listOutbox(db))[0]).toMatchObject({ status: 'failed', attempts: 2 });
+    const healthy = vi.fn(async () => Response.json({ status: 'delivered' }));
+    expect(await workerFor(healthy).drainOnce(start + 24 * 60 * minute)).toBe(0);
+    expect(healthy).not.toHaveBeenCalled();
+    expect(await listOutbox(db, { status: 'failed' })).toHaveLength(1);
+  });
+
+  it('caps later delays at one hour and stops when the stored budget runs out', async () => {
+    await queue(6);
+    const worker = workerFor(async () => new Response(null, { status: 500 }));
+    for (const offset of [0, 1, 16, 61, 121]) {
+      expect(await worker.drainOnce(start + offset * minute)).toBe(1);
+    }
+    expect((await listOutbox(db))[0]).toMatchObject({
+      attempts: 5, status: 'pending', nextAttemptAt: start + 181 * minute,
+    });
+    await worker.drainOnce(start + 181 * minute);
+    expect((await listOutbox(db))[0]).toMatchObject({ attempts: 6, status: 'failed' });
+  });
+
+  it.each([408, 425, 429, 502, 504, 599])('backs off on HTTP %i', async (status) => {
+    await queue();
+    await workerFor(async () => new Response(null, { status })).drainOnce(start);
+    expect((await listOutbox(db))[0]).toMatchObject({ status: 'pending', nextAttemptAt: start + minute });
+  });
+
+  it.each([400, 401, 403, 409, 422, 200])('records a permanent refusal once (HTTP %i)', async (status) => {
+    await queue();
+    const worker = workerFor(async () => Response.json(
+      { status: 'blocked_by_policy', blockedReason: 'untrusted detail' }, { status },
+    ));
+    await worker.drainOnce(start);
+    expect((await listOutbox(db))[0]).toMatchObject({
+      status: 'skipped',
+      lastError: status === 200 ? 'transactional email blocked by policy' : `transactional email failed: HTTP ${status}`,
+    });
+    expect(await worker.drainOnce(start + 200 * minute)).toBe(0);
+  });
+
+  it('retries transport failures without logging provider details', async () => {
+    await queue();
+    const worker = workerFor(async () => {
+      throw new TypeError('untrusted endpoint details');
+    });
+    await worker.drainOnce(start);
+    expect((await listOutbox(db))[0]).toMatchObject({
+      status: 'pending', nextAttemptAt: start + minute, lastError: 'transactional email transport failed',
+    });
+  });
+
+  it('bounds the request and treats a timeout reading the response as transient', async () => {
+    await queue();
+    const controller = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    try {
+      const worker = workerFor(async (_, init) => {
+        const response = new Response();
+        vi.spyOn(response, 'json').mockImplementation(async () => {
+          controller.abort();
+          init?.signal?.throwIfAborted();
+          return { status: 'accepted' };
+        });
+        return response;
+      });
+      await worker.drainOnce(start);
+      expect(timeout).toHaveBeenCalledWith(15_000);
+      expect((await listOutbox(db))[0]).toMatchObject({
+        status: 'pending', nextAttemptAt: start + minute, lastError: 'transactional email timed out',
+      });
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it('leaves generic HTTP email and webhook backoff unchanged', async () => {
+    await queue();
+    await workerFor(async () => new Response(null, { status: 500 }), 'generic').drainOnce(start);
+    await enqueueOutbox(db, { kind: 'webhook', action: 'complete', payload: '{}', now: start });
+    const worker = new OutboxWorker(db, {} as never, {} as EmailEffects, {
+      deliver: async () => { throw new Error('transactional email failed: HTTP 500'); },
+    } as unknown as DestinationEffects);
+    replaceLog(worker);
+    await worker.drainOnce(start);
+    expect((await listOutbox(db)).map((row) => row.nextAttemptAt)).toEqual([start + 1000, start + 1000]);
   });
 });
 

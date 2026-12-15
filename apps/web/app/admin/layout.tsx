@@ -1,7 +1,14 @@
 import type { ReactNode } from 'react';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { getMessages, localizedAnnouncementVideo } from '@quill/shared';
+import {
+  DAPTI_ANNOUNCEMENT_ID,
+  findAnnouncement,
+  getMessages,
+  localizedAnnouncementVideo,
+  type AnnouncementCopy,
+} from '@quill/shared';
+import { IS_DAPTA_BRAND } from '@/lib/product-name';
 import { adminApi, ApiError, isAdminRole } from '@/lib/admin-api';
 import { WorkspaceTimeZoneProvider } from '@/components/workspace-timezone';
 import { WorkspaceAttributionProvider } from '@/components/workspace-attribution';
@@ -22,6 +29,11 @@ import { scriptProbeScript } from '@/lib/dapti/script';
 import { switchProbeScript } from '@/lib/workspace-switch';
 import { onboardingQuietFor } from '@/lib/onboarding-quiet';
 import { WorkspaceSwitchProvider } from '@/components/workspace-switch';
+
+/** The pop-up's "Read the docs" link in this language (`AnnouncementCopy.docsHref`), or null for none. */
+function announcementDocs(copy: AnnouncementCopy | null | undefined, m: { docs: string; docsNewTab: string }) {
+  return copy?.docsHref ? { href: copy.docsHref, label: m.docs, newTab: m.docsNewTab } : null;
+}
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const jar = await cookies();
@@ -83,6 +95,29 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   // (never in the root layout) is what keeps it off public form pages, where
   // the visitor is a form owner's respondent and not a user of this product.
   const analytics = resolveProductAnalytics();
+
+  // The announcement as this build defines it: its visual is the web app's
+  // files, so it comes from here even when the API runs an older catalog (its
+  // `visual` would name files this build no longer has).
+  const announced = announcement ? findAnnouncement(announcement.id) : undefined;
+  const annMessages = adminMessages.announcements;
+  // Dapti's pop-up on demand ("What is Dapti?" in the chat): wherever the chat
+  // is on and the announcement is allowed on this build (`daptaOnly`),
+  // whatever its dates or what the person did with it.
+  const daptiDef = findAnnouncement(DAPTI_ANNOUNCEMENT_ID);
+  const daptiCopy = daptiDef ? annMessages.items[daptiDef.copy] : undefined;
+  const daptiInfo =
+    daptiChatEnabled() && daptiDef && daptiCopy && (!daptiDef.daptaOnly || IS_DAPTA_BRAND)
+      ? {
+          id: daptiDef.id,
+          copy: daptiCopy,
+          cta: daptiDef.cta,
+          closeLabel: annMessages.close,
+          visual: localizedAnnouncementVideo(daptiDef.visual, locale),
+          docs: announcementDocs(daptiCopy, annMessages),
+          label: annMessages.whatIsDapti,
+        }
+      : null;
 
   return (
     <ToastProvider>
@@ -177,10 +212,12 @@ export default async function AdminLayout({ children }: { children: ReactNode })
                 copy: adminMessages.announcements.items[announcement.copy] ?? null,
                 closeLabel: adminMessages.announcements.close,
                 // An animation with words in it comes in the reader's language.
-                visual: localizedAnnouncementVideo(announcement.visual, locale),
+                visual: localizedAnnouncementVideo(announced?.visual ?? announcement.visual, locale),
+                docs: announcementDocs(annMessages.items[announcement.copy], annMessages),
               }
             : null
         }
+        daptiInfo={daptiInfo}
         playbooksNew={playbooks?.newCount ?? 0}
         // The referral program's menu entry, only while the API reports it on.
         referral={

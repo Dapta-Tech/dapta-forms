@@ -55,16 +55,25 @@ export interface AnnouncementVideo {
    * with `localizedAnnouncementVideo` before it builds the paths.
    */
   localized?: boolean;
+  /**
+   * Not a decorative loop but a narrated video, to be watched with sound: one
+   * file for every theme (`{src}.mp4` and `{src}-poster.jpg`, after the locale
+   * for a localized one). The pop-up shows the poster and the player's own
+   * controls, loads nothing until the person presses play, never loops and
+   * never starts by itself.
+   */
+  narrated?: boolean;
 }
 
 /**
- * The video to load for a reader: for a localized animation, `src` gains the
- * locale (`/announcements/announce-dapti` becomes `.../announce-dapti-es`), so
- * the theme suffix the pop-up adds lands after it. Anything else is unchanged.
+ * The video to load for a reader: for a localized video, `src` gains the
+ * locale (`/announcements/dapti-video` becomes `.../dapti-video-es`), so any
+ * suffix the pop-up adds (the theme of a loop) lands after it. Anything else
+ * is unchanged.
  */
 export function localizedAnnouncementVideo(visual: AnnouncementVideo, locale: string): AnnouncementVideo {
   if (!visual.localized) return visual;
-  return { kind: visual.kind, src: `${visual.src}-${locale}`, width: visual.width, height: visual.height };
+  return { ...visual, src: `${visual.src}-${locale}` };
 }
 
 export interface Announcement {
@@ -97,6 +106,12 @@ export interface Announcement {
 }
 
 /**
+ * The announcement that introduces Dapti. Dapti's chat reopens its pop-up on
+ * demand (the "What is Dapti?" button), whatever its dates or its state.
+ */
+export const DAPTI_ANNOUNCEMENT_ID = 'dapti-2026-12';
+
+/**
  * Every announcement, oldest first. Add new ones at the end with a fresh id.
  *
  * Dates are written in Bogota time (UTC-5, no daylight saving), where the team
@@ -117,7 +132,7 @@ export const ANNOUNCEMENTS: readonly Announcement[] = [
     daptaOnly: true,
   },
   {
-    id: 'dapti-2026-12',
+    id: DAPTI_ANNOUNCEMENT_ID,
     startsAt: Date.parse('2026-12-10T00:00:00-05:00'),
     // Through January 10 included.
     endsAt: Date.parse('2027-01-11T00:00:00-05:00'),
@@ -125,8 +140,9 @@ export const ANNOUNCEMENTS: readonly Announcement[] = [
     // Dapti is the home: everyone lands there, so a visit completes nothing.
     cta: '/admin',
     completesOnVisit: false,
-    // The prompt and the form are real words: one animation per language.
-    visual: { kind: 'video', src: '/announcements/announce-dapti', width: 1280, height: 720, localized: true },
+    // A narrated walkthrough (51 s, captions burned in), one per language and
+    // the same file in both themes.
+    visual: { kind: 'video', src: '/announcements/dapti-video', width: 1280, height: 720, localized: true, narrated: true },
     // The home is the rail's first item and the page everyone opens: no "New" on it, no banner over the chat.
     railBadge: null,
     banner: null,
