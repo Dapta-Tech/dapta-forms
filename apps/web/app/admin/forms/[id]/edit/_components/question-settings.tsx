@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { FormStep, FormLayout, FormRevealSize } from '@quill/engine';
+import type { FormConfig, FormStep, FormLayout, FormRevealSize } from '@quill/engine';
 import {
   FORM_REVEAL_SIZES,
   HALF_WIDTH_TYPES,
@@ -40,7 +40,7 @@ import { SchedulerPanel } from './scheduler-panel';
 import { FileSettings } from './file-settings';
 import { tokenOptionsBefore } from './token-textarea';
 import { HelpTip } from '@/components/ui/help-tip';
-import { GALLERY, GALLERY_GROUPS, hasOptions, isContactType, isInputlessType, type GalleryItem, galleryIdForStep } from './question-types';
+import { GALLERY, GALLERY_GROUPS, hasOptions, isContactType, isInputlessType, newOptionLabel, type GalleryItem, galleryIdForStep } from './question-types';
 import type { EditorMessages } from './messages';
 import { AdvancedSettings, PrefillRow } from './advanced-settings';
 import { tb } from './builder-messages';
@@ -119,6 +119,7 @@ export function QuestionSettings({
   index,
   steps,
   layout = 'slides',
+  language,
   scoringEnabled,
   onUpdate,
   onOptionLabel,
@@ -142,6 +143,8 @@ export function QuestionSettings({
   steps: FormStep[];
   /** The form's presentation layout — a reveal behaves differently on vertical. */
   layout?: FormLayout;
+  /** The form's language (absent = Auto): what a new option is called. */
+  language?: FormConfig['language'];
   scoringEnabled: boolean;
   onUpdate: (patch: Partial<FormStep>) => void;
   /** Write one option's label; its value may follow. See `setOptionLabel`. */
@@ -235,7 +238,7 @@ export function QuestionSettings({
     if (item.type === 'multiple_choice') patch.selectionMode = item.selectionMode ?? 'single';
     else patch.selectionMode = undefined;
     if (hasOptions(item.type) && (step.options ?? []).length === 0) {
-      patch.options = [{ label: 'Option 1', value: 'option_1', points: 0 }];
+      patch.options = [{ label: newOptionLabel(1, language), value: 'option_1', points: 0 }];
     }
     if (item.type === 'slider' && step.min == null) {
       patch.min = 0;
@@ -411,6 +414,7 @@ export function QuestionSettings({
             showPoints={stepScores}
             showIcon={step.type === 'multiple_choice'}
             layout={resolveOptionLayout(step)}
+            language={language}
             m={em.options}
           />
           <div className="border-t border-border/60 pt-3">

@@ -21,7 +21,7 @@ import { onAccent, DEFAULT_ACCENT, getMessages, resolveThemeMode } from '@quill/
 import { resolveFormLabels } from '@quill/shared';
 import { clientLocale } from '@/lib/client-locale';
 import { cn } from '@/lib/cn';
-import { galleryIdForStep, iconForStep, hasOptions } from './question-types';
+import { galleryIdForStep, iconForStep, hasOptions, newOptionLabel } from './question-types';
 import { maxStepPoints } from './scoring-util';
 import type { BuilderMessages } from './builder-messages';
 import { tb } from './builder-messages';
@@ -509,7 +509,7 @@ function QuestionEditableBody({
     // Deduped for the same reason as the settings panel's Add: `n` counts the
     // current options, so a delete-then-add mints a value a sibling still holds.
     const value = uniqueKey(`option_${n}`, new Set((step.options ?? []).map((o) => o.value)));
-    onUpdate({ options: [...(step.options ?? []), { label: `Option ${n}`, value, points: 0 }] });
+    onUpdate({ options: [...(step.options ?? []), { label: newOptionLabel(n, config.language), value, points: 0 }] });
   }
   function removeOption(i: number) {
     onUpdate({ options: (step.options ?? []).filter((_, oi) => oi !== i) });

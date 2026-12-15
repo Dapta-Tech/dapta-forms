@@ -2118,6 +2118,8 @@ export interface FormsMessages {
       options: {
         title: string;
         add: string;
+        /** What a new option is called, in the FORM's language. {n} = its number. */
+        newLabel: string;
         label: string;
         value: string;
         points: string;
@@ -5657,6 +5659,7 @@ export const en: FormsMessages = {
       options: {
         title: 'Options',
         add: 'Add option',
+        newLabel: 'Option {n}',
         label: 'Label',
         value: 'Value',
         points: 'Points',
@@ -9304,6 +9307,7 @@ export const es: FormsMessages = {
       options: {
         title: 'Opciones',
         add: 'Añadir opción',
+        newLabel: 'Opción {n}',
         label: 'Etiqueta',
         value: 'Valor',
         points: 'Puntos',
