@@ -132,12 +132,23 @@ const click = async () => {
   await act(async () => range().click());
   await settle();
 };
-/** A finger on the handle, which Chrome follows with no click: lifted, or turned into a scroll. */
-const touch = async (end: 'pointerup' | 'pointercancel') => {
+/**
+ * A finger on the track, lifted or turned into a scroll, as Chrome reports it:
+ * no click, and `input` (the value under the finger) as soon as it lands,
+ * before anyone knows if it will scroll. `change` comes last, either way. With
+ * no `at`, it lands on the handle and nothing moves.
+ */
+const pointer = (type: string) =>
+  act(async () => {
+    range().dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerType: 'touch' }));
+  });
+const touch = async (end: 'pointerup' | 'pointercancel', at?: number) => {
+  await pointer('pointerdown');
+  if (at !== undefined) await move(at);
+  await pointer(end);
   await act(async () => {
-    for (const type of ['pointerdown', end]) {
-      range().dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerType: 'touch' }));
-    }
+    range().dispatchEvent(new Event('touchend', { bubbles: true }));
+    if (at !== undefined) range().dispatchEvent(new Event('change', { bubbles: true }));
   });
   await settle();
 };
@@ -207,12 +218,59 @@ describe.each<Layout>(['slides', 'one page', 'screen'])('a slider in %s', (layou
     expect(bodies()[0]!.data.rating).toBe(0);
   });
 
-  it('a scroll that starts on it answers nothing', async () => {
+  it.each([
+    ['handle', undefined],
+    ['track', 6],
+  ])('a scroll that starts on its %s answers nothing', async (_name, at) => {
     await mount(layout);
-    await touch('pointercancel');
+    await touch('pointercancel', at);
     expect(number()).toBeNull();
+    expect(range().value).toBe('0');
+    expect(range().style.getPropertyValue('--pf-progress')).toBe('0%');
     await send();
     expect(bodies()[0]!.data).not.toHaveProperty('rating');
+  });
+
+  it('a scroll that starts on it keeps the number already chosen', async () => {
+    await mount(layout);
+    await move(3);
+    await touch('pointercancel', 6);
+    expect(number()).toBe('3');
+    expect(range().value).toBe('3');
+    await send();
+    expect(bodies()[0]!.data.rating).toBe(3);
+  });
+
+  it('a finger on the track shows the number at once, and lifting it answers', async () => {
+    await mount(layout);
+    await pointer('pointerdown');
+    await move(6);
+    expect(number()).toBe('6');
+    await move(7);
+    await pointer('pointerup');
+    expect(number()).toBe('7');
+    await send();
+    expect(bodies()[0]!.data.rating).toBe(7);
+  });
+
+  it('a finger lifted with no pointerup still answers', async () => {
+    await mount(layout);
+    await pointer('pointerdown');
+    await move(6);
+    await act(async () => {
+      range().dispatchEvent(new Event('touchend', { bubbles: true }));
+    });
+    await send();
+    expect(bodies()[0]!.data.rating).toBe(6);
+  });
+
+  it('after a scroll that started on it, it can still be answered', async () => {
+    await mount(layout);
+    await touch('pointercancel', 6);
+    await touch('pointerup', 4);
+    expect(number()).toBe('4');
+    await send();
+    expect(bodies()[0]!.data.rating).toBe(4);
   });
 
   it('passing over it with Tab answers nothing', async () => {
@@ -285,5 +343,16 @@ describe('a partial save', () => {
     const partial = bodies().find((b) => b.partial);
     expect(partial?.data).toMatchObject({ email: 'ana@example.com' });
     for (const body of bodies()) expect(body.data).not.toHaveProperty('rating');
+  });
+
+  // One page saves the answer the moment it is given, so a number taken back
+  // when the scroll starts would already have been sent.
+  it('is not sent by a scroll that starts on the slider, and is by a tap', async () => {
+    await mount('one page', {}, { partialSubmitAfterStep: 1 });
+    await touch('pointercancel', 6);
+    expect(actions.submitForm).not.toHaveBeenCalled();
+    await touch('pointerup', 4);
+    expect(bodies()).toHaveLength(1);
+    expect(bodies()[0]).toMatchObject({ partial: true, data: { rating: 4 } });
   });
 });

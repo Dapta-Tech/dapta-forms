@@ -344,6 +344,7 @@ test('personal email inserts the website step before phone', async ({ page }) =>
   await expect(
     page.getByRole('heading', { name: /how many cold leads do you get per month/i }),
   ).toBeVisible();
+  await page.locator('input[type="range"]').press('Space'); // required: untouched, it would be refused
   await page.getByRole('button', { name: 'Next', exact: true }).click();
 
   await page.getByRole('combobox').click();

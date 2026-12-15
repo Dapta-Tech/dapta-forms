@@ -602,10 +602,17 @@ function SliderInput({
   const { min, max } = sliderBounds(step);
   const stepSize = step.step ?? 1;
   // A URL prefill that is no number (`?budget=abc`) answers nothing either.
-  const answered = value != null && String(value).trim() !== '' && Number.isFinite(Number(value));
+  const saved = value != null && String(value).trim() !== '' && Number.isFinite(Number(value));
+  // The number under a finger still down, shown but not yet an answer. Chrome
+  // moves the handle and fires `input` as soon as a finger lands on the track,
+  // before it knows whether that finger will scroll the page, and an answer is
+  // acted on at once (a partial save, a question that opens): taking it back
+  // when the scroll starts would be late.
+  const [held, setHeld] = useState<number | null>(null);
+  const answered = saved || held !== null;
   // Clamped so a config with an out-of-bounds default can't drive the fill past
   // 100% for real respondents (V5-A2).
-  const current = clampSliderValue(step, answered ? Number(value) : (step.default ?? min));
+  const current = clampSliderValue(step, held ?? (saved ? Number(value) : (step.default ?? min)));
   const ref = useRef<HTMLInputElement>(null);
   const pct = answered && max > min ? ((current - min) / (max - min)) * 100 : 0;
   const prompt = getMessages(locale).renderer.sliderPrompt;
@@ -614,13 +621,20 @@ function SliderInput({
     ref.current?.style.setProperty('--pf-progress', `${pct}%`);
   }, [pct]);
 
-  // A tap on a range fires no click in Chrome, so the pointer answers too. One
-  // that turned into a scroll is cancelled, and answers nothing.
-  const pressed = useRef(false);
+  // A tap on a range fires no click in Chrome, so the pointer answers too. A
+  // finger that turned into a scroll is cancelled, and answers nothing.
+  const pressed = useRef<'touch' | 'other' | null>(null);
   // The input's own value, not `current`: a drag has already moved it by the
   // time its release arrives.
   const choose = (input: HTMLInputElement) => {
-    if (!answered) onChange(Number(input.value));
+    const v = Number(input.value);
+    if (!saved || v !== Number(value)) onChange(v);
+  };
+  const release = (input: HTMLInputElement) => {
+    if (!pressed.current) return;
+    pressed.current = null;
+    setHeld(null);
+    choose(input);
   };
 
   return (
@@ -650,15 +664,15 @@ function SliderInput({
         aria-valuetext={answered ? undefined : prompt}
         aria-invalid={invalid || undefined}
         onPointerDown={(e) => {
-          pressed.current = e.button === 0;
+          pressed.current = e.button !== 0 ? null : e.pointerType === 'touch' ? 'touch' : 'other';
         }}
         onPointerCancel={() => {
-          pressed.current = false;
+          pressed.current = null;
+          setHeld(null);
         }}
-        onPointerUp={(e) => {
-          if (pressed.current) choose(e.currentTarget);
-          pressed.current = false;
-        }}
+        onPointerUp={(e) => release(e.currentTarget)}
+        // For a browser that sends no pointerup; after one, or a cancel, it does nothing.
+        onTouchEnd={(e) => release(e.currentTarget)}
         onClick={(e) => choose(e.currentTarget)}
         onKeyDown={(e) => {
           if (e.key === ' ') e.preventDefault(); // would scroll the page
@@ -668,6 +682,10 @@ function SliderInput({
         }}
         onChange={(e) => {
           const v = Number(e.target.value);
+          if (pressed.current === 'touch') {
+            setHeld(v);
+            return;
+          }
           e.target.style.setProperty('--pf-progress', `${max > min ? ((v - min) / (max - min)) * 100 : 0}%`);
           onChange(v);
         }}
