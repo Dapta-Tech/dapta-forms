@@ -717,6 +717,9 @@ export function DaptiHome({
     [props],
   );
 
+  /** On a phone, the person has Preview open: putting it aside would take them to Chat. */
+  const lookingAtPreview = useCallback(() => narrowNow(narrowRef.current) && tabRef.current === 'preview', []);
+
   // The phone's tab changes here and nowhere else, and only for something the
   // person did: never at the end of a turn, of the walk or of a late read.
   //
@@ -741,22 +744,43 @@ export function DaptiHome({
     previewEntry.current = false;
     window.history.back();
   }, []);
+  const spentEntry = useRef(false);
   useEffect(() => {
     // A page drawn again on that entry (a reload, back from the builder) opens
-    // on Chat: the entry is spent, so back does not stop on it.
-    if (window.history.state?.[PREVIEW_ENTRY]) {
-      window.history.replaceState(null, '', window.location.href);
+    // on Chat, so it leaves the entry (once): back does not stop on it.
+    if (window.history.state?.[PREVIEW_ENTRY] && !spentEntry.current) {
+      spentEntry.current = true;
       window.history.back();
     }
-    const onPop = () => {
-      if (!previewEntry.current) return;
-      previewEntry.current = false;
+    // The entry the browser lands on says the tab: forward into the preview's
+    // opens it again, and any other closes it.
+    const onPop = (event: PopStateEvent) => {
+      const onEntry = Boolean(event.state?.[PREVIEW_ENTRY]);
+      if (onEntry === previewEntry.current) return;
+      previewEntry.current = onEntry;
+      if (onEntry) {
+        setPreviewFresh(false);
+        setTab('preview');
+        return;
+      }
       if (tabRef.current === 'preview') scriptRef.current?.onPreviewInteract();
       setTab('chat');
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+  // The page read again after a write (`router.refresh`) writes the entry over
+  // with the router's own state: it is marked again after that render. In a
+  // task of its own: the router also renders in the middle of a `popstate`,
+  // before `onPop` has run, and would get the chat's entry marked.
+  useEffect(() => {
+    if (!previewEntry.current) return;
+    const timer = window.setTimeout(() => {
+      if (!previewEntry.current || window.history.state?.[PREVIEW_ENTRY]) return;
+      window.history.replaceState({ [PREVIEW_ENTRY]: true }, '', window.location.href);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  });
 
   /** Show a form in the preview; false when it stays out of sight (the person closed it). */
   const showForm = useCallback((id: string): boolean => {
@@ -846,7 +870,7 @@ export function DaptiHome({
       } else if (change?.kind === 'elsewhere') {
         // A folder or a link page: the form on screen is not what the turn is about.
         // On a phone with Preview open it stays: closing it would take the person to Chat.
-        if (!shownThisTurn.current && !(narrowNow(narrowRef.current) && tabRef.current === 'preview')) setPreviewAside(true);
+        if (!shownThisTurn.current && !lookingAtPreview()) setPreviewAside(true);
       } else if (change?.kind === 'deleted') {
         // Read and then deleted in the same turn: nothing to open at its end.
         readThisTurn.current.delete(change.formId);
@@ -868,7 +892,7 @@ export function DaptiHome({
       // names Dapti in what it shows. Same origin only, the form id only.
       if (change && 'formId' in change && change.formId) announceFormWrite(change.formId);
     },
-    [props, showForm, keepConversation, workspace],
+    [props, showForm, keepConversation, workspace, lookingAtPreview],
   );
 
   // The turn's stream is over. A turn the chat still looks for (a dropped
@@ -976,10 +1000,11 @@ export function DaptiHome({
       }
       if (found.conversationId !== conversationRef.current) keepConversation(found.conversationId);
       found.reply.formIds.forEach(showForm);
-      if (found.reply.previewAside && !found.reply.formIds.length) setPreviewAside(true);
+      // The same rule as the live stream (`onStreamEvent`).
+      if (found.reply.previewAside && !found.reply.formIds.length && !lookingAtPreview()) setPreviewAside(true);
       endRecoveredTurn(found.reply, reported, found.conversationId);
     },
-    [workspace, keepConversation, showForm, endRecoveredTurn, router],
+    [workspace, keepConversation, showForm, endRecoveredTurn, router, lookingAtPreview],
   );
 
   // A deleted form leaves the last other one on screen, if there is one.
@@ -1202,7 +1227,9 @@ export function DaptiHome({
     setActiveFormId(last);
     setEditedFormId(null);
     // A form the person closed in it stays closed after a reload or a resume.
-    setPreviewAside(Boolean(next?.previewAside) || (last !== null && closed.includes(last)));
+    // A conversation the page read again does not take the person off Preview.
+    const aside = Boolean(next?.previewAside) && (byPerson || !lookingAtPreview());
+    setPreviewAside(aside || (last !== null && closed.includes(last)));
     setPreviewFresh(false);
     setVersion((n) => n + 1);
     if (byPerson) goToChat();

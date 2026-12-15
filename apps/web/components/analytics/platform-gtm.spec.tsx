@@ -10,6 +10,7 @@ import {
   resolvePlatformGtmId,
   type PlatformGtmEnv,
 } from './platform-gtm';
+import { HIDE_REWIND_SNIPPET } from '@/lib/onboarding-history';
 
 /**
  * Same testing stance as tracking-scripts.spec.tsx: next/script renders null
@@ -108,6 +109,26 @@ describe('PlatformGtm', () => {
     expect((iframe!.props as AnyProps).src).toBe(
       'https://www.googletagmanager.com/ns.html?id=GTM-TEST123',
     );
+  });
+
+  it('listens before the container, so its tags never hear the wizard take its steps out', () => {
+    const snippet = (byTestId(collect(PlatformGtm({ gtmId: 'GTM-TEST123' })), 'platform-gtm').props as AnyProps).children as string;
+    expect(snippet.indexOf("addEventListener('popstate'")).toBeGreaterThanOrEqual(0);
+    expect(snippet.indexOf("addEventListener('popstate'")).toBeLessThan(snippet.indexOf('gtm.js'));
+
+    const listeners: ((e: { stopImmediatePropagation(): void }) => void)[] = [];
+    const win: { addEventListener: unknown; __wizardRewound?: () => void } = {
+      addEventListener: (_type: string, listener: (typeof listeners)[number]) => listeners.push(listener),
+    };
+    new Function('window', HIDE_REWIND_SNIPPET)(win);
+    const stop = vi.fn();
+    // A person's own back is everyone's.
+    listeners[0]!({ stopImmediatePropagation: stop });
+    expect(stop).not.toHaveBeenCalled();
+    win.__wizardRewound = vi.fn();
+    listeners[0]!({ stopImmediatePropagation: stop });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(win.__wizardRewound).toHaveBeenCalledTimes(1);
   });
 
   it('neutralizes a hostile id — no </script> breakout, URL-encoded iframe src', () => {

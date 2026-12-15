@@ -108,6 +108,14 @@ describe('PreviewFrame fit', () => {
     expect(q('[data-testid="preview-viewport"]')).toBeNull();
   });
 
+  it('panel: gives up the height floor on a phone, where the keyboard leaves less than it', async () => {
+    const stage = () => q('[data-testid="preview-iframe"]')!.closest('.flex-1.overflow-hidden')!;
+    await render({ fit: 'panel', deviceSwitch: false });
+    expect(stage().classList.contains('max-md:min-h-0')).toBe(true);
+    await render({ fit: 'device' });
+    expect(stage().classList.contains('max-md:min-h-0')).toBe(false);
+  });
+
   it('panel: reads the position as n/total, with the long form for assistive tech', async () => {
     await render({ fit: 'panel', deviceSwitch: false });
     const position = q('[data-testid="preview-position"]')!;
