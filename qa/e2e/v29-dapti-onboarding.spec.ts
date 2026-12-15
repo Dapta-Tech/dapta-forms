@@ -22,8 +22,8 @@ const MOCK = process.env.QA_DAPTI_PREVIEW_MOCK_URL ?? `http://localhost:${proces
 const API = process.env.QA_DAPTI_PREVIEW_API_URL ?? `http://localhost:${process.env.QA_DAPTI_PREVIEW_API_PORT ?? '4420'}`;
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** A domain that can never resolve: the read of its brand fails at once. */
-const DEAD_SITE = 'qa-nunca-registrado.invalid';
+/** An address with nothing behind it: the read of its brand fails. */
+const DEAD_SITE = `qa-${randomUUID().slice(0, 12)}.com`;
 
 function database<T>(run: (db: { prepare: (sql: string) => { run: (...a: unknown[]) => unknown; get: (...a: unknown[]) => unknown } }) => T): T {
   const Database = createRequire(path.join(repoRoot, 'packages/db/package.json'))('better-sqlite3');
@@ -123,7 +123,7 @@ test('without a website: the business, the brand, the questions approved, the fo
   await at(page, 'approve').click();
   if (!isPhone(page)) {
     const frame = page.frameLocator('[data-testid="preview-iframe"]');
-    await expect(frame.getByText('Cuéntanos qué buscas')).toBeVisible();
+    await expect(frame.getByRole('heading', { name: 'Cuéntanos qué buscas' })).toBeVisible();
     await expect(frame.getByText('Hecho para ti')).toBeVisible();
     await expect(frame.getByText('¿Qué estás buscando?')).toBeVisible();
     await expect(frame.getByText('Revisando tus respuestas')).toBeVisible({ timeout: 10_000 });

@@ -523,6 +523,16 @@ describe('the questions step', () => {
     expect(script()).toMatchObject({ step: 'build', turn: { kind: 'build' } });
   });
 
+  it('a question typed and never added goes with the list that is approved', async () => {
+    keep('questions');
+    await mount({ arrival: null });
+    await click('dapti-script-add-question');
+    await type('dapti-script-question-new', '¿Cuándo puedes venir?');
+    await click('dapti-script-approve');
+    expect(sent[0]!.text).toContain('3. ¿Cuándo puedes venir?');
+    expect(sent[0]!.onboarding).toMatchObject({ start: 'leads', questions: 3 });
+  });
+
   it('a chat that is busy drops the message: the button stays', async () => {
     chatBusy = true;
     await building();

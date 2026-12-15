@@ -1774,6 +1774,25 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
       expect(streamPosts()).toHaveLength(0);
     });
 
+    it.each([
+      ['not found', 404],
+      ['not readable now', 502],
+    ])('a reload whose conversation is %s keeps the step and goes on in the empty chat', async (_why, status) => {
+      storeScript('acme', nameScriptConversation({ ...atQuestions(), firstTurnAt: Date.now() }, 'c-away'));
+      sessionStorage.setItem('dapti:conv:acme', 'c-away');
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((...args: unknown[]) =>
+        String(args[0]).startsWith('/api/dapti/conversations/c-away') ? Promise.resolve(new Response('{}', { status })) : base(...args),
+      );
+      await mountIn();
+      expect(q('[data-testid="dapti-script-approve"]')).not.toBeNull();
+      expect(readScript('acme')).toMatchObject({ status: 'running', step: 'questions', conversationId: null });
+      expect(sessionStorage.getItem('dapti:conv:acme')).toBeNull();
+      // And again: it does not depend on that conversation any more.
+      await remount();
+      expect(q('[data-testid="dapti-script-approve"]')).not.toBeNull();
+    });
+
     it('keeps the form and the end of a turn that ended while the person was on another page', async () => {
       const stream = heldStream();
       storeScript('acme', atQuestions());

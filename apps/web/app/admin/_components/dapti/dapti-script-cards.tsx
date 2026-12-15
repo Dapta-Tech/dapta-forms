@@ -677,7 +677,19 @@ export function QuestionsBlock({
         </form>
       ) : null}
       <div className={DAPTI_ACTIONS}>
-        <button type="button" onClick={onApprove} data-testid="dapti-script-approve" className={daptiButton('primary')}>
+        <button
+          type="button"
+          onClick={() => {
+            // A question typed and never added goes with the list, or it would be lost without a word.
+            if (text?.trim() && !full) {
+              if (!onAdd(text)) return;
+              type(null);
+            }
+            onApprove();
+          }}
+          data-testid="dapti-script-approve"
+          className={daptiButton('primary')}
+        >
           {m.questionsApprove}
         </button>
         {text === null && !full ? (

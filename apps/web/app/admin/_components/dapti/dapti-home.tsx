@@ -1279,8 +1279,9 @@ export function DaptiHome({
       // The person moved on while it loaded: their turn or their pick stays.
       if (!live || acted.current) return;
       if (!flight) {
-        if (stored === 'gone') forgetConversation(workspace);
-        else if (stored) resetRef.current(resumedFrom(stored), false);
+        if (stored && stored !== 'gone') resetRef.current(resumedFrom(stored), false);
+        // The onboarding never goes away with its conversation: it goes on without it.
+        else if ((id && scriptRef.current?.releaseConversation(id)) || stored === 'gone') forgetConversation(workspace);
         return;
       }
       // A turn in flight is looked for even when its conversation is not

@@ -193,12 +193,12 @@ export function onboardingEngine({ api, headers = {}, faults = [], stageMs = 900
         drafts = stages(w, language, all, brandingOf(first) ?? brandingOf(before));
         if (fault === 'cut') {
           silent = true;
-          cut();
+          await cut();
         }
         await save(2, drafts[1]);
         if (fault === 'half') return finish(w.half);
         if (fault === 'dead') {
-          cut();
+          await cut();
           return { text: '', tools };
         }
         await save(3, drafts[2]);

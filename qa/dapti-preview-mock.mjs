@@ -69,7 +69,11 @@ async function stream(res, conversationId, turn) {
 /** One turn of the scripted onboarding, streamed as Dapti does and stored when it ends. */
 async function onboardingTurn(res, conversationId, body) {
   const kept = (conversations.detail[conversationId] ??= []);
+  // Listed from its first message on: the page only opens a conversation the history lists.
+  let row = conversations.list.find((r) => r.conversation_id === conversationId);
+  if (!row) conversations.list.unshift((row = { conversation_id: conversationId, title: body.question.slice(0, 60), agent_type: 'dapti', channel: 'dforms' }));
   kept.push({ id: `u${kept.length}`, role: 'user', content: body.question, created_at: new Date().toISOString() });
+  Object.assign(row, { updated_at: new Date().toISOString(), message_count: kept.length });
   running.add(conversationId);
   const write = (chunk) => void (res.writableEnded || res.destroyed || res.write(chunk));
   let gated = false;
@@ -101,8 +105,10 @@ async function onboardingTurn(res, conversationId, body) {
         write(frame({ type: 'final_response', conversation_id: conversationId, content: text }));
         write(frame({ type: 'done' }));
       },
-      cut: () => {
+      cut: async () => {
         start();
+        // What was written gets there first: destroying the socket at once would drop it.
+        await sleep(300);
         res.destroy();
       },
       gate: () => {

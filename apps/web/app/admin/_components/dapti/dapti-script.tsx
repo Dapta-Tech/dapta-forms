@@ -141,6 +141,13 @@ export interface DaptiScriptHandle {
   onTurnEnd: (end: DaptiScriptTurnEnd) => void;
   /** "New conversation", or another conversation opened: a running script ends there. */
   leave: () => void;
+  /**
+   * The conversation the script started cannot be read (deleted, not listed
+   * yet, or Dapti down). A running script lets go of it and goes on in the
+   * empty chat, on the same step with everything answered; its next turn
+   * starts another. Says whether it did.
+   */
+  releaseConversation: (conversationId: string) => boolean;
   /** The script is sending a turn by itself right now (no tap behind it): the page stays on the tab it is on. */
   sendingAlone: () => boolean;
   /** The build runs: the screens the preview opens are its own, and take no one's focus. */
@@ -682,6 +689,18 @@ export function useDaptiScript({
     // A script left with no conversation of its own never shows in another one.
     commit({ ...endTurn(endScript(s, 'left')), conversationId: s.conversationId ?? NO_CONVERSATION });
   }, [commit]);
+
+  const releaseConversation = useCallback(
+    (id: string): boolean => {
+      const s = stateRef.current;
+      if (!s || s.status !== 'running' || s.conversationId !== id) return false;
+      // None of its messages are on screen: every step answered goes above the new ones.
+      commit({ ...s, conversationId: null, anchors: Object.fromEntries(Object.keys(s.anchors ?? {}).map((step) => [step, 0])) });
+      if (s.data.formId) live.current.onForm(s.data.formId);
+      return true;
+    },
+    [commit],
+  );
 
   const onFormGone = useCallback(
     (formId: string) => {
@@ -1376,6 +1395,7 @@ export function useDaptiScript({
     onConversation,
     onTurnEnd,
     leave,
+    releaseConversation,
     sendingAlone: () => alone.current,
     building,
     buildFocus,
