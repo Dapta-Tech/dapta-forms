@@ -625,7 +625,8 @@ export function DaptiHome({
   /** The forms the running turn read, one by one (`formReadBy`): exactly one means it was about that form. */
   const readThisTurn = useRef(new Set<string>());
   /** On a phone, a turn changed or opened the form while the person stayed on Chat: Preview says so. */
-  const [previewFresh, setPreviewFresh] = useState(false);
+  /** On a phone, how many of Dapti's answers changed the form since Preview was last open. */
+  const [previewNews, setPreviewNews] = useState(0);
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState<'chat' | 'preview'>('chat');
   const tabRef = useRef(tab);
@@ -726,7 +727,7 @@ export function DaptiHome({
   // page is not read again.
   const previewEntry = useRef(false);
   const goToPreview = useCallback(() => {
-    setPreviewFresh(false);
+    setPreviewNews(0);
     if (!narrowNow(narrowRef.current)) return;
     setTab('preview');
     if (previewEntry.current) return;
@@ -909,9 +910,9 @@ export function DaptiHome({
       }
       setWaiting(turn.waiting);
       if (!narrowNow(narrowRef.current)) return;
-      // A phone stays on the tab it is on. From Chat, Preview shows a dot when
-      // the form changed or opened, and the person goes to it when they want.
-      if (changed && outcome === 'finished' && tabRef.current === 'chat') setPreviewFresh(true);
+      // A phone stays on the tab it is on. From Chat, Preview counts the
+      // answers that changed or opened the form, and the person goes to it when they want.
+      if (changed && outcome === 'finished' && tabRef.current === 'chat') setPreviewNews((n) => n + 1);
     },
     [workspace, router, showForm, reportEmptyTurn],
   );
@@ -957,7 +958,7 @@ export function DaptiHome({
       const asks = closing !== null;
       setWaiting(asks);
       if (!narrowNow(narrowRef.current)) return;
-      if (tabRef.current === 'chat' && reply.formIds.some((id) => !closedRef.current.includes(id))) setPreviewFresh(true);
+      if (tabRef.current === 'chat' && reply.formIds.some((id) => !closedRef.current.includes(id))) setPreviewNews((n) => n + 1);
     },
     [props, router, reportEmptyTurn],
   );
@@ -1081,7 +1082,7 @@ export function DaptiHome({
     // Already drawn from the server's markup: it is not read a second time.
     const drawn = scriptDemo === arrivalDemoId && activeFormRef.current === scriptDemo;
     if (drawn) setTouched((list) => (list.some((f) => f.id === scriptDemo) ? list : [...list, { id: scriptDemo, name: null }]));
-    if ((drawn || showForm(scriptDemo)) && narrowNow(narrowRef.current)) setPreviewFresh(true);
+    if ((drawn || showForm(scriptDemo)) && narrowNow(narrowRef.current)) setPreviewNews((n) => Math.max(n, 1));
   }, [scriptDemo, showForm, arrivalDemoId]);
 
   // The person's hand inside the preview's frame stops the demo's walk. A tap
@@ -1203,7 +1204,7 @@ export function DaptiHome({
     setEditedFormId(null);
     // A form the person closed in it stays closed after a reload or a resume.
     setPreviewAside(Boolean(next?.previewAside) || (last !== null && closed.includes(last)));
-    setPreviewFresh(false);
+    setPreviewNews(0);
     setVersion((n) => n + 1);
     if (byPerson) goToChat();
     // A resumed conversation that ended on a question still waits for it.
@@ -1644,20 +1645,23 @@ export function DaptiHome({
                   onClick={id === 'preview' ? goToPreview : goToChat}
                   data-testid={`dapti-tab-${id}`}
                   className={cn(
-                    'inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors',
+                    'relative inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors',
                     // 44 px tall in the bar too: a thumb's target, the track's full height.
                     tabsInBar ? 'h-11 flex-auto px-3 max-[359px]:px-2' : 'h-11 md:h-9',
                     tab === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
                   <span className="truncate">{id === 'chat' ? home.tabChat : home.tabPreview}</span>
-                  {id === 'preview' && previewFresh && tab === 'chat' ? (
+                  {/* On the tab's corner, like a notification: out of the row, it takes no room from "Vista previa". */}
+                  {id === 'preview' && previewNews > 0 && tab === 'chat' ? (
                     <span
                       role="img"
-                      aria-label={home.previewUpdated}
+                      aria-label={`${home.previewUpdated}: ${previewNews}`}
                       data-testid="dapti-preview-dot"
-                      className="h-2 w-2 shrink-0 rounded-full bg-signal"
-                    />
+                      className="absolute -right-0.5 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-xs font-bold leading-none text-destructive-foreground ring-2 ring-background"
+                    >
+                      {previewNews > 9 ? '9+' : previewNews}
+                    </span>
                   ) : null}
                   {id === 'chat' && waitingAside ? (
                     <span
@@ -1783,7 +1787,7 @@ export function DaptiHome({
                   setClosedForms(next);
                   storeClosedForms(conversationRef.current, next);
                 }
-                setPreviewFresh(false);
+                setPreviewNews(0);
                 setActiveFormId(id);
                 setVersion((n) => n + 1);
               }}
@@ -1799,7 +1803,7 @@ export function DaptiHome({
                   storeClosedForms(conversationRef.current, next);
                 }
                 setPreviewAside(true);
-                setPreviewFresh(false);
+                setPreviewNews(0);
                 goToChat();
                 // The button went with the panel: focus lands on "Show
                 // preview", which brings it back, not on the page.

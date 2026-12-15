@@ -9,6 +9,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MEMORY_NOTICE_MS } from './dapti-usage';
 import { getMessages } from '@quill/shared';
 import {
   CREDITS_EXHAUSTED_PAYWALL,
@@ -443,6 +444,27 @@ describe('the memory note', () => {
     expect(calledPaths()).toEqual(['/api/dapti/memory-notice']);
     await act(async () => root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} allowance={setup({ showMemoryNotice: true })} />));
     await settle();
+    expect(calledPaths()).toEqual(['/api/dapti/memory-notice']);
+  });
+
+  it('leaves by itself after a moment, but not while someone is on its link', async () => {
+    fetchMock.mockResolvedValue(json({ ok: true }));
+    await mount(setup({ showMemoryNotice: true }));
+    await settle();
+    vi.useFakeTimers();
+    try {
+      const link = q('[data-testid="dapti-memory-notice"] a') as HTMLAnchorElement;
+      await act(async () => link.focus());
+      await act(async () => void vi.advanceTimersByTime(MEMORY_NOTICE_MS * 4));
+      expect(q('[data-testid="dapti-memory-notice"]')).not.toBeNull();
+      await act(async () => link.blur());
+      await act(async () => void vi.advanceTimersByTime(MEMORY_NOTICE_MS - 100));
+      expect(q('[data-testid="dapti-memory-notice"]')).not.toBeNull();
+      await act(async () => void vi.advanceTimersByTime(1000));
+      expect(q('[data-testid="dapti-memory-notice"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(calledPaths()).toEqual(['/api/dapti/memory-notice']);
   });
 

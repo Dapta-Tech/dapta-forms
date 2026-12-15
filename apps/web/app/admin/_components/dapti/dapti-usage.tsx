@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { t } from '@quill/shared';
 import type { DaptiUsage } from '@/lib/dapti/chat-state';
 import { meterFraction, usageFooter, type DaptiGate, type DaptiUsageLinks } from '@/lib/dapti/usage';
@@ -227,10 +227,38 @@ export function DaptiLimitScreen({
   );
 }
 
-/** One line, once per person: what Dapti remembers, and where to see it. */
-export function DaptiMemoryNotice({ m, href }: { m: DaptiMessages; href: string | null }) {
+/** Long enough to read the two lines it takes on a phone. */
+export const MEMORY_NOTICE_MS = 5000;
+const MEMORY_NOTICE_FADE_MS = 300;
+
+/**
+ * One line, once per person: what Dapti remembers, and where to see it. It
+ * leaves by itself, and waits while someone is pointing at it or on its link.
+ */
+export function DaptiMemoryNotice({ m, href, onGone }: { m: DaptiMessages; href: string | null; onGone: () => void }) {
+  const [held, setHeld] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useEffect(() => {
+    if (held) return;
+    const fade = window.setTimeout(() => setLeaving(true), MEMORY_NOTICE_MS);
+    const leave = window.setTimeout(() => gone.current(), MEMORY_NOTICE_MS + MEMORY_NOTICE_FADE_MS);
+    return () => {
+      window.clearTimeout(fade);
+      window.clearTimeout(leave);
+      setLeaving(false);
+    };
+  }, [held]);
   return (
-    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground" data-testid="dapti-memory-notice">
+    <p
+      className={`flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground transition-opacity duration-300 motion-reduce:transition-none ${leaving ? 'opacity-0' : ''}`}
+      data-testid="dapti-memory-notice"
+      onMouseEnter={() => setHeld(true)}
+      onMouseLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
+    >
       <i aria-hidden className="pi pi-bookmark" style={{ fontSize: 11 }} />
       <span>{m.usage.memory}</span>
       {href ? (

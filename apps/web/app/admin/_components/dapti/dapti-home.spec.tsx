@@ -277,7 +277,8 @@ describe('DaptiHome', () => {
     expect(q('[data-testid="dapti-log"]')!.hasAttribute('hidden')).toBe(false);
     const dot = q('[data-testid="dapti-preview-dot"]')!;
     expect(q('[data-testid="dapti-tab-preview"]')!.contains(dot)).toBe(true);
-    expect(dot.getAttribute('aria-label')).toBe(messages.home.daptiHome.previewUpdated);
+    expect(dot.textContent).toBe('1');
+    expect(dot.getAttribute('aria-label')).toBe(`${messages.home.daptiHome.previewUpdated}: 1`);
     // It asked nothing: nothing waits.
     expect(q('[data-testid="dapti-waiting-dot"]')).toBeNull();
     expect(q('[data-testid="dapti-waiting-bar"]')).toBeNull();
@@ -289,6 +290,20 @@ describe('DaptiHome', () => {
     await ask('¿Cuántos forms tengo?');
     expect(q('[data-testid="dapti-home"]')!.getAttribute('data-tab')).toBe('chat');
     expect(q('[data-testid="dapti-preview-dot"]')).toBeNull();
+  });
+
+  it('on a phone, the Preview tab counts the answers that changed the form, and starts over once seen', async () => {
+    narrow = true;
+    for (let i = 0; i < 3; i++) streams.push(sse(writeTurn('dforms_update_form', { input: { form_id: 'frm_1' } })));
+    await mount();
+    await ask('Agrega una pregunta');
+    await ask('Cambia el color');
+    expect(q('[data-testid="dapti-preview-dot"]')!.textContent).toBe('2');
+    await act(async () => (q('[data-testid="dapti-tab-preview"]') as HTMLButtonElement).click());
+    await act(async () => (q('[data-testid="dapti-tab-chat"]') as HTMLButtonElement).click());
+    expect(q('[data-testid="dapti-preview-dot"]')).toBeNull();
+    await ask('Cambia el titulo');
+    expect(q('[data-testid="dapti-preview-dot"]')!.textContent).toBe('1');
   });
 
   it.each(Object.keys(WAITING_ANSWERS) as (keyof typeof WAITING_ANSWERS)[])(
