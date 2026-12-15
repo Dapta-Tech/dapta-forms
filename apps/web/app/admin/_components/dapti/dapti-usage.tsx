@@ -230,42 +230,49 @@ export function DaptiLimitScreen({
 /** Long enough to read the two lines it takes on a phone. */
 export const MEMORY_NOTICE_MS = 5000;
 const MEMORY_NOTICE_FADE_MS = 300;
+const MEMORY_NOTICE_TICK_MS = 250;
+
+/** Nobody can read it now: another browser tab, a dialog over it, or the phone's menu (no `aria-modal`: the page under it is inert). */
+function noticeCovered(note: HTMLElement | null): boolean {
+  return document.hidden || document.querySelector('[aria-modal="true"], dialog[open]') !== null || Boolean(note?.closest('[inert]'));
+}
 
 /**
  * One line, once per person: what Dapti remembers, and where to see it. It
- * leaves by itself, and waits while someone is pointing at it, on its link, or
- * has a dialog over it.
+ * leaves by itself after `MEMORY_NOTICE_MS` in sight without a break: the
+ * count starts over while something covers it, and while someone is pointing
+ * at it or on its link.
  */
 export function DaptiMemoryNotice({ m, href, onGone }: { m: DaptiMessages; href: string | null; onGone: () => void }) {
-  const [held, setHeld] = useState(false);
+  const note = useRef<HTMLParagraphElement>(null);
+  // Apart: a mouse that leaves does not let go of the link the keyboard is on.
+  const hovered = useRef(false);
+  const focused = useRef(false);
   const [leaving, setLeaving] = useState(false);
   const gone = useRef(onGone);
   gone.current = onGone;
   useEffect(() => {
-    if (held) return;
-    let timer = 0;
-    const count = () => {
-      timer = window.setTimeout(() => {
-        // Behind an announcement or on another browser tab nobody read it: count again.
-        if (document.hidden || document.querySelector('[aria-modal="true"], dialog[open]')) return count();
-        setLeaving(true);
-        timer = window.setTimeout(() => gone.current(), MEMORY_NOTICE_FADE_MS);
-      }, MEMORY_NOTICE_MS);
-    };
-    count();
-    return () => {
-      window.clearTimeout(timer);
-      setLeaving(false);
-    };
-  }, [held]);
+    /** How long it has been in sight; null while it is not, so the next look starts at 0. */
+    let seen: number | null = 0;
+    const timer = window.setInterval(() => {
+      if (hovered.current || focused.current || noticeCovered(note.current)) seen = null;
+      else seen = seen === null ? 0 : seen + MEMORY_NOTICE_TICK_MS;
+      setLeaving(seen !== null && seen >= MEMORY_NOTICE_MS);
+      if (seen === null || seen < MEMORY_NOTICE_MS + MEMORY_NOTICE_FADE_MS) return;
+      window.clearInterval(timer);
+      gone.current();
+    }, MEMORY_NOTICE_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
   return (
     <p
+      ref={note}
       className={`flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground transition-opacity duration-300 motion-reduce:transition-none ${leaving ? 'opacity-0' : ''}`}
       data-testid="dapti-memory-notice"
-      onMouseEnter={() => setHeld(true)}
-      onMouseLeave={() => setHeld(false)}
-      onFocus={() => setHeld(true)}
-      onBlur={() => setHeld(false)}
+      onMouseEnter={() => void (hovered.current = true)}
+      onMouseLeave={() => void (hovered.current = false)}
+      onFocus={() => void (focused.current = true)}
+      onBlur={() => void (focused.current = false)}
     >
       <i aria-hidden className="pi pi-bookmark" style={{ fontSize: 11 }} />
       <span>{m.usage.memory}</span>
