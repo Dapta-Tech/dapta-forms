@@ -22,7 +22,8 @@ const MOCK = process.env.QA_DAPTI_PREVIEW_MOCK_URL ?? `http://localhost:${proces
 const API = process.env.QA_DAPTI_PREVIEW_API_URL ?? `http://localhost:${process.env.QA_DAPTI_PREVIEW_API_PORT ?? '4420'}`;
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** An address with nothing behind it: the read of its brand fails. */
+/** A public website with a brand to read, and an address with nothing behind it. */
+const LIVE_SITE = process.env.QA_DAPTI_PREVIEW_SITE ?? 'https://www.wikipedia.org';
 const DEAD_SITE = `qa-${randomUUID().slice(0, 12)}.com`;
 
 function database<T>(run: (db: { prepare: (sql: string) => { run: (...a: unknown[]) => unknown; get: (...a: unknown[]) => unknown } }) => T): T {
@@ -78,11 +79,14 @@ async function noWebsite(page: Page) {
   await fillBusiness(page);
 }
 async function fillBusiness(page: Page) {
+  await fillBusinessFields(page);
+  await at(page, 'logo-skip').click();
+}
+async function fillBusinessFields(page: Page) {
   await at(page, 'business').fill('Autos Ejemplo');
   await at(page, 'sells').fill('carros usados');
   await at(page, 'customers').fill('familias de la ciudad');
   await at(page, 'business-submit').click();
-  await at(page, 'logo-skip').click();
 }
 async function publish(page: Page) {
   await expect(at(page, 'publish')).toBeVisible({ timeout: 20_000 });
@@ -138,6 +142,63 @@ test('without a website: the business, the brand, the questions approved, the fo
   const forms = await formsOf(headers);
   expect(forms).toHaveLength(1);
   expect(forms[0]!.slug).not.toMatch(/demo/);
+});
+
+test('with a website that can be read: its brand to confirm, and a form that wears it', async ({ page }) => {
+  // The read goes out to the web: one that answers, or nothing to test here.
+  const read = await fetch(`${API}/v1/branding/website?url=${encodeURIComponent(LIVE_SITE)}`, { headers: { 'x-quill-email': 'demo@example.com' } }).catch(() => null);
+  test.skip(!read?.ok, 'the website cannot be read from here');
+  const headers = await arrive(page);
+  await at(page, 'website').fill(LIVE_SITE);
+  await at(page, 'website-submit').click();
+  await expect(at(page, 'brand-edit')).toBeVisible({ timeout: 25_000 });
+  // Nothing is saved before the person confirms it, and their color is the one that stays.
+  const kitOf = async () => ((await fetch(`${API}/v1/branding`, { headers }).then((r) => r.json())) as { config: { primaryColor?: string } | null }).config;
+  expect((await kitOf())?.primaryColor ?? null).toBeNull();
+  await page.locator('input[type="color"]').first().fill('#0b7285');
+  await at(page, 'brand-confirm').click();
+  await at(page, 'approve').click({ timeout: 20_000 });
+  expect((await kitOf())?.primaryColor).toBe('#0B7285');
+  await publish(page);
+  const [ask, build] = await turns();
+  for (const turn of [ask!, build!]) expect(turn.context).toMatch(/website=https:\/\/\S+ brand=applied/);
+  const [form] = await formsOf(headers);
+  const full = (await fetch(`${API}/v1/forms/${form!.id}`, { headers }).then((r) => r.json())) as { config: { branding?: { primaryColor?: string } } };
+  expect(full.config.branding?.primaryColor).toBe('#0B7285');
+});
+
+test('with the phone keyboard open, the field being written and its button stay in sight on every step', async ({ page }) => {
+  test.skip(!isPhone(page), 'a phone thing');
+  await arrive(page, { useCase: 'other' });
+  const phone = page.viewportSize()!;
+  /** The keyboard shortens the page under the field that took the focus, as Android Chrome does. */
+  const typesIn = async (field: string, submit: string) => {
+    await at(page, field).click();
+    await page.setViewportSize({ width: phone.width, height: phone.height - 336 });
+    for (const id of [field, submit]) await expect(at(page, id), `${id} with the keyboard open`).toBeInViewport({ ratio: 1 });
+    // Nothing is drawn over them either.
+    for (const id of [field, submit]) {
+      const covered = await at(page, id).evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return !(top && (el.contains(top) || top.contains(el)));
+      });
+      expect(covered, `${id} is covered`).toBe(false);
+    }
+    await page.setViewportSize(phone);
+  };
+  await typesIn('website', 'website-submit');
+  await at(page, 'own-questions').click();
+  await typesIn('paste', 'paste-submit');
+  await at(page, 'paste-back').click();
+  await at(page, 'no-website').click();
+  for (const field of ['business', 'sells', 'customers']) await typesIn(field, 'business-submit');
+  await fillBusinessFields(page);
+  await typesIn('logo', 'logo-submit');
+  await at(page, 'logo-skip').click();
+  await at(page, 'brand-confirm').click();
+  await at(page, 'add-question').click({ timeout: 20_000 });
+  await typesIn('question-new', 'question-add');
 });
 
 test('with questions of their own: no turn to propose them, and the form asks exactly those', async ({ page }) => {
