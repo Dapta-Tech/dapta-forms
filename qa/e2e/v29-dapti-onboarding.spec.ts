@@ -112,7 +112,8 @@ test.beforeEach(async ({ context, baseURL }) => {
 });
 
 test('without a website: the business, the brand, the questions approved, the form built in four drafts and published', async ({ page }) => {
-  const headers = await arrive(page);
+  // Each draft stays long enough for the frame to load and be looked at, also on a cold start.
+  const headers = await arrive(page, { stageMs: 2500 });
   await noWebsite(page);
   expect(await turns()).toHaveLength(0);
   await at(page, 'brand-confirm').click();
