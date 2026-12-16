@@ -694,7 +694,8 @@ export function DaptiChat({
       stickUntil.current = 0;
       autoUntil.current = 0;
     }
-    pinned.current = atBottom;
+    // A card that grew under a scroll to the end (`lastHeight` not told yet) does not leave it: only going up does.
+    pinned.current = atBottom || (pinned.current && !up && el.scrollHeight !== lastHeight.current);
     if (atBottom) {
       autoUntil.current = 0;
       setUnseen(false);

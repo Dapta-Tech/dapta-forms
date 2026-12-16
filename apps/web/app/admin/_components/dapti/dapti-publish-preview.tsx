@@ -1,16 +1,26 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import type { FormConfig } from '@quill/engine';
-import { resolveFormLabels, t, type Locale } from '@quill/shared';
+import { useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import dynamic from 'next/dynamic';
+import { resolveEnding, type FormConfig } from '@quill/engine';
+import { t, type Locale } from '@quill/shared';
 import { clientLocale } from '@/lib/client-locale';
+import { cn } from '@/lib/cn';
 import { formDesignProps } from '@/lib/form-design';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { FONT_DISPLAY_NAMES } from '@/lib/dapti/choice-preview';
 import { colorNameKey } from '@/lib/dapti/color-name';
-import { contentChanged, designDiff, firstScreen, wasPublished, type DesignDiff, type DiffFont } from '@/lib/dapti/publish-preview';
+import { askedCount, contentChanges, firstPicture, openableKey, type ContentChange, type PictureScreen } from '@/lib/dapti/form-change';
+import { contentChanged, designDiff, wasPublished, type DesignDiff, type DiffFont } from '@/lib/dapti/publish-preview';
 import { formFontStack } from '@/lib/font-stacks';
 import type { DaptiMessages } from './dapti-blocks';
+import { daptiButton } from './dapti-buttons';
+
+/** The picture itself carries the public form's parts and stylesheet: loaded with the first card that draws one. */
+const FormPicture = dynamic(() => import('./dapti-form-picture'), {
+  ssr: false,
+  loading: () => <span className="block aspect-square animate-pulse bg-muted" />,
+});
 
 /** What this page last read of each form for a publish card, and when. */
 const READS = new Map<string, { form: DaptiPreviewForm | null; at: number }>();
@@ -29,11 +39,16 @@ export function forgetPublishPreviewReads(): void {
 }
 
 /**
- * The publish card's two pictures: the form's first screen as it is live and
- * as the draft would publish it, each in that version's own design. Read
+ * The publish card's two pictures: the same screen of the form as it is live
+ * and as the draft would publish it, each in that version's own design. The
+ * screen is the one the draft changes (`contentChanges`), with a line that
+ * says what changed in it; a draft that changes only the design, or a form
+ * never published, shows the screen a respondent meets first. Read
  * through the same route the live preview uses (`GET /api/dapti/forms/<id>`),
  * with the person's own session; nothing comes from Dapti but the form id.
- * A picture, not a form: nothing in it can be focused or typed in.
+ * A picture, not a form: nothing in it can be focused or typed in. What can is
+ * "See the form", a button that reaches over the pictures (`onOpen`) and opens
+ * the real one.
  *
  * Above the pictures, what the draft changes in the design as rows (the
  * buttons' color as two swatches and their names, the typeface as two names
@@ -44,31 +59,62 @@ export function forgetPublishPreviewReads(): void {
  * changes something that is not design (a question, a text), which the rows
  * do not say. While the form loads, a skeleton holds the place of both.
  */
-export function PublishPreview({ formId, m, description = null }: { formId: string; m: DaptiMessages; description?: ReactNode }) {
+export function PublishPreview({
+  formId,
+  m,
+  description = null,
+  onOpen = null,
+  openAt,
+  onGone,
+}: {
+  formId: string;
+  m: DaptiMessages;
+  description?: ReactNode;
+  /** Open the form in the preview; null where there is none. */
+  onOpen?: (() => void) | null;
+  /** Told the step the pictures are about, so a tap anywhere on the card opens the form there. */
+  openAt?: RefObject<string | null>;
+  /** Told the form no longer exists, so the card stops offering it. */
+  onGone?: () => void;
+}) {
   // A card drawn again (the turn ended, the conversation's form was named
   // again, the chat came back) starts from what this page last read of the
   // form, and reads it again behind it: it never goes back to its outline, and
   // once it had pictures, a new read keeps them until the next one arrives.
-  const [form, setForm] = useState<DaptiPreviewForm | 'loading' | null>(() => recentRead(formId) ?? 'loading');
+  const [form, setForm] = useState<DaptiPreviewForm | 'loading' | 'gone' | null>(() => recentRead(formId) ?? 'loading');
   useEffect(() => {
     const controller = new AbortController();
     const kept = recentRead(formId);
-    if (kept !== undefined) setForm(kept);
+    if (kept !== undefined) setForm(kept ?? 'gone');
     void fetchPreviewForm(formId, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
-      const read = result === 'gone' ? null : result;
       // A read that failed (null) does not take away pictures already drawn.
-      if (read || result === 'gone') READS.set(formId, { form: read, at: Date.now() });
-      setForm((now) => (read === null && result !== 'gone' && now !== 'loading' && now !== null ? now : read));
+      if (result) READS.set(formId, { form: result === 'gone' ? null : result, at: Date.now() });
+      setForm((now) => (result === null && now !== 'loading' ? now : result));
     });
     return () => controller.abort();
   }, [formId]);
 
+  const { live, changes } = useMemo(() => {
+    if (form === null || typeof form === 'string' || !wasPublished(form.liveConfig)) return { live: null, changes: [] };
+    return { live: form.liveConfig!, changes: contentChanges(form.liveConfig!, form.config) };
+  }, [form]);
+  const change = changes[0] ?? null;
+  // A question only some answers show opens the nearest one before it the preview can reach.
+  const openKey = change?.openKey && form !== null && typeof form !== 'string' ? openableKey(form.config, change.openKey) : null;
+  useEffect(() => {
+    if (openAt) openAt.current = openKey;
+  }, [openAt, openKey]);
+  const gone = form === 'gone';
+  useEffect(() => {
+    if (gone) onGone?.();
+  }, [gone, onGone]);
+
   const r = m.renders;
   if (form === 'loading') {
-    // The same boxes as the pictures (a line for the rows or Dapti's words,
-    // the count line, two captions, two 5:4 screens, side by side or stacked by
-    // the same rule), so the card is close to its final height before the form
+    // The same boxes as the pictures (a line for what changed, two captions, two
+    // square screens, side by side or stacked by the same rule, and the line with
+    // the count and the way to the form), so the card is close to its final height before the form
     // arrives. Dapti's words wait for it: shown now and dropped for the rows a
     // moment later, they made the card jump.
     return (
@@ -81,52 +127,105 @@ export function PublishPreview({ formId, m, description = null }: { formId: stri
             {[0, 1].map((i) => (
               <span key={i} className="block min-w-0">
                 <span className="mb-1.5 block h-5 w-20 animate-pulse rounded-full bg-muted" />
-                <span className="block aspect-[5/4] animate-pulse rounded-xl bg-muted" />
+                <span className="block aspect-square animate-pulse rounded-xl bg-muted" />
               </span>
             ))}
           </div>
         </div>
+        <span className="mt-3 flex min-h-11 items-center">
+          <span className="block h-4 w-24 animate-pulse rounded-full bg-muted" />
+        </span>
       </div>
       </>
     );
   }
   // Nothing to publish any more (the draft went live or was thrown away
-  // elsewhere), or the form could not be read: the card stays as Dapti wrote it.
-  if (!form || !form.hasDraft) return <>{description}</>;
-  const live = wasPublished(form.liveConfig) ? form.liveConfig! : null;
+  // elsewhere), or the form could not be read: the card stays as Dapti wrote
+  // it, with the way to the form while there is one.
+  if (form === null || form === 'gone' || !form.hasDraft) {
+    return (
+      <>
+        {description}
+        {form === 'gone' ? (
+          <p className="mt-2 text-sm text-muted-foreground" data-testid="dapti-publish-gone">
+            {r.formGone}
+          </p>
+        ) : null}
+        {form !== 'gone' && onOpen ? <OpenFormButton label={r.openForm} onClick={onOpen} className="mt-3" /> : null}
+      </>
+    );
+  }
   const diff = live ? designDiff(live, form.config) : null;
   const rows = diff !== null && (diff.color !== null || diff.font !== null || diff.logo !== null);
-  const changes = diff ? diff.others + [diff.color, diff.font, diff.logo].filter(Boolean).length : null;
+  const designChanges = diff ? diff.others + [diff.color, diff.font, diff.logo].filter(Boolean).length : null;
   // Rows for the design only: any other change is said in Dapti's words.
   const showDescription = !rows || (live !== null && contentChanged(live, form.config));
   const locale = clientLocale();
+  const count = askedCount(form.config);
+  // Without a change of its own to show, both pictures are of the first screen.
+  const screens = { live: change ? change.live : live ? firstPicture(live) : null, draft: change ? change.draft : firstPicture(form.config) };
   return (
     <>
     {showDescription ? description : null}
-    <div className="mt-3" data-testid="dapti-publish-preview">
+    <div className="group/open relative mt-3" data-testid="dapti-publish-preview">
+      {change ? (
+        <p className="mb-2 text-sm font-medium text-foreground" data-testid="dapti-publish-content">
+          {changeLine(change, changes.length - 1, r)}
+        </p>
+      ) : null}
       {rows && live ? (
         <DiffRows diff={diff!} live={live} draft={form.config} m={m} />
-      ) : changes !== null ? (
+      ) : designChanges !== null && !(change && designChanges === 0) ? (
         <p className="mb-2 text-sm text-muted-foreground" data-testid="dapti-publish-changes">
-          {changes === 0 ? r.designChangesNone : changes === 1 ? r.designChangesOne : t(r.designChangesOther, { count: changes })}
+          {designChanges === 0 ? r.designChangesNone : designChanges === 1 ? r.designChangesOne : t(r.designChangesOther, { count: designChanges })}
         </p>
       ) : null}
       <div role="group" aria-label={r.compareLabel} className="@container">
         {/* Two pictures side by side once each has room for its whole screen (a 320px phone stacks them); a lone draft keeps the width of one. */}
         <div className={live ? PICTURES_GRID : 'grid max-w-[18rem] grid-cols-1'}>
-          {live ? <FormThumbnail config={live} label={r.published} m={m} locale={locale} /> : null}
-          <FormThumbnail config={form.config} label={r.draft} m={m} locale={locale} draft />
+          {live ? (
+            <FormThumbnail config={live} name={form.name} screen={screens.live} about={change} label={r.published} empty={r.notThereYet} m={m} locale={locale} />
+          ) : null}
+          <FormThumbnail config={form.config} name={form.name} screen={screens.draft} about={change} label={r.draft} empty={r.notThereAnymore} m={m} locale={locale} draft />
         </div>
+      </div>
+      <div className="mt-3 flex min-h-11 flex-wrap items-center justify-between gap-x-3">
+        <span className="text-sm text-muted-foreground" data-testid="dapti-publish-count">
+          {questionCount(count, m)}
+        </span>
+        {/* Its hit area is this whole block: a tap on a picture is a tap on it. */}
+        {onOpen ? <OpenFormButton label={r.openForm} onClick={onOpen} className="after:absolute after:inset-0 after:rounded-xl" /> : null}
       </div>
     </div>
     </>
   );
 }
 
+/** "12 questions": what the form asks (`askedCount`). */
+export const questionCount = (count: number, m: DaptiMessages) =>
+  count === 1 ? m.renders.questionsOne : t(m.renders.questionsOther, { count });
+
+/** What changed in the pictured screen, and how many other changes the draft has. */
+function changeLine(change: ContentChange, more: number, r: DaptiMessages['renders']): string {
+  const line = t(r.contentChange[change.kind], { n: change.n ?? 0 });
+  if (more <= 0) return line;
+  return more === 1 ? t(r.contentMoreOne, { change: line }) : t(r.contentMoreOther, { change: line, count: more });
+}
+
+/** "See the form": the one way from a publish card to the form itself, a card's button like any other. */
+export function OpenFormButton({ label, onClick, className }: { label: string; onClick: () => void; className?: string }) {
+  return (
+    <button type="button" onClick={onClick} data-testid="dapti-publish-open" className={daptiButton('secondary', className)}>
+      {label}
+      <i aria-hidden className="pi pi-arrow-right" style={{ fontSize: 12 }} />
+    </button>
+  );
+}
+
 /** The color a version's buttons are drawn in: its own, else the legacy lime a form with no colours keeps. */
 function primaryOf(config: FormConfig): string {
   const vars = formDesignProps(config.branding).style as Record<string, string>;
-  return vars['--pf-primary'] ?? LEGACY.primary;
+  return vars['--pf-primary'] ?? LEGACY_PRIMARY;
 }
 
 /** "Red to purple": the catalog's words, the first one capitalized. */
@@ -257,145 +356,96 @@ function DiffRows({ diff, live, draft, m }: { diff: DesignDiff; live: FormConfig
 /** Two pictures side by side once each has room for its whole screen, else one below the other. */
 const PICTURES_GRID = 'grid grid-cols-1 gap-2 @[19rem]:grid-cols-2 @lg:gap-3';
 
+/** The buttons' color of a form with no colours of its own: the pre-rebrand palette `public-form.css` keeps for it (`.pf.pf`). */
+const LEGACY_PRIMARY = 'hsl(68 76% 61%)';
+
+/** The words a screen is known by: its question, or the cover's headline. */
+function screenText(config: FormConfig, screen: PictureScreen | null): string {
+  if (screen?.kind === 'cover') return config.cover?.headline?.trim() ?? '';
+  if (screen?.kind === 'ending') {
+    const outcome = config.outcomes?.find((o) => o.id === screen.outcome) ?? null;
+    return resolveEnding(config, outcome).headline?.trim() ?? '';
+  }
+  return (screen ? config.steps.find((s) => s.key === screen.key)?.question?.trim() : '') ?? '';
+}
+
 /**
- * The ground a form with no colours of its own is drawn on: the pre-rebrand
- * dark palette `public-form.css` keeps for it (`.pf.pf`), so an old form's
- * picture matches its page.
+ * One screen of one version of a form, in its own design, under a caption that
+ * says which version it is and, when the picture is of a change, where in the
+ * form. With no such screen in this version (a question the draft adds), a
+ * dashed box says so.
  */
-const LEGACY = {
-  background: '#0a0c0e',
-  foreground: '#e8edf2',
-  input: 'rgba(148, 170, 190, 0.58)',
-  primary: 'hsl(68 76% 61%)',
-  onPrimary: '#0c0e07',
-} as const;
-
-// `public-form.css` radius roles (`--pf-radius`, `--pf-radius-sm`, `--pf-radius-btn`), in em
-// of the picture's type: a `round` form has pill buttons but 14px fields, never pill fields.
-const CARD_RADIUS = { sharp: '0.12em', soft: '1em', round: '1.5em' } as const;
-const INPUT_RADIUS = { sharp: '0.12em', soft: '0.5em', round: '0.9em' } as const;
-const BUTTON_RADIUS = { sharp: '0.12em', soft: '0.5em', round: '999px' } as const;
-
-/** One version's first screen: logo, first question, two fields and the button, in its own colours, font and shapes. */
 export function FormThumbnail({
   config,
+  name,
+  screen = firstPicture(config),
+  about = null,
   label,
+  empty = '',
   m,
   locale,
   draft = false,
   caption = true,
 }: {
   config: FormConfig;
+  name: string;
+  /** The screen to draw; null when this version has none. Absent: the one a respondent meets first. */
+  screen?: PictureScreen | null;
+  /** The change the picture is about; null when it is only the form's first screen. */
+  about?: ContentChange | null;
   label: string;
+  /** What the box says when there is no screen to draw. */
+  empty?: string;
   m: DaptiMessages;
   locale: Locale;
   draft?: boolean;
   /** Off where the host names the picture itself (the phone's form card). */
   caption?: boolean;
 }) {
-  const props = formDesignProps(config.branding);
-  const vars = props.style as Record<string, string>;
-  const design = props.design;
-  const screen = firstScreen(config);
-  const labels = resolveFormLabels(config, config.language ?? locale);
-  const button = screen.buttonText ?? (screen.single ? labels.submit : labels.next);
-  const [logoFailed, setLogoFailed] = useState(false);
-
-  const background = vars['--background'] ?? LEGACY.background;
-  const foreground = vars['--foreground'] ?? LEGACY.foreground;
-  const input = vars['--input'] ?? LEGACY.input;
-  const primary = vars['--pf-primary'] ?? LEGACY.primary;
-  const onPrimary = vars['--pf-btn-text'] ?? vars['--pf-primary-contrast'] ?? LEGACY.onPrimary;
-  const centred = design.contentAlign === 'center';
-
-  // The four grounds of `public-form.css` (`data-pf-bg`), painted on the picture.
-  const ground: CSSProperties =
-    design.backgroundStyle === 'image' && vars['--pf-bg-image']
-      ? {
-          backgroundImage: `linear-gradient(color-mix(in srgb, ${background} ${design.backgroundOverlay}%, transparent), color-mix(in srgb, ${background} ${design.backgroundOverlay}%, transparent)), ${vars['--pf-bg-image']}`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundColor: background,
-        }
-      : design.backgroundStyle === 'gradient'
-        ? { background: `linear-gradient(165deg, color-mix(in srgb, ${primary} 16%, ${background}) 0%, ${background} 58%)` }
-        : design.backgroundStyle === 'glow'
-          ? { background: `radial-gradient(70% 50% at 50% 0%, color-mix(in srgb, ${primary} 22%, transparent) 0%, transparent 70%), ${background}` }
-          : { background };
-
-  const buttonStyle: CSSProperties =
-    design.buttonStyle === 'outline'
-      ? { background: 'transparent', color: foreground, border: `0.1em solid ${primary}` }
-      : design.buttonStyle === 'soft'
-        ? {
-            background: `color-mix(in srgb, ${primary} 18%, ${background})`,
-            color: foreground,
-            border: `0.07em solid color-mix(in srgb, ${primary} 32%, transparent)`,
-          }
-        : { background: primary, color: onPrimary };
-
-  const alt = screen.question
-    ? t(m.renders.thumbnailAlt, { state: label, question: screen.question })
-    : t(m.renders.thumbnailAltEmpty, { state: label });
+  const r = m.renders;
+  const where = !about || !screen ? null : placeOf(config, screen, r);
+  const question = screenText(config, screen);
+  const alt = !screen
+    ? `${label}: ${empty}`
+    : where
+      ? question
+        ? t(r.thumbnailAltAt, { state: label, where, question })
+        : `${label}: ${where}`
+      : question
+        ? t(r.thumbnailAlt, { state: label, question })
+        : t(r.thumbnailAltEmpty, { state: label });
 
   return (
     <figure className="m-0 min-w-0" data-testid={caption ? 'dapti-publish-thumb' : undefined} data-state={draft ? 'draft' : 'published'}>
       {caption ? (
         <figcaption className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
-          <span aria-hidden className={draft ? 'h-2 w-2 rounded-full bg-signal' : 'h-2 w-2 rounded-full bg-muted-foreground/60'} />
-          {label}
+          <span aria-hidden className={cn('h-2 w-2 shrink-0 rounded-full', draft ? 'bg-signal' : 'bg-muted-foreground/60')} />
+          <span className="truncate">{where ? `${label} · ${where}` : label}</span>
         </figcaption>
       ) : null}
-      {props.fontFace ? <style>{props.fontFace}</style> : null}
       <div
         role="img"
         aria-label={alt}
-        className="overflow-hidden rounded-xl border border-border"
-        style={{ containerType: 'inline-size' }}
+        className={cn(
+          'overflow-hidden rounded-xl border border-border transition-colors group-hover/open:border-muted-foreground/50',
+          !screen && 'border-dashed',
+        )}
       >
-        <div
-          aria-hidden
-          className="flex aspect-[5/4] flex-col justify-center gap-[0.55em] overflow-hidden p-[1.1em]"
-          style={{
-            ...ground,
-            color: foreground,
-            fontFamily: vars['--pf-font'],
-            fontSize: 'clamp(8px, 5.4cqw, 15px)',
-            borderRadius: CARD_RADIUS[design.radius],
-            alignItems: centred ? 'center' : 'stretch',
-            textAlign: centred ? 'center' : 'left',
-          }}
-        >
-          {screen.logo && !logoFailed ? (
-            <img
-              src={screen.logo}
-              alt=""
-              className="max-w-[55%] object-contain"
-              style={{ height: '1.7em', alignSelf: centred ? 'center' : 'flex-start' }}
-              onError={() => setLogoFailed(true)}
-            />
-          ) : null}
-          <p className="m-0 line-clamp-2 font-bold leading-[1.2] [overflow-wrap:anywhere]" style={{ fontSize: '1.08em' }}>
-            {screen.question}
-          </p>
-          <span className="block w-full shrink-0" style={{ height: '1.9em', border: `0.08em solid ${input}`, borderRadius: INPUT_RADIUS[design.radius], background }} />
-          <span className="block w-full shrink-0" style={{ height: '1.9em', border: `0.08em solid ${input}`, borderRadius: INPUT_RADIUS[design.radius], background }} />
-          <span
-            className="flex shrink-0 items-center justify-center truncate px-[1em] font-semibold"
-            style={{
-              ...buttonStyle,
-              height: '2.1em',
-              fontSize: '0.9em',
-              borderRadius: BUTTON_RADIUS[design.radius],
-              width: design.buttonFullWidth ? '100%' : 'auto',
-              alignSelf: design.buttonFullWidth ? 'stretch' : centred ? 'center' : 'flex-start',
-              maxWidth: '100%',
-            }}
-          >
-            {button}
+        {screen ? (
+          <FormPicture config={config} name={name} screen={screen} locale={locale} />
+        ) : (
+          <span aria-hidden className="flex aspect-square items-center justify-center p-3 text-center text-sm text-muted-foreground">
+            {empty}
           </span>
-        </div>
+        )}
       </div>
     </figure>
   );
+}
+
+/** Where a pictured change is, in this version of the form: its question's own number here, the cover or the ending. */
+function placeOf(config: FormConfig, screen: PictureScreen, r: DaptiMessages['renders']): string {
+  if (screen.kind === 'cover') return r.atCover;
+  if (screen.kind === 'ending') return r.atEnding;
+  return t(r.atQuestion, { n: config.steps.findIndex((s) => s.key === screen.key) + 1 });
 }
