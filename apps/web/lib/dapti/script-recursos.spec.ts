@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYBOOKS } from '@quill/shared/playbooks';
 import { daptiContextFor } from './context';
-import { advanceScript, declinedOnScreen, endScript, scriptOwns, scriptTurn, SCRIPT_MAX_AGE_MS } from './script';
+import { advanceScript, declinedOnScreen, scriptOwns, scriptTurn, SCRIPT_MAX_AGE_MS, withLiveForm } from './script';
 import {
   guideOffer,
   handleOfSource,
@@ -17,7 +17,6 @@ import {
   recursosRecsSent,
   recursosRecsTurn,
   startRecursosScript,
-  stepsAfterRecs,
   type RecursosArrival,
   type RecursosCandidate,
   type RecursosContext,
@@ -157,16 +156,22 @@ describe('the recursos script', () => {
 
   const atOffer = (a: RecursosArrival) => advanceScript(RECURSOS_SCRIPT, startRecursosScript(recursosData('event', a)), 'guide', { recsWanted: false });
 
-  it('a form taken asks for the website, as the general script does, then builds', () => {
-    let s = recursosOfferAccepted(atOffer(arrival()));
-    expect(s).toMatchObject({ step: 'website', trail: ['guide', 'offer', 'website'], data: { offerAccepted: true, start: 'leads' } });
-    s = advanceScript(RECURSOS_SCRIPT, s, 'website', { website: null, noWebsite: 'skipped' });
-    expect(s.step).toBe('build');
+  it('a form taken asks for the website, as the general script does', () => {
+    const s = recursosOfferAccepted(atOffer(arrival()));
+    expect(s).toMatchObject({ step: 'website', data: { offerAccepted: true, start: 'leads' } });
+    expect(s.data.demo).toBeUndefined();
+    expect(advanceScript(RECURSOS_SCRIPT, s, 'website', { website: 'https://acme.co' }).step).toBe('reading');
+    expect(advanceScript(RECURSOS_SCRIPT, s, 'website', { website: null }).step).toBe('business');
   });
 
-  it('a website typed in the url-input reads its brand', () => {
-    const s = advanceScript(RECURSOS_SCRIPT, recursosOfferAccepted(atOffer(arrival())), 'website', { website: 'https://acme.co' });
-    expect(s).toMatchObject({ step: 'brand', trail: ['guide', 'offer', 'website', 'brand'], data: { website: 'https://acme.co' } });
+  it('with a form published already: the guide and its recommendations, never the offer', () => {
+    const s = startRecursosScript(recursosData('leads', { ...arrival(), noOffer: true }));
+    expect(s).toMatchObject({ status: 'running', step: 'guide' });
+    expect(recursosRecsAnswered(s, false)).toMatchObject({ status: 'done', endedBy: 'finished', step: 'guide' });
+    const recs = recursosRecsDone(recursosRecsSent(recursosRecsAnswered(s, true)));
+    expect(recs).toMatchObject({ status: 'done', step: 'recs' });
+    // It stays above the free chat, as after "No, thanks".
+    expect(scriptOwns(recursosRecsAnswered(s, false), null)).toBe(true);
   });
 
   it('the feedback offer builds a feedback form', () => {
@@ -179,26 +184,25 @@ describe('the recursos script', () => {
     expect(recursosOfferAccepted(s)).toBe(s);
   });
 
-  it('the first turn carries the guide, and the website typed in the url-input, into the [dForms] line', () => {
-    const typed = advanceScript(RECURSOS_SCRIPT, recursosOfferAccepted(atOffer(arrival())), 'website', { website: 'https://acme.co' });
-    const s = advanceScript(RECURSOS_SCRIPT, typed, 'brand', {});
-    const turn = scriptTurn(s, 'first');
+  it('the build carries the guide, and the website typed in the url-input, into the [dForms] line', () => {
+    const s = advanceScript(RECURSOS_SCRIPT, recursosOfferAccepted(atOffer(arrival())), 'website', { website: 'https://acme.co' });
+    const turn = scriptTurn(s, 'build');
     expect(turn).toEqual({ flow: 'recursos', start: 'leads', website: 'https://acme.co', guide: 'hook-de-dolor' });
     expect(daptiContextFor({ kind: 'home' }, [], null, turn)).toContain(
       '- Onboarding: onboarding_start=leads website=https://acme.co onboarding_flow=recursos guide=hook-de-dolor',
     );
   });
 
-  it('with no website, the first turn says there is none (no_website=1) and carries no ad spend', () => {
+  it('with no website, the build says there is none (no_website=1) and carries no ad spend', () => {
     const s = advanceScript(RECURSOS_SCRIPT, recursosOfferAccepted(atOffer(arrival())), 'website', { website: null, noWebsite: 'skipped' });
-    const turn = scriptTurn(s, 'first');
+    const turn = scriptTurn(s, 'build');
     expect(turn).toEqual({ flow: 'recursos', start: 'leads', noWebsite: true, guide: 'hook-de-dolor' });
     expect(daptiContextFor({ kind: 'home' }, [], null, turn)).toContain(
       '- Onboarding: onboarding_start=leads no_website=1 onboarding_flow=recursos guide=hook-de-dolor',
     );
   });
 
-  it('an event or applications offer builds that form, from the general steps (no demo for them)', () => {
+  it('an event or applications offer builds that form', () => {
     expect(recursosOfferAccepted(atOffer(arrival({ context: context({ offer: 'event' }) })))).toMatchObject({
       step: 'website',
       data: { start: 'event' },
@@ -221,7 +225,7 @@ describe('the recursos script', () => {
 
   it('a message typed before the offer carries the use case and the guide, never onboarding_start', () => {
     const s = startRecursosScript(recursosData('event', arrival()));
-    const turn = scriptTurn(endScript(s, 'cut'), 'cut');
+    const turn = scriptTurn(s, 'typed');
     expect(turn).toEqual({ flow: 'recursos', useCase: 'event', guide: 'hook-de-dolor' });
   });
 });
@@ -255,11 +259,6 @@ describe('the recommendations turn (recs)', () => {
     expect(line).not.toContain('onboarding_start');
   });
 
-  it('puts the steps after it under its answer, and none without it', () => {
-    expect([...stepsAfterRecs(['guide', 'recs', 'offer', 'website'])]).toEqual(['offer', 'website']);
-    expect(stepsAfterRecs(['guide', 'offer', 'website']).size).toBe(0);
-  });
-
   it('a script kept from before (recsWanted alone) still goes straight to the offer', () => {
     const kept = advanceScript(RECURSOS_SCRIPT, started(), 'guide', { recsWanted: true });
     expect(kept).toMatchObject({ step: 'offer', trail: ['guide', 'offer'] });
@@ -270,5 +269,15 @@ describe('the recommendations turn (recs)', () => {
     expect(recursosRecsAnswered(offer, true)).toBe(offer);
     expect(recursosRecsSent(offer)).toBe(offer);
     expect(recursosRecsDone(offer)).toBe(offer);
+  });
+
+  it('with a form published since: the guide goes on without the offer, and a form not built yet is not asked for', () => {
+    const guide = started();
+    const live = withLiveForm(guide);
+    expect(live).toMatchObject({ status: 'running', step: 'guide', data: { noOffer: true } });
+    expect(withLiveForm(live)).toBe(live);
+    const offer = recursosRecsAnswered(guide, false);
+    expect(withLiveForm(offer)).toMatchObject({ status: 'done', endedBy: 'finished', data: { noOffer: true } });
+    expect(withLiveForm(recursosOfferAccepted(offer))).toMatchObject({ status: 'done', endedBy: 'published' });
   });
 });

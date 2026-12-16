@@ -90,15 +90,21 @@ export function recursosGreeting(ctx: Pick<RecursosContext, 'name' | 'handle'>, 
 export function RecursosGuideView({
   m,
   data,
-  current,
+  part,
+  current = false,
   onRecs,
   onPdf,
   shown = () => true,
 }: {
   m: RecursosMessages;
   data: DaptiScriptData;
+  /**
+   * The guide itself, which stays at the top of the conversation, or the
+   * question about the others, which waits under what the person typed meanwhile.
+   */
+  part: 'guide' | 'question';
   /** The step is on screen and waits for Yes or No. */
-  current: boolean;
+  current?: boolean;
   onRecs: (yes: boolean) => void;
   onPdf: () => void;
   /** Whether Dapti's message of this key is out (`recursosLines`); all of them when absent. */
@@ -128,8 +134,8 @@ export function RecursosGuideView({
       {autoPdf ? m.pdfNoticeButton : m.downloadPdf}
     </a>
   );
-  return (
-    <>
+  if (part === 'guide') {
+    return (
       <ScriptMessage step="guide">
         <p className="text-base leading-[1.6] text-foreground" data-testid="dapti-recursos-greeting">
           {recursosGreeting(ctx, m)}
@@ -169,6 +175,10 @@ export function RecursosGuideView({
           </div>
         </ScriptCard>
       </ScriptMessage>
+    );
+  }
+  return (
+    <>
       {cards.length && shown('guide-recs') ? (
         <ScriptMessage step="guide-recs">
           <p className="text-base leading-[1.6] text-foreground" data-testid="dapti-recursos-recs-ask">
@@ -213,8 +223,8 @@ export function RecursosGuideView({
 }
 
 /**
- * Step `offer`: one form offer with "Yes, build it" (on with the demo or the
- * general script) and "No, thanks" (the script ends with Dapti's goodbye, and
+ * Step `offer`: one form offer with "Yes, build it" (on with the steps
+ * that build it) and "No, thanks" (the script ends with Dapti's goodbye, and
  * the chat is free).
  */
 export function RecursosOfferView({
@@ -223,8 +233,6 @@ export function RecursosOfferView({
   current,
   onAccept,
   onDecline,
-  pending = false,
-  pendingText,
   shown = () => true,
 }: {
   m: RecursosMessages;
@@ -232,9 +240,6 @@ export function RecursosOfferView({
   current: boolean;
   onAccept: () => void;
   onDecline: () => void;
-  /** The form taken is being prepared (its demo): the button waits and says so. */
-  pending?: boolean;
-  pendingText?: string;
   /** Whether Dapti's message of this key is out (`recursosLines`); all of them when absent. */
   shown?: (key: string) => boolean;
 }) {
@@ -249,11 +254,11 @@ export function RecursosOfferView({
         </p>
         {current && !answered ? (
           <div className={DAPTI_ACTIONS}>
-            <button type="button" onClick={onAccept} disabled={pending} aria-busy={pending || undefined} className={daptiButton('primary')} data-testid="dapti-recursos-accept">
-              <i aria-hidden className={pending ? 'pi pi-spinner pi-spin' : 'pi pi-sparkles'} style={{ fontSize: 12 }} />
-              {pending && pendingText ? pendingText : m.offerYes}
+            <button type="button" onClick={onAccept} className={daptiButton('primary')} data-testid="dapti-recursos-accept">
+              <i aria-hidden className="pi pi-sparkles" style={{ fontSize: 12 }} />
+              {m.offerYes}
             </button>
-            <button type="button" onClick={onDecline} disabled={pending} className={daptiButton('secondary')} data-testid="dapti-recursos-decline">
+            <button type="button" onClick={onDecline} className={daptiButton('secondary')} data-testid="dapti-recursos-decline">
               {m.offerNo}
             </button>
           </div>

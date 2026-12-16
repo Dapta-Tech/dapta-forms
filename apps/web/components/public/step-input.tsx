@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { Answers, AnswerValue, FormOption, FormStep } from '@quill/engine';
 import {
   nameFields,
@@ -72,6 +72,13 @@ interface StepInputProps {
   showRequiredMark?: boolean;
   /** The step currently shows an error (a `checkbox` and a `slider` set `aria-invalid`). */
   invalid?: boolean;
+  /** Lets a `dropdown` take a text its list does not have. No form passes it: dForms' own wizard does. */
+  dropdownFreeText?: ComponentProps<typeof SearchableDropdown>['freeText'];
+  /**
+   * Draws a card's icon in place of the option's own, when it answers one. No
+   * form passes it: dForms' own wizard wears the app's icons.
+   */
+  optionIcon?: (option: FormOption) => ReactNode;
 }
 
 /** The current multi-select answer as a string[] (defensive against scalars). */
@@ -221,6 +228,8 @@ export function StepInput({
   labelId,
   showRequiredMark = false,
   invalid = false,
+  dropdownFreeText,
+  optionIcon,
 }: StepInputProps) {
   switch (step.type) {
     case 'checkbox': {
@@ -469,6 +478,7 @@ export function StepInput({
           onSelect={onSelect}
           placeholder={step.placeholder ?? dropdownPlaceholder}
           emptyLabel={dropdownEmpty}
+          freeText={dropdownFreeText}
         />
       );
 
@@ -496,7 +506,8 @@ export function StepInput({
               const on = multi ? picked.includes(opt.value) : value === opt.value;
               // Without an icon the card is its text alone, centred in the
               // card, so it sits level with icon cards beside it.
-              const textOnly = !hasOptionIcon(opt, 'cards');
+              const drawn = optionIcon?.(opt);
+              const textOnly = !drawn && !hasOptionIcon(opt, 'cards');
               return (
                 <button
                   key={opt.value}
@@ -506,7 +517,13 @@ export function StepInput({
                   className={`pf-choice-icon${textOnly ? ' pf-choice-icon--text' : ''}${on ? ' pf-choice-icon--selected' : ''}`}
                   onClick={() => (multi ? toggle(opt) : onSelect(opt.value))}
                 >
-                  <OptionIcon option={opt} layout="cards" />
+                  {drawn ? (
+                    <span className="pf-choice-icon__circle" aria-hidden>
+                      {drawn}
+                    </span>
+                  ) : (
+                    <OptionIcon option={opt} layout="cards" />
+                  )}
                   <span className="pf-choice-icon__label">{opt.label}</span>
                 </button>
               );

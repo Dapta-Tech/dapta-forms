@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  adoptKept,
   advanceScript,
+  backToStep,
+  beforeBuild,
   demoTurn,
-  dropDemo,
+  dropForm,
   endScript,
+  endTurn,
   hasRunningScript,
-  markFirstTurn,
   nameScriptConversation,
   NO_CONVERSATION,
   readScript,
@@ -22,8 +25,11 @@ import {
   subscribeScripts,
   scriptTurn,
   startScript,
+  startTurn,
   storeScript,
+  type DaptiScriptData,
   type DaptiScriptDefinition,
+  type DaptiScriptState,
 } from './script';
 import { DAPTI_SCRIPTS, GENERAL_SCRIPT } from './script-general';
 import { RECURSOS_SCRIPT } from './script-recursos';
@@ -42,30 +48,75 @@ describe('the general script', () => {
     expect(start()).toMatchObject({ flow: 'general', status: 'running', step: 'website', trail: ['website'] });
   });
 
-  it('with a website reads the brand, then builds, then shows the next steps', () => {
-    let s = advanceScript(GENERAL_SCRIPT, start(), 'website', { website: 'https://acme.co' });
-    expect(s.step).toBe('brand');
-    s = advanceScript(GENERAL_SCRIPT, s, 'brand', { brand: null, brandApplied: false });
-    expect(s.step).toBe('build');
-    s = advanceScript(GENERAL_SCRIPT, s, 'build', { formId: 'f1' });
-    expect(s).toMatchObject({ step: 'next', trail: ['website', 'brand', 'build', 'next'], status: 'running' });
-    s = advanceScript(GENERAL_SCRIPT, s, 'next');
-    expect(s).toMatchObject({ status: 'done', endedBy: 'finished' });
+  /** The steps a person walks through with these answers, from the website to where the script stops. */
+  const walk = (answers: Record<string, Partial<DaptiScriptData>>) => {
+    let s = start();
+    while (s.status === 'running' && answers[s.step]) s = advanceScript(GENERAL_SCRIPT, s, s.step, answers[s.step]);
+    return s.trail;
+  };
+  const rest = { brand: {}, questions: { questions: [{ label: 'Your name?' }] }, build: { formId: 'f1' } };
+
+  it('with a website: reads it, shows the brand, the questions, then builds', () => {
+    expect(walk({ website: { website: 'https://acme.co' }, reading: { brand: { logo: 'https://acme.co/l.png' } }, ...rest })).toEqual([
+      'website',
+      'reading',
+      'brand',
+      'questions',
+      'build',
+      'next',
+    ]);
   });
 
-  it('without a website goes straight to the build', () => {
-    const s = advanceScript(GENERAL_SCRIPT, start(), 'website', { website: null, noWebsite: 'skipped' });
-    expect(s).toMatchObject({ step: 'build', trail: ['website', 'build'] });
+  it('with no website: the business and the logo come before the brand', () => {
+    expect(walk({ website: { website: null }, business: {}, logo: { logo: null }, ...rest })).toEqual([
+      'website',
+      'business',
+      'logo',
+      'brand',
+      'questions',
+      'build',
+      'next',
+    ]);
   });
 
-  it('a build with no form ends the script', () => {
-    const s = advanceScript(GENERAL_SCRIPT, advanceScript(GENERAL_SCRIPT, start(), 'website', { website: null }), 'build');
-    expect(s).toMatchObject({ status: 'done', endedBy: 'finished' });
+  it('a website that cannot be read asks the same as none, and a kit with a logo skips asking for one', () => {
+    expect(walk({ website: { website: 'https://acme.co' }, reading: { brand: null, unread: true }, business: {}, logo: {}, ...rest })).toEqual([
+      'website',
+      'reading',
+      'business',
+      'logo',
+      'brand',
+      'questions',
+      'build',
+      'next',
+    ]);
+    expect(
+      walk({ website: { website: null, kit: { logo: 'https://acme.co/l.png' } }, business: {}, ...rest }),
+    ).toEqual(['website', 'business', 'brand', 'questions', 'build', 'next']);
+  });
+
+  it('questions of their own: pasted, then the same steps', () => {
+    expect(walk({ website: { own: true }, paste: {}, business: {}, logo: {}, ...rest })).toEqual([
+      'website',
+      'paste',
+      'business',
+      'logo',
+      'brand',
+      'questions',
+      'build',
+      'next',
+    ]);
+  });
+
+  it('keeps where in the conversation each step was answered, and going back drops what came after', () => {
+    const s = advanceScript(GENERAL_SCRIPT, advanceScript(GENERAL_SCRIPT, start(), 'website', { website: null }, 2), 'business', {}, 4);
+    expect(s.anchors).toEqual({ website: 2, business: 4 });
+    expect(backToStep(s, 'website', { website: undefined })).toMatchObject({ step: 'website', trail: ['website'], anchors: { business: 4 } });
   });
 
   it('ignores an answer to a step that is not the current one', () => {
     const s = start();
-    expect(advanceScript(GENERAL_SCRIPT, s, 'brand', { brand: null })).toBe(s);
+    expect(advanceScript(GENERAL_SCRIPT, s, 'brand', {})).toBe(s);
     const done = endScript(s, 'cut');
     expect(advanceScript(GENERAL_SCRIPT, done, 'website', { website: null })).toBe(done);
   });
@@ -80,34 +131,89 @@ describe('a generic script', () => {
     const def: DaptiScriptDefinition = {
       flow: 'recursos',
       steps: [
-        { id: 'spend', block: 'ad-spend', place: 'before', next: (d) => (d.adSpend ? 'build' : null) },
-        { id: 'build', block: 'build-progress', place: 'turn', next: () => null },
+        { id: 'spend', block: 'ad-spend', next: (d) => (d.adSpend ? 'build' : null) },
+        { id: 'build', block: 'build-progress', next: () => null },
       ],
     };
     const s = advanceScript(def, startScript(def, { start: 'leads', guide: 'g' }), 'spend', { adSpend: '1k' });
     expect(s.step).toBe('build');
-    expect(scriptTurn(s, 'first')).toEqual({ flow: 'recursos', start: 'leads', guide: 'g', adSpend: '1k' });
+    expect(scriptTurn(s, 'build')).toEqual({ flow: 'recursos', start: 'leads', guide: 'g', adSpend: '1k' });
   });
 });
 
 describe('what a turn tells Dapti', () => {
-  it('the first turn carries onboarding_start, the website and the brand', () => {
-    const s = advanceScript(GENERAL_SCRIPT, start(), 'website', { website: 'https://acme.co' });
-    const b = advanceScript(GENERAL_SCRIPT, s, 'brand', { brandApplied: true });
-    expect(scriptTurn(b, 'first')).toEqual({ flow: 'general', start: 'leads', website: 'https://acme.co', brand: 'applied' });
-  });
+  const at = (step: string, data: Partial<DaptiScriptData>): DaptiScriptState => ({ ...start(), step, data: { start: 'leads', ...data } });
 
-  it('a brand read but not applied says nothing of it', () => {
-    const s = advanceScript(GENERAL_SCRIPT, start(), 'website', { website: 'https://acme.co' });
-    expect(scriptTurn(advanceScript(GENERAL_SCRIPT, s, 'brand', { brandApplied: false }), 'first')).toEqual({
+  it('asking for the questions: the use case, the step and what is known, never onboarding_start', () => {
+    const about = { purpose: 'book visits', business: 'Acme' };
+    expect(scriptTurn(at('questions', { website: 'https://acme.co', brandApplied: true, about }), 'questions')).toEqual({
       flow: 'general',
-      start: 'leads',
+      useCase: 'leads',
+      step: 'questions',
       website: 'https://acme.co',
+      brand: 'applied',
+      about,
     });
   });
 
-  it('a turn that cuts the script carries the use case, not onboarding_start', () => {
-    expect(scriptTurn(start(), 'cut')).toEqual({ flow: 'general', useCase: 'leads' });
+  it('the build: onboarding_start and how many questions the list has', () => {
+    const questions = [{ label: 'a?' }, { label: 'b?' }];
+    expect(scriptTurn(at('build', { website: null, brandApplied: true, questions }), 'build')).toEqual({
+      flow: 'general',
+      start: 'leads',
+      questions: 2,
+      noWebsite: true,
+      brand: 'applied',
+    });
+  });
+
+  it('a brand that was not saved says nothing of it', () => {
+    expect(scriptTurn(at('questions', { website: 'https://acme.co', brandApplied: false }), 'questions').brand).toBeUndefined();
+  });
+
+  it('an unreadable site and a social profile say neither a website nor the lack of one', () => {
+    for (const data of [{ website: 'https://acme.co', unread: true }, { website: null, noWebsite: 'social' as const }]) {
+      const turn = scriptTurn(at('questions', data), 'questions');
+      expect(turn.website).toBeUndefined();
+      expect(turn.noWebsite).toBeUndefined();
+    }
+  });
+
+  it('their own words: what is known so far, and the step only while the questions are on screen', () => {
+    expect(scriptTurn(start(), 'typed')).toEqual({ flow: 'general', useCase: 'leads' });
+    expect(scriptTurn(at('questions', {}), 'typed')).toEqual({ flow: 'general', useCase: 'leads', step: 'questions' });
+  });
+});
+
+describe('the turns', () => {
+  it('asking and building have marks of their own: one never stands for the other', () => {
+    const asked = endTurn(startTurn(start(), 'questions', 'ask', 10));
+    const built = startTurn(asked, 'build', 'build it', 20);
+    expect(built).toMatchObject({ askTexts: ['ask'], buildTexts: ['build it'], firstTurnAt: 10, turn: { kind: 'build', at: 20 } });
+    // Sent again, the same message is kept once.
+    expect(startTurn(endTurn(built), 'build', 'build it', 30).buildTexts).toEqual(['build it']);
+    expect(startTurn(start(), 'typed', 'hello')).not.toHaveProperty('askTexts');
+  });
+
+  it('a form that is gone takes the script back to the list, with everything else', () => {
+    const next: DaptiScriptState = {
+      ...start(),
+      step: 'next',
+      trail: ['website', 'questions', 'build', 'next'],
+      data: { start: 'leads', formId: 'f1', ready: true, published: { formId: 'f1', url: 'u' }, questions: [{ label: 'a?' }], website: null },
+    };
+    expect(dropForm(next)).toMatchObject({ step: 'questions', trail: ['website', 'questions'], data: { questions: [{ label: 'a?' }], website: null } });
+    expect(dropForm(next).data).not.toHaveProperty('formId');
+    expect(dropForm(next).data).not.toHaveProperty('published');
+    expect(beforeBuild(next)).toBe(false);
+  });
+
+  it('a script kept from the demo days is closed, and a build with no list goes back to the questions', () => {
+    const old = (step: string, data: Partial<DaptiScriptData> = {}): DaptiScriptState => ({ ...start(), step, data: { start: 'leads', ...data } });
+    expect(adoptKept(GENERAL_SCRIPT, old('tour'))).toMatchObject({ status: 'done', endedBy: 'expired' });
+    expect(adoptKept(GENERAL_SCRIPT, old('build'))).toMatchObject({ step: 'questions', data: { askFailed: 'failed' } });
+    const good = old('build', { formId: 'f1' });
+    expect(adoptKept(GENERAL_SCRIPT, good)).toBe(good);
   });
 });
 
@@ -118,7 +224,7 @@ describe('which conversation the script belongs to', () => {
   });
 
   it('belongs to the conversation its first turn started', () => {
-    const s = nameScriptConversation(markFirstTurn(start()), 'c1');
+    const s = nameScriptConversation(startTurn(start(), 'typed', 'hi'), 'c1');
     expect(scriptOwns(s, 'c1')).toBe(true);
     expect(scriptOwns(s, 'c2')).toBe(false);
     expect(nameScriptConversation(s, 'c2').conversationId).toBe('c1');
@@ -127,11 +233,6 @@ describe('which conversation the script belongs to', () => {
   it('a script left with no conversation shows nowhere', () => {
     const s = { ...endScript(start(), 'left'), conversationId: NO_CONVERSATION };
     expect(scriptOwns(s, null)).toBe(false);
-  });
-
-  it('marks the first turn once', () => {
-    const s = markFirstTurn(start(), 5);
-    expect(markFirstTurn(s, 9).firstTurnAt).toBe(5);
   });
 });
 
@@ -166,10 +267,10 @@ describe('a script in progress, for the shell', () => {
 
   it('is a running script of that workspace, with or without its conversation, until it is old or done', () => {
     expect(scriptRunning('acc1')).toBe(false);
-    storeScript('acc1', nameScriptConversation(markFirstTurn(start()), 'c1'));
+    storeScript('acc1', nameScriptConversation(startTurn(start(), 'typed', 'hi'), 'c1'));
     // `start()` began at 1000 ms after the epoch: long expired.
     expect(scriptRunning('acc1')).toBe(false);
-    storeScript('acc1', nameScriptConversation(markFirstTurn(startScript(GENERAL_SCRIPT, { start: 'leads' })), 'c1'));
+    storeScript('acc1', nameScriptConversation(startTurn(startScript(GENERAL_SCRIPT, { start: 'leads' }), 'typed', 'hi'), 'c1'));
     expect(scriptRunning('acc1')).toBe(true);
     expect(hasRunningScript('acc1')).toBe(false);
     expect(scriptRunning('acc2')).toBe(false);
@@ -249,70 +350,27 @@ describe('a script in progress, for the shell', () => {
   });
 });
 
-describe('the demo (script-demo.ts)', () => {
-  const demo = { formId: 'frm_demo', capabilities: ['cover' as const], stops: [{ key: '__cover__', capability: 'cover' as const }] };
-  const withDemo = () => startScript(GENERAL_SCRIPT, { start: 'leads', demo, formId: 'frm_demo' }, 1000, 'demo');
+describe('a conversation kept from when the onboarding opened on a demo', () => {
+  const kept = (): DaptiScriptState => ({ ...start(), data: { start: 'leads', demo: { formId: 'frm_demo' }, formId: 'frm_demo' } });
 
-  it('starts at its own step and walks demo, tour, then where the button leads', () => {
-    const s = advanceScript(GENERAL_SCRIPT, withDemo(), 'demo');
-    expect(s).toMatchObject({ step: 'tour', trail: ['demo', 'tour'] });
-    expect(advanceScript(GENERAL_SCRIPT, s, 'tour', { demoAction: 'adapt' }).step).toBe('website');
-    expect(advanceScript(GENERAL_SCRIPT, s, 'tour', { demoAction: 'change' }).step).toBe('build');
-    expect(advanceScript(GENERAL_SCRIPT, s, 'tour', { demoAction: 'publish' }).step).toBe('next');
-    // A website already known is not asked again; its brand is read when it never was.
-    expect(advanceScript(GENERAL_SCRIPT, { ...s, data: { ...s.data, website: 'https://acme.co' } }, 'tour', { demoAction: 'adapt' }).step).toBe('brand');
-    expect(
-      advanceScript(GENERAL_SCRIPT, { ...s, data: { ...s.data, website: 'https://acme.co', brand: null } }, 'tour', { demoAction: 'adapt' }).step,
-    ).toBe('build');
-    expect(advanceScript(GENERAL_SCRIPT, { ...s, data: { ...s.data, website: null } }, 'tour', { demoAction: 'adapt' }).step).toBe('build');
-  });
-
-  it('adapting ends on the next steps; asking to change the questions ends the script after its turn', () => {
-    const adapt = advanceScript(GENERAL_SCRIPT, { ...withDemo(), step: 'build', data: { ...withDemo().data, demoAction: 'adapt' } }, 'build');
-    expect(adapt.step).toBe('next');
-    const change = advanceScript(GENERAL_SCRIPT, { ...withDemo(), step: 'build', data: { ...withDemo().data, demoAction: 'change' } }, 'build');
-    expect(change).toMatchObject({ status: 'done', endedBy: 'finished' });
-  });
-
-  it('every turn names the demo and never asks to build, the website once known', () => {
-    expect(scriptTurn(withDemo(), 'first')).toEqual({ flow: 'general', demo: 'frm_demo' });
-    expect(scriptTurn(withDemo(), 'cut')).toEqual({ flow: 'general', demo: 'frm_demo' });
-    const known = { ...withDemo(), data: { ...withDemo().data, website: 'https://acme.co', brandApplied: true } };
+  it('still names the demo, with the website once known', () => {
+    const known = { ...kept(), data: { ...kept().data, website: 'https://acme.co', brandApplied: true } };
     expect(demoTurn(known)).toEqual({ flow: 'general', demo: 'frm_demo', website: 'https://acme.co', brand: 'applied' });
     expect(demoTurn(start())).toBeNull();
   });
 
   it('owns the context in its conversation only: the empty chat before one is named, then that one', () => {
-    const s = withDemo();
+    const s = kept();
     expect(scriptContextOwns(s, null)).toBe(true);
     expect(scriptContextOwns(s, 'conv-x')).toBe(false);
-    const named = nameScriptConversation(markFirstTurn(endScript(s, 'finished'), 2000), 'conv-1');
+    const named = nameScriptConversation(startTurn(endScript(s, 'finished'), 'typed', 'hi', 2000), 'conv-1');
     expect(scriptContextOwns(named, 'conv-1')).toBe(true);
     expect(scriptContextOwns(named, null)).toBe(false);
     expect(scriptContextOwns({ ...endScript(s, 'left'), conversationId: NO_CONVERSATION }, null)).toBe(false);
     expect(scriptContextOwns(endScript(s, 'expired'), null)).toBe(false);
   });
 
-  it('a deleted demo: before anything went out the script starts over at the website question', () => {
-    const atTour = advanceScript(GENERAL_SCRIPT, withDemo(), 'demo');
-    const dropped = dropDemo(atTour);
-    expect(dropped).toMatchObject({ status: 'running', step: 'website', trail: ['website'] });
-    expect(dropped.data.demo).toBeUndefined();
-    expect(dropped.data.formId).toBeUndefined();
-    // Then it builds like the general one: onboarding_start on its first turn.
-    const build = advanceScript(GENERAL_SCRIPT, dropped, 'website', { website: null });
-    expect(scriptTurn(build, 'first')).toEqual({ flow: 'general', start: 'leads', noWebsite: true });
-  });
-
-  it('a deleted demo after the website was asked keeps the step; after the first turn only the context goes', () => {
-    const atWebsite = advanceScript(GENERAL_SCRIPT, advanceScript(GENERAL_SCRIPT, withDemo(), 'demo'), 'tour', { demoAction: 'adapt' });
-    expect(dropDemo(atWebsite)).toMatchObject({ step: 'website', data: { start: 'leads' } });
-    expect(dropDemo(atWebsite).data.demoAction).toBeUndefined();
-    const sent = markFirstTurn({ ...atWebsite, step: 'build' }, 3000);
-    const after = dropDemo(sent);
-    expect(after.step).toBe('build');
-    expect(after.data.demo).toBeUndefined();
-    expect(demoTurn(after)).toBeNull();
-    expect(dropDemo(start())).toEqual(start());
+  it('stops naming it once it is gone', () => {
+    expect(demoTurn(dropForm(kept()))).toBeNull();
   });
 });

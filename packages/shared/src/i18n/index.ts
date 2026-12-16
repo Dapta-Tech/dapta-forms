@@ -1016,30 +1016,98 @@ export interface FormsMessages {
           websiteLabel: string;
           websitePlaceholder: string;
           websiteSubmit: string;
-          /** The way out of the web step; also what the person's bubble says. */
+          /** The ways on without a website; also what the person's bubble says. */
           websiteNone: string;
-          /** Something that is not a web address at all. */
+          websiteOwn: string;
+          /** Anything that is not a real web address ("I have none" typed in the box too). */
           websiteInvalid: string;
+          /** The person's own questions, pasted: before the script, or in place of Dapti's. */
+          pasteAsk: string;
+          pasteLabel: string;
+          pastePlaceholder: string;
+          pasteSubmit: string;
+          pasteBack: string;
+          pasteEmpty: string;
+          pasteMany: string; // {limit}
+          /** `{n}`: which question is too long. */
+          pasteLong: string; // {n} {limit}
           /** While the brand is read: `{site}` is the web's host. */
           brandReading: string; // {site}
-          /** The brand read, saved as the workspace brand kit. */
-          brandApplied: string;
-          /** The brand read, not saved (the workspace already has a kit, or the person cannot change it). */
-          brandFound: string;
+          /** The business step, by why it is asked: no website, a social profile, a site that could not be read, questions of their own. */
+          businessAskNone: string;
+          businessAskSocial: string;
+          businessAskUnread: string; // {site}
+          businessAskOwn: string;
+          businessName: string;
+          businessNamePlaceholder: string;
+          businessSells: string;
+          businessSellsPlaceholder: string;
+          businessCustomers: string;
+          businessCustomersPlaceholder: string;
+          businessSubmit: string;
+          /** The way on without answering; also what the person's bubble says. */
+          skip: string;
+          logoAsk: string;
+          logoLabel: string;
+          logoPlaceholder: string;
+          logoInvalid: string;
+          /** The brand step: what was read of the site, the workspace's own kit, or nothing to start from. */
+          brandAsk: string;
+          brandAskKit: string;
+          brandAskNone: string;
           brandLogo: string;
           brandColor: string;
           brandFont: string;
-          /** Above the steps of the first turn while Dapti builds the form. */
+          brandBackground: string;
+          /** No background of its own: dForms picks it. */
+          brandBackgroundAuto: string;
+          brandFontAuto: string;
+          brandLogoAdd: string;
+          brandLogoChange: string;
+          brandLogoRemove: string;
+          /** A light logo: a dark background was proposed for it. */
+          brandDarkNote: string;
+          /** The workspace's public page is live and wears the same kit. */
+          brandPageNote: string;
+          brandConfirm: string;
+          brandConfirmNone: string;
+          brandSaving: string;
+          /** The kit could not be saved: the form starts without it. */
+          brandFailed: string;
+          /** The message that asks Dapti for the questions, as the person. */
+          questionsRequest: string;
+          questionsTitle: string;
+          /** Under the title, after a message to Dapti asked to change a list they pasted. */
+          questionsKept: string;
+          questionsApprove: string;
+          questionsAdd: string;
+          questionsAddLabel: string;
+          questionsAddSubmit: string;
+          questionsRemove: string; // {question}
+          questionsFailed: string;
+          /** The free messages ran out before the questions came. */
+          questionsGate: string;
+          questionsRetry: string;
+          questionsWrite: string;
+          /** The message that asks Dapti to build: the list follows it. */
+          buildRequest: string;
+          /** Above the stages of the build while Dapti builds the form. */
           buildTitle: string;
           buildDone: string;
           buildStarting: string;
-          /** The first turn could not go out on its own: the person sends it. */
-          buildSend: string;
-          /**
-           * The first turn's visible message, by `onboarding_start`: short, the
-           * recipe lives in Dapti's skill.
-           */
-          firstTurn: { leads: string; feedback: string; event: string; applications: string; other: string };
+          buildStages: { cover: string; brand: string; questions: string; ending: string };
+          /** The build left no form: the list is still there. */
+          buildFailed: string;
+          /** The build's end was lost: the page looks at what was saved. */
+          buildChecking: string;
+          /** A form left half built. */
+          partialTitle: string;
+          partialBody: string;
+          partialFinish: string;
+          /** The way out of the guided onboarding. */
+          later: string;
+          laterFailed: string;
+          viewForm: string;
           nextTitle: string;
           publish: string;
           publishing: string;
@@ -1080,65 +1148,6 @@ export interface FormsMessages {
            * its way to a playbook lands on the home with its guide, guides to
            * recommend, and one offer.
            */
-          /**
-           * The script that opens on a demo form (`lib/dapti/script-demo.ts`):
-           * Dapti "building" it, a walk through it in the preview, and the
-           * engine's three buttons. `adapt`, `change` and `publish` are the
-           * exact words Dapti's skill reads: never reword them alone.
-           */
-          demo: {
-            /** Over the list of what the demo has, while it comes in. */
-            buildTitle: string;
-            buildDone: string;
-            /** What the demo has, by `DemoCapability`: also the walk's label of each screen. */
-            capabilities: {
-              cover: string;
-              logo: string;
-              background: string;
-              emoji_options: string;
-              image_options: string;
-              slider: string;
-              dropdown: string;
-              long_text: string;
-              file: string;
-              contact: string;
-              reveal: string;
-              scoring: string;
-            };
-            shown: string;
-            /** Under `shown` while the walk plays by itself. */
-            touring: string;
-            /** The walk's bar over the preview: `{n}` of `{total}` screens. */
-            tourLabel: string;
-            tourPosition: string; // {n} {total}
-            tourPause: string;
-            tourPlay: string;
-            tourReplay: string;
-            tourClose: string;
-            /** A phone (or no preview in sight): the walk waits for this chip. */
-            tourOpen: string;
-            /** The buttons: the engine's own labels. Each is also the message it sends. */
-            adapt: string;
-            change: string;
-            publish: string;
-            /**
-             * "Adapt it to my business" after "I don't have a website": the
-             * same request (it starts with `adapt`), and that there is no
-             * website, so Dapti adapts it without asking for one.
-             */
-            adaptNoWebsite: string;
-            /** The website step after "Adapt it to my business". */
-            websiteAsk: string;
-            /** Over the steps of the turn that adapts the demo. */
-            adaptTitle: string;
-            adaptDone: string;
-            /** The resource hub's offer while its demo is made. */
-            preparing: string;
-            /** The preview while Dapti has built nothing of the demo yet. */
-            previewBuilding: string;
-            /** The preview's row while the demo is being built: what is being built now. */
-            buildingLabel: string;
-          };
           recursos: {
             /** The greeting, by what is known: `{name}` the first name, `{handle}` the guide's account without `@`. */
             greetingNameHandle: string; // {name} {handle}
@@ -3988,10 +3997,10 @@ export interface FormsMessages {
       stages: { account: string; profile: string; firstForm: string };
       next: string;
       back: string;
-      /** Headline of the interstitial shown while the first form is created. */
+      /** Headline of the interstitial shown while the wizard completes (no form is born on Dapti's path). */
       creating: string;
       creatingSubtitle: string;
-      /** Shown in place of the interstitial when the form could not be created. */
+      /** Shown in place of the interstitial when the wizard could not complete. */
       error: { headline: string; body: string; retry: string };
       /** Announced to assistive tech as the wizard advances. */
       progress: string; // {current} {total}
@@ -4015,7 +4024,11 @@ export interface FormsMessages {
         helper: string;
         placeholder: string;
         search: string;
-        empty: string;
+        /** The row that takes what they typed when the list does not have it. */
+        useText: string; // {text}
+        /** The field under "Other": their industry in their own words, optional. */
+        ownLabel: string;
+        ownPlaceholder: string;
         options: {
           accounting: string;
           airlines_aviation: string;
@@ -4135,6 +4148,9 @@ export interface FormsMessages {
       useCase: {
         question: string;
         helper: string;
+        /** The field under "Something else": what they want the form for, in their own words. */
+        ownLabel: string;
+        ownPlaceholder: string;
         options: {
           leads: string;
           feedback: string;
@@ -4855,29 +4871,81 @@ export const en: FormsMessages = {
           multiConfirmCount: 'Confirm ({count})',
         },
         script: {
-          websiteAsk: 'Let us build your first form with your brand. Paste your website and I will read your logo, colors and font.',
+          websiteAsk: 'Let us build your first form with your brand. What is your website? I will read your logo, colors and font.',
           websiteLabel: 'Your website',
           websitePlaceholder: 'yourbusiness.com',
           websiteSubmit: 'Continue',
           websiteNone: "I don't have a website",
-          websiteInvalid: 'That does not look like a web address. Check it, or go on without one.',
+          websiteOwn: 'I already have my questions',
+          websiteInvalid: 'Check the address: it should look like yourbusiness.com',
+          pasteAsk: 'Paste your questions, one per line. I will build the form with these and add no others.',
+          pasteLabel: 'Your questions',
+          pastePlaceholder: '1. What is your name?\n2. What are you looking for?\n- Option A\n- Option B',
+          pasteSubmit: 'Use these questions',
+          pasteBack: 'Back',
+          pasteEmpty: 'Write at least one question.',
+          pasteMany: 'That is more than {limit} questions. Leave {limit} at most.',
+          pasteLong: 'Question {n} is too long. Keep it to {limit} characters, options included.',
           brandReading: 'Reading the brand of {site}',
-          brandApplied: 'This is your brand. Your form will use it, and it is saved in Brand kit.',
-          brandFound: 'This is what I found on your website.',
+          businessAskNone: 'No problem. Tell me about your business and I will build the form from that.',
+          businessAskSocial: 'I cannot read that profile, so tell me about your business.',
+          businessAskUnread: 'I could not read {site}. Tell me about your business and we go on.',
+          businessAskOwn: 'Got your questions. What is your business called?',
+          businessName: 'What is it called?',
+          businessNamePlaceholder: 'Name of your business',
+          businessSells: 'What do you sell?',
+          businessSellsPlaceholder: 'For example: dental treatments',
+          businessCustomers: 'Who do you sell to?',
+          businessCustomersPlaceholder: 'For example: families in my city',
+          businessSubmit: 'Continue',
+          skip: 'Skip',
+          logoAsk: 'Is your logo online? Paste the address of the image.',
+          logoLabel: 'Address of your logo',
+          logoPlaceholder: 'https://yourbusiness.com/logo.png',
+          logoInvalid: 'Paste the address of an image, starting with https://',
+          brandAsk: 'This is your brand. Shall I build the form with it?',
+          brandAskKit: 'This is the brand of your workspace. Shall I build the form with it?',
+          brandAskNone: 'Choose how your form looks. You can change it later.',
           brandLogo: 'Logo',
           brandColor: 'Color',
           brandFont: 'Font',
+          brandBackground: 'Background',
+          brandBackgroundAuto: 'Automatic',
+          brandFontAuto: 'Automatic',
+          brandLogoAdd: 'Add a logo',
+          brandLogoChange: 'Change the logo',
+          brandLogoRemove: 'Remove',
+          brandDarkNote: 'Your logo is light, so I chose a dark background for it.',
+          brandPageNote: 'Your public page uses this brand too: it will change with it.',
+          brandConfirm: 'Use this brand',
+          brandConfirmNone: 'Continue without a brand',
+          brandSaving: 'Saving',
+          brandFailed: 'I could not save the brand, so the form starts without it. You can change it later.',
+          questionsRequest: 'Suggest the questions for my form',
+          questionsTitle: 'These are the questions of your form',
+          questionsKept: 'I left your questions as you wrote them. You change them here: take one out with the x, or add another one.',
+          questionsApprove: 'Looks good',
+          questionsAdd: 'Add another one',
+          questionsAddLabel: 'Your question',
+          questionsAddSubmit: 'Add',
+          questionsRemove: 'Remove: {question}',
+          questionsFailed: 'The questions did not arrive.',
+          questionsGate: 'The questions did not arrive: your messages for today ran out. You can write your own and come back to build the form.',
+          questionsRetry: 'Try again',
+          questionsWrite: 'Write my questions',
+          buildRequest: 'Build my form with these questions:',
           buildTitle: 'Building your form',
           buildDone: 'Your form is ready',
           buildStarting: 'Getting started',
-          buildSend: 'Build my form',
-          firstTurn: {
-            leads: 'Build a form to capture leads for my business with everything dForms can do',
-            feedback: 'Build a form to collect feedback from my customers with everything dForms can do',
-            event: 'Build a registration form for my event with everything dForms can do',
-            applications: 'Build a form to receive applications with everything dForms can do',
-            other: 'Build a form for my business with everything dForms can do',
-          },
+          buildStages: { cover: 'Cover', brand: 'Your brand', questions: 'Questions', ending: 'Ending' },
+          buildFailed: 'The form was not built. Your questions are still here.',
+          buildChecking: 'Checking how your form turned out',
+          partialTitle: 'Your form is half built',
+          partialBody: 'What you see in the preview is saved.',
+          partialFinish: 'Finish building it',
+          later: "I'll finish later",
+          laterFailed: 'That was not saved. Try again.',
+          viewForm: 'See my form',
           nextTitle: 'What do you want to do now?',
           publish: 'Publish and copy the link',
           publishing: 'Publishing',
@@ -4908,43 +4976,6 @@ export const en: FormsMessages = {
           backgroundGradientMessage: 'Use a gradient background',
           coverWithMessage: 'Add a cover with a banner',
           coverWithoutMessage: 'Remove the cover',
-          demo: {
-            buildTitle: 'Building your form',
-            buildDone: 'Your form is ready',
-            capabilities: {
-              cover: 'Cover',
-              logo: 'Logo',
-              background: 'Background image',
-              emoji_options: 'Options with emoji',
-              image_options: 'Options with images',
-              slider: 'Slider',
-              dropdown: 'Dropdown',
-              long_text: 'Open answer',
-              file: 'File upload',
-              contact: 'Contact details',
-              reveal: 'Reveal',
-              scoring: 'Score and results',
-            },
-            shown: 'Take a look at the form I built for you.',
-            touring: 'I am walking you through it on the right, screen by screen.',
-            tourLabel: 'Tour',
-            tourPosition: '{n} of {total}',
-            tourPause: 'Pause the tour',
-            tourPlay: 'Resume the tour',
-            tourReplay: 'Replay the tour',
-            tourClose: 'Close the tour',
-            tourOpen: 'See the tour',
-            adapt: 'Adapt it to my business',
-            change: 'Change the questions',
-            publish: 'Publish as is',
-            adaptNoWebsite: "Adapt it to my business. I don't have a website: adapt it with what you know about my business.",
-            websiteAsk: 'To adapt it, paste your company website and I will read your logo, colors and font.',
-            adaptTitle: 'Adapting your form',
-            adaptDone: 'Your form is adapted',
-            preparing: 'Preparing your form…',
-            previewBuilding: 'Dapti is building your form',
-            buildingLabel: 'Building: {capability}',
-          },
           recursos: {
             greetingNameHandle: 'Hi {name}, I see you came for the guide by @{handle}.',
             greetingName: 'Hi {name}, I see you came for this guide.',
@@ -7652,10 +7683,10 @@ export const en: FormsMessages = {
       stages: { account: 'Your account', profile: 'Get to know you', firstForm: 'Your first form' },
       next: 'Continue',
       back: 'Back',
-      creating: 'Building your form…',
-      creatingSubtitle: 'Setting up your questions. This only takes a second.',
+      creating: 'Getting everything ready…',
+      creatingSubtitle: 'Saving your answers. This only takes a second.',
       error: {
-        headline: 'We could not create your form',
+        headline: 'We could not finish',
         body: 'Your answers are saved. Try again. It is usually a passing connection problem.',
         retry: 'Try again',
       },
@@ -7677,10 +7708,12 @@ export const en: FormsMessages = {
       },
       industry: {
         question: 'What industry are you in?',
-        helper: 'Start typing to find yours.',
+        helper: 'Start typing to find yours. If it is not there, use what you typed.',
         placeholder: 'Search industries',
         search: 'Search',
-        empty: 'Nothing matches. Pick Other.',
+        useText: 'Use “{text}”',
+        ownLabel: 'Which one? (optional)',
+        ownPlaceholder: 'Example: farming',
         options: {
           accounting: 'Accounting',
           airlines_aviation: 'Airlines/Aviation',
@@ -7781,6 +7814,8 @@ export const en: FormsMessages = {
       useCase: {
         question: 'What do you want to use Forms for?',
         helper: 'We will set your first form up for exactly that.',
+        ownLabel: 'Tell us what for',
+        ownPlaceholder: 'Example: book visits to a property',
         options: {
           leads: 'Get more customers and leads',
           feedback: 'Collect feedback',
@@ -7790,8 +7825,8 @@ export const en: FormsMessages = {
         },
       },
       templates: {
-        question: "We'll build you a sample form",
-        helper: 'It shows everything dForms can do. Then you adapt it to your business or publish it as it is.',
+        question: "We'll build your first form",
+        helper: 'It starts from what you told us. You can change anything before you publish it.',
         cta: 'Create my form',
         options: {
           'lead-qualifier': {
@@ -8519,29 +8554,81 @@ export const es: FormsMessages = {
           multiConfirmCount: 'Confirmar ({count})',
         },
         script: {
-          websiteAsk: 'Armemos tu primer form con tu marca. Pega tu web y leo tu logo, tus colores y tu fuente.',
+          websiteAsk: 'Armemos tu primer form con tu marca. ¿Cuál es tu web? Leo tu logo, tus colores y tu fuente.',
           websiteLabel: 'Tu web',
           websitePlaceholder: 'tunegocio.com',
-          websiteSubmit: 'Continuar',
+          websiteSubmit: 'Seguir',
           websiteNone: 'No tengo web',
-          websiteInvalid: 'Eso no parece una dirección web. Revísala o sigue sin web.',
+          websiteOwn: 'Ya tengo mis preguntas',
+          websiteInvalid: 'Revisa la dirección: debe verse como tunegocio.com',
+          pasteAsk: 'Pega tus preguntas, una por línea. Armo el form con esas y no agrego otras.',
+          pasteLabel: 'Tus preguntas',
+          pastePlaceholder: '1. ¿Cómo te llamas?\n2. ¿Qué estás buscando?\n- Opción A\n- Opción B',
+          pasteSubmit: 'Usar estas preguntas',
+          pasteBack: 'Volver',
+          pasteEmpty: 'Escribe al menos una pregunta.',
+          pasteMany: 'Son más de {limit} preguntas. Deja máximo {limit}.',
+          pasteLong: 'La pregunta {n} es muy larga. Déjala en {limit} caracteres, con sus opciones.',
           brandReading: 'Leyendo la marca de {site}',
-          brandApplied: 'Esta es tu marca. Tu form la va a usar y quedó guardada en Kit de marca.',
-          brandFound: 'Esto encontré en tu web.',
+          businessAskNone: 'Sin problema. Cuéntame de tu negocio y armo el form con eso.',
+          businessAskSocial: 'Ese perfil no lo puedo leer, así que cuéntame de tu negocio.',
+          businessAskUnread: 'No pude leer {site}. Cuéntame de tu negocio y seguimos.',
+          businessAskOwn: 'Ya tengo tus preguntas. ¿Cómo se llama tu negocio?',
+          businessName: '¿Cómo se llama?',
+          businessNamePlaceholder: 'Nombre de tu negocio',
+          businessSells: '¿Qué vendes?',
+          businessSellsPlaceholder: 'Por ejemplo: tratamientos dentales',
+          businessCustomers: '¿A quién le vendes?',
+          businessCustomersPlaceholder: 'Por ejemplo: familias de mi ciudad',
+          businessSubmit: 'Seguir',
+          skip: 'Saltar',
+          logoAsk: '¿Tu logo está en internet? Pega la dirección de la imagen.',
+          logoLabel: 'Dirección de tu logo',
+          logoPlaceholder: 'https://tunegocio.com/logo.png',
+          logoInvalid: 'Pega la dirección de una imagen que empiece por https://',
+          brandAsk: 'Esta es tu marca. ¿Armo el form con ella?',
+          brandAskKit: 'Esta es la marca de tu espacio de trabajo. ¿Armo el form con ella?',
+          brandAskNone: 'Elige cómo se ve tu form. Lo puedes cambiar después.',
           brandLogo: 'Logo',
           brandColor: 'Color',
           brandFont: 'Fuente',
+          brandBackground: 'Fondo',
+          brandBackgroundAuto: 'Automático',
+          brandFontAuto: 'Automática',
+          brandLogoAdd: 'Agregar logo',
+          brandLogoChange: 'Cambiar el logo',
+          brandLogoRemove: 'Quitar',
+          brandDarkNote: 'Tu logo es claro, así que le puse un fondo oscuro.',
+          brandPageNote: 'Tu página pública usa esta misma marca: también va a cambiar.',
+          brandConfirm: 'Usar esta marca',
+          brandConfirmNone: 'Seguir sin marca',
+          brandSaving: 'Guardando',
+          brandFailed: 'No pude guardar la marca, así que el form empieza sin ella. La puedes cambiar después.',
+          questionsRequest: 'Propón las preguntas de mi form',
+          questionsTitle: 'Estas son las preguntas de tu form',
+          questionsKept: 'Dejé tus preguntas como las escribiste. Las cambias aquí: quita una con la x o agrega otra.',
+          questionsApprove: 'Así está bien',
+          questionsAdd: 'Agregar otra',
+          questionsAddLabel: 'Tu pregunta',
+          questionsAddSubmit: 'Agregar',
+          questionsRemove: 'Quitar: {question}',
+          questionsFailed: 'No me llegaron las preguntas.',
+          questionsGate: 'No me llegaron las preguntas: se acabaron tus mensajes de hoy. Puedes escribir las tuyas y volver para armar el form.',
+          questionsRetry: 'Intentar de nuevo',
+          questionsWrite: 'Escribir mis preguntas',
+          buildRequest: 'Arma mi form con estas preguntas:',
           buildTitle: 'Armando tu form',
           buildDone: 'Tu form está listo',
           buildStarting: 'Empezando',
-          buildSend: 'Armar mi form',
-          firstTurn: {
-            leads: 'Arma un form para captar leads de mi negocio con todo lo que dForms puede hacer',
-            feedback: 'Arma un form para recoger la opinión de mis clientes con todo lo que dForms puede hacer',
-            event: 'Arma un form de registro para mi evento con todo lo que dForms puede hacer',
-            applications: 'Arma un form para recibir postulaciones con todo lo que dForms puede hacer',
-            other: 'Arma un form para mi negocio con todo lo que dForms puede hacer',
-          },
+          buildStages: { cover: 'Portada', brand: 'Tu marca', questions: 'Preguntas', ending: 'Final' },
+          buildFailed: 'El form no quedó armado. Tus preguntas siguen aquí.',
+          buildChecking: 'Reviso cómo quedó tu form',
+          partialTitle: 'Tu form quedó a medias',
+          partialBody: 'Lo que ves en la vista previa está guardado.',
+          partialFinish: 'Terminar de armar',
+          later: 'Lo termino después',
+          laterFailed: 'No se pudo guardar. Intenta de nuevo.',
+          viewForm: 'Ver mi form',
           nextTitle: '¿Qué quieres hacer ahora?',
           publish: 'Publicar y copiar el link',
           publishing: 'Publicando',
@@ -8572,43 +8659,6 @@ export const es: FormsMessages = {
           backgroundGradientMessage: 'Pon un fondo degradado',
           coverWithMessage: 'Ponle una portada con banner',
           coverWithoutMessage: 'Quítale la portada',
-          demo: {
-            buildTitle: 'Armando tu form',
-            buildDone: 'Tu form está listo',
-            capabilities: {
-              cover: 'Portada',
-              logo: 'Logo',
-              background: 'Fondo con imagen',
-              emoji_options: 'Opciones con emoji',
-              image_options: 'Opciones con imagen',
-              slider: 'Slider',
-              dropdown: 'Lista desplegable',
-              long_text: 'Respuesta abierta',
-              file: 'Subida de archivos',
-              contact: 'Datos de contacto',
-              reveal: 'Reveal',
-              scoring: 'Puntaje y resultados',
-            },
-            shown: 'Mira el form que te armé.',
-            touring: 'Te lo muestro a la derecha, pantalla por pantalla.',
-            tourLabel: 'Recorrido',
-            tourPosition: '{n} de {total}',
-            tourPause: 'Pausar el recorrido',
-            tourPlay: 'Seguir el recorrido',
-            tourReplay: 'Repetir el recorrido',
-            tourClose: 'Cerrar el recorrido',
-            tourOpen: 'Ver recorrido',
-            adapt: 'Adaptarlo a mi empresa',
-            change: 'Cambiar preguntas',
-            publish: 'Publicar así',
-            adaptNoWebsite: 'Adaptarlo a mi empresa. No tengo sitio web: adáptalo con lo que sabes de mi negocio.',
-            websiteAsk: 'Para adaptarlo, pega la web de tu empresa y leo tu logo, tus colores y tu fuente.',
-            adaptTitle: 'Adaptando tu form',
-            adaptDone: 'Tu form quedó adaptado',
-            preparing: 'Preparando tu form…',
-            previewBuilding: 'Dapti está armando tu form',
-            buildingLabel: 'Armando: {capability}',
-          },
           recursos: {
             greetingNameHandle: 'Hola {name}, vi que llegaste por la guía de @{handle}.',
             greetingName: 'Hola {name}, vi que llegaste por esta guía.',
@@ -11328,10 +11378,10 @@ export const es: FormsMessages = {
       stages: { account: 'Tu cuenta', profile: 'Conocerte', firstForm: 'Tu primer formulario' },
       next: 'Continuar',
       back: 'Atrás',
-      creating: 'Creando tu formulario…',
-      creatingSubtitle: 'Preparando tus preguntas. Solo toma un segundo.',
+      creating: 'Preparando todo…',
+      creatingSubtitle: 'Guardando tus respuestas. Solo toma un segundo.',
       error: {
-        headline: 'No pudimos crear tu formulario',
+        headline: 'No pudimos terminar',
         body: 'Tus respuestas están guardadas. Inténtalo de nuevo: casi siempre es la conexión.',
         retry: 'Reintentar',
       },
@@ -11353,10 +11403,12 @@ export const es: FormsMessages = {
       },
       industry: {
         question: '¿En qué industria estás?',
-        helper: 'Empieza a escribir para encontrar la tuya.',
+        helper: 'Empieza a escribir para encontrar la tuya. Si no está, usa lo que escribiste.',
         placeholder: 'Buscar industrias',
         search: 'Buscar',
-        empty: 'No hay coincidencias. Elige Otra.',
+        useText: 'Usar “{text}”',
+        ownLabel: '¿Cuál? (opcional)',
+        ownPlaceholder: 'Ejemplo: agricultura',
         options: {
           accounting: 'Contabilidad',
           airlines_aviation: 'Aerolíneas y aviación',
@@ -11457,6 +11509,8 @@ export const es: FormsMessages = {
       useCase: {
         question: '¿Para qué quieres usar Forms?',
         helper: 'Dejamos tu primer formulario listo para eso.',
+        ownLabel: 'Cuéntanos para qué',
+        ownPlaceholder: 'Ejemplo: agendar visitas a un inmueble',
         options: {
           leads: 'Captar clientes o leads',
           feedback: 'Recibir feedback',
@@ -11466,8 +11520,8 @@ export const es: FormsMessages = {
         },
       },
       templates: {
-        question: 'Te armamos un form de ejemplo',
-        helper: 'Con todo lo que puede hacer dForms. Después lo adaptas a tu empresa o lo publicas tal cual.',
+        question: 'Vamos a crear tu primer form',
+        helper: 'Parte de lo que nos contaste. Puedes cambiar lo que quieras antes de publicarlo.',
         cta: 'Crear mi form',
         options: {
           'lead-qualifier': {

@@ -98,9 +98,13 @@ function furthestStep(
  * pass an `undefined` check and blank an answer already given. Nothing in the
  * product ever needs to un-answer a question — the wizard has no clear button —
  * so "absent" and "explicitly null" mean the same thing here: do not write.
+ *
+ * The two texts a person writes (`purpose`, `industryText`) are the exception,
+ * and only because each belongs to ONE answer, `other`: they go when the
+ * question is answered with something else, or when the text comes empty.
  */
 function mergeAnswers(base: AccountOnboarding, patch: OnboardingProgressInput): AccountOnboarding {
-  return {
+  const { purpose, industryText, ...merged }: AccountOnboarding = {
     ...base,
     ...(patch.role != null ? { role: patch.role } : {}),
     ...(patch.industry != null ? { industry: patch.industry } : {}),
@@ -111,6 +115,13 @@ function mergeAnswers(base: AccountOnboarding, patch: OnboardingProgressInput): 
     ...(patch.phone ? { phone: patch.phone } : {}),
     ...(patch.template != null ? { template: patch.template } : {}),
     ...(patch.flow != null ? { flow: patch.flow } : {}),
+    ...(patch.purpose != null ? { purpose: patch.purpose } : {}),
+    ...(patch.industryText != null ? { industryText: patch.industryText } : {}),
+  };
+  return {
+    ...merged,
+    ...(merged.useCase === 'other' && purpose ? { purpose } : {}),
+    ...(merged.industry === 'other' && industryText ? { industryText } : {}),
   };
 }
 
@@ -196,10 +207,16 @@ export async function getAccountOnboarding(
  * Read-modify-write rather than a SQL-side merge, because there is no jsonb
  * concatenation SQLite also understands and the dual-dialect rule is not
  * negotiable. What makes that safe is that the merge is MONOTONIC in every
- * field: an answer is never blanked (see `mergeAnswers`), `lastStep` only ever
- * advances (see `furthestStep`), `stepsSeen` only grows, and `startedAt` keeps
- * the earliest. Two writes can therefore arrive in either order and settle on
- * the same result, so the ordering the network happens to pick stops mattering.
+ * field but two: an answer is never blanked (see `mergeAnswers`), `lastStep`
+ * only ever advances (see `furthestStep`), `stepsSeen` only grows, and
+ * `startedAt` keeps the earliest. Two writes can therefore arrive in either
+ * order and settle on the same result, so the ordering the network happens to
+ * pick stops mattering.
+ *
+ * The two are `purpose` and `industryText`, which go when their question is
+ * answered with something else or when they come empty: for them the last write
+ * wins. What keeps that safe is the wizard sending its own patches one at a
+ * time, so the last to arrive is the last one the person gave.
  *
  * The callers close the rest: the wizard sends its FULL accumulated answers on
  * every advance rather than a one-field delta — so a patch that never landed is
@@ -259,7 +276,8 @@ export async function claimOnboardingComplete(
   db: Db,
   accountId: string,
   template: FormTemplateId,
-  answers: OnboardingProgressInput = {},
+  /** The wizard's answers, and the language they were read and given in. */
+  answers: OnboardingProgressInput & Pick<AccountOnboarding, 'locale'> = {},
   cohort?: OnboardingCohort,
   now: number = Date.now(),
   /** `guidedBy`: the member the chat with Dapti takes over from here (see `readGuidedOnboarding`). */
@@ -274,6 +292,7 @@ export async function claimOnboardingComplete(
   const merged: AccountOnboarding = {
     ...mergeAnswers(base, answers),
     flow: answers.flow ?? undefined,
+    ...(answers.locale ? { locale: answers.locale } : {}),
   };
   const next: AccountOnboarding = {
     ...merged,
@@ -312,17 +331,12 @@ export async function claimOnboardingComplete(
  *
  * Guarded on the field still being empty so a retry cannot repoint a workspace's
  * recorded first form at something built later. The guard is IN the statement,
- * not only in the read before it: the resource hub's demo
- * (`POST /v1/account/onboarding/demo`) can be asked for by two tabs at once,
- * and both may read an empty field. Only one write matches; the other learns
- * it lost and must not keep the form it built.
+ * not only in the read before it: two writes at once may both read an empty
+ * field, and only one of them may match.
  *
- * Only these keys are set, inside the record as it is now and not as it was
- * read: the person may leave the guided onboarding in between
+ * Only this key is set, inside the record as it is now and not as it was read:
+ * the person may leave the guided onboarding in between
  * (`finishGuidedOnboarding`), and writing the read copy back would undo that.
- *
- * `demo` marks the form as the onboarding demo draft (`formIsDemo`), which
- * analytics keep out of "the workspace's first form".
  *
  * True when this call recorded `formId`; false when the field was already set
  * (by an earlier call or a concurrent one) or the account has no blob.
@@ -331,17 +345,13 @@ export async function recordOnboardingFormId(
   db: Db,
   accountId: string,
   formId: string,
-  opts: { demo?: boolean } = {},
 ): Promise<boolean> {
   const current = await getAccountOnboarding(db, accountId);
   if (!current?.onboarding || current.onboarding.formId) return false;
   const postgres = db.dialect === 'postgres';
-  let next = postgres
+  const next = postgres
     ? sql`jsonb_set(onboarding, '{formId}', CAST(${jsonParam(formId)} AS jsonb))`
     : sql`json_set(onboarding, '$.formId', json(${jsonParam(formId)}))`;
-  if (opts.demo) {
-    next = postgres ? sql`jsonb_set(${next}, '{formIsDemo}', 'true')` : sql`json_set(${next}, '$.formIsDemo', json('true'))`;
-  }
   const unset = postgres
     ? sql`onboarding->>'formId' IS NULL`
     : sql`json_extract(onboarding, '$.formId') IS NULL`;

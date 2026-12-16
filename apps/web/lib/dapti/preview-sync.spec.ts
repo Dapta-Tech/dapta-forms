@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DaptiStreamEvent } from './sse';
-import { createdFormId, formIdsInText, formReadBy, previewChangeFor, toolAnalyticsFor } from './preview-sync';
+import { createdFormId, formIdsInText, formReadBy, previewChangeFor, publishedFormIn, toolAnalyticsFor } from './preview-sync';
 
 const result = (tool: string, data: Record<string, unknown> = {}): DaptiStreamEvent => ({
   type: 'tool_result',
@@ -139,6 +139,23 @@ describe('formIdsInText', () => {
   it('finds the builder links of an answer, in order', () => {
     expect(formIdsInText('link: /admin/forms/frm_1/edit\n...\nlink: /admin/forms/frm_2/edit?x=1')).toEqual(['frm_1', 'frm_2']);
     expect(formIdsInText('see /admin/forms')).toEqual([]);
+  });
+});
+
+describe('publishedFormIn', () => {
+  it('names the form a publish made live', () => {
+    expect(publishedFormIn(result('dforms_publish_form', { input: { form_id: 'frm_1' }, output: 'Published.' }))).toBe('frm_1');
+    expect(publishedFormIn(result('dforms_publish_form', { input: '{"form_id":"frm_2"}' }))).toBe('frm_2');
+  });
+
+  it('is null when nothing went live: no changes, a failure, another tool', () => {
+    const input = { form_id: 'frm_1' };
+    expect(publishedFormIn(result('dforms_publish_form', { input, output: '{"ok":true,"nothing_published":true}' }))).toBeNull();
+    expect(publishedFormIn(result('dforms_publish_form', { input, output: [{ type: 'text', text: '{"nothing_published": true}' }] }))).toBeNull();
+    expect(publishedFormIn(result('dforms_publish_form', { input, output: { nothing_published: true } }))).toBeNull();
+    expect(publishedFormIn(result('dforms_publish_form', { input, success: false }))).toBeNull();
+    expect(publishedFormIn(result('dforms_update_form', { input }))).toBeNull();
+    expect(publishedFormIn({ type: 'tool_started', data: { tool: 'dforms_publish_form' } })).toBeNull();
   });
 });
 
