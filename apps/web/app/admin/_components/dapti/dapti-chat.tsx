@@ -320,6 +320,7 @@ export function DaptiChat({
   onStreamEvent,
   onTurnEnd,
   onRecovery,
+  onRecovering,
   fill = false,
   loading = false,
   onMessages,
@@ -386,6 +387,8 @@ export function DaptiChat({
   onTurnEnd?: (outcome: DaptiTurnOutcome, turn: DaptiTurnEnd) => void;
   /** A lost turn was found again (its stored reply), or not in time (null). */
   onRecovery?: (found: DaptiRecovered | null) => void;
+  /** The chat looks for a lost turn's answer (true) or stopped looking (false): it takes no message meanwhile. */
+  onRecovering?: (busy: boolean) => void;
   /** Fill the parent's height, the composer pinned to the bottom (the home's chat beside its preview). */
   fill?: boolean;
   /**
@@ -501,6 +504,14 @@ export function DaptiChat({
     markDaptiTurn(recoveryKey, recovering);
     return () => markDaptiTurn(recoveryKey, false);
   }, [recoveryKey, recovering]);
+  // The script's buttons send through this chat: they wait while it looks.
+  const onRecoveringRef = useRef(onRecovering);
+  onRecoveringRef.current = onRecovering;
+  useEffect(() => {
+    if (!recovering) return;
+    onRecoveringRef.current?.(true);
+    return () => onRecoveringRef.current?.(false);
+  }, [recovering]);
   /** The answer whose turn has sent nothing for a while (`DAPTI_STALL_TIMING.quietMs`). */
   const [quietId, setQuietId] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);

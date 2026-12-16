@@ -1093,6 +1093,8 @@ export interface FormsMessages {
           buildFailed: string;
           /** The build's end was lost: the page looks at what was saved. */
           buildChecking: string;
+          /** The chat still looks for Dapti's last answer: the step's buttons wait for it. */
+          waitingReply: string;
           /** A form left half built. */
           partialTitle: string;
           partialBody: string;
@@ -5009,6 +5011,7 @@ export const en: FormsMessages = {
           buildStages: { cover: 'Cover', brand: 'Your brand', questions: 'Questions', ending: 'Ending' },
           buildFailed: 'The form was not built. Your questions are still here.',
           buildChecking: 'Checking how your form turned out',
+          waitingReply: "Looking for Dapti's last answer. Your buttons come back in a moment.",
           partialTitle: 'Your form is half built',
           partialBody: 'What you see in the preview is saved.',
           partialFinish: 'Finish building it',
@@ -8749,6 +8752,7 @@ export const es: FormsMessages = {
           buildStages: { cover: 'Portada', brand: 'Tu marca', questions: 'Preguntas', ending: 'Final' },
           buildFailed: 'El form no quedó armado. Tus preguntas siguen aquí.',
           buildChecking: 'Reviso cómo quedó tu form',
+          waitingReply: 'Busco la última respuesta de Dapti. Tus botones vuelven en un momento.',
           partialTitle: 'Tu form quedó a medias',
           partialBody: 'Lo que ves en la vista previa está guardado.',
           partialFinish: 'Terminar de armar',

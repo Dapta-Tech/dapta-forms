@@ -62,7 +62,7 @@ vi.mock('@/lib/product-analytics', () => ({
   captureEvent: (event: string, props: Record<string, unknown>) => captured.push({ event, props }),
 }));
 
-import { LOST_BUILD_TIMING, useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle, type DaptiScriptTurnEnd } from './dapti-script';
+import { LOST_BUILD_TIMING, STOPPED_BUILD_TIMING, useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle, type DaptiScriptTurnEnd } from './dapti-script';
 import type { DaptiSend } from './dapti-chat';
 import { RECURSOS_SCRIPT, recursosData, startRecursosScript, type RecursosArrival, type RecursosContext } from '@/lib/dapti/script-recursos';
 
@@ -96,6 +96,7 @@ function Harness({
   restoring = false,
   hasLiveForm = false,
   badgeOffer = null,
+  chatRecovering = false,
   childMount,
 }: {
   arrival: OnboardingUseCase | DaptiScriptArrival | null;
@@ -103,6 +104,7 @@ function Harness({
   restoring?: boolean;
   hasLiveForm?: boolean;
   badgeOffer?: { link: string; count: number; goal: number } | null;
+  chatRecovering?: boolean;
   childMount?: (h: DaptiScriptHandle) => void;
 }) {
   const sendRef = useRef<DaptiSend | null>(null);
@@ -117,6 +119,7 @@ function Harness({
     restoring,
     messageCount: () => sent.length * 2,
     sendRef,
+    chatRecovering,
     previewForm: null,
     previewInSight: true,
     eventProps: () => ({ surface: 'home' }),
@@ -750,15 +753,55 @@ describe('the build', () => {
     expect(findAction).toHaveBeenCalledTimes(1);
   });
 
-  it('stopped with no form made: a plain build goes out, also after a reload', async () => {
+  it('stopped with no form made: a plain build goes out once the stop has settled, also after a reload', async () => {
     await building();
     await end({ how: 'stopped' });
     await mount({ arrival: null });
+    vi.useFakeTimers();
     await click('dapti-script-approve');
-    await flush();
-    expect(findAction).toHaveBeenCalledTimes(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(STOPPED_BUILD_TIMING.windowMs)));
+    expect(findAction.mock.calls.length).toBeGreaterThan(1);
     expect(sent).toHaveLength(2);
     expect(sent[1]!.formId).toBeUndefined();
+    // Long after the stop, one look is enough.
+    await act(async () => handle.onTurnEnd({ how: 'stopped' }));
+    findAction.mockClear();
+    vi.setSystemTime(Date.now() + STOPPED_BUILD_TIMING.windowMs);
+    await click('dapti-script-approve');
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    expect(findAction).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('after a reload, while the chat still looks for a lost answer, the list says why its button waits', async () => {
+    keep('questions', { buildFailed: true });
+    // The chat takes no message while it looks: a tap would do nothing.
+    chatBusy = true;
+    await mount({ arrival: null, chatRecovering: true });
+    expect(q('dapti-script-approve')).toBeNull();
+    expect(q('dapti-script-held')!.textContent).toBe(w.waitingReply);
+    chatBusy = false;
+    await rerender({ arrival: null, chatRecovering: false });
+    expect(q('dapti-script-held')).toBeNull();
+    await click('dapti-script-approve');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('approved again right after a stop: the form the stopped build is still saving is found, never a second one', async () => {
+    await building();
+    await end({ how: 'stopped' });
+    vi.useFakeTimers();
+    // The stopped turn saves its form a few seconds after the stop.
+    findAction.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValue('f1');
+    await click('dapti-script-approve');
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    expect(sent).toHaveLength(1);
+    expect(q('dapti-script-checking')).not.toBeNull();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(STOPPED_BUILD_TIMING.pollMs * 2)));
+    expect(findAction).toHaveBeenCalledTimes(3);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual({ ...sent[0]!, formId: 'f1' });
+    expect(onForm).toHaveBeenCalledWith('f1');
   });
 
   it('a lost build waits while the draft changes, then goes on when it is whole: never two builds', async () => {

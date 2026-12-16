@@ -1250,13 +1250,13 @@ describe('DaptiChat, a dropped connection', () => {
   const streamPosts = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream');
   const status = () => q('[data-testid="dapti-assistant-message"]')?.getAttribute('data-status');
 
-  async function startAndCut(conversationId: string | null, onRecovery?: (found: unknown) => void) {
+  async function startAndCut(conversationId: string | null, onRecovery?: (found: unknown) => void, onRecovering?: (busy: boolean) => void) {
     const stream = droppingStream(conversationId);
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
     await act(async () => {
-      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} onRecovery={onRecovery} />);
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} onRecovery={onRecovery} onRecovering={onRecovering} />);
     });
     await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
     await settle();
@@ -1273,10 +1273,13 @@ describe('DaptiChat, a dropped connection', () => {
       return json({ error: 'NOT_FOUND' }, 404);
     });
     const onRecovery = vi.fn();
-    await startAndCut('conv-9', onRecovery);
+    const onRecovering = vi.fn();
+    await startAndCut('conv-9', onRecovery, onRecovering);
 
     expect(q('[data-testid="dapti-unavailable"]')).toBeNull();
     expect(status()).toBe('recovering');
+    // The script's buttons, which send through this chat, are told to wait.
+    expect(onRecovering.mock.calls).toEqual([[true]]);
     expect(q('[data-testid="dapti-recovering"]')!.textContent).toContain(es.recovery.checking);
     // While it looks, nothing can be sent in its place.
     const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
@@ -1297,6 +1300,7 @@ describe('DaptiChat, a dropped connection', () => {
     // Found by looking, never by sending the question again.
     expect(streamPosts()).toHaveLength(1);
     expect(onRecovery).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-9', reply: expect.objectContaining({ formIds: ['frm_1'] }) }));
+    expect(onRecovering.mock.calls).toEqual([[true], [false]]);
   });
 
   it('says the request may have run when nothing turns up, and Check again never resends', async () => {

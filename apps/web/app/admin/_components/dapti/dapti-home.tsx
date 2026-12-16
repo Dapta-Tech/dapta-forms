@@ -1093,6 +1093,8 @@ export function DaptiHome({
   );
   const messageCount = useCallback(() => chatMessages.current.length, []);
   const refreshPage = useCallback(() => router.refresh(), [router]);
+  /** The chat looks for a lost answer: the script's buttons, which send through it, wait. */
+  const [chatRecovering, setChatRecovering] = useState(false);
   const script = useDaptiScript({
     workspace,
     accountCode,
@@ -1104,6 +1106,7 @@ export function DaptiHome({
     restoring,
     messageCount,
     sendRef,
+    chatRecovering,
     previewForm: loadedForm,
     previewInSight: narrow || (activeFormId !== null && !previewAside),
     eventProps: props,
@@ -1753,6 +1756,7 @@ export function DaptiHome({
             onStreamEvent={onStreamEvent}
             onTurnEnd={onTurnEnd}
             onRecovery={onRecovery}
+            onRecovering={setChatRecovering}
             fill={tall || phoneStart}
             loading={loadingConversation}
             onMessages={onChatMessages}
