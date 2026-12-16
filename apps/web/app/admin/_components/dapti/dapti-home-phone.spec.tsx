@@ -8,13 +8,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
-import type { FormConfig } from '@quill/engine';
-import { demoFromConfig } from '@/lib/dapti/demo-tour';
-import { DEMO_LEADS_CONFIG, sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
+import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
 import { resetHomeSnapshotsForTests } from '@/lib/dapti/home-snapshot';
 import { resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
-import { scriptKey } from '@/lib/dapti/script';
+import { scriptKey, startScript, storeScript } from '@/lib/dapti/script';
+import { GENERAL_SCRIPT } from '@/lib/dapti/script-general';
 import { resetRailAutoCollapseForTests } from '@/lib/rail-auto-collapse';
 import { DaptiHome } from './dapti-home';
 import type { DaptiScriptArrival } from './dapti-script';
@@ -23,11 +22,12 @@ import type { DaptiScriptArrival } from './dapti-script';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }) }));
 
 const messages = getMessages('es').admin;
-const DEMO = demoFromConfig('frm_demo', DEMO_LEADS_CONFIG as unknown as FormConfig);
+/** Arriving from the wizard. */
+const ARRIVAL: DaptiScriptArrival = { flow: 'general', useCase: 'leads' };
 const form = (id: string, name: string, config: unknown) => ({ id, name, slug: id, config, hasDraft: true, updatedAt: 1 });
 const FORMS: Record<string, unknown> = {
   frm_1: form('frm_1', 'Leads Q1', { version: 1, steps: [{ key: 'a', type: 'text', question: 'Uno' }] }),
-  frm_demo: form('frm_demo', 'Demo', DEMO_LEADS_CONFIG),
+  frm_2: form('frm_2', 'Leads Q2', { version: 1, steps: [{ key: 'a', type: 'text', question: 'Dos' }] }),
 };
 
 let root: Root | undefined;
@@ -51,6 +51,11 @@ const writes = () => sse(turn('dforms_update_form', { input: { form_id: 'frm_1' 
 
 const q = (id: string) => host!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const qa = (id: string) => [...host!.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
+/** The onboarding script kept on its list of questions: one tap from the build. */
+function onTheList() {
+  const kept = startScript(GENERAL_SCRIPT, { start: 'leads', website: null, kit: null, questions: [{ label: '¿Cómo te llamas?' }] });
+  storeScript('acme', { ...kept, step: 'questions', trail: ['website', 'questions'] });
+}
 const tab = () => q('dapti-home')!.getAttribute('data-tab');
 const tap = (id: string) => act(async () => q(id)!.click());
 async function settle() {
@@ -84,12 +89,15 @@ async function draw(arrival: DaptiScriptArrival | null = null) {
   );
   await settle();
 }
-async function ask(text: string) {
-  const input = q('dapti-input') as HTMLTextAreaElement;
+async function type(id: string, text: string) {
+  const input = q(id) as HTMLInputElement | HTMLTextAreaElement;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, text);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+}
+async function ask(text: string) {
+  await type('dapti-input', text);
   await tap('dapti-send');
   await settle();
 }
@@ -178,9 +186,14 @@ describe('the form is one tap away', () => {
     expect(tab()).toBe('preview');
   });
 
-  it('the onboarding form has its card under "Take a look"', async () => {
-    await mount({ flow: 'general', useCase: 'leads', demo: DEMO });
-    expect(q('dapti-demo-tour-message')!.contains(q('dapti-form-card'))).toBe(true);
+  it('the form the onboarding builds has its card under the answer that built it', async () => {
+    onTheList();
+    streams.push(writes());
+    await mount();
+    await tap('dapti-script-approve');
+    await settle();
+    expect(tab()).toBe('chat');
+    expect(q('dapti-assistant-message')!.contains(q('dapti-form-card'))).toBe(true);
     await tap('dapti-form-card');
     expect(tab()).toBe('preview');
   });
@@ -266,19 +279,23 @@ describe('the tab only changes on a tap', () => {
   });
 
   it('a turn the script sends by itself leaves Preview open', async () => {
-    await mount({ flow: 'general', useCase: 'leads', demo: DEMO });
-    let release!: (r: Response) => void;
-    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => (release = r)));
-    streams.push(new Promise<Response>(() => {}));
-    await tap('dapti-demo-adapt');
-    const none = q('dapti-script-no-website')!;
-    await tap('dapti-tab-preview');
-    // The step ends behind the preview; the script sends its turn alone.
-    await act(async () => none.click());
+    // A form is in the preview already: they asked for one over the script.
+    streams.push(writes());
+    await mount(ARRIVAL);
+    await ask('Crea el form');
+    await tap('dapti-script-no-website');
+    for (const id of ['business', 'sells', 'customers']) await type(`dapti-script-${id}`, 'Autos');
+    await tap('dapti-script-business-submit');
+    await tap('dapti-script-logo-skip');
     await settle();
-    expect(fetchMock.mock.calls.some(([url]) => url === '/api/dapti/stream')).toBe(true);
+    const confirm = q('dapti-script-brand-confirm')!;
+    await tap('dapti-tab-preview');
+    streams.push(new Promise<Response>(() => {}));
+    // The step ends behind the preview; the script asks for the questions alone.
+    await act(async () => confirm.click());
+    await settle();
+    expect(lastBody().question).toBe(messages.home.dapti.script.questionsRequest);
     expect(tab()).toBe('preview');
-    release?.(json({}, 502));
   });
 });
 
@@ -391,8 +408,8 @@ describe('the count on the Preview tab', () => {
     streams.push(writes());
     await mount();
     await ask('Crea el form');
-    await dropAndRecover('Muéstrame el otro', { formIds: ['frm_demo'] });
-    expect(q('dapti-preview')!.getAttribute('data-form-id')).toBe('frm_demo');
+    await dropAndRecover('Muéstrame el otro', { formIds: ['frm_2'] });
+    expect(q('dapti-preview')!.getAttribute('data-form-id')).toBe('frm_2');
     expect(count()).toBe('2');
   });
 
@@ -416,7 +433,12 @@ describe('the count on the Preview tab', () => {
   });
 
   it("marks the onboarding's form with a 1", async () => {
-    await mount({ flow: 'general', useCase: 'leads', demo: DEMO });
+    onTheList();
+    streams.push(writes());
+    await mount();
+    expect(count()).toBeNull();
+    await tap('dapti-script-approve');
+    await settle();
     expect(count()).toBe('1');
   });
 
@@ -559,8 +581,7 @@ describe('the keyboard', () => {
   const dockHidden = () => q('dapti-dock')!.classList.contains('hidden');
 
   it("the website's field puts the docked box away and brings itself and its button into view", async () => {
-    await mount({ flow: 'general', useCase: 'leads', demo: DEMO });
-    await tap('dapti-demo-adapt');
+    await mount(ARRIVAL);
     const field = q('dapti-script-website')!;
     const list = q('dapti-log')!;
     Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });

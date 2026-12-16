@@ -12,12 +12,21 @@ describe('normalizeOnboardingWebsite', () => {
     expect(normalizeOnboardingWebsite(input)).toEqual({ kind: 'website', url });
   });
 
-  it.each(['notengo', 'No tengo', 'no tengo.', 'Ninguna', 'n/a', 'test', 'prueba', 'example.com', 'www.ejemplo.com', 'acme.test', 'misitio.com'])(
+  it.each(['notengo', 'No tengo', 'no tengo.', 'Ninguna', 'n/a', 'test', 'prueba', 'example.com', 'www.ejemplo.com', 'acme.test', 'misitio.com', 'notengositio.com', 'no-tengo-pagina.co', 'notieneweb.com', 'sinweb.co', 'sinpaginaweb.com'])(
     'reads the placeholder %s as no website',
     (input) => {
       expect(normalizeOnboardingWebsite(input)).toEqual({ kind: 'none', reason: 'placeholder' });
     },
   );
+
+  it('a real name that only looks like one is a website', () => {
+    expect(normalizeOnboardingWebsite('tengotodo.com')).toEqual({ kind: 'website', url: 'https://tengotodo.com' });
+    expect(normalizeOnboardingWebsite('sinfronteras.org')).toEqual({ kind: 'website', url: 'https://sinfronteras.org' });
+  });
+
+  it('a first name is no address', () => {
+    expect(normalizeOnboardingWebsite('Ana')).toEqual({ kind: 'invalid' });
+  });
 
   it.each(['instagram.com/acme', 'https://www.instagram.com/acme', 'linktr.ee/acme', '@acme', 'facebook.com/acme', 'wa.me/573001234567'])(
     'reads the social profile %s as no website',

@@ -153,6 +153,14 @@ export function leavesForm(tool: string | null | undefined): boolean {
   return bare !== null && isDformsWriteTool(tool) && !QUIET.has(bare) && !ELSEWHERE.has(bare) && bare !== 'delete_form';
 }
 
+/** The form a finished `publish_form` made live, or null (with nothing to publish it made nothing live). */
+export function publishedFormIn(event: DaptiStreamEvent): string | null {
+  if (event.type !== 'tool_result' || event.data?.success === false || bareDformsTool(toolNameOf(event)) !== 'publish_form') return null;
+  const data = event.data as Record<string, unknown>;
+  if (/"nothing_published\\?"\s*:\s*true/.test(JSON.stringify(data.output ?? ''))) return null;
+  return formId(record(data.input)?.form_id);
+}
+
 /**
  * The one form a dForms tool that only reads was about (`get_form`,
  * `list_responses`, `get_form_analytics` with a `form_id`...), or null. A read

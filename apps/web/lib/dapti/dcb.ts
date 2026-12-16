@@ -66,6 +66,8 @@ export type DaptiBlock =
        * takes one option, as always.
        */
       multiple?: true;
+      /** The form it closes (`form_id`), on the card that ends the onboarding's build. Absent when not written. */
+      formId?: string;
     }
   | { type: 'dcb-template-select'; question: string; options: DcbOption[] }
   | {
@@ -600,6 +602,7 @@ export function toDaptiBlock(type: string, data: DcbRecord): DaptiBlock | null {
         ...(id ? { id } : {}),
         ...(kind ? { kind } : {}),
         ...(flag(data.multiple) === true ? { multiple: true as const } : {}),
+        ...(FORM_ID.test(str(data.form_id)) ? { formId: str(data.form_id) } : {}),
       };
     }
     case 'dcb-template-select': {

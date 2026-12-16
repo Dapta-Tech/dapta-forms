@@ -357,6 +357,12 @@ export interface Me {
    */
   onboardingDemoFormId?: string | null;
   /**
+   * What the person wrote in the wizard in their own words: what they want the
+   * form for (under "Something else") and their industry. Sent to Dapti with
+   * the script's turns. Absent where the wizard or the API do not keep it.
+   */
+  onboardingAbout?: { purpose?: string; industry?: string } | null;
+  /**
    * Set while the chat with Dapti leads THIS person to their workspace's first
    * form (the dashboard then shows them no menu); null once they published one
    * or left it for later, and for everyone else. Optional so an older API
@@ -1093,13 +1099,6 @@ export const adminApi = {
       '/v1/account/onboarding/complete',
       b,
     ),
-  /**
-   * The workspace's onboarding demo draft (`POST /v1/account/onboarding/demo`),
-   * for the resource hub's script when the person takes its offer. Idempotent:
-   * the one it already has, else a new one; null once it was deleted.
-   */
-  onboardingDemo: (b: { useCase: 'leads' | 'feedback'; locale?: 'es' | 'en' }, opts?: ReqOptions) =>
-    req<{ formId: string | null }>('POST', '/v1/account/onboarding/demo', b, opts),
   /** "I'll finish later": ends the caller's guided onboarding, for every device. */
   finishOnboardingLater: () => req<{ ok: boolean }>('POST', '/v1/account/onboarding/finish-later'),
 
@@ -1107,7 +1106,7 @@ export const adminApi = {
     req<{ vanitySlug: string | null; shortCode: string; canClaim: boolean }>('GET', '/v1/vanity'),
 
   // Forms
-  listForms: () => req<FormSummary[]>('GET', '/v1/forms'),
+  listForms: (opts?: ReqOptions) => req<FormSummary[]>('GET', '/v1/forms', undefined, opts),
   getForm: (id: string) => req<FormDetail>('GET', `/v1/forms/${id}`),
   /**
    * One uploaded file: how to download it, and whether it can be shown in
@@ -1240,7 +1239,7 @@ export const adminApi = {
   /** Every webhook across this account's forms, read-only (secrets never selected). */
   listAccountWebhooks: () => req<AccountWebhooksResponse>('GET', '/v1/integrations/webhooks'),
   /** The workspace link page, with the forms and brand kit its editor previews with. */
-  linkPage: () => req<LinkPageEditorView>('GET', '/v1/link-page'),
+  linkPage: (opts?: ReqOptions) => req<LinkPageEditorView>('GET', '/v1/link-page', undefined, opts),
   /** Replace the workspace link page; null removes it. Any member may. */
   saveLinkPage: (page: unknown | null) =>
     req<{ ok: boolean; page: LinkPage | null }>('PUT', '/v1/link-page', { page }),
