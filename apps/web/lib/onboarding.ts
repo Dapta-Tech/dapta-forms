@@ -39,6 +39,26 @@ export interface WizardQuestion {
   field: 'role' | 'industry' | 'useCase' | 'crm' | 'phone' | 'leadVolume' | 'leadSource';
   /** The step `StepInput` renders — a real form question, not a lookalike. */
   step: FormStep;
+  /** Icons of the app (`pi-…`, app/icons.css) by option value, for cards that carry no `icon`. */
+  optionIcons?: Readonly<Record<string, string>>;
+  /** The answer a person can put in their own words, and the field that asks for them. */
+  own?: WizardOwnWords;
+}
+
+/**
+ * The text field that opens under one option of a question. The text travels
+ * BESIDE the answer (`field`), which stays a value of the closed list: that is
+ * what the Dapta IAM and HubSpot take.
+ */
+export interface WizardOwnWords {
+  /** The option it belongs to. */
+  value: 'other';
+  /** Which `OnboardingProgress` field the text patches. */
+  field: 'purpose' | 'industryText';
+  label: string;
+  placeholder: string;
+  /** Nothing goes on without it: the answer alone says nothing. */
+  required: boolean;
 }
 
 /**
@@ -123,12 +143,17 @@ export function leadVolumeBucket(n: number): OnboardingLeadVolume {
   return '0_50';
 }
 
+/**
+ * The use cases wear the app's own outlines (app/icons.css), drawn in the text
+ * colour, so they hold their contrast on any background. Not the option's
+ * `icon`: that is what a form's author picks, an emoji or an image.
+ */
 const USE_CASE_ICONS: Readonly<Record<(typeof ONBOARDING_USE_CASES)[number], string>> = {
-  leads: '\u{1F3AF}',
-  feedback: '\u{1F4DD}',
-  event: '\u{1F39F}',
-  application: '\u{1F4C4}',
-  other: '\u{2728}',
+  leads: 'pi-users',
+  feedback: 'pi-comment',
+  event: 'pi-calendar',
+  application: 'pi-inbox',
+  other: 'pi-pencil',
 };
 
 /**
@@ -177,6 +202,15 @@ function allQuestions(m: OnboardingMessages): WizardQuestion[] {
           value,
           label: m.industry.options[value],
         })),
+      },
+      // Optional: the list is long enough that most find theirs, and the
+      // industry is background for Dapti, not what the form is about.
+      own: {
+        value: 'other',
+        field: 'industryText',
+        label: m.industry.ownLabel,
+        placeholder: m.industry.ownPlaceholder,
+        required: false,
       },
     },
     {
@@ -261,8 +295,17 @@ function allQuestions(m: OnboardingMessages): WizardQuestion[] {
         options: ONBOARDING_USE_CASES.map((value) => ({
           value,
           label: m.useCase.options[value],
-          icon: USE_CASE_ICONS[value],
         })),
+      },
+      optionIcons: USE_CASE_ICONS,
+      // Required: this answer IS what the form is for, and "something else"
+      // alone got people a form about something they never asked for.
+      own: {
+        value: 'other',
+        field: 'purpose',
+        label: m.useCase.ownLabel,
+        placeholder: m.useCase.ownPlaceholder,
+        required: true,
       },
     },
   ];

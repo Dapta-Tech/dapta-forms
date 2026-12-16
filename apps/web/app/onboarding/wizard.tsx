@@ -1,8 +1,9 @@
 'use client';
 
 /**
- * The first-run wizard: a few questions, then one button that makes the first
- * form from the answers (no template to pick: the use case already says which).
+ * The first-run wizard: a few questions, then one button to the first form:
+ * made with Dapti on the home, or from the use case's template where there is
+ * no chat (no template to pick: the use case already says which).
  *
  * It IS a Dapta form, not a page that resembles one. The chrome is the public
  * renderer's own — `.pf` shell, centred topbar with the mark, `pf__body` /
@@ -19,7 +20,8 @@
  * NO question can be skipped — decided 11-ago, phone included: the phone number
  * is what the Dapta pipeline births the HubSpot contact from, so a skippable
  * phone is a contact that never exists. Screens advance three ways: cards
- * advance on the tap (choosing IS continuing), the industry dropdown arms an
+ * advance on the tap (choosing IS continuing, except "Something else", which
+ * opens a text field and waits for it), the industry dropdown arms an
  * explicit Next (picking from a filtered list wants a confirmation beat), and
  * the phone/slider screens have a Continue because typing and dragging have no
  * natural "done" signal.
@@ -37,9 +39,9 @@
  * never reaches the end to be recorded, and they are exactly the one worth
  * measuring.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type CSSProperties } from 'react';
 import { withNewFormBranding } from '@quill/engine';
-import { formThemeVars, type FormsMessages, type Locale } from '@quill/shared';
+import { COUNTRIES, formThemeVars, parsePhoneEntry, type FormsMessages, type Locale } from '@quill/shared';
 import { StepInput } from '@/components/public/step-input';
 import { FormsLockup, FormsMark } from '@/components/brand/forms-logo';
 
@@ -71,10 +73,15 @@ import {
   stepIndexFromSearch,
   stepParam,
   wizardQuestions,
+  type WizardOwnWords,
 } from '@/lib/onboarding';
 import { hideRewind, pushStep, rewindSteps } from '@/lib/onboarding-history';
 import type { HubEntry } from '@/lib/hub-entry';
+import { PRIVATE } from '@/lib/replay-privacy';
+import { browserTimezone, countryFromTimezone } from '@/lib/timezones';
+import type { VisitorCountry } from '@/lib/visitor-country';
 import {
+  ONBOARDING_TEXT_MAX,
   USE_CASE_TEMPLATE,
   type FormTemplateId,
   type OnboardingCohort,
@@ -106,6 +113,7 @@ export function OnboardingWizard({
   cohort,
   hub: hubOnArrival = null,
   chat = false,
+  phoneCountry: countryOnArrival,
 }: {
   messages: Messages;
   locale: Locale;
@@ -127,6 +135,8 @@ export function OnboardingWizard({
    * creates their use case's template and opens the builder.
    */
   chat?: boolean;
+  /** What the request says of their country (lib/visitor-country.ts), for the phone to start on. */
+  phoneCountry?: VisitorCountry;
 }) {
   // Pinned for the visit: a server re-render after the return-path cookie
   // expired must not swap the question list under someone halfway through it.
@@ -168,6 +178,28 @@ export function OnboardingWizard({
    */
   const phoneUsable = draft.replace(/\D/g, '').length >= 8;
   /**
+   * The country the phone opens on. Their address, when a CDN resolved it; else
+   * the time zone, which only the browser knows (the server's markup goes
+   * without, and the field starts over on it once the page is ready); else the
+   * region of their language. With none of them the field keeps its own default.
+   */
+  const [phoneStart, setPhoneStart] = useState(countryOnArrival?.address ?? countryOnArrival?.language ?? null);
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const code = countryOnArrival?.address ?? countryFromTimezone(browserTimezone()) ?? countryOnArrival?.language;
+    const country = COUNTRIES.find((c) => c.code === code);
+    if (!country) return;
+    // Digits typed before the page was ready are only in the field, and
+    // starting over would drop them.
+    const typed = fieldsRef.current?.querySelector<HTMLInputElement>('input[type="tel"]')?.value;
+    if (typed) {
+      const entry = parsePhoneEntry(typed, country);
+      if (entry.digits) setDraft(`${entry.dial}${entry.digits}`);
+    }
+    setPhoneStart(country.code);
+    // Once, on arrival: later on the country is the one they picked.
+  }, []);
+  /**
    * The slider as it is being dragged. Same reasoning as `draft`: a drag emits
    * a value per pixel, and `answers` must only ever see the decision. Survives
    * leaving and returning to the screen, so going back shows the number that
@@ -176,18 +208,30 @@ export function OnboardingWizard({
    */
   const [sliderDraft, setSliderDraft] = useState<number>(LEAD_VOLUME_SLIDER.default);
   /**
-   * A dropdown pick waiting for its Next. The dropdown is the one input where
-   * choosing does NOT continue: the pick collapses a filtered list, and
-   * advancing on it yanks the screen away mid-confirmation. Armed per screen —
-   * cleared on every index move — and seeded from the stored answer when
-   * returning, so Back shows the earlier pick already armed.
+   * A pick waiting for its Next: the dropdown's, where the pick collapses a
+   * filtered list and advancing on it yanks the screen away mid-confirmation,
+   * and the card that asks for a text first ("Something else"). Armed per
+   * screen, cleared on every index move, and seeded from the stored answer
+   * when returning, so Back shows the earlier pick already armed.
    */
   const [pending, setPending] = useState<string | null>(null);
+  /**
+   * The person's own words as they type them, by the field they end up in.
+   * Apart from `answers` for the same reason as `draft`, and kept when they
+   * pick another option, so changing their mind twice costs no retyping.
+   */
+  const [words, setWords] = useState<Partial<Record<WizardOwnWords['field'], string>>>({});
 
   /** Past the last question is the last screen, the one that creates the form. */
   const onTemplates = index >= questions.length;
   const current = onTemplates ? null : questions[index];
   const stepKey = onTemplates ? 'template' : (current?.key ?? questions[0]?.key ?? 'role');
+  /** What is chosen on this screen, confirmed or not. */
+  const chosen = current ? (pending ?? answers[current.field] ?? '') : '';
+  /** The text field open on this screen: the one under the chosen option. */
+  const own = current?.own?.value === chosen ? current.own : null;
+  const ownWords = own ? (words[own.field] ?? '') : '';
+  const ownMissing = Boolean(own?.required && !ownWords.trim());
 
   /**
    * The template of their use case, for the path without the chat. Recomputed
@@ -329,6 +373,12 @@ export function OnboardingWizard({
     (value: string) => {
       if (!current) return;
       const next = { ...answers, [current.field]: value };
+      // Their own words go with the option they were written under, and with
+      // no other. Empty is sent as empty: it clears a text saved before.
+      if (current.own) {
+        if (value === current.own.value) next[current.own.field] = (words[current.own.field] ?? '').trim();
+        else delete next[current.own.field];
+      }
       setAnswers(next);
       setPending(null);
       captureEvent('onboarding_step_answered', {
@@ -336,7 +386,8 @@ export function OnboardingWizard({
         step_index: index,
         // A phone number is PII and this event goes to a shared analytics
         // project. Every other answer is an enum from a fixed list, so the value
-        // is the whole point; this one says only that it was given.
+        // is the whole point; this one says only that it was given. What they
+        // wrote in their own words is not sent at all: the value says `other`.
         value: current.field === 'phone' ? '<provided>' : value,
         cohort,
         ...flowProps,
@@ -347,7 +398,7 @@ export function OnboardingWizard({
       // fields it already has, so re-sending them costs nothing.
       advanceTo(index, next);
     },
-    [advanceTo, answers, cohort, current, index, flowProps],
+    [advanceTo, answers, cohort, current, index, flowProps, words],
   );
 
   const back = useCallback(() => {
@@ -396,7 +447,9 @@ export function OnboardingWizard({
               template: id,
               role: picked.role ?? null,
               industry: picked.industry ?? null,
+              industryText: picked.industryText ?? null,
               useCase: picked.useCase ?? null,
+              purpose: picked.purpose ?? null,
               crm: picked.crm ?? null,
               leadVolume: picked.leadVolume ?? null,
               leadSource: picked.leadSource ?? null,
@@ -493,29 +546,36 @@ export function OnboardingWizard({
                 {current.step.helper ? <p className="pf__helper">{current.step.helper}</p> : null}
               </div>
 
-              <div className="pf__fields">
+              <div className="pf__fields" ref={fieldsRef}>
                 {current.step.type === 'phone' ? <p className="ob__label">{m.phone.label}</p> : null}
                 <StepInput
-                  step={current.step}
+                  // The phone reads its default only once, when it mounts.
+                  key={phoneStart}
+                  step={
+                    current.step.type === 'phone' && phoneStart
+                      ? { ...current.step, phoneDefaultCountry: phoneStart }
+                      : current.step
+                  }
                   value={
                     current.step.type === 'phone'
                       ? draft
                       : current.step.type === 'slider'
                         ? sliderDraft
-                        : current.step.type === 'dropdown'
-                          ? (pending ?? answers[current.field] ?? '')
-                          : (answers[current.field] ?? '')
+                        : chosen
                   }
                   answers={answers}
                   // Cards report through `onSelect`, and for them choosing IS
-                  // continuing. The dropdown also reports through `onSelect`,
-                  // but its pick only ARMS the Next button below — a pick that
-                  // collapses a filtered list should not also yank the screen.
+                  // continuing, but for the one that asks for a text. The
+                  // dropdown also reports through `onSelect`, but its pick only
+                  // ARMS the Next button below: a pick that collapses a
+                  // filtered list should not also yank the screen.
                   // `onChange` carries the two continuous inputs: phone digits
                   // and the slider's drag, neither of which has a "done" signal
                   // of its own. `onFieldChange` stays a no-op — no step type
                   // here is multi-field.
-                  onSelect={current.step.type === 'dropdown' ? setPending : answer}
+                  onSelect={(value) =>
+                    current.step.type === 'dropdown' || value === current.own?.value ? setPending(value) : answer(value)
+                  }
                   onChange={(v) =>
                     current.step.type === 'slider'
                       ? setSliderDraft(Number(v ?? LEAD_VOLUME_SLIDER.default))
@@ -523,13 +583,40 @@ export function OnboardingWizard({
                   }
                   onFieldChange={() => {}}
                   dropdownPlaceholder={m.industry.placeholder}
-                  dropdownEmpty={m.industry.empty}
+                  dropdownEmpty=""
+                  // An industry the list does not have: what they typed goes
+                  // in the field below, under "Other".
+                  dropdownFreeText={{
+                    label: m.industry.useText,
+                    // Their own words: starred in recordings, like the field.
+                    className: PRIVATE,
+                    onPick: (text) => {
+                      setWords((w) => ({ ...w, industryText: text.slice(0, ONBOARDING_TEXT_MAX) }));
+                      setPending('other');
+                    },
+                  }}
+                  optionIcon={(option) => {
+                    const icon = current.optionIcons?.[option.value];
+                    return icon ? <i className={`pi ${icon}`} /> : null;
+                  }}
                   locale={locale}
                 />
 
+                {own ? (
+                  <OwnWords
+                    own={own}
+                    value={ownWords}
+                    onChange={(text) => setWords((w) => ({ ...w, [own.field]: text }))}
+                    onEnter={() => {
+                      if (!ownMissing) answer(chosen);
+                    }}
+                  />
+                ) : null}
+
                 {/* The screens that cannot know when the person is done get a
-                    button: typing (phone), dragging (slider), and the dropdown,
-                    whose pick arms this Next instead of advancing. */}
+                    button: typing (phone, their own words), dragging (slider),
+                    and the dropdown, whose pick arms this Next instead of
+                    advancing. */}
                 {current.step.type === 'phone' ? (
                   <button
                     type="button"
@@ -540,15 +627,12 @@ export function OnboardingWizard({
                     {m.next}
                   </button>
                 ) : null}
-                {current.step.type === 'dropdown' ? (
+                {current.step.type === 'dropdown' || own ? (
                   <button
                     type="button"
                     className="pf__btn ob__cta"
-                    disabled={!(pending ?? answers[current.field])}
-                    onClick={() => {
-                      const chosen = pending ?? answers[current.field];
-                      if (chosen) answer(chosen);
-                    }}
+                    disabled={!chosen || ownMissing}
+                    onClick={() => answer(chosen)}
                   >
                     {m.next}
                   </button>
@@ -598,11 +682,56 @@ export function OnboardingWizard({
 }
 
 /**
- * The interstitial between "Create my form" and the builder.
+ * The text field under "Something else" and "Other industry". It opens because
+ * of a tap on that option, so it takes the focus: on a phone that also brings
+ * it into view over the keyboard.
+ */
+function OwnWords({
+  own,
+  value,
+  onChange,
+  onEnter,
+}: {
+  own: WizardOwnWords;
+  value: string;
+  onChange: (text: string) => void;
+  onEnter: () => void;
+}) {
+  const id = useId();
+  return (
+    <div className="ob__own">
+      <label className="ob__label" htmlFor={id}>
+        {own.label}
+      </label>
+      <input
+        id={id}
+        type="text"
+        className="pf-input"
+        data-testid="onboarding-own-words"
+        value={value}
+        maxLength={ONBOARDING_TEXT_MAX}
+        placeholder={own.placeholder}
+        aria-required={own.required || undefined}
+        autoComplete="off"
+        autoFocus
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          // Enter that ends a composition (accents, an IME) is not a "go on".
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          onEnter();
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * The interstitial between "Create my form" and the screen after it.
  *
- * The wait is real work — the API claims completion, builds the config from the
- * template registry, and creates the form — and it is the last thing that
- * happens before the person sees a screen they have never seen before. A moving
+ * The wait is real work (the API claims completion, stores the answers and,
+ * where there is no chat with Dapti, creates the form) and it is the last thing
+ * that happens before the person sees a screen they have never seen before. A moving
  * bar reads as progress where a spinner reads as a stall, and the same pattern
  * is already what a respondent gets on a form's reveal step, so this is the
  * product's own loading language rather than a new one.

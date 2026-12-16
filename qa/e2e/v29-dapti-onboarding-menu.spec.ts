@@ -190,16 +190,17 @@ test('the first published form brings the menu back, and deleting it does not ta
 test('a direct link to a form leaves a way out, and the language and log out', async ({ page, request }) => {
   const email = freshEmail('direct');
   const user = await guidedWorkspace(request, email);
-  const forms = (await (await user.get('/v1/forms')).json()) as { id: string }[];
-  const id = forms[0]?.id;
-  expect(id, 'the chat path makes a draft').toBeTruthy();
+  // The wizard makes no form: this is the draft the chat would have built.
+  const created = await user.post('/v1/forms', { name: 'Draft', config: { version: 1, steps: [] } });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { id } = (await created.json()) as { id: string };
   await signIn(page, email);
   for (const url of [`/admin/forms/${id}/edit`, '/admin/forms', '/admin/developers/connect', '/admin/playbooks']) {
     await page.goto(url);
     await expectNoMenu(page);
     await expect(page.getByTestId('onboarding-back')).toBeVisible();
     await expect(exit(page)).toBeVisible();
-    await shot(page, `direct${url.replace(id!, 'id').replaceAll('/', '-')}`);
+    await shot(page, `direct${url.replace(id, 'id').replaceAll('/', '-')}`);
   }
 
   await page.getByTestId('onboarding-account').click();
@@ -219,8 +220,8 @@ test('in the middle of the script, with no form yet, the way out waits on the ho
   request,
 }) => {
   const email = freshEmail('script');
-  // The resource hub's wizard makes no form.
-  const user = await guidedWorkspace(request, email, { flow: 'hub' });
+  // The wizard ends with no form, whatever the person chose.
+  const user = await guidedWorkspace(request, email);
   expect(await (await user.get('/v1/forms')).json()).toHaveLength(0);
   await signIn(page, email);
   await page.goto('/admin?start=chat&use_case=leads');

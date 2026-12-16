@@ -42,3 +42,99 @@ export function browserTimezone(): string | null {
     return null;
   }
 }
+
+/**
+ * The zones of the countries most people sign up from, by the names browsers
+ * give them (some keep the old one, `America/Buenos_Aires`). A zone that is not
+ * here has no country, and the caller falls back to what else it knows.
+ */
+export const ZONES_BY_COUNTRY: Record<string, readonly string[]> = {
+  AR: [
+    "America/Buenos_Aires",
+    "America/Catamarca",
+    "America/Cordoba",
+    "America/Jujuy",
+    "America/Mendoza",
+    "America/Argentina/Buenos_Aires",
+    "America/Argentina/Catamarca",
+    "America/Argentina/Cordoba",
+    "America/Argentina/Jujuy",
+    "America/Argentina/La_Rioja",
+    "America/Argentina/Mendoza",
+    "America/Argentina/Rio_Gallegos",
+    "America/Argentina/Salta",
+    "America/Argentina/San_Juan",
+    "America/Argentina/San_Luis",
+    "America/Argentina/Tucuman",
+    "America/Argentina/Ushuaia",
+  ],
+  BO: ["America/La_Paz"],
+  CL: ["America/Santiago", "America/Punta_Arenas", "Pacific/Easter"],
+  CO: ["America/Bogota"],
+  CR: ["America/Costa_Rica"],
+  DO: ["America/Santo_Domingo"],
+  EC: ["America/Guayaquil", "Pacific/Galapagos"],
+  ES: ["Europe/Madrid", "Africa/Ceuta", "Atlantic/Canary"],
+  GT: ["America/Guatemala"],
+  HN: ["America/Tegucigalpa"],
+  MX: [
+    "America/Mexico_City",
+    "America/Bahia_Banderas",
+    "America/Cancun",
+    "America/Chihuahua",
+    "America/Ciudad_Juarez",
+    "America/Hermosillo",
+    "America/Matamoros",
+    "America/Mazatlan",
+    "America/Merida",
+    "America/Monterrey",
+    "America/Ojinaga",
+    "America/Tijuana",
+  ],
+  NI: ["America/Managua"],
+  PA: ["America/Panama"],
+  PE: ["America/Lima"],
+  PY: ["America/Asuncion"],
+  SV: ["America/El_Salvador"],
+  US: [
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Los_Angeles",
+    "America/Phoenix",
+    "America/Anchorage",
+    "America/Adak",
+    "America/Boise",
+    "America/Detroit",
+    "America/Indianapolis",
+    "America/Indiana/Indianapolis",
+    "America/Indiana/Knox",
+    "America/Indiana/Marengo",
+    "America/Indiana/Petersburg",
+    "America/Indiana/Tell_City",
+    "America/Indiana/Vevay",
+    "America/Indiana/Vincennes",
+    "America/Indiana/Winamac",
+    "America/Juneau",
+    "America/Louisville",
+    "America/Kentucky/Louisville",
+    "America/Kentucky/Monticello",
+    "America/Menominee",
+    "America/Metlakatla",
+    "America/Nome",
+    "America/North_Dakota/Beulah",
+    "America/North_Dakota/Center",
+    "America/North_Dakota/New_Salem",
+    "America/Sitka",
+    "America/Yakutat",
+    "Pacific/Honolulu",
+  ],
+  UY: ["America/Montevideo"],
+  VE: ["America/Caracas"],
+};
+
+/** The country (ISO alpha-2) a zone is in, or null for one that is not listed. */
+export function countryFromTimezone(zone: string | null): string | null {
+  if (!zone) return null;
+  return Object.keys(ZONES_BY_COUNTRY).find((code) => ZONES_BY_COUNTRY[code]?.includes(zone)) ?? null;
+}
