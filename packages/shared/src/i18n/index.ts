@@ -1378,6 +1378,8 @@ export interface FormsMessages {
           notThereYet: string;
           /** In place of the draft's picture: the draft takes this screen out. */
           notThereAnymore: string;
+          /** On a publish card whose form was deleted since. */
+          formGone: string;
           /** Opens the form in the preview, from the publish card. */
           openForm: string;
           /** How many questions the form has. */
@@ -5138,6 +5140,7 @@ export const en: FormsMessages = {
           atEnding: 'Final screen',
           notThereYet: 'Not there yet',
           notThereAnymore: 'No longer there',
+          formGone: 'This form no longer exists.',
           openForm: 'See the form',
           questionsOne: '1 question',
           questionsOther: '{count} questions',
@@ -8844,6 +8847,7 @@ export const es: FormsMessages = {
           atEnding: 'Pantalla final',
           notThereYet: 'Todavía no está',
           notThereAnymore: 'Ya no está',
+          formGone: 'Este form ya no existe.',
           openForm: 'Ver el form',
           questionsOne: '1 pregunta',
           questionsOther: '{count} preguntas',

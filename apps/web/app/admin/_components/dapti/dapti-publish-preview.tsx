@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import dynamic from 'next/dynamic';
-import type { FormConfig } from '@quill/engine';
+import { resolveEnding, type FormConfig } from '@quill/engine';
 import { t, type Locale } from '@quill/shared';
 import { clientLocale } from '@/lib/client-locale';
 import { cn } from '@/lib/cn';
@@ -10,7 +10,7 @@ import { formDesignProps } from '@/lib/form-design';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { FONT_DISPLAY_NAMES } from '@/lib/dapti/choice-preview';
 import { colorNameKey } from '@/lib/dapti/color-name';
-import { contentChanges, firstPicture, type ContentChange, type PictureScreen } from '@/lib/dapti/form-change';
+import { askedCount, contentChanges, firstPicture, openableKey, type ContentChange, type PictureScreen } from '@/lib/dapti/form-change';
 import { contentChanged, designDiff, wasPublished, type DesignDiff, type DiffFont } from '@/lib/dapti/publish-preview';
 import { formFontStack } from '@/lib/font-stacks';
 import type { DaptiMessages } from './dapti-blocks';
@@ -65,6 +65,7 @@ export function PublishPreview({
   description = null,
   onOpen = null,
   openAt,
+  onGone,
 }: {
   formId: string;
   m: DaptiMessages;
@@ -73,6 +74,8 @@ export function PublishPreview({
   onOpen?: (() => void) | null;
   /** Told the step the pictures are about, so a tap anywhere on the card opens the form there. */
   openAt?: RefObject<string | null>;
+  /** Told the form no longer exists, so the card stops offering it. */
+  onGone?: () => void;
 }) {
   // A card drawn again (the turn ended, the conversation's form was named
   // again, the chat came back) starts from what this page last read of the
@@ -97,10 +100,15 @@ export function PublishPreview({
     return { live: form.liveConfig!, changes: contentChanges(form.liveConfig!, form.config) };
   }, [form]);
   const change = changes[0] ?? null;
-  const openKey = change?.openKey ?? null;
+  // A question only some answers show opens the nearest one before it the preview can reach.
+  const openKey = change?.openKey && form !== null && typeof form !== 'string' ? openableKey(form.config, change.openKey) : null;
   useEffect(() => {
     if (openAt) openAt.current = openKey;
   }, [openAt, openKey]);
+  const gone = form === 'gone';
+  useEffect(() => {
+    if (gone) onGone?.();
+  }, [gone, onGone]);
 
   const r = m.renders;
   if (form === 'loading') {
@@ -138,6 +146,11 @@ export function PublishPreview({
     return (
       <>
         {description}
+        {form === 'gone' ? (
+          <p className="mt-2 text-sm text-muted-foreground" data-testid="dapti-publish-gone">
+            {r.formGone}
+          </p>
+        ) : null}
         {form !== 'gone' && onOpen ? <OpenFormButton label={r.openForm} onClick={onOpen} className="mt-3" /> : null}
       </>
     );
@@ -148,7 +161,7 @@ export function PublishPreview({
   // Rows for the design only: any other change is said in Dapti's words.
   const showDescription = !rows || (live !== null && contentChanged(live, form.config));
   const locale = clientLocale();
-  const count = form.config.steps.length;
+  const count = askedCount(form.config);
   // Without a change of its own to show, both pictures are of the first screen.
   const screens = { live: change ? change.live : live ? firstPicture(live) : null, draft: change ? change.draft : firstPicture(form.config) };
   return (
@@ -188,7 +201,7 @@ export function PublishPreview({
   );
 }
 
-/** "12 questions", counted as the builder counts them. */
+/** "12 questions": what the form asks (`askedCount`). */
 export const questionCount = (count: number, m: DaptiMessages) =>
   count === 1 ? m.renders.questionsOne : t(m.renders.questionsOther, { count });
 
@@ -349,7 +362,10 @@ const LEGACY_PRIMARY = 'hsl(68 76% 61%)';
 /** The words a screen is known by: its question, or the cover's headline. */
 function screenText(config: FormConfig, screen: PictureScreen | null): string {
   if (screen?.kind === 'cover') return config.cover?.headline?.trim() ?? '';
-  if (screen?.kind === 'ending') return config.ending?.headline?.trim() ?? '';
+  if (screen?.kind === 'ending') {
+    const outcome = config.outcomes?.find((o) => o.id === screen.outcome) ?? null;
+    return resolveEnding(config, outcome).headline?.trim() ?? '';
+  }
   return (screen ? config.steps.find((s) => s.key === screen.key)?.question?.trim() : '') ?? '';
 }
 

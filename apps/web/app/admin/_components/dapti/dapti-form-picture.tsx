@@ -92,8 +92,9 @@ function Screen({ config, name, screen, lang }: { config: FormConfig; name: stri
   const title = publicTitle(config, name);
 
   if (screen.kind === 'ending') {
+    const outcome = config.outcomes?.find((o) => o.id === screen.outcome) ?? null;
     return (
-      <DoneScreen ending={resolveEnding(config, null)} answers={{}} m={m} accountCode="" cover={config.cover} design={design} showAttribution={false} />
+      <DoneScreen ending={resolveEnding(config, outcome)} answers={{}} m={m} accountCode="" cover={config.cover} design={design} showAttribution={false} />
     );
   }
   if (screen.kind === 'cover') {
@@ -114,6 +115,8 @@ function Screen({ config, name, screen, lang }: { config: FormConfig; name: stri
   }
 
   const steps = pictureSteps(config, screen.key);
+  // One page reads every question from the left, whatever the alignment.
+  const page = config.layout === 'vertical' ? { ...design, attrs: { ...design.attrs, 'data-pf-align': 'left' } } : design;
   const step = steps[0];
   if (!step) return null;
   if (step.type === 'reveal') {
@@ -144,7 +147,7 @@ function Screen({ config, name, screen, lang }: { config: FormConfig; name: stri
   const alone = steps.length === 1 && config.layout !== 'vertical';
   const movesOn = alone && (step.type === 'dropdown' || step.type === 'scheduler' || (step.type === 'multiple_choice' && !isMultiSelect(step)));
   return (
-    <PhaseShell className="pf" design={design} cover={config.cover}>
+    <PhaseShell className="pf" design={page} cover={config.cover}>
       <div className="pf-pic__body">
         <FormLogo key={logos.form} src={logos.form} name={title} fallback="none" />
         <div className="pf-s" data-pf-screen-size={steps.length}>

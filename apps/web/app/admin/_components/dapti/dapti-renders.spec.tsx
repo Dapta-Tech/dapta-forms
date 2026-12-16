@@ -437,6 +437,28 @@ describe('publish card, the change and the way to the form', () => {
     expect(thumbs()[1]!.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Borrador: Pregunta 5, "Pregunta 5"');
   });
 
+  it('counts the questions, not the screens that ask nothing', async () => {
+    const draft = twelve();
+    draft.steps = [
+      ...draft.steps.slice(0, 3),
+      { key: 'info', type: 'message', question: 'Ya casi' },
+      { key: 'result', type: 'reveal', question: '' },
+    ] as FormConfig['steps'];
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: draft, liveConfig: { version: 1, steps: [] } }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-count"]')!.textContent).toBe('3 preguntas');
+  });
+
+  it('a change in the message of a result shows that final screen, before and after', async () => {
+    const result = (message: string) => twelve({}, { outcomes: [{ id: 'good', label: 'Calificas', message }] });
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: result('Otro mensaje'), liveConfig: result('Te llamamos') }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(captions()).toEqual(['Publicado · Pantalla final', 'Borrador · Pantalla final']);
+    expect(thumbs().map((t) => t.querySelector('.pf-done__body')!.textContent)).toEqual(['Te llamamos', 'Otro mensaje']);
+    expect(q('[data-testid="dapti-publish-content"]')!.textContent).toBe('Cambia la pantalla final');
+    expect(thumbs()[1]!.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Borrador: Pantalla final, "Calificas"');
+  });
+
   it('counts the other changes in the same line, in English too', async () => {
     fetchMock.mockResolvedValue(
       formResponse({ hasDraft: true, config: twelve({ question: 'X' }, { ending: { headline: 'Bye' }, cover: { headline: 'Hi' } }), liveConfig: twelve() }),
@@ -508,6 +530,17 @@ describe('publish card, the change and the way to the form', () => {
       await click(openButton());
       expect(to.open.mock.calls).toEqual([['frm_1', null]]);
     }
+  });
+
+  it('a form that no longer exists says so, and its card opens nothing', async () => {
+    const to = opener();
+    fetchMock.mockResolvedValue(new Response('{}', { status: 404 }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1', opener: to });
+    expect(frame()!.textContent).toContain('Este form ya no existe.');
+    expect(frame()!.className).not.toContain('cursor-pointer');
+    expect(openButton()).toBeNull();
+    await click(frame());
+    expect(to.open).not.toHaveBeenCalled();
   });
 
   it('opens nothing from an answered card, or a card that does not publish', async () => {

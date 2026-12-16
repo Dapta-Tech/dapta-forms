@@ -31,6 +31,13 @@ const FORMS: Record<string, unknown> = {
     ...form('frm_5', 'Registro', { version: 1, steps: [1, 2, 3, 4].map((n) => ({ key: `s${n}`, type: 'text', question: n === 3 ? 'Nueva' : `P${n}` })) }),
     liveConfig: { version: 1, steps: [1, 2, 3, 4].map((n) => ({ key: `s${n}`, type: 'text', question: `P${n}` })) },
   },
+  // Question 3 changes, and only shows for one answer.
+  frm_6: {
+    ...form('frm_6', 'Con lógica', { version: 1, steps: [1, 2, 3, 4].map((n) => ({ key: `s${n}`, type: 'text', question: n === 3 ? 'Nueva' : `P${n}`, ...(n === 3 ? { showWhen: { field: 's1', values: ['x'] } } : {}) })) }),
+    liveConfig: { version: 1, steps: [1, 2, 3, 4].map((n) => ({ key: `s${n}`, type: 'text', question: `P${n}`, ...(n === 3 ? { showWhen: { field: 's1', values: ['x'] } } : {}) })) },
+  },
+  // Three questions and the result's screen.
+  frm_7: form('frm_7', 'Con resultado', { version: 1, steps: [...[1, 2, 3].map((n) => ({ key: `s${n}`, type: 'text', question: `P${n}` })), { key: 'r', type: 'reveal' }] }),
   frm_1: form('frm_1', 'Leads Q1', { version: 1, steps: [{ key: 'a', type: 'text', question: 'Uno' }] }),
   frm_2: form('frm_2', 'Leads Q2', { version: 1, steps: [{ key: 'a', type: 'text', question: 'Dos' }] }),
 };
@@ -164,6 +171,13 @@ describe('the form is one tap away', () => {
     expect(tab()).toBe('preview');
   });
 
+  it('counts the questions, not the screen of the result', async () => {
+    streams.push(sse(turn('dforms_update_form', { input: { form_id: 'frm_7' } })));
+    await mount();
+    await ask('Crea el form');
+    expect(q('dapti-form-card-frame')!.textContent).toContain('3 preguntas');
+  });
+
   it('keeps one card, on the last answer that changed the form', async () => {
     streams.push(writes(), sse(turn('dforms_list_forms', {})), writes());
     await mount();
@@ -215,11 +229,11 @@ describe('the form is one tap away', () => {
 });
 
 describe('the publish card opens the form', () => {
-  const card = () =>
+  const card = (id = 'frm_5') =>
     sse([
       USAGE_FREE,
       { data: { type: 'tool_started', conversation_id: 'conv-1', data: { tool: 'dforms_update_form' } } },
-      { data: { type: 'tool_result', data: { tool: 'dforms_update_form', success: true, input: { form_id: 'frm_5' } } } },
+      { data: { type: 'tool_result', data: { tool: 'dforms_update_form', success: true, input: { form_id: id } } } },
       { data: { type: 'final_response', conversation_id: 'conv-1', content: 'Listo.\n\n```dcb-confirm\ntitle: "Publicar los cambios"\nconfirm: Publicar\ncancel: Descartar cambios\n```' } },
       { data: { type: 'done' } },
     ]);
@@ -256,6 +270,15 @@ describe('the publish card opens the form', () => {
     await settle();
     expect(q('dapti-preview')).not.toBeNull();
     expect(position()).toContain('3');
+  });
+
+  it('a question that waits for an answer opens the nearest one before it', async () => {
+    streams.push(card('frm_6'));
+    await mount();
+    await ask('Cambia la tres');
+    await tap('dapti-publish-open');
+    await settle();
+    expect(position()).toContain('2');
   });
 
   it('a tap once is a move once: the preview brought back later stays with the person', async () => {

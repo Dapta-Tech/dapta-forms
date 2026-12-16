@@ -1,4 +1,4 @@
-import { isHiddenStep, runtimeScreens, screenIds, screensActive, type FormConfig, type FormStep } from '@quill/engine';
+import { isHiddenStep, runtimeScreens, screenIds, screensActive, type FormConfig, type FormOutcome, type FormStep } from '@quill/engine';
 import { PREVIEW_COVER_KEY } from '@/lib/preview-cover';
 
 /**
@@ -8,8 +8,8 @@ import { PREVIEW_COVER_KEY } from '@/lib/preview-cover';
  * (`designDiff`). Pure: two configs in, a list out.
  */
 
-/** One screen of a form, as the card pictures it. */
-export type PictureScreen = { kind: 'cover' } | { kind: 'step'; key: string } | { kind: 'ending' };
+/** One screen of a form, as the card pictures it. The ending of one result names that result (`outcome`, its id). */
+export type PictureScreen = { kind: 'cover' } | { kind: 'step'; key: string } | { kind: 'ending'; outcome?: string };
 
 export type ContentChangeKind =
   /** A question that is new, gone, or only somewhere else. */
@@ -112,11 +112,12 @@ function stepChanges(live: FormStep[], draft: FormStep[]): ContentChange[] {
     const next = draft[Math.min(i, draft.length - 1)];
     changes.push({ kind: 'removed', n: i + 1, live: at(step.key), draft: null, openKey: next?.key ?? null });
   });
-  if (changes.length) return changes;
-  const moved = draft.findIndex((step, i) => live[i]!.key !== step.key && before.has(step.key));
-  if (moved < 0) return [];
-  const key = draft[moved]!.key;
-  return [{ kind: 'moved', n: moved + 1, live: at(key), draft: at(key), openKey: key }];
+  // A new order of the questions both versions have, told once, after the edits.
+  const was = live.filter((s) => after.has(s.key)).map((s) => s.key);
+  const key = draft.filter((s) => before.has(s.key)).find((s, i) => s.key !== was[i])?.key;
+  if (key === undefined) return changes;
+  const moved = draft.findIndex((s) => s.key === key);
+  return [...changes, { kind: 'moved', n: moved + 1, live: at(key), draft: at(key), openKey: key }];
 }
 
 /** A cover without its logo, which the design rows say; none at all when nothing else is set. */
@@ -126,10 +127,34 @@ function coverOf(config: FormConfig): unknown {
   return Object.keys(cover).length ? cover : null;
 }
 
-/** The rest of a form, without what the list above reads and the builder's own notes (where its canvas drew each step). */
-function restOf(config: FormConfig): unknown {
-  const { branding: _b, cover: _c, steps: _s, ending: _e, logicLayout: _l, ...rest } = config as FormConfig & { logicLayout?: unknown };
-  return rest;
+/** Whether a form ends on the screen of one of its results (the engine's own rule). */
+const scored = (config: FormConfig) => config.scoring?.enabled !== false;
+
+/**
+ * The rest of a form, without what the list above reads and the builder's own
+ * notes (where its canvas drew each step). The results' words, and a result
+ * one version does not have, are the final screen when both versions score.
+ */
+function restOf(config: FormConfig, other: FormConfig): unknown {
+  const { branding: _b, cover: _c, steps: _s, ending: _e, logicLayout: _l, outcomes, ...rest } = config as FormConfig & { logicLayout?: unknown };
+  if (!scored(config) || !scored(other)) return { ...rest, outcomes };
+  const there = new Set((other.outcomes ?? []).map((o) => o.id));
+  return { ...rest, outcomes: (outcomes ?? []).filter((o) => there.has(o.id)).map(({ label: _w, message: _m, ...o }) => o) };
+}
+
+/** The final screen of each result whose words changed, or that one version does not have. */
+function outcomeChanges(live: FormConfig, draft: FormConfig): ContentChange[] {
+  if (!scored(live) || !scored(draft)) return [];
+  const before = new Map((live.outcomes ?? []).map((o) => [o.id, o]));
+  const after = new Map((draft.outcomes ?? []).map((o) => [o.id, o]));
+  const words = (o: FormOutcome) => ({ label: o.label, message: o.message });
+  const screen = (o: FormOutcome | undefined): PictureScreen | null => (o ? { kind: 'ending', outcome: o.id } : null);
+  return [...new Set([...before.keys(), ...after.keys()])].flatMap((id) => {
+    const was = before.get(id);
+    const is = after.get(id);
+    if (was && is && same(words(was), words(is))) return [];
+    return [{ kind: 'ending' as const, n: null, live: screen(was), draft: screen(is), openKey: null }];
+  });
 }
 
 /**
@@ -138,7 +163,7 @@ function restOf(config: FormConfig): unknown {
  */
 export function contentChanges(live: FormConfig, draft: FormConfig): ContentChange[] {
   const changes = stepChanges(live.steps ?? [], draft.steps ?? []);
-  let form = !same(restOf(live), restOf(draft));
+  let form = !same(restOf(live, draft), restOf(draft, live));
   if (!same(coverOf(live), coverOf(draft))) {
     const was = hasCover(live) && coverOf(live) !== null;
     const is = hasCover(draft) && coverOf(draft) !== null;
@@ -155,8 +180,28 @@ export function contentChanges(live: FormConfig, draft: FormConfig): ContentChan
   }
   // The preview cannot open on the ending: it starts where it always does.
   if (!same(live.ending, draft.ending)) changes.push({ kind: 'ending', n: null, live: { kind: 'ending' }, draft: { kind: 'ending' }, openKey: null });
+  changes.push(...outcomeChanges(live, draft));
   if (form) changes.push({ kind: 'form', n: null, live: firstPicture(live), draft: firstPicture(draft), openKey: null });
   return changes;
+}
+
+/** How many questions a form asks: its steps without the screens that ask nothing (`message`, `reveal`) and its hidden fields. */
+export function askedCount(config: FormConfig): number {
+  return (config.steps ?? []).filter((s) => s.type !== 'message' && s.type !== 'reveal' && !isHiddenStep(s)).length;
+}
+
+/**
+ * The key the preview can open for `key`: the preview walks the path of a
+ * respondent who answered nothing, so a question off that path opens the
+ * nearest one before it that is on it (else the first one that is).
+ */
+export function openableKey(config: FormConfig, key: string): string | null {
+  if (key === PREVIEW_COVER_KEY) return key;
+  const shown = new Set(runtimeScreens(config, {}).flat().map((s) => s.key));
+  if (shown.has(key)) return key;
+  const steps = config.steps ?? [];
+  const before = steps.slice(0, Math.max(0, steps.findIndex((s) => s.key === key))).reverse();
+  return (before.find((s) => shown.has(s.key)) ?? steps.find((s) => shown.has(s.key)))?.key ?? null;
 }
 
 /** The most questions a picture of one page or of a full screen draws: more never fit it. */

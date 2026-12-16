@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FormConfig, FormStep } from '@quill/engine';
-import { contentChanges, firstPicture, pictureSteps } from './form-change';
+import { askedCount, contentChanges, firstPicture, openableKey, pictureSteps } from './form-change';
 
 const step = (n: number, extra: Partial<FormStep> = {}): FormStep => ({ key: `q${n}`, type: 'text', question: `Pregunta ${n}`, ...extra }) as FormStep;
 const steps = (n: number) => Array.from({ length: n }, (_, i) => step(i + 1));
@@ -22,7 +22,7 @@ describe('contentChanges', () => {
     ['text', { helper: 'Una ayuda' }],
     ['text', { buttonText: 'Seguir' }],
     ['options', { options: [{ label: 'A', value: 'a' }] }],
-    ['logic', { showWhen: { field: 'q1', equals: 'x' } as unknown as FormStep['showWhen'] }],
+    ['logic', { showWhen: { field: 'q1', values: ['x'] } as unknown as FormStep['showWhen'] }],
     ['settings', { required: true }],
   ])('says what changed in it: %s', (kind, s) => {
     expect(contentChanges(live, form(swap(4, s))).map((c) => c.kind)).toEqual([kind]);
@@ -55,6 +55,44 @@ describe('contentChanges', () => {
     expect(contentChanges(live, form(moved))).toEqual([{ kind: 'moved', n: 1, live: q('q5'), draft: q('q5'), openKey: 'q5' }]);
   });
 
+  it('a new order is told after the edits, once', () => {
+    const edited = (s: FormStep) => (s.key === 'q6' ? ({ ...s, question: 'X' } as FormStep) : s);
+    const kinds = (s: FormStep[]) => contentChanges(live, form(s)).map((c) => [c.kind, c.n]);
+    expect(kinds([step(4), ...steps(3), step(5), step(6)].map(edited))).toEqual([['text', 6], ['moved', 1]]);
+    expect(kinds([step(2), step(1), ...steps(6).slice(2)].map(edited))).toEqual([['text', 6], ['moved', 1]]);
+    // One more or one less shifts the others without a new order.
+    expect(kinds([step(9), ...steps(6)])).toEqual([['added', 1]]);
+    expect(kinds(steps(6).slice(1))).toEqual([['removed', 1]]);
+    expect(kinds([step(9), step(2), step(1), ...steps(6).slice(2)])).toEqual([['added', 1], ['moved', 2]]);
+  });
+
+  describe('the final screen of a result', () => {
+    const scored = (outcomes: unknown[], extra: Partial<FormConfig> = {}) => form(steps(2), { outcomes, ...extra } as Partial<FormConfig>);
+    const good = { id: 'good', label: 'Calificas', message: 'Te llamamos', minScore: 5 };
+    const low = { id: 'low', label: 'Gracias', minScore: 0 };
+    const was = scored([good, low]);
+    const ending = (outcome: string) => ({ kind: 'ending', outcome });
+
+    it('its words are an ending, pictured for that result', () => {
+      for (const words of [{ message: 'Otro mensaje' }, { label: 'Sí calificas' }])
+        expect(contentChanges(was, scored([{ ...good, ...words }, low]))).toEqual([
+          { kind: 'ending', n: null, live: ending('good'), draft: ending('good'), openKey: null },
+        ]);
+    });
+
+    it('a result that is new or gone has a picture on one side only', () => {
+      expect(contentChanges(scored([low]), was)).toEqual([{ kind: 'ending', n: null, live: null, draft: ending('good'), openKey: null }]);
+      expect(contentChanges(was, scored([low]))).toEqual([{ kind: 'ending', n: null, live: ending('good'), draft: null, openKey: null }]);
+    });
+
+    it('its scores and its range are settings, and so are the words nobody sees with the scores off', () => {
+      expect(contentChanges(was, scored([{ ...good, minScore: 7 }, low])).map((c) => c.kind)).toEqual(['form']);
+      expect(contentChanges(was, scored([{ ...good, minScore: 7, message: 'X' }, low])).map((c) => c.kind)).toEqual(['ending', 'form']);
+      const off = { scoring: { enabled: false } } as Partial<FormConfig>;
+      expect(contentChanges(scored([good], off), scored([{ ...good, message: 'X' }], off)).map((c) => c.kind)).toEqual(['form']);
+    });
+  });
+
   it('the cover, the ending and the rest, after the questions', () => {
     const cover = (headline: string) => ({ cover: { enabled: true, headline } }) as Partial<FormConfig>;
     const a = form(steps(6), cover('Hola'));
@@ -75,6 +113,27 @@ describe('contentChanges', () => {
   it('a cover that is off changes the form, not the cover nobody sees', () => {
     const off = (bannerText: string) => form(steps(2), { cover: { enabled: false, bannerText } } as Partial<FormConfig>);
     expect(contentChanges(off('a'), off('b')).map((c) => [c.kind, c.draft])).toEqual([['form', q('q1')]]);
+  });
+});
+
+describe('askedCount', () => {
+  it('leaves out the screens that ask nothing and the questions nobody is shown', () => {
+    const asked = steps(3);
+    asked[1] = { ...asked[1]!, showWhen: { field: 'q1', values: ['x'] } as unknown as FormStep['showWhen'] };
+    const rest = [step(4, { type: 'message' }), step(5, { hidden: true }), step(6, { type: 'reveal' })];
+    expect(askedCount(form([...asked, ...rest]))).toBe(3);
+    expect(askedCount(form([]))).toBe(0);
+  });
+});
+
+describe('openableKey', () => {
+  const when = { showWhen: { field: 'q1', values: ['x'] } as unknown as FormStep['showWhen'] };
+  const conditional = steps(6).map((s, i) => (i === 3 || i === 4 ? ({ ...s, ...when } as FormStep) : s));
+  it('the question itself, or the nearest one before it that shows without an answer', () => {
+    expect(openableKey(form(conditional), 'q6')).toBe('q6');
+    expect(openableKey(form(conditional), 'q5')).toBe('q3');
+    expect(openableKey(form([step(1, { hidden: true }), step(2)]), 'q1')).toBe('q2');
+    expect(openableKey(form(conditional), '__cover__')).toBe('__cover__');
   });
 });
 

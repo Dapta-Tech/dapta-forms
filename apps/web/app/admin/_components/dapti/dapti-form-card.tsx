@@ -1,6 +1,7 @@
 'use client';
 
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
+import { askedCount } from '@/lib/dapti/form-change';
 import { clientLocale } from '@/lib/client-locale';
 import type { DaptiMessages } from './dapti-blocks';
 import { daptiButton } from './dapti-buttons';
@@ -45,7 +46,7 @@ export function DaptiFormCard({
         {form ? (
           <span className="flex min-w-0 flex-col">
             <span className="line-clamp-2 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{form.name}</span>
-            <span className="text-sm text-muted-foreground">{questionCount(form.config.steps.length, m)}</span>
+            <span className="text-sm text-muted-foreground">{questionCount(askedCount(form.config), m)}</span>
           </span>
         ) : null}
         <button

@@ -81,6 +81,16 @@ describe('the other screens', () => {
     expect(q('.pf-done__title')!.textContent).toBe('Gracias');
     expect(q('a')).toBeNull();
   });
+  it('the ending of one result', async () => {
+    const outcomes = [{ id: 'good', label: 'Calificas', message: 'Te llamamos' }, { id: 'low', label: 'Otra vez será' }];
+    await draw({ outcomes, ending: { headline: 'Gracias', body: 'Te escribimos' } } as Partial<FormConfig>, { kind: 'ending', outcome: 'good' });
+    expect(q('.pf-done__title')!.textContent).toBe('Calificas');
+    expect(q('.pf-done__body')!.textContent).toBe('Te llamamos');
+  });
+  it('one page reads its questions from the left, as the real form does', async () => {
+    await draw({ layout: 'vertical', steps: [{ key: 'q1', type: 'text', question: 'P1' }] as FormStep[] }, { kind: 'step', key: 'q1' });
+    expect(q('.pf')!.getAttribute('data-pf-align')).toBe('left');
+  });
   it('a screen of several questions keeps them and its one button', async () => {
     const steps = [1, 2, 3].map((n) => ({ key: `q${n}`, type: 'text', question: `P${n}`, screenGroup: 'screen_1' })) as FormStep[];
     await draw({ steps }, { kind: 'step', key: 'q2' });

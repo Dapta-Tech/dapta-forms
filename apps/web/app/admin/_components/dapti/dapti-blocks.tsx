@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { getMessages, t, type FormsMessages, type Locale } from '@quill/shared';
 import {
   CANCEL_MESSAGE,
@@ -576,7 +576,10 @@ function ConfirmBlock({
   // pictures none, and opens the preview on the one it holds.
   const opener = useFormOpener();
   const openAt = useRef<string | null>(null);
-  const openId = confirmState === 'open' && opener && isPublishCard(block) ? (publishFormId ?? opener.activeFormId) : null;
+  // A form deleted since (an old conversation) has nothing to open.
+  const [gone, setGone] = useState(false);
+  const markGone = useCallback(() => setGone(true), []);
+  const openId = confirmState === 'open' && opener && isPublishCard(block) && !gone ? (publishFormId ?? opener.activeFormId) : null;
   const openForm = openId ? () => opener?.open(openId, publishFormId ? openAt.current : null) : null;
   // Answered: the buttons give way to one line that says what became of it.
   const outcome =
@@ -636,7 +639,7 @@ function ConfirmBlock({
           show the design rows in their place when the draft changes the
           color, the font or the logo, and keep them otherwise. */}
       {publishFormId ? (
-        <PublishPreview formId={publishFormId} m={m} description={description} onOpen={openForm} openAt={openAt} />
+        <PublishPreview formId={publishFormId} m={m} description={description} onOpen={openForm} openAt={openAt} onGone={markGone} />
       ) : (
         <>
           {description}
