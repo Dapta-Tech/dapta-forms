@@ -155,6 +155,10 @@ export function SearchableDropdown({
         onMouseDown={(e) => {
           if (picked && document.activeElement === e.currentTarget) e.preventDefault();
         }}
+        // So does its release, for a second click where the first one landed.
+        onMouseUp={(e) => {
+          if (picked) e.preventDefault();
+        }}
         onClick={selectPicked}
         onKeyDown={onInputKeyDown}
         autoComplete="off"

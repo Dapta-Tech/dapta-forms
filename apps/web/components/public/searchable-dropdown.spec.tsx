@@ -124,6 +124,26 @@ describe('a dropdown that also takes what was typed', () => {
     expect(rows()).toEqual(['Usar “Agricultura”']);
   });
 
+  it('a second click on the field keeps the chosen answer selected, so typing still replaces it', async () => {
+    await mount(true, 'retail');
+    const click = () =>
+      act(async () => {
+        input().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        input().focus();
+        // Chromium drops the selection on the release, after the click, when the
+        // press fell inside it, unless the release is not let through.
+        const dropped = input().dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+        input().click();
+        if (dropped) input().setSelectionRange(3, 3);
+      });
+    await click();
+    await click();
+    await keys('Agricultura');
+    expect(input().value).toBe('Agricultura');
+    // Their own text keeps the caret where they put it.
+    expect(input().dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }))).toBe(true);
+  });
+
   it('typing right after a pick replaces it too, and what is being typed is never selected', async () => {
     await mount(true);
     await act(async () => input().focus());
