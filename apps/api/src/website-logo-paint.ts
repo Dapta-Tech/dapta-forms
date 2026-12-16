@@ -221,8 +221,8 @@ function boxColor(edge: Rgba[]): [number, number, number] | null {
 
 function pngPaint(body: Buffer): LogoPaint | null {
   const pixels = pngSamples(body);
-  const all = pixels?.all;
-  if (!all?.length) return null;
+  if (!pixels?.all.length) return null;
+  const { all } = pixels;
   const solid = all.filter((p) => p[3] >= 128);
   if (!solid.length) return null;
   const asSample = ([r, g, b]: Rgba): Sample => ({ r, g, b, weight: 1 });
