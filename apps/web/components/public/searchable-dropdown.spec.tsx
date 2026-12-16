@@ -15,12 +15,12 @@ let host: HTMLDivElement;
 const onSelect = vi.fn();
 const onPick = vi.fn();
 
-async function mount(freeText = false) {
+async function mount(freeText = false, value = '') {
   await act(async () =>
     root.render(
       <SearchableDropdown
         options={OPTIONS}
-        value=""
+        value={value}
         onSelect={onSelect}
         placeholder="Buscar"
         emptyLabel="Nada"
@@ -37,6 +37,11 @@ async function type(value: string) {
     input().dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+/** Type as a keyboard does: over the selection, at the caret. */
+const keys = (text: string) => {
+  const { value, selectionStart, selectionEnd } = input();
+  return type(value.slice(0, selectionStart ?? 0) + text + value.slice(selectionEnd ?? value.length));
+};
 const press = (k: string) =>
   act(async () => input().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
 
@@ -61,10 +66,19 @@ describe('a dropdown that takes only its own options (every public form)', () =>
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it('finds an option typed without its accents', async () => {
+  it('searches as it always has: any case, the accents as written', async () => {
     await mount();
-    await type('tecnologia');
+    await type('TECNOLOGÍA');
     expect(rows()).toEqual(['Tecnología']);
+    await type('tecnologia');
+    expect(rows()).toEqual(['Nada']);
+  });
+
+  it('leaves the caret of a chosen answer alone', async () => {
+    await mount(false, 'retail');
+    await act(async () => input().focus());
+    await keys('x');
+    expect(input().value).toBe('Comerciox');
   });
 });
 
@@ -81,6 +95,49 @@ describe('a dropdown that also takes what was typed', () => {
     expect(onPick.mock.calls).toEqual([['Agricultura']]);
     expect(onSelect).not.toHaveBeenCalled();
     expect(host.querySelector('[role="listbox"]')).toBeNull();
+  });
+
+  it('finds an option typed without its accents, before offering the text', async () => {
+    await mount(true);
+    await type('tecnologia');
+    expect(rows()).toEqual(['Tecnología']);
+  });
+
+  it.each([
+    ['getting to the field', async () => input().focus()],
+    [
+      'clicking it, still focused from the pick',
+      async () => {
+        input().focus();
+        // A press inside the selected name would drop the selection AFTER the
+        // click (Chromium), so it is not let through.
+        expect(input().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(false);
+        input().setSelectionRange(3, 3);
+        input().click();
+      },
+    ],
+  ])('typing over a chosen answer replaces it: %s', async (_how, reach) => {
+    await mount(true, 'retail');
+    await act(reach);
+    await keys('Agricultura');
+    expect(input().value).toBe('Agricultura');
+    expect(rows()).toEqual(['Usar “Agricultura”']);
+  });
+
+  it('typing right after a pick replaces it too, and what is being typed is never selected', async () => {
+    await mount(true);
+    await act(async () => input().focus());
+    await type('com');
+    expect(input().selectionStart).toBe(input().selectionEnd);
+    expect(input().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(true);
+    await act(async () => host.querySelector<HTMLButtonElement>('[role="option"] button')!.click());
+    expect(onSelect).toHaveBeenCalledWith('retail');
+    await mount(true, 'retail');
+    await keys('Agricultura');
+    expect(input().value).toBe('Agricultura');
+    input().setSelectionRange(3, 3);
+    await act(async () => input().click());
+    expect(input().selectionStart).toBe(3);
   });
 
   it('reaches that row with the arrows', async () => {

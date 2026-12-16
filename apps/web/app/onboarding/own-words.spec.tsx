@@ -2,10 +2,11 @@
 /**
  * The answers a person writes themselves: what they want the form for, under
  * "Something else", and an industry the list does not have. Plus the country
- * the phone field opens on, which the server resolves and hands in.
+ * the phone field opens on: what the request says of it, and their time zone.
  */
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@quill/shared';
 import { ONBOARDING_TEXT_MAX } from '@quill/types';
@@ -19,6 +20,15 @@ vi.mock('./actions', () => ({
 }));
 vi.mock('@/lib/product-analytics', () => ({ captureEvent: (...a: unknown[]) => captured(...a) }));
 
+/** The browser's time zone, whatever the machine running this has. */
+let zone: string | null = null;
+vi.mock('@/lib/timezones', async (original) => ({
+  ...(await original<typeof import('@/lib/timezones')>()),
+  browserTimezone: () => zone,
+}));
+
+import { PRIVATE } from '@/lib/replay-privacy';
+import type { VisitorCountry } from '@/lib/visitor-country';
 import { OnboardingWizard } from './wizard';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,7 +59,7 @@ const key = (sel: string, k: string) =>
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 20)));
 const lastSave = () => save.mock.calls.at(-1)![0];
 
-async function mount(cohort: 'cold' | 'dapta', phoneCountry: string | null = null) {
+async function mount(cohort: 'cold' | 'dapta', phoneCountry?: VisitorCountry) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -74,6 +84,7 @@ beforeEach(() => {
   save.mockClear();
   complete.mockClear();
   captured.mockClear();
+  zone = null;
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -161,6 +172,8 @@ describe('an industry the list does not have', () => {
     await toIndustry();
     await type(COMBO, 'Agricultura');
     expect(options()).toEqual(['Usar “Agricultura”']);
+    // Starred in the recordings: it draws what they typed.
+    expect($('[role="option"] button')!.classList.contains(PRIVATE)).toBe(true);
     await click($('[role="option"] button'));
     expect(question()).toBe(m.industry.question);
     expect($<HTMLInputElement>(OWN)!.value).toBe('Agricultura');
@@ -202,16 +215,60 @@ describe('the country the phone opens on', () => {
   const dial = () => $('.pf-phone__dial')!.textContent;
 
   it.each([
-    ['CO', '+57'],
-    ['EC', '+593'],
-  ])('is the one the server knows (%s)', async (country, code) => {
-    await mount('cold', country);
+    // Generic Spanish, or a language of another country: the zone knows.
+    ['es-419, es', null, 'America/Bogota', '+57'],
+    ['es-419, es', null, 'America/Guayaquil', '+593'],
+    ['en-US', 'US', 'America/Bogota', '+57'],
+    ['es-ES', 'ES', 'America/Mexico_City', '+52'],
+    // A zone that says nothing leaves it to the language's region.
+    ['es-CO', 'CO', 'UTC', '+57'],
+    ['es-EC', 'EC', null, '+593'],
+    // Neither does: the language's default, as before.
+    ['es', null, null, '+52'],
+  ])('%s (region %s) in %s opens on %s', async (_accept, language, timezone, code) => {
+    zone = timezone;
+    await mount('cold', { address: null, language: language as string | null });
     expect(dial()).toBe(code);
   });
 
-  it('falls back to the language when the server knows none', async () => {
-    await mount('cold');
+  it('is the one of their address before any other, when a CDN says it', async () => {
+    zone = 'America/Mexico_City';
+    await mount('cold', { address: 'EC', language: 'CO' });
+    expect(dial()).toBe('+593');
+  });
+
+  /** The server's markup, where no zone is known, then the scripts arrive. */
+  async function hydrate(typedBefore = '') {
+    const wizard = <OnboardingWizard messages={m} locale="es" cohort="cold" chat phoneCountry={{ address: null, language: null }} />;
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    host.innerHTML = renderToString(wizard);
     expect(dial()).toBe('+52');
+    if (typedBefore) $<HTMLInputElement>('input[type="tel"]')!.value = typedBefore;
+    const onRecoverableError = vi.fn();
+    await act(async () => {
+      root = hydrateRoot(host, wizard, { onRecoverableError });
+    });
+    expect(onRecoverableError).not.toHaveBeenCalled();
+  }
+
+  it('takes over from the server markup, and saves the number under it', async () => {
+    zone = 'America/Bogota';
+    await hydrate();
+    expect(dial()).toBe('+57');
+    await type('input[type="tel"]', '3001234567');
+    await click(cta());
+    expect(lastSave()).toMatchObject({ phone: '+573001234567' });
+  });
+
+  it('keeps the digits typed before the page was ready, under that country', async () => {
+    zone = 'America/Bogota';
+    await hydrate('300123');
+    expect(dial()).toBe('+57');
+    expect($<HTMLInputElement>('input[type="tel"]')!.value.replace(/\D/g, '')).toBe('300123');
+    await type('input[type="tel"]', '3001234567');
+    await click(cta());
+    expect(lastSave()).toMatchObject({ phone: '+573001234567' });
   });
 });
 

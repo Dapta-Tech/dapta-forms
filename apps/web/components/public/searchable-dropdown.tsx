@@ -3,8 +3,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormOption } from '@quill/engine';
 
+const lower = (text: string) => text.toLowerCase();
 /** Case and accents aside: "tecnologia" finds "Tecnología". */
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const fold = (text: string) => lower(text.normalize('NFD').replace(/\p{M}/gu, ''));
 
 /**
  * A searchable single-select for `dropdown` steps — filters options as you type,
@@ -16,8 +17,11 @@ const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLo
  * closes and returns focus to the input.
  *
  * With `freeText`, a text no option matches is offered as it is, in place of
- * the "nothing matches" line. A form's own dropdown never passes it: there the
- * list is the author's, and only its values are answers.
+ * the "nothing matches" line. So the search ignores accents there, or it would
+ * offer "tecnologia" beside a list that has "Tecnología", and typing over a
+ * chosen answer replaces it, or it would offer both run together. A form's own
+ * dropdown never passes it: there the list is the author's, and only its values
+ * are answers.
  */
 export function SearchableDropdown({
   options,
@@ -60,11 +64,23 @@ export function SearchableDropdown({
     return () => document.removeEventListener('mousedown', onClickOutside);
   }, [selected?.label]);
 
+  const takesText = Boolean(freeText);
   const filtered = useMemo(() => {
-    const q = fold(query.trim());
+    const plain = takesText ? fold : lower;
+    const q = plain(query.trim());
     if (!q) return options;
-    return options.filter((o) => fold(o.label).includes(q));
-  }, [query, options]);
+    return options.filter((o) => plain(o.label).includes(q));
+  }, [query, options, takesText]);
+
+  /** Select the chosen answer's name, while it is all the field says. */
+  const picked = takesText && selected?.label === query;
+  const selectPicked = () => {
+    if (picked) inputRef.current?.select();
+  };
+  // A pick leaves the focus in the field, and the next key would add to it.
+  useEffect(() => {
+    if (picked && !open && document.activeElement === inputRef.current) inputRef.current?.select();
+  }, [picked, open]);
 
   /** What they typed, when it can be taken as it is. */
   const typed = freeText && filtered.length === 0 ? query.trim() : '';
@@ -131,7 +147,15 @@ export function SearchableDropdown({
           setQuery(e.target.value);
           setOpen(true);
         }}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          setOpen(true);
+          selectPicked();
+        }}
+        // A press inside the selected name drops the selection after the click.
+        onMouseDown={(e) => {
+          if (picked && document.activeElement === e.currentTarget) e.preventDefault();
+        }}
+        onClick={selectPicked}
         onKeyDown={onInputKeyDown}
         autoComplete="off"
         role="combobox"

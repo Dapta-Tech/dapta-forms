@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { countryFromHeaders } from './visitor-country';
 
 const from = (h: Record<string, string>) => countryFromHeaders(new Headers(h));
+const NOTHING = { address: null, language: null };
 
 describe('the country a request comes from, as far as the server can tell', () => {
   it.each([
@@ -16,7 +17,7 @@ describe('the country a request comes from, as far as the server can tell', () =
     // By preference, not by position.
     ['es-MX;q=0.5,es-AR;q=0.9', 'AR'],
   ])('reads the region of their language (%s)', (accept, country) => {
-    expect(from({ 'accept-language': accept })).toBe(country);
+    expect(from({ 'accept-language': accept })).toEqual({ address: null, language: country });
   });
 
   it.each([
@@ -29,21 +30,21 @@ describe('the country a request comes from, as far as the server can tell', () =
     ['*'],
     [''],
     [';;,,q=1'],
-  ])('answers nothing it does not know (%s), and the field falls back as before', (accept) => {
-    expect(from({ 'accept-language': accept })).toBeNull();
+  ])('answers nothing it does not know (%s): the browser decides (countryFromTimezone), else the default', (accept) => {
+    expect(from({ 'accept-language': accept })).toEqual(NOTHING);
   });
 
   it('answers nothing without the header', () => {
-    expect(from({})).toBeNull();
+    expect(from({})).toEqual(NOTHING);
   });
 
   it.each(['cloudfront-viewer-country', 'cf-ipcountry', 'x-vercel-ip-country'])(
-    'trusts the country the CDN in front adds (%s) over the language',
+    'keeps the country the CDN in front adds (%s) apart from the language, which only suggests one',
     (header) => {
-      expect(from({ [header]: 'ec', 'accept-language': 'es-CO' })).toBe('EC');
-      // Unknown to the CDN (`XX`, Tor's `T1`): the language decides.
-      expect(from({ [header]: 'XX', 'accept-language': 'es-CO' })).toBe('CO');
-      expect(from({ [header]: 'T1' })).toBeNull();
+      expect(from({ [header]: 'ec', 'accept-language': 'es-CO' })).toEqual({ address: 'EC', language: 'CO' });
+      // Unknown to the CDN (`XX`, Tor's `T1`).
+      expect(from({ [header]: 'XX', 'accept-language': 'es-CO' })).toEqual({ address: null, language: 'CO' });
+      expect(from({ [header]: 'T1' })).toEqual(NOTHING);
     },
   );
 });

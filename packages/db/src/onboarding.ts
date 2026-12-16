@@ -207,10 +207,16 @@ export async function getAccountOnboarding(
  * Read-modify-write rather than a SQL-side merge, because there is no jsonb
  * concatenation SQLite also understands and the dual-dialect rule is not
  * negotiable. What makes that safe is that the merge is MONOTONIC in every
- * field: an answer is never blanked (see `mergeAnswers`), `lastStep` only ever
- * advances (see `furthestStep`), `stepsSeen` only grows, and `startedAt` keeps
- * the earliest. Two writes can therefore arrive in either order and settle on
- * the same result, so the ordering the network happens to pick stops mattering.
+ * field but two: an answer is never blanked (see `mergeAnswers`), `lastStep`
+ * only ever advances (see `furthestStep`), `stepsSeen` only grows, and
+ * `startedAt` keeps the earliest. Two writes can therefore arrive in either
+ * order and settle on the same result, so the ordering the network happens to
+ * pick stops mattering.
+ *
+ * The two are `purpose` and `industryText`, which go when their question is
+ * answered with something else or when they come empty: for them the last write
+ * wins. What keeps that safe is the wizard sending its own patches one at a
+ * time, so the last to arrive is the last one the person gave.
  *
  * The callers close the rest: the wizard sends its FULL accumulated answers on
  * every advance rather than a one-field delta — so a patch that never landed is

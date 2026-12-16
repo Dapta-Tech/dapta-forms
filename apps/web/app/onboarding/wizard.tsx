@@ -41,7 +41,7 @@
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type CSSProperties } from 'react';
 import { withNewFormBranding } from '@quill/engine';
-import { formThemeVars, type FormsMessages, type Locale } from '@quill/shared';
+import { COUNTRIES, formThemeVars, parsePhoneEntry, type FormsMessages, type Locale } from '@quill/shared';
 import { StepInput } from '@/components/public/step-input';
 import { FormsLockup, FormsMark } from '@/components/brand/forms-logo';
 
@@ -78,6 +78,8 @@ import {
 import { hideRewind, pushStep, rewindSteps } from '@/lib/onboarding-history';
 import type { HubEntry } from '@/lib/hub-entry';
 import { PRIVATE } from '@/lib/replay-privacy';
+import { browserTimezone, countryFromTimezone } from '@/lib/timezones';
+import type { VisitorCountry } from '@/lib/visitor-country';
 import {
   ONBOARDING_TEXT_MAX,
   USE_CASE_TEMPLATE,
@@ -111,7 +113,7 @@ export function OnboardingWizard({
   cohort,
   hub: hubOnArrival = null,
   chat = false,
-  phoneCountry = null,
+  phoneCountry: countryOnArrival,
 }: {
   messages: Messages;
   locale: Locale;
@@ -133,8 +135,8 @@ export function OnboardingWizard({
    * creates their use case's template and opens the builder.
    */
   chat?: boolean;
-  /** Where the phone's country starts, when the server can tell (lib/visitor-country.ts); else the language decides. */
-  phoneCountry?: string | null;
+  /** What the request says of their country (lib/visitor-country.ts), for the phone to start on. */
+  phoneCountry?: VisitorCountry;
 }) {
   // Pinned for the visit: a server re-render after the return-path cookie
   // expired must not swap the question list under someone halfway through it.
@@ -175,6 +177,28 @@ export function OnboardingWizard({
    * a bare country code.
    */
   const phoneUsable = draft.replace(/\D/g, '').length >= 8;
+  /**
+   * The country the phone opens on. Their address, when a CDN resolved it; else
+   * the time zone, which only the browser knows (the server's markup goes
+   * without, and the field starts over on it once the page is ready); else the
+   * region of their language. With none of them the field keeps its own default.
+   */
+  const [phoneStart, setPhoneStart] = useState(countryOnArrival?.address ?? countryOnArrival?.language ?? null);
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const code = countryOnArrival?.address ?? countryFromTimezone(browserTimezone()) ?? countryOnArrival?.language;
+    const country = COUNTRIES.find((c) => c.code === code);
+    if (!country) return;
+    // Digits typed before the page was ready are only in the field, and
+    // starting over would drop them.
+    const typed = fieldsRef.current?.querySelector<HTMLInputElement>('input[type="tel"]')?.value;
+    if (typed) {
+      const entry = parsePhoneEntry(typed, country);
+      if (entry.digits) setDraft(`${entry.dial}${entry.digits}`);
+    }
+    setPhoneStart(country.code);
+    // Once, on arrival: later on the country is the one they picked.
+  }, []);
   /**
    * The slider as it is being dragged. Same reasoning as `draft`: a drag emits
    * a value per pixel, and `answers` must only ever see the decision. Survives
@@ -522,12 +546,14 @@ export function OnboardingWizard({
                 {current.step.helper ? <p className="pf__helper">{current.step.helper}</p> : null}
               </div>
 
-              <div className="pf__fields">
+              <div className="pf__fields" ref={fieldsRef}>
                 {current.step.type === 'phone' ? <p className="ob__label">{m.phone.label}</p> : null}
                 <StepInput
+                  // The phone reads its default only once, when it mounts.
+                  key={phoneStart}
                   step={
-                    current.step.type === 'phone' && phoneCountry
-                      ? { ...current.step, phoneDefaultCountry: phoneCountry }
+                    current.step.type === 'phone' && phoneStart
+                      ? { ...current.step, phoneDefaultCountry: phoneStart }
                       : current.step
                   }
                   value={

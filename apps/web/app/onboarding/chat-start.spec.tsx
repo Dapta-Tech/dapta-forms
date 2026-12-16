@@ -16,7 +16,10 @@ vi.mock('./actions', () => ({
   saveOnboardingStepAction: vi.fn(async () => undefined),
   completeOnboardingAction: (input: Record<string, unknown>) => completeOnboardingAction(input),
 }));
-vi.mock('next/headers', () => ({ cookies: vi.fn(async () => ({ get: () => undefined })) }));
+vi.mock('next/headers', () => ({
+  cookies: vi.fn(async () => ({ get: () => undefined })),
+  headers: vi.fn(async () => new Headers({ 'cf-ipcountry': 'EC', 'accept-language': 'es-CO' })),
+}));
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
@@ -121,11 +124,12 @@ async function type(input: HTMLInputElement, value: string) {
   });
 }
 
-async function wizardChatProp(): Promise<unknown> {
+async function wizardProps(): Promise<Record<string, unknown>> {
   const page = (await OnboardingPage({ searchParams: Promise.resolve({}) })) as ReactElement<{ children: ReactNode }>;
-  const wizard = (page.props.children as ReactElement<{ chat?: boolean }>[]).find((c) => c.type === OnboardingWizard);
-  return wizard!.props.chat;
+  const wizard = (page.props.children as ReactElement<Record<string, unknown>>[]).find((c) => c.type === OnboardingWizard);
+  return wizard!.props;
 }
+const wizardChatProp = async () => (await wizardProps()).chat;
 
 beforeEach(() => {
   completeOnboardingAction.mockClear();
@@ -287,6 +291,12 @@ describe('the last screen of the wizard', () => {
     daptaWorkspaceId = 'ws-iam-1';
     vi.stubEnv('DAPTI_CHAT_ENABLED', 'false');
     expect(await wizardChatProp()).toBe(false);
+  });
+});
+
+describe('where the phone starts', () => {
+  it('hands the wizard what the request says of their country', async () => {
+    expect((await wizardProps()).phoneCountry).toEqual({ address: 'EC', language: 'CO' });
   });
 });
 

@@ -4,7 +4,7 @@ import { COUNTRIES } from '@quill/shared';
 /**
  * The country header a CDN in front of the app adds, when there is one: it
  * resolved the visitor's address already. A deployment without a CDN has none
- * of them, and the language decides.
+ * of them.
  */
 const CDN_COUNTRY_HEADERS = ['cloudfront-viewer-country', 'cf-ipcountry', 'x-vercel-ip-country'];
 
@@ -25,9 +25,19 @@ function parseTag(tag: string): { language: string; region: string | undefined }
 }
 
 /**
- * The country a request comes from (ISO alpha-2), from what it already says:
- * the CDN's header, else the region of the person's own language (`es-CO`).
- * Null when it says neither, and the caller keeps its own default.
+ * What a request says of where its sender is (ISO alpha-2). `address`: the
+ * CDN resolved it. `language`: the region of their own language (`es-CO`),
+ * only a hint: plenty of browsers in Colombia say `es-419`, `es` or `en-US`,
+ * so the browser's time zone, which no request carries, goes before it.
+ */
+export interface VisitorCountry {
+  address: string | null;
+  language: string | null;
+}
+
+/**
+ * The country a request comes from, from what it already says. Null in each
+ * part it does not say, and the caller keeps its own default.
  *
  * Only regions of their FIRST language count. `es-419,es,en-US` is someone who
  * reads Spanish somewhere in Latin America and has English as a fallback, which
@@ -36,12 +46,15 @@ function parseTag(tag: string): { language: string; region: string | undefined }
  * A guess for a default, nothing more: the sender writes these headers, so it
  * must never decide anything that matters.
  */
-export function countryFromHeaders(h: Pick<Headers, 'get'>): string | null {
-  for (const name of CDN_COUNTRY_HEADERS) {
-    const country = known(h.get(name));
-    if (country) return country;
-  }
-  const tags = (h.get('accept-language') ?? '')
+export function countryFromHeaders(h: Pick<Headers, 'get'>): VisitorCountry {
+  return {
+    address: CDN_COUNTRY_HEADERS.map((name) => known(h.get(name))).find(Boolean) ?? null,
+    language: languageCountry(h.get('accept-language') ?? ''),
+  };
+}
+
+function languageCountry(acceptLanguage: string): string | null {
+  const tags = acceptLanguage
     .split(',')
     .map((part) => {
       const [tag = '', ...params] = part.split(';');
@@ -58,11 +71,11 @@ export function countryFromHeaders(h: Pick<Headers, 'get'>): string | null {
   return null;
 }
 
-/** `countryFromHeaders` for the request being served; null outside of one. */
-export async function visitorCountry(): Promise<string | null> {
+/** `countryFromHeaders` for the request being served; nothing outside of one. */
+export async function visitorCountry(): Promise<VisitorCountry> {
   try {
     return countryFromHeaders(await headers());
   } catch {
-    return null;
+    return { address: null, language: null };
   }
 }
