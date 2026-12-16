@@ -75,7 +75,7 @@ import {
   wizardQuestions,
   type WizardOwnWords,
 } from '@/lib/onboarding';
-import { hideRewind, pushStep, rewindSteps } from '@/lib/onboarding-history';
+import { hideRewind, pushStep, restoreStep, rewindSteps } from '@/lib/onboarding-history';
 import type { HubEntry } from '@/lib/hub-entry';
 import { PRIVATE } from '@/lib/replay-privacy';
 import { browserTimezone, countryFromTimezone } from '@/lib/timezones';
@@ -476,12 +476,15 @@ export function OnboardingWizard({
         // failed to set and would bounce them back into a wizard remounted at
         // question one, with their answers gone. Say so, and offer a retry.
         if (result && !result.ok) {
+          // The address is the first step's since the rewind: back to the
+          // screen they are on, or the tags count a view of step one.
+          restoreStep(index);
           setChatPicked(start === 'chat');
           setFailed(true);
         }
       });
     },
-    [answers, cohort, locale, recommended, hub, flowProps],
+    [answers, cohort, locale, recommended, hub, flowProps, index],
   );
 
   // The resource hub's door where the home leads with Dapti: nothing to ask,

@@ -23,6 +23,19 @@ export function pushStep(index: number): void {
 }
 
 /**
+ * Put the address of the screen the person still sees back on the entry
+ * `rewindSteps` left, when the completion failed: the next history event a
+ * tag hears would otherwise count a view of the first step. The entry and its
+ * state stay, so a retry has nothing more to take out.
+ */
+export function restoreStep(index: number): void {
+  // The wizard's own state, as `pushStep` writes it, never Next's: handed its
+  // own state back, Next's router keeps the old address and puts it back on
+  // the next server action (`connect-panel.tsx` learned it).
+  window.history.replaceState({ [ENTRIES]: entriesIn() }, '', stepParam(index));
+}
+
+/**
  * Keep the move of `rewindSteps` from everyone else: no one went back, and the
  * page's tags would count one more view of the first step.
  *

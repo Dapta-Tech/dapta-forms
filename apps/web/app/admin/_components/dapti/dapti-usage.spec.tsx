@@ -486,7 +486,17 @@ describe('the memory note', () => {
       expect(note()).toBeNull();
     };
     const pointer = (type: 'mouseover' | 'mouseout') =>
-      act(async () => void note()!.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body })));
+      act(async () => {
+        const pointerType = 'mouse';
+        note()!.dispatchEvent(new PointerEvent(type === 'mouseover' ? 'pointerover' : 'pointerout', { bubbles: true, pointerType, relatedTarget: document.body }));
+        note()!.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body }));
+      });
+    /** A finger: down and up, then the mouse events a phone sends after a tap, with no leave until a tap elsewhere. */
+    const finger = (type: 'pointerdown' | 'pointerup') =>
+      act(async () => {
+        note()!.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch' }));
+        if (type === 'pointerup') note()!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }));
+      });
 
     beforeEach(async () => {
       fetchMock.mockResolvedValue(json({ ok: true }));
@@ -547,6 +557,21 @@ describe('the memory note', () => {
       expect(note()).not.toBeNull();
       await pointer('mouseout');
       await readsInFull();
+    });
+
+    it('wait while a finger holds it, and not after a tap', async () => {
+      await finger('pointerdown');
+      await pass(MEMORY_NOTICE_MS * 2.3);
+      expect(note()).not.toBeNull();
+      await finger('pointerup');
+      await readsInFull();
+    });
+
+    it('a short tap does not keep it on screen', async () => {
+      await finger('pointerdown');
+      await finger('pointerup');
+      await pass(MEMORY_NOTICE_MS + 1500);
+      expect(note()).toBeNull();
     });
 
     it('a mouse that leaves does not take it from under the focus on its link', async () => {

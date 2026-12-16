@@ -200,6 +200,13 @@ export const ONBOARDING_CLOSING_ID = 'dforms-onboarding';
 export const LOST_BUILD_TIMING = { pollMs: 5_000, quietMs: 60_000, capMs: 300_000 };
 
 /**
+ * How a build approved again after a Stop looks for the form the stopped one
+ * may still save: every `pollMs` until `windowMs` after the Stop, never less
+ * than one look.
+ */
+export const STOPPED_BUILD_TIMING = { pollMs: 2_000, windowMs: 10_000 };
+
+/**
  * How the person arrived from the wizard: the general script for its use
  * case, or the resource hub's with what the server read on arrival
  * (`lib/dapti/recursos-server.ts`).
@@ -280,6 +287,7 @@ export function useDaptiScript({
   restoring,
   messageCount,
   sendRef,
+  chatRecovering = false,
   previewForm,
   previewInSight,
   eventProps,
@@ -308,6 +316,12 @@ export function useDaptiScript({
   /** How many messages the conversation on screen has now. */
   messageCount: () => number;
   sendRef: MutableRefObject<DaptiSend | null>;
+  /**
+   * The chat looks for a lost turn's answer (after a reload, up to
+   * `DAPTI_RECOVERY_TIMING.reloadWindowMs`) and takes no message meanwhile:
+   * the buttons that send one wait, and say so.
+   */
+  chatRecovering?: boolean;
   /** The form the live preview last read: the stages of the build, and the public link without another read. */
   previewForm: DaptiPreviewForm | null;
   /** The preview can be looked at without a tap here (a phone has its own card to it). */
@@ -1002,15 +1016,22 @@ export function useDaptiScript({
     const { questions, stopped } = s.data;
     let { formId } = s.data;
     if (!formId && stopped) {
-      // The one stopped may have made its form before anything named it: one look, or this build would make a second one.
+      // The one stopped may have made its form before anything named it, or
+      // may still be saving it: looked for until a few seconds after the
+      // Stop, or this build would make a second one.
       setChecking(true);
-      const now = Date.now();
-      const res = await callAction(() => findOnboardingFormAction(now - stopped.sentAt, workspace, now - stopped.at), { timeoutMs: 10_000 });
-      if (!mounted.current) return;
+      for (;;) {
+        const now = Date.now();
+        const res = await callAction(() => findOnboardingFormAction(now - stopped.sentAt, workspace, now - stopped.at), { timeoutMs: 10_000 });
+        if (!mounted.current) return;
+        formId = isTransportError(res) ? undefined : (res ?? undefined);
+        if (formId || Date.now() + STOPPED_BUILD_TIMING.pollMs > stopped.at + STOPPED_BUILD_TIMING.windowMs) break;
+        await new Promise((r) => setTimeout(r, STOPPED_BUILD_TIMING.pollMs));
+        if (!mounted.current) return;
+      }
       setChecking(false);
       const still = on('build');
       if (!still || still.turn) return;
-      formId = isTransportError(res) ? undefined : (res ?? undefined);
       commit(patchScript(still, { stopped: undefined, ...(formId ? { formId } : {}) }));
       if (formId) {
         capture('onboarding_script_form_created', { form_id: formId, recovered: true });
@@ -1581,7 +1602,18 @@ export function useDaptiScript({
 
   // While Dapti answers, the step steps aside: it comes back under the answer.
   const waits = state && owns && running && (checking || !state.turn) && !(state.step === 'recs');
-  const card = waits ? onScreen(state) : null;
+  // A button that sends a turn while the chat takes none would do nothing: a line says why, until it is back.
+  const held = waits && chatRecovering && !checking && (state.step === 'questions' || state.step === 'build');
+  const card = held ? (
+    <ScriptMessage step={state.step}>
+      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="dapti-script-held">
+        <i aria-hidden className="pi pi-spinner pi-spin" style={{ fontSize: 12 }} />
+        {m.script.waitingReply}
+      </p>
+    </ScriptMessage>
+  ) : waits ? (
+    onScreen(state)
+  ) : null;
   // Two turns that failed, and no form yet: nobody is kept here.
   const stuck = waits && beforeBuild(state) && (state.data.failures ?? 0) >= 2;
   const after =

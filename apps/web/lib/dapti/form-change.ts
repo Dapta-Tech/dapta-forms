@@ -31,6 +31,8 @@ export interface ContentChange {
   kind: ContentChangeKind;
   /** The question's number, as the builder counts them: in the draft, or in the live form for one that is gone. */
   n: number | null;
+  /** The step is a screen that asks nothing (a message, a result reveal): it is named a screen, not a question. */
+  screen?: true;
   /** Where each version shows it; null when that version has no such screen. */
   live: PictureScreen | null;
   draft: PictureScreen | null;
@@ -85,6 +87,10 @@ export function firstPicture(config: FormConfig): PictureScreen | null {
 
 const at = (key: string): PictureScreen => ({ kind: 'step', key });
 
+/** A step that asks nothing: a message, a result reveal. */
+export const asksNothing = (step: Pick<FormStep, 'type'>) => step.type === 'message' || step.type === 'reveal';
+const named = (step: FormStep): { screen?: true } => (asksNothing(step) ? { screen: true } : {});
+
 function stepChanges(live: FormStep[], draft: FormStep[]): ContentChange[] {
   const before = new Map(live.map((s) => [s.key, s]));
   const after = new Set(draft.map((s) => s.key));
@@ -100,17 +106,17 @@ function stepChanges(live: FormStep[], draft: FormStep[]): ContentChange[] {
   draft.forEach((step, i) => {
     const was = pairedWith(step, i);
     if (!was) {
-      changes.push({ kind: 'added', n: i + 1, live: null, draft: at(step.key), openKey: step.key });
+      changes.push({ kind: 'added', n: i + 1, ...named(step), live: null, draft: at(step.key), openKey: step.key });
       return;
     }
     paired.add(was.key);
     if (same(contentOf(was), contentOf(step))) return;
-    changes.push({ kind: kindOf(was, step), n: i + 1, live: at(was.key), draft: at(step.key), openKey: step.key });
+    changes.push({ kind: kindOf(was, step), n: i + 1, ...named(step), live: at(was.key), draft: at(step.key), openKey: step.key });
   });
   live.forEach((step, i) => {
     if (paired.has(step.key)) return;
     const next = draft[Math.min(i, draft.length - 1)];
-    changes.push({ kind: 'removed', n: i + 1, live: at(step.key), draft: null, openKey: next?.key ?? null });
+    changes.push({ kind: 'removed', n: i + 1, ...named(step), live: at(step.key), draft: null, openKey: next?.key ?? null });
   });
   // A new order of the questions both versions have, told once, after the edits.
   const was = live.filter((s) => after.has(s.key)).map((s) => s.key);
@@ -187,7 +193,7 @@ export function contentChanges(live: FormConfig, draft: FormConfig): ContentChan
 
 /** How many questions a form asks: its steps without the screens that ask nothing (`message`, `reveal`) and its hidden fields. */
 export function askedCount(config: FormConfig): number {
-  return (config.steps ?? []).filter((s) => s.type !== 'message' && s.type !== 'reveal' && !isHiddenStep(s)).length;
+  return (config.steps ?? []).filter((s) => !asksNothing(s) && !isHiddenStep(s)).length;
 }
 
 /**

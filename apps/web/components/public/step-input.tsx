@@ -639,7 +639,8 @@ function SliderInput({
   }, [pct]);
 
   // A tap on a range fires no click in Chrome, so the pointer answers too. A
-  // finger that turned into a scroll is cancelled, and answers nothing.
+  // finger or a stylus that turned into a scroll is cancelled, and answers
+  // nothing: only a mouse never scrolls the page from here (`touch`).
   const pressed = useRef<'touch' | 'other' | null>(null);
   // The input's own value, not `current`: a drag has already moved it by the
   // time its release arrives.
@@ -681,7 +682,7 @@ function SliderInput({
         aria-valuetext={answered ? undefined : prompt}
         aria-invalid={invalid || undefined}
         onPointerDown={(e) => {
-          pressed.current = e.button !== 0 ? null : e.pointerType === 'touch' ? 'touch' : 'other';
+          pressed.current = e.button !== 0 ? null : e.pointerType === 'mouse' ? 'other' : 'touch';
         }}
         onPointerCancel={() => {
           pressed.current = null;

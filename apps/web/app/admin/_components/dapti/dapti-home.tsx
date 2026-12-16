@@ -628,6 +628,10 @@ export function DaptiHome({
   const readThisTurn = useRef(new Set<string>());
   /** On a phone, how many of Dapti's answers changed or opened the form since Preview was last open. */
   const [previewNews, setPreviewNews] = useState(0);
+  // Wide, the form shows beside the chat: what Preview counted is in sight.
+  useEffect(() => {
+    if (!narrow) setPreviewNews(0);
+  }, [narrow]);
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState<'chat' | 'preview'>('chat');
   const tabRef = useRef(tab);
@@ -875,6 +879,8 @@ export function DaptiHome({
       } else if (change?.kind === 'deleted') {
         // Read and then deleted in the same turn: nothing to open at its end.
         readThisTurn.current.delete(change.formId);
+        // What Preview counted was that form's: the one shown next has no news.
+        if (activeFormRef.current === change.formId) setPreviewNews(0);
         setTouched((list) => list.filter((f) => f.id !== change.formId));
         setActiveFormId((current) => (current === change.formId ? null : current));
       }
@@ -934,7 +940,8 @@ export function DaptiHome({
       if (!narrowNow(narrowRef.current)) return;
       // A phone stays on the tab it is on. From Chat, Preview counts the
       // answers that changed or opened the form, and the person goes to it when they want.
-      if (changed && outcome === 'finished' && tabRef.current === 'chat') setPreviewNews((n) => n + 1);
+      // A turn stopped after it changed the form changed it all the same.
+      if (changed && (outcome === 'finished' || outcome === 'stopped') && tabRef.current === 'chat') setPreviewNews((n) => n + 1);
     },
     [workspace, router, showForm, reportEmptyTurn],
   );
@@ -1053,6 +1060,7 @@ export function DaptiHome({
   }, []);
 
   const onGone = useCallback((id: string) => {
+    if (activeFormRef.current === id) setPreviewNews(0);
     setTouched((list) => list.filter((f) => f.id !== id));
     setActiveFormId((current) => (current === id ? null : current));
     // The script's form deleted meanwhile: it goes back to the list of questions.
@@ -1093,6 +1101,8 @@ export function DaptiHome({
   );
   const messageCount = useCallback(() => chatMessages.current.length, []);
   const refreshPage = useCallback(() => router.refresh(), [router]);
+  /** The chat looks for a lost answer: the script's buttons, which send through it, wait. */
+  const [chatRecovering, setChatRecovering] = useState(false);
   const script = useDaptiScript({
     workspace,
     accountCode,
@@ -1104,6 +1114,7 @@ export function DaptiHome({
     restoring,
     messageCount,
     sendRef,
+    chatRecovering,
     previewForm: loadedForm,
     previewInSight: narrow || (activeFormId !== null && !previewAside),
     eventProps: props,
@@ -1753,6 +1764,7 @@ export function DaptiHome({
             onStreamEvent={onStreamEvent}
             onTurnEnd={onTurnEnd}
             onRecovery={onRecovery}
+            onRecovering={setChatRecovering}
             fill={tall || phoneStart}
             loading={loadingConversation}
             onMessages={onChatMessages}

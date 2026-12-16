@@ -320,6 +320,7 @@ export function DaptiChat({
   onStreamEvent,
   onTurnEnd,
   onRecovery,
+  onRecovering,
   fill = false,
   loading = false,
   onMessages,
@@ -386,6 +387,8 @@ export function DaptiChat({
   onTurnEnd?: (outcome: DaptiTurnOutcome, turn: DaptiTurnEnd) => void;
   /** A lost turn was found again (its stored reply), or not in time (null). */
   onRecovery?: (found: DaptiRecovered | null) => void;
+  /** The chat looks for a lost turn's answer (true) or stopped looking (false): it takes no message meanwhile. */
+  onRecovering?: (busy: boolean) => void;
   /** Fill the parent's height, the composer pinned to the bottom (the home's chat beside its preview). */
   fill?: boolean;
   /**
@@ -501,6 +504,14 @@ export function DaptiChat({
     markDaptiTurn(recoveryKey, recovering);
     return () => markDaptiTurn(recoveryKey, false);
   }, [recoveryKey, recovering]);
+  // The script's buttons send through this chat: they wait while it looks.
+  const onRecoveringRef = useRef(onRecovering);
+  onRecoveringRef.current = onRecovering;
+  useEffect(() => {
+    if (!recovering) return;
+    onRecoveringRef.current?.(true);
+    return () => onRecoveringRef.current?.(false);
+  }, [recovering]);
   /** The answer whose turn has sent nothing for a while (`DAPTI_STALL_TIMING.quietMs`). */
   const [quietId, setQuietId] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -1422,7 +1433,7 @@ export function DaptiChat({
   // A confirm card is answered by its own buttons only: typing something else
   // leaves it open until a newer card or a change made by Dapti replaces it.
   const confirmStates = useMemo(() => daptiConfirmStates(messages), [messages]);
-  const privateFrom = privateTurnsFrom(messages);
+  const privateFrom = privateTurnsFrom(messages, { pending: streaming || recovering });
   const confirmChoices = useMemo(() => daptiConfirmChoices(messages), [messages]);
   // A card's click is sent in fixed protocol words (`Cancelo`); its bubble
   // says what it did, in the card's language. Those clicks say nothing about
@@ -1685,7 +1696,10 @@ export function DaptiChat({
                 // an `sr-only` box placed at the end of a flex row stuck out
                 // 1 px past the column (its -1 px margin), and that pixel gave
                 // the whole message list a side-to-side scrollbar.
-                <div data-testid="dapti-user-message" className={i >= privateFrom ? PRIVATE : undefined}>
+                // Keyed on the mark: the recorder masks a text when it first
+                // records its node and never sends it again for a class taken
+                // off, so a question shown in clear after its turn is a new node.
+                <div key={i >= privateFrom ? 'private' : 'clear'} data-testid="dapti-user-message" className={i >= privateFrom ? PRIVATE : undefined}>
                   <p className="sr-only">{m.you}</p>
                   <div className="flex justify-end">
                     <UserBubble text={bubbleText(i)} m={m} />
@@ -1942,7 +1956,8 @@ function AssistantMessage({
       {segments.length ? (
         // The cards beside the text draw this app's public links as the text does.
         <DaptiLinksProvider value={linkChips}>
-          <div className={cn(hidden && PRIVATE, 'w-full min-w-0')}>
+          {/* A new node when the mark comes off, for the recorder (see the question's). */}
+          <div key={hidden ? 'private' : 'clear'} className={cn(hidden && PRIVATE, 'w-full min-w-0')}>
             {segments.map((seg, i) => {
               switch (seg.kind) {
                 case 'markdown':

@@ -28,7 +28,8 @@ const WALL_TITLE = new RegExp(
     String.raw`captcha|(?:just a moment|un momento)\s*(?:\.{3}|…)|(?:one moment,? please|un momento,? por favor)`,
     String.raw`attention required|access denied|acceso (?:denegado|bloqueado)|access to this page has been (?:denied|blocked)|you have been blocked|request blocked|403 forbidden`,
     String.raw`verifying your connection|verify(?:ing)? (?:that )?you are (?:not )?(?:a )?(?:human|robot)|confirm you are (?:a )?human|are you (?:a )?(?:human|robot)`,
-    String.raw`(?:human|bot|robot) (?:verification|challenge|check)|robot or human|human or robot|verificaci[oó]n (?:humana|de seguridad)`,
+    String.raw`(?:human|bot|robot) (?:verification|challenge|check)|robot or human|human or robot|verifica(?:ci[oó]n|ção) (?:humana|de (?:seguridad|segurança))`,
+    String.raw`request rejected|web page blocked|please wait\s*(?:\.{3}|…)|^client challenge$|performing security verification|^bot detected|^not acceptable!?$`,
     String.raw`(?:verifica\w*|comprob\w*|confirm\w*|demuestr\w*) que (?:no )?(?:eres|es|seas|sea) (?:un |una )?(?:persona|human[oa]|robot)|(?:no )?eres un robot`,
     String.raw`checking your browser|(?:comprobando|verificando) (?:tu|su) navegador|security check(?:point)?\b|pardon our interruption|ddos-guard|website firewall`,
   ].join('|'),
@@ -44,6 +45,9 @@ const WALL_MARKUP = /\/cdn-cgi\/challenge-platform\/[^"'\s]{0,80}\/orchestrate\/
  */
 const LOGIN_TITLE =
   /^(?:(?:log ?in|log ?on|sign ?in|iniciar sesi[oó]n|inicia sesi[oó]n|inicio de sesi[oó]n)(?:\s+(?:to|into|with|a|en|con)\b.*)?|(?:ingresar|acceder|entrar)(?:\s+(?:a|al|en|con)\s+(?:(?:tu|su|mi|la|el)\s+)?(?:cuenta|usuario|perfil|panel|portal|plataforma|correo|contrase[nñ]a|google|facebook)\b.*)?)$/i;
+/** Hosts that serve a login (`login.`, `webmail.`, `sso.` …), and the words that say one anywhere in a title. */
+const LOGIN_HOST = /^(?:login|webmail|mail|correo|auth|sso)\./i;
+const LOGIN_WORDS = /\b(?:log ?in|sign ?in|webmail|inici(?:ar|o de) sesi[oó]n)\b/i;
 const saysLogin = (title: string | null) => !!title && title.split(/\s*[|\u00b7\u2022\u2039\u203a\u2013\u2014]\s*|\s-\s/).some((part) => LOGIN_TITLE.test(part.trim()));
 const LOGIN_PATH = /\/(?:login|log-in|signin|sign-in|iniciar-sesion|inicio-sesion|wp-login\.php|accounts\/login|users\/sign_in|auth)(?:[/.?]|$)/i;
 
@@ -68,17 +72,24 @@ export function unreadablePage(p: PageSigns): string | null {
     return 'The website answered with a check for robots instead of its page, so it could not be read.';
   }
   let path = '';
+  let host = '';
   try {
-    path = new URL(p.url).pathname;
+    ({ pathname: path, hostname: host } = new URL(p.url));
   } catch {
     // Judged by the rest.
   }
   // A shop's home may hold a login box: alone it makes no login page. The
   // page's address or its title has to say so, or there is nothing else on it.
+  // A home with a box and few links is a one page site (a clinic, a members'
+  // club): its own brand, so only a page away from the home counts on that,
+  // or a home whose host serves logins (`webmail.`) or whose title says
+  // "log in" anywhere ("Zimbra Web Client Sign In", "cPanel Login").
   const atLogin = LOGIN_PATH.test(path);
   const named = atLogin || saysLogin(title);
+  const atHome = path === '/' || path === '';
+  const loginHome = LOGIN_HOST.test(host) || LOGIN_WORDS.test(title ?? '');
   const login =
-    (p.hasPasswordField && (named || p.linkCount < 5)) ||
+    (p.hasPasswordField && (named || (p.linkCount < 5 && (!atHome || loginHome)))) ||
     (named && p.hasTextField && p.linkCount < 15) ||
     // A login a script draws has no fields in its markup, and hardly a link.
     (atLogin && p.linkCount < 5);

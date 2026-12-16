@@ -138,14 +138,15 @@ const click = async () => {
  * before anyone knows if it will scroll. `change` comes last, either way. With
  * no `at`, it lands on the handle and nothing moves.
  */
-const pointer = (type: string) =>
+const pointer = (type: string, pointerType = 'touch') =>
   act(async () => {
-    range().dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerType: 'touch' }));
+    range().dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerType }));
   });
-const touch = async (end: 'pointerup' | 'pointercancel', at?: number) => {
-  await pointer('pointerdown');
+/** `pen`: a stylus scrolls the page from the slider the way a finger does. */
+const touch = async (end: 'pointerup' | 'pointercancel', at?: number, pointerType = 'touch') => {
+  await pointer('pointerdown', pointerType);
   if (at !== undefined) await move(at);
-  await pointer(end);
+  await pointer(end, pointerType);
   await act(async () => {
     range().dispatchEvent(new Event('touchend', { bubbles: true }));
     if (at !== undefined) range().dispatchEvent(new Event('change', { bubbles: true }));
@@ -219,11 +220,12 @@ describe.each<Layout>(['slides', 'one page', 'screen'])('a slider in %s', (layou
   });
 
   it.each([
-    ['handle', undefined],
-    ['track', 6],
-  ])('a scroll that starts on its %s answers nothing', async (_name, at) => {
+    ['handle', 'touch', undefined],
+    ['track', 'touch', 6],
+    ['track', 'pen', 6],
+  ])('a scroll that starts on its %s answers nothing (%s)', async (_name, pointerType, at) => {
     await mount(layout);
-    await touch('pointercancel', at);
+    await touch('pointercancel', at, pointerType);
     expect(number()).toBeNull();
     expect(range().value).toBe('0');
     expect(range().style.getPropertyValue('--pf-progress')).toBe('0%');
@@ -350,6 +352,7 @@ describe('a partial save', () => {
   it('is not sent by a scroll that starts on the slider, and is by a tap', async () => {
     await mount('one page', {}, { partialSubmitAfterStep: 1 });
     await touch('pointercancel', 6);
+    await touch('pointercancel', 5, 'pen');
     expect(actions.submitForm).not.toHaveBeenCalled();
     await touch('pointerup', 4);
     expect(bodies()).toHaveLength(1);

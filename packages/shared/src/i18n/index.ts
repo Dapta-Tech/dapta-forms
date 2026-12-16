@@ -1093,6 +1093,8 @@ export interface FormsMessages {
           buildFailed: string;
           /** The build's end was lost: the page looks at what was saved. */
           buildChecking: string;
+          /** The chat still looks for Dapti's last answer: the step's buttons wait for it. */
+          waitingReply: string;
           /** A form left half built. */
           partialTitle: string;
           partialBody: string;
@@ -1153,7 +1155,7 @@ export interface FormsMessages {
             qrHint: string;
             copyEmbed: string;
             embedCopied: string;
-            /** The browser refused the copy: the code is selected to copy by hand. */
+            /** The browser refused the copy: the person is asked to select the text and copy it by hand. */
             copyFailed: string;
             qrAlt: string;
             qrDownloadPng: string;
@@ -1413,6 +1415,8 @@ export interface FormsMessages {
           thumbnailAltAt: string;
           /** Where a pictured change is, after its version ("Draft · Question 5"). // {n} */
           atQuestion: string;
+          /** The same for a screen that asks nothing (a message, a result reveal). // {n} */
+          atScreen: string;
           atCover: string;
           atEnding: string;
           /** In place of the live picture: the draft adds this screen. */
@@ -1440,6 +1444,14 @@ export interface FormsMessages {
             cover: string;
             ending: string;
             form: string;
+          };
+          /** The same lines for a screen that asks nothing (a message, a result reveal). // {n} */
+          contentChangeScreen: {
+            added: string;
+            removed: string;
+            text: string;
+            logic: string;
+            settings: string;
           };
           /** That line when the draft changes one more thing. // {change} */
           contentMoreOne: string;
@@ -5025,6 +5037,7 @@ export const en: FormsMessages = {
           buildStages: { cover: 'Cover', brand: 'Your brand', questions: 'Questions', ending: 'Ending' },
           buildFailed: 'The form was not built. Your questions are still here.',
           buildChecking: 'Checking how your form turned out',
+          waitingReply: "Looking for Dapti's last answer. Your buttons come back in a moment.",
           partialTitle: 'Your form is half built',
           partialBody: 'What you see in the preview is saved.',
           partialFinish: 'Finish building it',
@@ -5226,6 +5239,7 @@ export const en: FormsMessages = {
           thumbnailAltEmpty: '{state}: first screen of the form',
           thumbnailAltAt: '{state}: {where}, "{question}"',
           atQuestion: 'Question {n}',
+          atScreen: 'Screen {n}',
           atCover: 'Cover',
           atEnding: 'Final screen',
           notThereYet: 'Not there yet',
@@ -5246,6 +5260,13 @@ export const en: FormsMessages = {
             cover: 'The cover changes',
             ending: 'The final screen changes',
             form: 'The form settings change',
+          },
+          contentChangeScreen: {
+            added: 'Screen {n} is new',
+            removed: 'Screen {n} is removed',
+            text: 'Screen {n}: new text',
+            logic: 'Screen {n}: new logic',
+            settings: 'Screen {n}: new settings',
           },
           contentMoreOne: '{change}, and 1 more change',
           contentMoreOther: '{change}, and {count} more changes',
@@ -8775,6 +8796,7 @@ export const es: FormsMessages = {
           buildStages: { cover: 'Portada', brand: 'Tu marca', questions: 'Preguntas', ending: 'Final' },
           buildFailed: 'El form no quedó armado. Tus preguntas siguen aquí.',
           buildChecking: 'Reviso cómo quedó tu form',
+          waitingReply: 'Busco la última respuesta de Dapti. Tus botones vuelven en un momento.',
           partialTitle: 'Tu form quedó a medias',
           partialBody: 'Lo que ves en la vista previa está guardado.',
           partialFinish: 'Terminar de armar',
@@ -8976,6 +8998,7 @@ export const es: FormsMessages = {
           thumbnailAltEmpty: '{state}: primera pantalla del form',
           thumbnailAltAt: '{state}: {where}, "{question}"',
           atQuestion: 'Pregunta {n}',
+          atScreen: 'Pantalla {n}',
           atCover: 'Portada',
           atEnding: 'Pantalla final',
           notThereYet: 'Todavía no está',
@@ -8996,6 +9019,13 @@ export const es: FormsMessages = {
             cover: 'Cambia la portada',
             ending: 'Cambia la pantalla final',
             form: 'Cambian los ajustes del form',
+          },
+          contentChangeScreen: {
+            added: 'Pantalla {n}: es nueva',
+            removed: 'Pantalla {n}: se quita',
+            text: 'Pantalla {n}: cambia el texto',
+            logic: 'Pantalla {n}: cambia su lógica',
+            settings: 'Pantalla {n}: cambian sus ajustes',
           },
           contentMoreOne: '{change}, y 1 cambio más',
           contentMoreOther: '{change}, y {count} cambios más',

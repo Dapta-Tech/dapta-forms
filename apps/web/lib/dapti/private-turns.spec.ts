@@ -33,4 +33,16 @@ describe('privateTurnsFrom', () => {
     expect(privateTurnsFrom([dapti('```dcb-responses\nrows: []\n```')])).toBe(0);
     expect(privateTurnsFrom([dapti('x', 'dforms_something_new')])).toBe(0);
   });
+
+  it('hides the question of a turn in flight until its answer ends', () => {
+    const asked = [user('a'), dapti('b'), user('what did Ada Lovelace answer?')];
+    expect(privateTurnsFrom(asked, { pending: true })).toBe(2);
+    const answering = [...asked, { ...dapti('Let me look'), status: 'streaming' as const }];
+    expect(privateTurnsFrom(answering, { pending: true })).toBe(2);
+    // Over, and nothing private read: in clear again.
+    expect(privateTurnsFrom([...asked, dapti('No response reads that')])).toBe(Infinity);
+    // An earlier private turn still starts where it did.
+    expect(privateTurnsFrom([user('x'), dapti('y', 'dforms_list_responses'), ...asked], { pending: true })).toBe(0);
+    expect(privateTurnsFrom([dapti('hello')], { pending: true })).toBe(Infinity);
+  });
 });
