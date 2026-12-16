@@ -1980,8 +1980,11 @@ export function AdminShell({
         onFocus={studio ? onRailFocus : undefined}
         onBlur={studio ? closePeek : undefined}
         onTransitionEnd={studio ? onRailTransitionEnd : undefined}
-        // Folded, the whole menu needs a taller window before its foot can be pinned.
-        data-foot-late={(railCollapsed && !studio) || undefined}
+        // Folded, the whole menu needs a taller window before its foot can be
+        // pinned. The builder's rail rests folded and widens under the
+        // pointer, and its foot is pinned at both widths or at neither: the
+        // folded rail's height decides for both, or the foot covers More.
+        data-foot-late={railCollapsed || studio || undefined}
         // `md:z-30` is load-bearing, not decoration. The rail is a stacking
         // context at `z-auto` sitting BEFORE <main> in the DOM, so overlaying
         // the canvas at auto would let every `relative` question card paint

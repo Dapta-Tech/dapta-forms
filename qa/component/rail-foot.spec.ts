@@ -85,7 +85,8 @@ test.describe('the form builder: what is under the pointer stays there while the
           await page.mouse.move(900, 20);
           await expect.poll(() => width(page)).toBe(64);
         }
-        expect(aimed).toEqual(height >= 640 ? ['referral', 'help', 'theme', 'profile'] : ['theme', 'profile']);
+        // Pinned where the folded rail's whole menu fits above the foot (`data-foot-late`).
+        expect(aimed).toEqual(height >= 720 ? ['referral', 'help', 'theme', 'profile'] : ['theme', 'profile']);
       });
     }
   }
@@ -125,6 +126,26 @@ test.describe('a short window: the folded rail keeps its menu', () => {
           await el.getAttribute('data-testid'),
         );
       }
+    });
+  }
+
+  // A pinned foot covers the end of the list: it is pinned only where the
+  // whole menu fits above it, "More" included, at rest and widened.
+  for (const height of [640, 660, 680, 700, 720, 760]) {
+    test(`the form builder at 1280x${height}: More is in sight, never under the foot`, async ({ page }) => {
+      await open(page, { width: 1280, height }, { path: EDITOR });
+      const more = page.locator(`${rail} [data-testid="nav-more"]`);
+      const inSight = () =>
+        more.evaluate((el) => {
+          const nav = el.closest('[data-testid="sidebar-nav"]')!.getBoundingClientRect();
+          const r = el.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return r.top >= nav.top - 1 && r.bottom <= nav.bottom + 1 && el.contains(top);
+        });
+      expect(await inSight(), 'folded').toBe(true);
+      await page.mouse.move(32, 200);
+      await expect.poll(() => width(page)).toBe(240);
+      expect(await inSight(), 'widened').toBe(true);
     });
   }
 

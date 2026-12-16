@@ -7,9 +7,9 @@
    pinned under the menu once the window is tall enough for both; on a shorter
    one it scrolls at the end of the list, so the rows keep the room. The folded
    rail has a taller header and one more row, so it needs more
-   (`data-foot-late`). Except in the form builder, where the rail folds and
-   widens under the pointer and the foot must be pinned at both widths or at
-   neither. */
+   (`data-foot-late`). So does the form builder's rail at both widths: it
+   rests folded and widens under the pointer, and the foot must be pinned at
+   both widths or at neither. */
 @custom-variant foot-pinned {
   @media (min-height: 640px) {
     aside:not([data-foot-late]) & {
