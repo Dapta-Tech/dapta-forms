@@ -30,6 +30,12 @@ describe('onboardingArrival', () => {
     expect(onboardingArrival({ me, useCase: null, recursos: guide, hasLiveForm: false })).toMatchObject({ recursos: { noOffer: false } });
   });
 
+  it('a guide reopened after its guided onboarding ended (a "No, thanks", on any device) comes without the offer', () => {
+    const ended = { ...me, guidedOnboardingEnded: true };
+    expect(onboardingArrival({ me: ended, useCase: null, recursos: guide, hasLiveForm: false })).toMatchObject({ flow: 'recursos', recursos: { noOffer: true } });
+    expect(onboardingArrival({ me: { ...me, guidedOnboardingEnded: false }, useCase: null, recursos: guide, hasLiveForm: false })).toMatchObject({ recursos: { noOffer: false } });
+  });
+
   it('no script without a use case', () => {
     expect(onboardingArrival({ me, useCase: null, recursos: null, hasLiveForm: false })).toBeNull();
   });

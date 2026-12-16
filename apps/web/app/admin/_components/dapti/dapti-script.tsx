@@ -1118,12 +1118,16 @@ export function useDaptiScript({
     recursosEvent('onb_recursos_offer_accepted', { offer: s.data.recursos.offer });
     commit(recursosOfferAccepted(s, here()));
   }, [on, commit, recursosEvent, here]);
-  // "No, thanks": the script ends there with Dapti's goodbye; the chat is free.
-  const declineOffer = useCallback(() => {
+  // "No, thanks": the script ends there with Dapti's goodbye; the chat is free,
+  // and the guided onboarding ends with it, so the whole menu is back on every
+  // device. If that fails, the shell keeps its own way out.
+  const declineOffer = useCallback(async () => {
     const s = on('offer');
     if (!s) return;
     recursosEvent('onb_recursos_offer_declined', { offer: s.data.recursos?.offer ?? null });
     commit(recursosOfferDeclined(s, here()));
+    const res = await callAction(() => finishOnboardingLaterAction());
+    if (!isTransportError(res) && res.ok) live.current.onExit();
   }, [on, commit, recursosEvent, here]);
 
   // Dapti's messages of the resource hub's steps come one after another, each

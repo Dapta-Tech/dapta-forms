@@ -9,7 +9,8 @@ import type { RecursosArrival } from './script-recursos';
  * domain of a company email, for the website field, and what they wrote in
  * the wizard (read here, never from the address). Someone with a form live
  * needs no help with their first one: no general script, and a guide's comes
- * without the offer to build a form.
+ * without the offer to build a form. Nor does a guide reopened once this
+ * person's guided onboarding ended (a "No, thanks", on any device).
  */
 export function onboardingArrival({
   me,
@@ -17,12 +18,12 @@ export function onboardingArrival({
   recursos,
   hasLiveForm,
 }: {
-  me: Pick<Me, 'email' | 'onboardingAbout'>;
+  me: Pick<Me, 'email' | 'onboardingAbout' | 'guidedOnboardingEnded'>;
   useCase: OnboardingUseCase | null;
   recursos: RecursosArrival | null;
   hasLiveForm: boolean;
 }) {
   const known = { domain: companyDomain(me.email), about: me.onboardingAbout ?? null };
-  if (recursos) return { flow: 'recursos' as const, useCase: recursos.useCase, recursos: { ...recursos, noOffer: hasLiveForm }, ...known };
+  if (recursos) return { flow: 'recursos' as const, useCase: recursos.useCase, recursos: { ...recursos, noOffer: hasLiveForm || !!me.guidedOnboardingEnded }, ...known };
   return useCase && !hasLiveForm ? { flow: 'general' as const, useCase, ...known } : null;
 }
