@@ -370,6 +370,12 @@ export interface Me {
    */
   guidedOnboarding?: { hasForm: boolean } | null;
   /**
+   * True once THIS person's guided onboarding ended (they left it for later,
+   * or the workspace published). A guide reopened after that makes no offer
+   * to build a form. Optional so an older API reads as not ended.
+   */
+  guidedOnboardingEnded?: boolean;
+  /**
    * First-touch acquisition tags, so the browser can attach them as analytics
    * GROUP properties. Without them the onboarding funnel cannot be sliced by
    * campaign, which is most of the reason to measure it.

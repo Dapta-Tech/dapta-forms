@@ -505,7 +505,7 @@ export function OnboardingWizard({
   // disabled copy of itself — a frozen page with a greyed-out button reads as a
   // hang, and this is the last thing before a screen they have never seen.
   // No question on the hub's door to Dapti: the wizard is only its creating screen.
-  if (submitting || (hubToChat && !failed)) return <CreatingScreen m={m} />;
+  if (submitting || (hubToChat && !failed)) return <CreatingScreen m={m} guide={Boolean(hub)} />;
   // The completion did not go through. The answers are still in state, so
   // retrying is one button and nothing has to be re-answered.
   if (failed) {
@@ -534,7 +534,7 @@ export function OnboardingWizard({
           <span className="pf__back pf__back--placeholder" />
         </div>
         {/* Where a real form puts `FormProgress`. Same slot, same job. */}
-        <StageBar m={m} stage={stage} />
+        <StageBar m={m} stage={stage} guide={Boolean(hub)} />
       </header>
 
       <div className="pf__body">
@@ -543,7 +543,7 @@ export function OnboardingWizard({
             <div className="pf__content pf-animate" key={current.key}>
               <div className="pf__question-wrap">
                 <p className="ob__eyebrow">
-                  {fill(m.progress, { current: index + 1, total: questions.length })}
+                  {fill(hub ? m.hub.progress : m.progress, { current: index + 1, total: questions.length })}
                 </p>
                 <h1 className="pf__question">{current.step.question}</h1>
                 {current.step.helper ? <p className="pf__helper">{current.step.helper}</p> : null}
@@ -656,8 +656,10 @@ export function OnboardingWizard({
           ) : (
             <div className="pf__content pf-animate" key="template">
               <div className="pf__question-wrap">
-                <h1 className="pf__question">{m.templates.question}</h1>
-                <p className="pf__helper">{m.templates.helper}</p>
+                {/* On their way to a guide, the last screen is the guide's:
+                    where they land is the playbook (actions.ts). */}
+                <h1 className="pf__question">{hub ? m.hub.question : m.templates.question}</h1>
+                <p className="pf__helper">{hub ? m.hub.helper : m.templates.helper}</p>
               </div>
 
               <div className="pf__fields">
@@ -673,7 +675,7 @@ export function OnboardingWizard({
                   data-testid="onboarding-create"
                   onClick={() => (chat ? finish('blank', 'chat') : finish(recommended ?? FALLBACK_TEMPLATE))}
                 >
-                  {m.templates.cta}
+                  {hub ? m.hub.cta : m.templates.cta}
                 </button>
               </div>
             </div>
@@ -739,16 +741,19 @@ function OwnWords({
  * is already what a respondent gets on a form's reveal step, so this is the
  * product's own loading language rather than a new one.
  */
-function CreatingScreen({ m }: { m: Messages }) {
+function CreatingScreen({ m, guide = false }: { m: Messages; guide?: boolean }) {
+  // On their way to a guide (the `hub` flow) the wait opens the guide: where the
+  // home leads with Dapti, nothing was even answered.
+  const headline = guide ? m.hub.creating : m.creating;
   return (
     <div className="pf ob ob--creating" style={OB_STYLE}>
       <div className="ob__creating">
         <FormsMark className="ob__creating-mark" title="dForms" />
-        <h1 className="ob__creating-headline">{m.creating}</h1>
-        <p className="ob__creating-sub">{m.creatingSubtitle}</p>
+        <h1 className="ob__creating-headline">{headline}</h1>
+        <p className="ob__creating-sub">{guide ? m.hub.creatingSubtitle : m.creatingSubtitle}</p>
         {/* `role="progressbar"` with no value: indeterminate, which is the
-            honest reading — there is one round trip, not measurable steps. */}
-        <div className="ob__creating-track" role="progressbar" aria-label={m.creating}>
+            honest reading: there is one round trip, not measurable steps. */}
+        <div className="ob__creating-track" role="progressbar" aria-label={headline}>
           <div className="ob__creating-fill" />
         </div>
       </div>
@@ -790,8 +795,8 @@ function FailedScreen({ m, onRetry }: { m: Messages; onRetry?: () => void }) {
  * here — and showing it ticked is the point: the wizard opens already one third
  * done rather than at zero.
  */
-function StageBar({ m, stage }: { m: Messages; stage: number }) {
-  const labels = [m.stages.account, m.stages.profile, m.stages.firstForm];
+function StageBar({ m, stage, guide = false }: { m: Messages; stage: number; guide?: boolean }) {
+  const labels = [m.stages.account, m.stages.profile, guide ? m.hub.stage : m.stages.firstForm];
   return (
     <ol className="ob__stages">
       {labels.map((label, i) => {

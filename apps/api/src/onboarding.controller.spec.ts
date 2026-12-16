@@ -598,6 +598,15 @@ describe('the guided onboarding: /v1/me and POST /v1/account/onboarding/finish-l
     expect(await c.finishOnboardingLater(asOwner())).toEqual({ ok: true });
   });
 
+  it('says when it ended for this person, so a guide reopened later makes no offer', async () => {
+    const c = await finishInChat();
+    expect((await c.me(asOwner()))?.guidedOnboardingEnded).toBe(false);
+    await c.finishOnboardingLater(asOwner());
+    expect((await c.me(asOwner()))?.guidedOnboardingEnded).toBe(true);
+    // Another member was never guided: nothing ended for them.
+    expect((await c.me(asMember()))?.guidedOnboardingEnded).toBe(false);
+  });
+
   it('a member calling it ends nobody else\'s onboarding', async () => {
     const c = await finishInChat();
     expect(await c.finishOnboardingLater(asMember())).toEqual({ ok: true });

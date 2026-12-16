@@ -340,7 +340,11 @@ export function wizardQuestions(
 ): WizardQuestion[] {
   if (flow === 'hub' && chat) return [];
   const wanted = onboardingSteps(cohort, flow);
-  return allQuestions(m).filter((q) => wanted.includes(q.key));
+  const questions = allQuestions(m).filter((q) => wanted.includes(q.key));
+  if (flow !== 'hub') return questions;
+  // On the way to a guide no first form follows: the use case only steers what
+  // is recommended after it, and its helper says so.
+  return questions.map((q) => (q.key === 'use_case' ? { ...q, step: { ...q.step, helper: m.hub.useCaseHelper } } : q));
 }
 
 /**

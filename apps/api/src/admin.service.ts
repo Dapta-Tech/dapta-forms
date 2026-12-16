@@ -182,6 +182,8 @@ export class AdminService {
       // Only for whoever can answer the wizard: it is what the home hands Dapti.
       onboardingAbout: isAdmin(p.role) && !view.accessGrant ? onboardingAbout(onboarding, view.locale) : null,
       guidedOnboarding,
+      // Ended for this person, for good: a guide they reopen makes no offer.
+      guidedOnboardingEnded: onboarding?.guidedBy === p.memberId && onboarding.guidedEndedAt != null,
       ...(required ? { foundingMember: await this.founded(p) } : {}),
     };
   }
