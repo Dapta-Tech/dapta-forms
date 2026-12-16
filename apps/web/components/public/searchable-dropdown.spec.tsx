@@ -124,6 +124,31 @@ describe('a dropdown that also takes what was typed', () => {
     expect(rows()).toEqual(['Usar “Agricultura”']);
   });
 
+  it('a double click that drops the selection still lets typing replace the chosen answer', async () => {
+    await mount(true, 'retail');
+    await act(async () => {
+      input().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail: 1 }));
+      input().focus();
+      input().click();
+      input().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail: 2 }));
+      input().click();
+      input().dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2 }));
+      // However the browser ends a double click, the caret may sit inside the name.
+      input().setSelectionRange(3, 3);
+    });
+    /** A key as a browser types it: `beforeinput`, then its own insertion unless that was taken. */
+    const typeKey = async (k: string) => {
+      let go = true;
+      await act(async () => {
+        go = input().dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: k, bubbles: true, cancelable: true }));
+      });
+      if (go) await keys(k);
+    };
+    for (const k of 'Agro') await typeKey(k);
+    expect(input().value).toBe('Agro');
+    expect(rows()).toEqual(['Usar “Agro”']);
+  });
+
   it('a second click on the field keeps the chosen answer selected, so typing still replaces it', async () => {
     await mount(true, 'retail');
     const click = () =>
