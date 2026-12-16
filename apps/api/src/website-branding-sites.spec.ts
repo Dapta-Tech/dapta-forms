@@ -393,6 +393,29 @@ describe('a page that is not the business website', () => {
     // A login a script draws has no fields in its markup.
     expect(unreadablePage({ ...bare, title: 'Acme', url: 'https://acme.example/login' })).toMatch(/login page/);
   });
+
+  it.each([
+    ['Roundcube Webmail :: Welcome to Roundcube Webmail', 'https://webmail.acme.example/'],
+    ['Roundcube Webmail :: Welcome to Roundcube Webmail', 'https://mail.acme.example/'],
+    ['Acme', 'https://login.acme.example/'],
+    ['Acme', 'https://auth.acme.example/'],
+    ['Acme', 'https://sso.acme.example/'],
+    ['Zimbra Web Client Sign In', 'https://acme.example/'],
+    ['cPanel Login', 'https://acme.example/'],
+    ['Acme webmail: log in here', 'https://acme.example/'],
+    ['Portal de clientes, iniciar sesión', 'https://acme.example/'],
+    ['Login | Salesforce', 'https://login.salesforce.example/'],
+  ])('refuses a home with a login box titled "%s" at %s', (title, url) => {
+    expect(unreadablePage({ ...bare, title, url, hasPasswordField: true, linkCount: 3 })).toMatch(/login page/);
+  });
+
+  it('reads a one page site whose host or title only looks like a login', () => {
+    const home = { ...bare, hasPasswordField: true, linkCount: 3, url: 'https://acme.example/' };
+    expect(unreadablePage({ ...home, title: 'Mailbox Dental | Bloginator' })).toBeNull();
+    expect(unreadablePage({ ...home, url: 'https://mailchimp-fans.example/', title: 'Acme' })).toBeNull();
+    // The login words count on a home with a box and hardly a link, not over a whole site.
+    expect(unreadablePage({ ...home, title: 'Acme: sign in for deals', hasPasswordField: false, linkCount: 40 })).toBeNull();
+  });
 });
 
 describe('what a logo is painted with', () => {
