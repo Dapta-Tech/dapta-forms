@@ -73,6 +73,8 @@ const DENIED = new Set([
   'POST /v1/account/onboarding/complete',
   // The resource hub's demo form: a person's onboarding step, never a key's.
   'POST /v1/account/onboarding/demo',
+  // Leaving the onboarding is the person's own click.
+  'POST /v1/account/onboarding/finish-later',
   // Writing the profile, the language and the public page.
   'PUT /v1/me/profile',
   'PUT /v1/me/locale',

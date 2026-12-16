@@ -24,6 +24,7 @@ import {
   demoTurn,
   dropDemo,
   endScript,
+  failFirstTurn,
   markFirstTurn,
   nameScriptConversation,
   NO_CONVERSATION,
@@ -468,8 +469,9 @@ export interface DaptiScriptHandle {
   onConversation: (conversationId: string) => void;
   /**
    * A turn ended: `finished`, or found again after a drop with the forms it
-   * touched. `end` says whether it wrote to a dForms form and which select of
-   * Dapti's skill it closed on (`closingId`), when the home knows.
+   * touched. Not finished: it failed, or was dropped and nothing was found.
+   * `end` says whether it wrote to a dForms form and which select of Dapti's
+   * skill it closed on (`closingId`), when the home knows.
    */
   onTurnEnd: (finished: boolean, formIds?: readonly string[], end?: DaptiScriptTurnEnd) => void;
   /** "New conversation", or another conversation opened: a running script ends there. */
@@ -724,6 +726,12 @@ export function useDaptiScript({
         commit(recursosRecsDone(s));
         return;
       }
+      // The same for the first turn: it stays on its step, and is kept as failed.
+      const failed = readInflight(workspace) ? s : failFirstTurn(s);
+      if (failed !== s) {
+        commit(failed);
+        return;
+      }
       stateRef.current = s;
       setState(s);
       return;
@@ -909,6 +917,7 @@ export function useDaptiScript({
     alone.current = false;
     // Refused before it went out (another tab moved the workspace): the person sends it.
     setUnsent(!sentRef.current);
+    if (!sentRef.current && stateRef.current) commit(failFirstTurn(stateRef.current));
   }, [sendRef, commit]);
   const firstTurnAt = state?.firstTurnAt;
   useEffect(() => {
@@ -1022,7 +1031,11 @@ export function useDaptiScript({
         commit(recursosRecsDone(s));
         return;
       }
-      if (!s || s.status !== 'running' || s.step !== 'build' || !s.firstTurnAt || !finished) return;
+      if (!s || s.status !== 'running' || s.step !== 'build' || !s.firstTurnAt) return;
+      if (!finished) {
+        commit(failFirstTurn(s));
+        return;
+      }
       const formId = s.data.formId ?? formIds[0] ?? null;
       if (formId && !s.data.formId) capture('onboarding_script_form_created', { form_id: formId, recovered: true });
       if (!formId) {

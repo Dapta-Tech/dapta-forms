@@ -1002,7 +1002,9 @@ export function DaptiHome({
       const reported = readInflight(workspace)?.created ?? 0;
       storeInflight(workspace, null);
       if (!found) {
-        // Nothing found in time; a write the stream already reported did run.
+        // Nothing found in time: the turn is over for the script too.
+        scriptRef.current?.onTurnEnd(false);
+        // A write the stream already reported did run.
         if (wroteThisTurn.current) router.refresh();
         wroteThisTurn.current = false;
         return;

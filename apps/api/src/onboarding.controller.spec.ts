@@ -576,6 +576,96 @@ describe('POST /v1/account/onboarding/complete', () => {
   });
 });
 
+describe('the guided onboarding: /v1/me and POST /v1/account/onboarding/finish-later', () => {
+  const CHAT = { template: 'blank', start: 'chat', flow: 'hub' } as const;
+  const finishInChat = async () => {
+    const c = controllerWith(true);
+    await c.completeOnboarding(asOwner(), CHAT);
+    return c;
+  };
+  const publishOne = async (c: AdminCrudController) => {
+    const form = await c.createForm(asOwner(), { name: 'First', config: { version: 1, steps: [] } });
+    await c.updateForm(asOwner(), form.id, {
+      config: { version: 1, steps: [{ key: 'a', type: 'text', question: 'A' }] },
+    });
+    await c.publishForm(asOwner(), form.id);
+    return form.id;
+  };
+
+  it('is on for who finished the wizard in the chat, and says once a form exists', async () => {
+    const c = await finishInChat();
+    expect((await c.me(asOwner()))?.guidedOnboarding).toEqual({ hasForm: false });
+    await c.createForm(asOwner(), { name: 'Draft', config: { version: 1, steps: [] } });
+    expect((await c.me(asOwner()))?.guidedOnboarding).toEqual({ hasForm: true });
+  });
+
+  it('is off for an invited member of that same workspace', async () => {
+    const c = await finishInChat();
+    expect((await c.me(asMember()))?.guidedOnboarding).toBeNull();
+  });
+
+  it('is off before the wizard, on the template path, on the way elsewhere, and on an account that predates it', async () => {
+    const c = controllerWith(true);
+    expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
+    await c.completeOnboarding(asOwner(), { template: 'blank' });
+    expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
+
+    const reset = () => db.run(sql`UPDATE account SET onboarding = NULL, onboarding_completed_at = NULL WHERE id = ${accountId}`);
+    await reset();
+    // `demo: false`: the signup lands on another page, the chat never leads it.
+    await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', demo: false });
+    expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
+
+    await reset();
+    await db.run(
+      sql`UPDATE account SET onboarding = ${'{"version":1,"template":"blank","lastStep":"template"}'}, onboarding_completed_at = 500
+          WHERE id = ${accountId}`,
+    );
+    expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
+  });
+
+  it('"I\'ll finish later" ends it for every later request, and twice is fine', async () => {
+    const c = await finishInChat();
+    expect(await c.finishOnboardingLater(asOwner())).toEqual({ ok: true });
+    expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
+    expect(await c.finishOnboardingLater(asOwner())).toEqual({ ok: true });
+  });
+
+  it('a member calling it ends nobody else\'s onboarding', async () => {
+    const c = await finishInChat();
+    expect(await c.finishOnboardingLater(asMember())).toEqual({ ok: true });
+    expect((await c.me(asOwner()))?.guidedOnboarding).toEqual({ hasForm: false });
+  });
+
+  it('the person can always leave, even without an admin role by then', async () => {
+    const c = await finishInChat();
+    await db.run(sql`UPDATE member SET role = 'member' WHERE id = ${ownerId}`);
+    expect(await c.finishOnboardingLater(asOwner())).toEqual({ ok: true });
+    expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
+  });
+
+  it('publishing the first form ends it, and deleting that form does not bring it back', async () => {
+    const c = await finishInChat();
+    const id = await publishOne(c);
+    expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
+    await c.deleteForm(asOwner(), id);
+    expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
+  });
+
+  it('ends too when that form is published and deleted before the person loads the dashboard', async () => {
+    const c = await finishInChat();
+    await c.deleteForm(asMember(), await publishOne(c));
+    expect((await c.me(asOwner()))?.guidedOnboarding).toBeNull();
+  });
+
+  it('deleting a draft ends nothing', async () => {
+    const c = await finishInChat();
+    const draft = await c.createForm(asOwner(), { name: 'Draft', config: { version: 1, steps: [] } });
+    await c.deleteForm(asOwner(), draft.id);
+    expect((await c.me(asOwner()))?.guidedOnboarding).toEqual({ hasForm: false });
+  });
+});
+
 describe('the wizard and the demo seed are mutually exclusive', () => {
   const log = new Logger('test');
 

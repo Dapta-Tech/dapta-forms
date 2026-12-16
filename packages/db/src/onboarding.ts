@@ -20,7 +20,7 @@
  */
 import { sql } from 'drizzle-orm';
 import type { Db } from './client';
-import { jsonParam, parseJsonColumn } from './forms';
+import { jsonParam, liveStepCountSql, parseJsonColumn } from './forms';
 import {
   accountOnboardingSchema,
   ONBOARDING_COHORTS,
@@ -262,6 +262,8 @@ export async function claimOnboardingComplete(
   answers: OnboardingProgressInput = {},
   cohort?: OnboardingCohort,
   now: number = Date.now(),
+  /** `guidedBy`: the member the chat with Dapti takes over from here (see `readGuidedOnboarding`). */
+  opts: { guidedBy?: string } = {},
 ): Promise<boolean> {
   const current = await getAccountOnboarding(db, accountId);
   if (!current) return false;
@@ -283,6 +285,7 @@ export async function claimOnboardingComplete(
     ...(cohort && ONBOARDING_COHORTS[cohort]
       ? { cohort, sources: answerSources(merged, cohort) ?? undefined }
       : {}),
+    ...(opts.guidedBy ? { guidedBy: opts.guidedBy } : {}),
   };
 
   // The guard, not the read above, is what makes this single-winner: a caller
@@ -314,6 +317,10 @@ export async function claimOnboardingComplete(
  * and both may read an empty field. Only one write matches; the other learns
  * it lost and must not keep the form it built.
  *
+ * Only these keys are set, inside the record as it is now and not as it was
+ * read: the person may leave the guided onboarding in between
+ * (`finishGuidedOnboarding`), and writing the read copy back would undo that.
+ *
  * `demo` marks the form as the onboarding demo draft (`formIsDemo`), which
  * analytics keep out of "the workspace's first form".
  *
@@ -328,15 +335,113 @@ export async function recordOnboardingFormId(
 ): Promise<boolean> {
   const current = await getAccountOnboarding(db, accountId);
   if (!current?.onboarding || current.onboarding.formId) return false;
-  const next: AccountOnboarding = { ...current.onboarding, formId, ...(opts.demo ? { formIsDemo: true } : {}) };
-  const unset =
-    db.dialect === 'postgres'
-      ? sql`onboarding->>'formId' IS NULL`
-      : sql`json_extract(onboarding, '$.formId') IS NULL`;
+  const postgres = db.dialect === 'postgres';
+  let next = postgres
+    ? sql`jsonb_set(onboarding, '{formId}', CAST(${jsonParam(formId)} AS jsonb))`
+    : sql`json_set(onboarding, '$.formId', json(${jsonParam(formId)}))`;
+  if (opts.demo) {
+    next = postgres ? sql`jsonb_set(${next}, '{formIsDemo}', 'true')` : sql`json_set(${next}, '$.formIsDemo', json('true'))`;
+  }
+  const unset = postgres
+    ? sql`onboarding->>'formId' IS NULL`
+    : sql`json_extract(onboarding, '$.formId') IS NULL`;
   const written = await db.get<{ id: string }>(
-    sql`UPDATE account SET onboarding = ${jsonParam(next)}
+    sql`UPDATE account SET onboarding = ${next}
         WHERE id = ${accountId} AND ${unset}
         RETURNING id`,
+  );
+  return Boolean(written);
+}
+
+/** The guided onboarding as the dashboard reads it; `hasForm` is any form, published or not. */
+export interface GuidedOnboarding {
+  hasForm: boolean;
+}
+
+/**
+ * The guided onboarding of `memberId` in this workspace, or null when it is
+ * not on: it is another member's, it ended, or there never was one (every
+ * account from before it).
+ *
+ * A published form ends it, and that is recorded here, on the read that finds
+ * it, rather than in each of the ways a form goes live (the dashboard, the
+ * chat, an agent over MCP, a form created live). Recorded and not only
+ * answered: the form may be deleted later, and the menu must not go away again
+ * because of it. A form deleted before this read ever saw it live is recorded
+ * by the delete itself (`endGuidedOnboardingIfPublished`).
+ */
+export async function readGuidedOnboarding(
+  db: Db,
+  accountId: string,
+  memberId: string,
+  onboarding: AccountOnboarding | null,
+  now: number = Date.now(),
+): Promise<GuidedOnboarding | null> {
+  if (!onboarding?.guidedBy || onboarding.guidedBy !== memberId || onboarding.guidedEndedAt != null) return null;
+  const row = await db.get<{ forms: number | string; live: number | string | null }>(
+    sql`SELECT COUNT(*) AS forms, SUM(CASE WHEN ${liveStepCountSql(db)} > 0 THEN 1 ELSE 0 END) AS live
+        FROM form WHERE account_id = ${accountId}`,
+  );
+  if (Number(row?.live ?? 0) > 0) {
+    await finishGuidedOnboarding(db, accountId, memberId, now);
+    return null;
+  }
+  return { hasForm: Number(row?.forms ?? 0) > 0 };
+}
+
+/**
+ * End the guided onboarding of `memberId`, for good. True on the call that
+ * ended it; false when there was none of theirs to end.
+ *
+ * One guarded statement that sets one key, not a read-modify-write of the
+ * blob: two tabs (or a click and a publish) can end it at once, and the first
+ * date wins.
+ */
+export async function finishGuidedOnboarding(
+  db: Db,
+  accountId: string,
+  memberId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const at = String(Math.trunc(now));
+  const written = await db.get<{ id: string }>(
+    db.dialect === 'postgres'
+      ? sql`UPDATE account SET onboarding = jsonb_set(onboarding, '{guidedEndedAt}', CAST(${at} AS jsonb))
+            WHERE id = ${accountId} AND onboarding->>'guidedBy' = ${memberId}
+              AND onboarding->>'guidedEndedAt' IS NULL
+            RETURNING id`
+      : sql`UPDATE account SET onboarding = json_set(onboarding, '$.guidedEndedAt', json(${at}))
+            WHERE id = ${accountId} AND json_extract(onboarding, '$.guidedBy') = ${memberId}
+              AND json_extract(onboarding, '$.guidedEndedAt') IS NULL
+            RETURNING id`,
+  );
+  return Boolean(written);
+}
+
+/**
+ * End the workspace's guided onboarding, whoever it guides, when it has a
+ * published form. For a form about to be deleted: it may have been published
+ * since the last `readGuidedOnboarding` (by an agent, by a colleague), and once
+ * it is gone nothing else says the workspace ever published. One guarded
+ * statement, as above. True on the call that ended it.
+ */
+export async function endGuidedOnboardingIfPublished(
+  db: Db,
+  accountId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const at = String(Math.trunc(now));
+  const published = sql`EXISTS (SELECT 1 FROM form WHERE account_id = ${accountId} AND ${liveStepCountSql(db)} > 0)`;
+  const written = await db.get<{ id: string }>(
+    db.dialect === 'postgres'
+      ? sql`UPDATE account SET onboarding = jsonb_set(onboarding, '{guidedEndedAt}', CAST(${at} AS jsonb))
+            WHERE id = ${accountId} AND onboarding->>'guidedBy' IS NOT NULL
+              AND onboarding->>'guidedEndedAt' IS NULL AND ${published}
+            RETURNING id`
+      : sql`UPDATE account SET onboarding = json_set(onboarding, '$.guidedEndedAt', json(${at}))
+            WHERE id = ${accountId} AND json_extract(onboarding, '$.guidedBy') IS NOT NULL
+              AND json_extract(onboarding, '$.guidedEndedAt') IS NULL AND ${published}
+            RETURNING id`,
   );
   return Boolean(written);
 }
