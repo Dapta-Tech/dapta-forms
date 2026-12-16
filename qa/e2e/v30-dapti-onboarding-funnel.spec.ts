@@ -134,6 +134,8 @@ test('the general path, from the website to a connection, each step once, reload
   await toTheForm(page);
   await page.reload();
   await expect(at(page, 'publish')).toBeVisible();
+  // A phone has not seen it until it opens the preview.
+  if (isPhone(page)) expect(names(events)).not.toContain('onb_form_seen');
   await lookAtTheForm(page);
   await expect.poll(() => names(events)).toContain('onb_form_seen');
 
