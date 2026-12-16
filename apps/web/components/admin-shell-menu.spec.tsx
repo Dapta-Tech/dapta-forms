@@ -374,7 +374,7 @@ describe('AdminShell: the two rows of logos', () => {
   const pair = (rail: ParentNode) => [showing(rail, 'integrations'), showing(rail, 'developers')];
   const tick = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
 
-  it('change on the same instant, three logos each, round and round', async () => {
+  it('change on the same instant, three services and two agents, round and round', async () => {
     vi.useFakeTimers();
     await mount({ pathname: '/admin/integrations' });
     const [rail] = rails(host!);
@@ -388,8 +388,8 @@ describe('AdminShell: the two rows of logos', () => {
     expect(seen).toEqual([
       ['hubspot', 'claude'],
       ['salesforce', 'openai'],
-      ['gohighlevel', 'cursor'],
-      ['hubspot', 'claude'],
+      ['gohighlevel', 'claude'],
+      ['hubspot', 'openai'],
     ]);
   });
 
@@ -407,7 +407,7 @@ describe('AdminShell: the two rows of logos', () => {
     await tick(LOGO_ROTATE_MS - 1001);
     expect(pair(rail!)).toEqual(['hubspot', 'openai']);
     await tick(1);
-    expect(pair(rail!)).toEqual(['salesforce', 'cursor']);
+    expect(pair(rail!)).toEqual(['salesforce', 'claude']);
   });
 
   it.each([

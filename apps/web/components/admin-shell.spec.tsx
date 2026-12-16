@@ -57,8 +57,8 @@ describe('AdminShell: Connect your agent', () => {
       expect(a).toContain('data-prominent="true"');
       expect(a).toContain('ring-signal/30');
       const icon = linkBody(rail);
-      // Claude, ChatGPT and Cursor, stacked; the first one shows on first paint.
-      expect(icon.match(/data-logo="(\w+)"/g)).toEqual(['data-logo="claude"', 'data-logo="openai"', 'data-logo="cursor"']);
+      // Claude and ChatGPT, stacked; the first one shows on first paint.
+      expect(icon.match(/data-logo="(\w+)"/g)).toEqual(['data-logo="claude"', 'data-logo="openai"']);
       expect(icon).toMatch(/data-logo="claude" data-active="true"/);
       expect(icon).toMatch(/<svg [^>]*data-logo="claude"[^>]*style="color:#d97757"/);
       // Drawn inline: a session replay cannot fetch a mask file, so nothing here loads one.

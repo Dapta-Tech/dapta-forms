@@ -98,13 +98,13 @@ describe('Connect your agent: the icon under the pointer', () => {
         expect(activeLogo(at)).toBe('openai');
 
         await act(async () => void b.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
-        // Not a multiple of the three logos: a full turn would look like holding still.
-        await act(async () => void vi.advanceTimersByTime(MCP_ROTATE_MS * 4));
+        // Not a multiple of the two logos: a full turn would look like holding still.
+        await act(async () => void vi.advanceTimersByTime(MCP_ROTATE_MS * 3));
         expect(activeLogo(at)).toBe('openai');
 
         await act(async () => void b.dispatchEvent(new PointerEvent('pointerout', { bubbles: true })));
         await act(async () => void vi.advanceTimersByTime(MCP_ROTATE_MS));
-        expect(activeLogo(at)).toBe('cursor');
+        expect(activeLogo(at)).toBe('claude');
         await act(async () => root.unmount());
         host.remove();
       }
