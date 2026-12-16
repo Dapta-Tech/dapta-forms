@@ -39,11 +39,15 @@ function readsPrivate(message: DaptiChatMessage): boolean {
  * Every message after it is hidden too: a later question or answer may repeat
  * what was read without reading it again.
  *
- * It is known only once the answer reads, so a question is in clear in the
- * recording from the moment it is sent until then.
+ * It is known only once the answer reads. So while a turn is in flight
+ * (`pending`), its question is hidden too, from the moment it is sent: a
+ * recording first sees it starred, and sees its words only once the answer
+ * ended without reading anything private.
  */
-export function privateTurnsFrom(messages: readonly DaptiChatMessage[]): number {
+export function privateTurnsFrom(messages: readonly DaptiChatMessage[], { pending = false }: { pending?: boolean } = {}): number {
   const at = messages.findIndex(readsPrivate);
-  if (at < 0) return Infinity;
-  return messages[at - 1]?.role === 'user' ? at - 1 : at;
+  const from = at < 0 ? Infinity : messages[at - 1]?.role === 'user' ? at - 1 : at;
+  if (!pending) return from;
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i]!.role === 'user') return Math.min(from, i);
+  return from;
 }

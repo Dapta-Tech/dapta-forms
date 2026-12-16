@@ -1433,7 +1433,7 @@ export function DaptiChat({
   // A confirm card is answered by its own buttons only: typing something else
   // leaves it open until a newer card or a change made by Dapti replaces it.
   const confirmStates = useMemo(() => daptiConfirmStates(messages), [messages]);
-  const privateFrom = privateTurnsFrom(messages);
+  const privateFrom = privateTurnsFrom(messages, { pending: streaming || recovering });
   const confirmChoices = useMemo(() => daptiConfirmChoices(messages), [messages]);
   // A card's click is sent in fixed protocol words (`Cancelo`); its bubble
   // says what it did, in the card's language. Those clicks say nothing about
