@@ -2,6 +2,7 @@ import type { BrandKit } from '@quill/types';
 import type { DaptiOnboardingAbout, DaptiOnboardingFlow, DaptiOnboardingStart, DaptiOnboardingTurn } from './onboarding-context';
 import type { DaptiScriptQuestion } from './onboarding-questions';
 import type { RecursosContext } from './script-recursos';
+import { AFTER_BUILD_STEPS } from './script-form';
 
 /**
  * The scripted onboarding of the Dapti home: fixed steps the page draws by
@@ -36,6 +37,9 @@ export type DaptiScriptBlock =
   | 'questions'
   | 'build-progress'
   | 'next-steps'
+  | 'share'
+  | 'badge'
+  | 'connect'
   | (string & {});
 
 /** What the person types in a step before they send it, kept so a reload or a message in between loses none of it. */
@@ -116,8 +120,16 @@ export interface DaptiScriptData {
   formId?: string;
   /** The extra card the person opened under the next steps. */
   panel?: 'layout' | 'design' | null;
-  /** The form's public link, once published (from the next steps or from Dapti's own card). */
+  /** The form's public link, once published (from the next steps, Dapti's own card or the builder). */
   published?: { formId: string; url: string };
+  /**
+   * The workspace's one celebration of its first published form was asked
+   * for: true when this script claimed it (the confetti showed), false when
+   * the server said it was claimed before. Absent until the answer comes.
+   */
+  celebrated?: boolean;
+  /** The referral program can remove the badge for this person: the step after sharing offers it. */
+  badgeOffer?: boolean;
   /** `recursos` only: the guide the person came for (`guide=` of the context line). */
   guide?: string;
   adSpend?: string;
@@ -323,7 +335,7 @@ export function nameScriptConversation(state: DaptiScriptState, conversationId: 
 
 /** The steps the person answers before the form is built, its list of questions included. */
 export function beforeBuild(state: DaptiScriptState): boolean {
-  return state.step !== 'build' && state.step !== 'next';
+  return !AFTER_BUILD_STEPS.includes(state.step);
 }
 
 /**

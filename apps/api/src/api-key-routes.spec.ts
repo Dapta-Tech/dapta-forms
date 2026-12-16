@@ -70,6 +70,7 @@ const DENIED = new Set([
   'GET /v1/account/attribution-badge',
   'PUT /v1/account/attribution-badge',
   'PATCH /v1/account/onboarding',
+  'POST /v1/account/onboarding/celebrate',
   'POST /v1/account/onboarding/complete',
   // Leaving the onboarding is the person's own click.
   'POST /v1/account/onboarding/finish-later',

@@ -27,3 +27,20 @@ export async function finishOnboardingLaterAction(): Promise<{ ok: boolean }> {
     return { ok: false };
   }
 }
+
+/**
+ * The confetti of the workspace's first published form, in the chat: true for
+ * the one call that claims it, on any device; false for every other (a reload
+ * in the middle, a second tab, a publish of changes later) and on any failure,
+ * which costs the confetti and never the steps after it. Stored next to the
+ * end of the guided onboarding, on the server.
+ */
+export async function claimOnboardingCelebrationAction(): Promise<{ celebrate: boolean }> {
+  try {
+    const res = await adminApi.celebrateOnboarding();
+    return { celebrate: res.celebrate === true };
+  } catch (e) {
+    unstable_rethrow(e);
+    return { celebrate: false };
+  }
+}

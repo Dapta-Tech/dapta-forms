@@ -633,6 +633,30 @@ describe('the guided onboarding: /v1/me and POST /v1/account/onboarding/finish-l
   });
 });
 
+describe('POST /v1/account/onboarding/celebrate: the confetti, once per workspace', () => {
+  const publishOne = async (c: AdminCrudController) => {
+    const form = await c.createForm(asOwner(), { name: 'First', config: { version: 1, steps: [] } });
+    await c.updateForm(asOwner(), form.id, {
+      config: { version: 1, steps: [{ key: 'a', type: 'text', question: 'A' }] },
+    });
+    await c.publishForm(asOwner(), form.id);
+    return form.id;
+  };
+
+  it('answers yes once the first form is live, and no to every later call, whoever makes it', async () => {
+    const c = controllerWith(true);
+    await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', flow: 'hub' });
+    expect(await c.celebrateOnboarding(asOwner())).toEqual({ celebrate: false });
+    await publishOne(c);
+    expect(await c.celebrateOnboarding(asOwner())).toEqual({ celebrate: true });
+    expect(await c.celebrateOnboarding(asOwner())).toEqual({ celebrate: false });
+    expect(await c.celebrateOnboarding(asMember())).toEqual({ celebrate: false });
+    // Publishing changes later celebrates nothing.
+    await publishOne(c);
+    expect(await c.celebrateOnboarding(asOwner())).toEqual({ celebrate: false });
+  });
+});
+
 describe('the wizard and the demo seed are mutually exclusive', () => {
   const log = new Logger('test');
 
