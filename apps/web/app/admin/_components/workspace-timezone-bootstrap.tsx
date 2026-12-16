@@ -33,12 +33,15 @@ export function WorkspaceTimezoneBootstrap({
   timezone,
   canClaim,
   message,
+  quiet = false,
 }: {
   accountId: string;
   timezone: string | null;
   canClaim: boolean;
   /** `admin.chrome.timezoneAutoSet`, with a `{zone}` placeholder. */
   message: string;
+  /** The chat with Dapti is leading this person's first form (the shell shows no menu): silent on every page. */
+  quiet?: boolean;
 }) {
   const toast = useToast();
   const router = useRouter();
@@ -60,13 +63,13 @@ export function WorkspaceTimezoneBootstrap({
       // there reloads the whole page (see claimWorkspaceTimezoneAction), and a
       // brand-new workspace has no dates to show yet. The next navigation
       // renders with the zone.
-      if (shellQuiet()) return;
+      if (quiet || shellQuiet()) return;
       toast.success(t(message, { zone }));
       router.refresh();
     });
     return () => {
       cancelled = true;
     };
-  }, [accountId, timezone, canClaim, message, toast, router]);
+  }, [accountId, timezone, canClaim, message, quiet, toast, router]);
   return null;
 }

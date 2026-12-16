@@ -240,7 +240,7 @@ export interface FormSummary {
 }
 
 /** The number of steps of the live `config` column, counted in the database (0 when it has none). */
-function liveStepCountSql(db: Db): SQL {
+export function liveStepCountSql(db: Db): SQL {
   return db.dialect === 'postgres'
     ? sql`CASE WHEN jsonb_typeof(config -> 'steps') = 'array' THEN jsonb_array_length(config -> 'steps') ELSE 0 END`
     : // json_valid first: one malformed TEXT row must not fail the whole list.

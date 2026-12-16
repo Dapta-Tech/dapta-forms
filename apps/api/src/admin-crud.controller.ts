@@ -29,6 +29,7 @@ import {
   deleteNotificationSetting,
   discardDraft,
   duplicateForm,
+  endGuidedOnboardingIfPublished,
   getAccountMember,
   getAccountPublicCode,
   getFormById,
@@ -461,6 +462,22 @@ export class AdminCrudController {
       }
     }
     return result;
+  }
+
+  /**
+   * "I'll finish later": the person leaves the guided onboarding, and their
+   * dashboard's menu is back on every device (`guidedOnboarding` on /v1/me).
+   *
+   * Not admin-gated like the wizard's writes, on purpose. It only ever ends the
+   * CALLER's own onboarding (the member id is in the write's guard), and a role
+   * check here would keep without a menu a person whose role changed meanwhile.
+   */
+  @Post('account/onboarding/finish-later')
+  @HttpCode(200)
+  async finishOnboardingLater(@Req() req: ReqLike) {
+    const p = await this.auth.resolveHost(req);
+    await this.admin.finishOnboardingLater(p);
+    return { ok: true };
   }
 
   /**
@@ -980,6 +997,11 @@ export class AdminCrudController {
     const p = await this.auth.resolveHost(req);
     const existing = await getFormById(this.db, p.accountId, id);
     if (!existing) return; // idempotent — already gone (204)
+    // A form that was published ends the guided onboarding even if nobody
+    // loaded the dashboard in between. Never a reason to keep the form.
+    await endGuidedOnboardingIfPublished(this.db, p.accountId).catch((err: unknown) =>
+      this.log.warn(`failed to end the guided onboarding of ${p.accountId}: ${String(err)}`),
+    );
     await deleteForm(this.db, p.accountId, id);
   }
 
