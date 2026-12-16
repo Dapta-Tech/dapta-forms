@@ -426,6 +426,10 @@ describe('what a logo is painted with', () => {
     expect(svg(`<path d="M100 0H0V20H100V0Z" fill="#FC3554"/>${word}`)).toMatchObject({ tone: null });
     expect(svg(`<rect width="100" height="20" fill="#FC3554"/>${word}`)).toMatchObject({ tone: null });
     expect(svg(`<path d="M9 9c1 1 2 2 3 3z" fill="url(#g)"/>${word}`)).toMatchObject({ tone: null });
+    // An app icon: a rounded square drawn with curves, white marks on it.
+    const square = 'M52 8.75C52 3.9 48 0 43.2 0H8.8C3.9 0 0 3.9 0 8.8V43.2C0 48 3.9 52 8.8 52H43.2C48 52 52 48 52 43.2V8.75Z';
+    const icon = (body: string) => logoPaint(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52">${body}</svg>`));
+    expect(icon(`<path d="${square}" fill="#FC4C02"/><path fill="white" d="M20 20${'h9v9z'.repeat(60)}"/>`)).toEqual({ tone: null, color: '#fc4c02' });
     // A small coloured mark beside the lettering backs nothing.
     expect(svg(`<rect width="10" height="10" fill="#FC3554"/>${word}`)).toMatchObject({ tone: 'light' });
   });

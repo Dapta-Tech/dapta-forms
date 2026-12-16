@@ -259,6 +259,23 @@ function svgRgb(value: string): [number, number, number] | null {
   return rgb ? [Number(rgb[1]) & 255, Number(rgb[2]) & 255, Number(rgb[3]) & 255] : null;
 }
 
+/**
+ * The x of every point of a path drawn with absolute commands (a rounded
+ * square is curves), for how wide it is. A path with relative commands or arcs
+ * is not read: none.
+ */
+function pathXs(d: string): number[] {
+  if (d.length > 2000 || /[a-df-z]|A/.test(d)) return [];
+  const xs: number[] = [];
+  for (const m of d.matchAll(/([MLCSQTHV])([^MLCSQTHVZ]*)/g)) {
+    const nums = [...m[2]!.matchAll(/-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g)].map((n) => Number(n[0]));
+    if (m[1] === 'V') continue;
+    if (m[1] === 'H') xs.push(...nums);
+    else for (let i = 0; i < nums.length; i += 2) xs.push(nums[i]!);
+  }
+  return xs;
+}
+
 /** How much each colour paints is told by how much drawing uses it: the length of its paths. */
 function svgPaint(text: string): LogoPaint | null {
   // Colours set by a style element: `.cls-1{fill:#fff}`.
@@ -306,7 +323,7 @@ function svgPaint(text: string): LogoPaint | null {
     }
     const d = attrs.match(/\sd\s*=\s*["']([^"']*)/i)?.[1];
     if (!samples.length && chromatic(...rgb)) {
-      const xs = d && d.length <= 80 ? [...d.matchAll(/[MHL]\s*(-?[\d.]+)/g)].map((m) => Number(m[1])) : [];
+      const xs = d ? pathXs(d) : [];
       const width = attrs.match(/\swidth\s*=\s*["']([\d.]+%?)/i)?.[1];
       backed ||= width === '100%' || Math.max(Number(width) || 0, Math.max(...xs) - Math.min(...xs)) >= viewWidth * 0.9;
     }
