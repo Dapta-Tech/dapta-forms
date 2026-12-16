@@ -257,6 +257,10 @@ export function DaptiMemoryNotice({ m, href, onGone }: { m: DaptiMessages; href:
   // Apart: a mouse that leaves does not let go of the link the keyboard is on.
   const hovered = useRef(false);
   const focused = useRef(false);
+  // A finger on it: held while it stays down. A phone sends a mouse's
+  // `mouseover` after a tap and no leave until the next tap elsewhere, so
+  // only a real mouse counts as hovering.
+  const held = useRef(false);
   const [leaving, setLeaving] = useState(false);
   const gone = useRef(onGone);
   gone.current = onGone;
@@ -264,7 +268,7 @@ export function DaptiMemoryNotice({ m, href, onGone }: { m: DaptiMessages; href:
     /** How long it has been in sight; null while it is not, so the next look starts at 0. */
     let seen: number | null = 0;
     const timer = window.setInterval(() => {
-      if (hovered.current || focused.current || noticeCovered(note.current)) seen = null;
+      if (hovered.current || focused.current || held.current || noticeCovered(note.current)) seen = null;
       else seen = seen === null ? 0 : seen + MEMORY_NOTICE_TICK_MS;
       setLeaving(seen !== null && seen >= MEMORY_NOTICE_MS);
       if (seen === null || seen < MEMORY_NOTICE_MS + MEMORY_NOTICE_FADE_MS) return;
@@ -278,8 +282,11 @@ export function DaptiMemoryNotice({ m, href, onGone }: { m: DaptiMessages; href:
       ref={note}
       className={`flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground transition-opacity duration-300 motion-reduce:transition-none ${leaving ? 'opacity-0' : ''}`}
       data-testid="dapti-memory-notice"
-      onMouseEnter={() => void (hovered.current = true)}
-      onMouseLeave={() => void (hovered.current = false)}
+      onPointerEnter={(e) => void (e.pointerType === 'mouse' && (hovered.current = true))}
+      onPointerLeave={(e) => void (e.pointerType === 'mouse' && (hovered.current = false))}
+      onPointerDown={(e) => void (e.pointerType !== 'mouse' && (held.current = true))}
+      onPointerUp={(e) => void (e.pointerType !== 'mouse' && (held.current = false))}
+      onPointerCancel={() => void (held.current = false)}
       onFocus={() => void (focused.current = true)}
       onBlur={() => void (focused.current = false)}
     >
