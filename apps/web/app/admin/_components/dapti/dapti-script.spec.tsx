@@ -1291,6 +1291,7 @@ describe('after publishing: confetti, where to share it, the badge and the conne
     expect(script().data.published).toMatchObject({ formId: 'f1', url: URL_ });
     expect(script().step).toBe('share');
     expect(captured.find((c) => c.event === 'onboarding_script_published')!.props).toMatchObject({ by: 'builder' });
+    expect(captured.find((c) => c.event === 'onb_published')!.props).toMatchObject({ by: 'builder' });
     expect(celebrateAction).toHaveBeenCalledTimes(1);
   });
 
