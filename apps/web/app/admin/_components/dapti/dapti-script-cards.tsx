@@ -596,6 +596,7 @@ export function QuestionsBlock({
   m,
   questions,
   failed = false,
+  kept = false,
   draft = null,
   onDraft,
   onAdd,
@@ -606,6 +607,8 @@ export function QuestionsBlock({
   questions: readonly DaptiScriptQuestion[];
   /** The last build left no form: the card says so over the list. */
   failed?: boolean;
+  /** A change they asked Dapti for did not touch the list they pasted: the card says how to change it. */
+  kept?: boolean;
   /** A question being typed (null: the field is closed). */
   draft?: string | null;
   onDraft?: (text: string | null) => void;
@@ -628,6 +631,11 @@ export function QuestionsBlock({
         </p>
       ) : null}
       <p className="font-semibold text-foreground">{m.questionsTitle}</p>
+      {kept ? (
+        <p role="status" className="mt-1 text-sm text-muted-foreground" data-testid="dapti-script-questions-kept">
+          {m.questionsKept}
+        </p>
+      ) : null}
       <ol className="mt-3 flex flex-col gap-2.5" data-testid="dapti-script-questions">
         {questions.map((q, i) => (
           <li key={`${i}-${q.label}`} className="flex items-start gap-2.5 text-sm" data-testid="dapti-script-question">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYBOOKS } from '@quill/shared/playbooks';
 import { daptiContextFor } from './context';
-import { advanceScript, declinedOnScreen, scriptOwns, scriptTurn, SCRIPT_MAX_AGE_MS } from './script';
+import { advanceScript, declinedOnScreen, scriptOwns, scriptTurn, SCRIPT_MAX_AGE_MS, withLiveForm } from './script';
 import {
   guideOffer,
   handleOfSource,
@@ -269,5 +269,15 @@ describe('the recommendations turn (recs)', () => {
     expect(recursosRecsAnswered(offer, true)).toBe(offer);
     expect(recursosRecsSent(offer)).toBe(offer);
     expect(recursosRecsDone(offer)).toBe(offer);
+  });
+
+  it('with a form published since: the guide goes on without the offer, and a form not built yet is not asked for', () => {
+    const guide = started();
+    const live = withLiveForm(guide);
+    expect(live).toMatchObject({ status: 'running', step: 'guide', data: { noOffer: true } });
+    expect(withLiveForm(live)).toBe(live);
+    const offer = recursosRecsAnswered(guide, false);
+    expect(withLiveForm(offer)).toMatchObject({ status: 'done', endedBy: 'finished', data: { noOffer: true } });
+    expect(withLiveForm(recursosOfferAccepted(offer))).toMatchObject({ status: 'done', endedBy: 'published' });
   });
 });

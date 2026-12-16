@@ -114,7 +114,8 @@ export default async function AdminHome({
             pdf: params.pdf === '1',
           })
         : null;
-    const arrival = fromOnboarding ? onboardingArrival({ me, useCase, recursos, hasLiveForm: hasPublishedForm(forms) }) : null;
+    const hasLiveForm = hasPublishedForm(forms);
+    const arrival = fromOnboarding ? onboardingArrival({ me, useCase, recursos, hasLiveForm }) : null;
     return (
       // From `md` up the home is one screen that never scrolls as a document
       // (`data-dapti-home`, read by the shell in admin-shell.tsx): this box
@@ -176,6 +177,7 @@ export default async function AdminHome({
           // What the wizard's person wants the form for: it starts Dapti's
           // onboarding script. Anything not in the enum starts nothing.
           onboardingArrival={arrival}
+          hasLiveForm={hasLiveForm}
           allowance={daptiAllowance}
         />
         {/* The docked composer's height, kept free at the end of the page so the

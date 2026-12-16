@@ -97,8 +97,12 @@ export interface DaptiScriptData {
   askFailed?: 'failed' | 'gate';
   /** They are writing their questions in place of the proposal. */
   writing?: boolean;
+  /** Dapti answered a change to a list they pasted, which it never saw: the list stays, and the card says how to change it. */
+  questionsKept?: boolean;
   /** The last build left no form: back on the list. */
   buildFailed?: boolean;
+  /** When the last build went out and was stopped before any form was named: it may have made one. */
+  stopped?: { sentAt: number; at: number };
   /** Turns of the script that failed: from the second one on, the way out shows. */
   failures?: number;
   /** A form that was left half built, and whether it has anything to publish. */
@@ -187,6 +191,8 @@ export type DaptiScriptEnd =
   | 'left'
   /** "I'll finish later". */
   | 'later'
+  /** A form of theirs went live somewhere else before the script built one. */
+  | 'published'
   /** The first turn made no form (only one kept from before). */
   | 'no_form'
   /** A script left running in a tab for too long, or on a step that no longer exists. */
@@ -428,6 +434,26 @@ export function adoptKept(def: DaptiScriptDefinition, state: DaptiScriptState): 
   return state;
 }
 
+/**
+ * A script kept on its way to its form, when the person has one live already:
+ * nobody is led to a first form any more. With a form of its own (its link is
+ * on screen), or a build that is out and may have made one, it goes on.
+ */
+export function withLiveForm(state: DaptiScriptState): DaptiScriptState {
+  if (state.status !== 'running' || state.data.formId || state.turn?.kind === 'build') return state;
+  if (state.flow !== 'recursos' || state.data.offerAccepted) return endScript(state, 'published');
+  // The guide they came for stays, without the offer to build a form.
+  const guide = state.data.noOffer ? state : { ...state, data: { ...state.data, noOffer: true } };
+  return state.step === 'offer' ? endScript(guide, 'finished') : guide;
+}
+
+/** Whether another tab took the script `mine` is a copy of further (`kept`), or ended it. */
+export function movedOn(def: DaptiScriptDefinition, mine: DaptiScriptState, kept: DaptiScriptState | null): boolean {
+  if (!kept || mine.status !== 'running' || kept.startedAt !== mine.startedAt) return false;
+  const at = (s: DaptiScriptState) => def.steps.findIndex((step) => step.id === s.step);
+  return kept.status === 'done' || at(kept) > at(mine);
+}
+
 // --- Storage -------------------------------------------------------------------
 
 /** One key per workspace, in local storage: the script is the workspace's, not the tab's. */
@@ -472,16 +498,20 @@ export function readScript(workspace: string): DaptiScriptState | null {
   }
 }
 
-/** Keep the workspace's script. Storage blocked or full: the script still runs, it just will not come back on a reload. */
-export function storeScript(workspace: string, state: DaptiScriptState): void {
+/** Keep the workspace's script. False with the storage blocked or full: the script still runs, it just will not come back on a reload. */
+export function storeScript(workspace: string, state: DaptiScriptState): boolean {
+  let kept = false;
   try {
-    local()?.setItem(scriptKey(workspace), JSON.stringify(state));
+    const storage = local();
+    storage?.setItem(scriptKey(workspace), JSON.stringify(state));
+    kept = Boolean(storage);
   } catch {
     /* nothing kept */
   }
   // What was kept, not what was asked: with storage blocked the shell has
   // nothing to read, so it holds nothing back either (`scriptOnScreen`).
   emitScripts();
+  return kept;
 }
 
 /**

@@ -93,6 +93,9 @@ function dropOnboardingParam(): void {
   }
 }
 
+/** The page again, as the browser's own reload: what the tab keeps comes back as it is now. */
+const reloadPage = () => window.location.reload();
+
 /** Marks the history entry an open Preview adds on a phone, in its state. */
 const PREVIEW_ENTRY = 'daptiPreview';
 
@@ -481,6 +484,7 @@ export function DaptiHome({
   greeting,
   startCards,
   onboardingArrival = null,
+  hasLiveForm = false,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
@@ -490,6 +494,8 @@ export function DaptiHome({
    * that onboarding script (`dapti-script.tsx`), once per workspace.
    */
   onboardingArrival?: DaptiScriptArrival | null;
+  /** The workspace has a published form: a script kept from before its own form does not go on (`withLiveForm`). */
+  hasLiveForm?: boolean;
   /**
    * The home that is only the chat: the recent conversations under the empty
    * chat are drawn with this copy. Absent, they are not drawn.
@@ -1057,6 +1063,7 @@ export function DaptiHome({
     accountCode,
     m,
     arrival: analytics.fromOnboarding ? onboardingArrival : null,
+    hasLiveForm,
     conversationId,
     restoring,
     messageCount,
@@ -1068,6 +1075,7 @@ export function DaptiHome({
     onPublished: onScriptPublished,
     onShowPreview: openForm,
     onExit: refreshPage,
+    onMovedOn: reloadPage,
   });
   scriptRef.current = script;
 

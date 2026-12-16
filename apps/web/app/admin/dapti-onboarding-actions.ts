@@ -17,6 +17,8 @@ import type { DaptiScriptBrand, DaptiScriptBrandChoice } from '@/lib/dapti/scrip
  */
 
 const WORKSPACE = /^[A-Za-z0-9_-]{1,100}$/;
+/** How long after a stop the save that was on its way may still land. */
+const STOP_SETTLE_MS = 20_000;
 
 /** The workspace's own brand: its kit (null: none yet), and whether its public page, which wears it, is live. */
 export interface OnboardingWorkspaceBrand {
@@ -114,12 +116,17 @@ export async function saveOnboardingBrandAction(choice: DaptiScriptBrandChoice, 
  * the one created in the workspace since it was sent, `agoMs` ago (the two
  * clocks are never compared). Null when there is none, or more than one: the
  * page never guesses, and without it a second try would make a second form.
+ * Of a build the person stopped, `stoppedAgoMs` ago, only a form made by then
+ * counts: a later one is theirs, and Dapti would write over it.
  */
-export async function findOnboardingFormAction(agoMs: number, workspace: string): Promise<string | null> {
+export async function findOnboardingFormAction(agoMs: number, workspace: string, stoppedAgoMs = 0): Promise<string | null> {
   if (!WORKSPACE.test(workspace) || !Number.isFinite(agoMs) || agoMs < 0 || agoMs > 24 * 60 * 60_000) return null;
+  if (!Number.isFinite(stoppedAgoMs) || stoppedAgoMs < 0) return null;
   try {
-    const since = Date.now() - agoMs;
-    const made = (await adminApi.listForms({ workspace })).filter((f) => f.createdAt >= since);
+    const now = Date.now();
+    const made = (await adminApi.listForms({ workspace })).filter(
+      (f) => f.createdAt >= now - agoMs && f.createdAt <= now - stoppedAgoMs + STOP_SETTLE_MS,
+    );
     return made.length === 1 ? made[0]!.id : null;
   } catch (e) {
     unstable_rethrow(e);

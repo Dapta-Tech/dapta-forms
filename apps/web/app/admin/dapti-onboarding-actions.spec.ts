@@ -100,6 +100,15 @@ describe('findOnboardingFormAction', () => {
     expect(api.listForms).toHaveBeenCalledWith(WS);
   });
 
+  it('of a build that was stopped, only the one made by then: never one the person made after it', async () => {
+    api.listForms.mockResolvedValue([made('theirs', 5_000)]);
+    await expect(findOnboardingFormAction(300_000, 'acc_1', 120_000)).resolves.toBeNull();
+    // Dapti may save it a moment after the stop.
+    api.listForms.mockResolvedValue([made('theirs', 5_000), made('build', 115_000)]);
+    await expect(findOnboardingFormAction(300_000, 'acc_1', 120_000)).resolves.toBe('build');
+    await expect(findOnboardingFormAction(300_000, 'acc_1', Number.NaN)).resolves.toBeNull();
+  });
+
   it('never guesses: none, two, a bad time or a failed read', async () => {
     api.listForms.mockResolvedValue([made('old', 60_000)]);
     await expect(findOnboardingFormAction(30_000, 'acc_1')).resolves.toBeNull();

@@ -205,6 +205,77 @@ test('with the phone keyboard open, the field being written and its button stay 
   await typesIn('question-new', 'question-add');
 });
 
+test('what is being typed stays with the keyboard opening and closing, a message to Dapti in between, and a reload', async ({ page }) => {
+  await arrive(page);
+  const size = page.viewportSize()!;
+  const keyboard = async (open: boolean) => {
+    if (isPhone(page)) await page.setViewportSize({ width: size.width, height: size.height - (open ? 336 : 0) });
+  };
+  const values = { business: 'Autos Ejemplo', sells: 'carros usados', customers: 'familias de la ciudad' };
+  const typed = async () => {
+    for (const [field, value] of Object.entries(values)) await expect(at(page, field)).toHaveValue(value);
+  };
+  await at(page, 'no-website').click();
+  // At once, while the page still reads the workspace's brand behind it.
+  for (const [field, value] of Object.entries(values)) {
+    await at(page, field).click();
+    await keyboard(true);
+    await at(page, field).fill(value);
+    await keyboard(false);
+  }
+  await page.getByTestId('dapti-input').click();
+  await keyboard(true);
+  await type(page, '¿Esto cuánto cuesta?');
+  await expect(page.getByTestId('dapti-assistant-message')).toHaveAttribute('data-status', 'done');
+  await keyboard(false);
+  await typed();
+  await page.reload();
+  await typed();
+});
+
+test('someone who publishes a form elsewhere is not led to a first one any more', async ({ page }) => {
+  const headers = await arrive(page);
+  const config = { version: 1, steps: [{ key: 'q1', type: 'text', question: '¿Cómo te llamas?' }] };
+  const form = (await fetch(`${API}/v1/forms`, { method: 'POST', headers, body: JSON.stringify({ name: 'Contacto', config }) }).then((r) => r.json())) as { id: string };
+  const live = await fetch(`${API}/v1/forms/${form.id}/publish`, { method: 'POST', headers: { 'x-quill-email': headers['x-quill-email'] } });
+  expect(live.ok).toBe(true);
+  await page.goto('/admin/forms');
+  await page.goto('/admin');
+  await expect(page.getByTestId('dapti-greeting')).toBeVisible();
+  await expect(at(page, 'website')).toHaveCount(0);
+});
+
+test('a build stopped before its form was named is approved again: still one form', async ({ page }) => {
+  const headers = await arrive(page, { stageMs: 1500 });
+  await noWebsite(page);
+  await at(page, 'brand-confirm').click();
+  await at(page, 'approve').click({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Detener', exact: true }).click();
+  // The stop did not reach the save that was on its way.
+  await expect.poll(async () => (await formsOf(headers)).length, { timeout: 15_000 }).toBe(1);
+  await at(page, 'approve').click();
+  await publish(page);
+  expect(await formsOf(headers)).toHaveLength(1);
+});
+
+test('a tab left behind by another one goes to where the script is, and changes nothing', async ({ page, context }) => {
+  const headers = await arrive(page);
+  await noWebsite(page);
+  await expect(at(page, 'brand-confirm')).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/admin');
+  await expect(at(other, 'brand-confirm')).toBeVisible();
+  await at(page, 'brand-confirm').click();
+  await at(page, 'approve').click({ timeout: 20_000 });
+  await expect(at(page, 'publish')).toBeVisible({ timeout: 20_000 });
+  await at(other, 'brand-confirm').click();
+  await expect(at(other, 'publish')).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await expect(at(page, 'publish')).toBeVisible();
+  expect(await turns()).toHaveLength(2);
+  expect(await formsOf(headers)).toHaveLength(1);
+});
+
 test('with questions of their own: no turn to propose them, and the form asks exactly those', async ({ page }) => {
   await arrive(page, { useCase: 'other' });
   await at(page, 'own-questions').click();
@@ -214,9 +285,14 @@ test('with questions of their own: no turn to propose them, and the form asks ex
   await at(page, 'logo-skip').click();
   await at(page, 'brand-confirm').click();
   await expect(at(page, 'question')).toHaveCount(2);
+  // Dapti never saw that list: what it proposes after a message adds nothing to it.
+  await type(page, 'quita la 1');
+  await expect(at(page, 'questions-kept')).toBeVisible();
+  await expect(page.locator('[data-dcb-type="dcb-select"]')).toHaveCount(0);
+  await expect(at(page, 'question')).toHaveCount(2);
   await at(page, 'approve').click();
   await publish(page);
-  const sent = await turns();
+  const sent = (await turns()).filter((t) => /onboarding_start=/.test(t.context));
   expect(sent).toHaveLength(1);
   expect(sent[0]!.question).toBe('Arma mi form con estas preguntas:\n1. ¿Qué carro buscas? (Sedán, SUV)\n2. ¿Cómo te llamas?');
 });

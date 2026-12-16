@@ -1057,6 +1057,8 @@ export interface FormsMessages {
           /** The message that asks Dapti for the questions, as the person. */
           questionsRequest: string;
           questionsTitle: string;
+          /** Under the title, after a message to Dapti asked to change a list they pasted. */
+          questionsKept: string;
           questionsApprove: string;
           questionsAdd: string;
           questionsAddLabel: string;
@@ -4885,6 +4887,7 @@ export const en: FormsMessages = {
           brandFailed: 'I could not save the brand, so the form starts without it. You can change it later.',
           questionsRequest: 'Suggest the questions for my form',
           questionsTitle: 'These are the questions of your form',
+          questionsKept: 'I left your questions as you wrote them. You change them here: take one out with the x, or add another one.',
           questionsApprove: 'Looks good',
           questionsAdd: 'Add another one',
           questionsAddLabel: 'Your question',
@@ -8554,6 +8557,7 @@ export const es: FormsMessages = {
           brandFailed: 'No pude guardar la marca, así que el form empieza sin ella. La puedes cambiar después.',
           questionsRequest: 'Propón las preguntas de mi form',
           questionsTitle: 'Estas son las preguntas de tu form',
+          questionsKept: 'Dejé tus preguntas como las escribiste. Las cambias aquí: quita una con la x o agrega otra.',
           questionsApprove: 'Así está bien',
           questionsAdd: 'Agregar otra',
           questionsAddLabel: 'Tu pregunta',

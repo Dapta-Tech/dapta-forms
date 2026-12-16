@@ -17,6 +17,7 @@ import {
   ONBOARDING_QUESTIONS_ID,
   addQuestion,
   buildMessage,
+  isPastedList,
   mergeQuestions,
   parsePastedQuestions,
   proposedQuestions,
@@ -36,6 +37,7 @@ import {
   dropForm,
   endScript,
   endTurn,
+  movedOn,
   nameScriptConversation,
   NO_CONVERSATION,
   patchScript,
@@ -47,6 +49,7 @@ import {
   startScript,
   startTurn,
   storeScript,
+  withLiveForm,
   type DaptiScriptBrandChoice,
   type DaptiScriptData,
   type DaptiScriptDrafts,
@@ -222,11 +225,15 @@ const RECURSOS_STEP_EVENTS: Readonly<Record<string, string>> = {
   offer: 'onb_recursos_offer_shown',
 };
 
-/** The workspace's kept script as this page can go on with it, closed (and stored so) when it ran too long. */
-function keptScript(workspace: string): DaptiScriptState | null {
+/**
+ * The workspace's kept script as this page can go on with it, closed (and
+ * stored so) when it ran too long, or when a form went live without it.
+ */
+function keptScript(workspace: string, hasLiveForm: boolean): DaptiScriptState | null {
   const kept = readScript(workspace);
   if (kept?.status !== 'running') return kept;
-  const s = Date.now() - kept.startedAt > SCRIPT_MAX_AGE_MS ? endScript(kept, 'expired') : adoptKept(DAPTI_SCRIPTS[kept.flow], kept);
+  const known = Date.now() - kept.startedAt > SCRIPT_MAX_AGE_MS ? endScript(kept, 'expired') : adoptKept(DAPTI_SCRIPTS[kept.flow], kept);
+  const s = hasLiveForm ? withLiveForm(known) : known;
   if (s !== kept) storeScript(workspace, s);
   return s;
 }
@@ -263,6 +270,7 @@ export function useDaptiScript({
   accountCode,
   m,
   arrival,
+  hasLiveForm,
   conversationId,
   restoring,
   messageCount,
@@ -274,12 +282,15 @@ export function useDaptiScript({
   onPublished,
   onShowPreview,
   onExit,
+  onMovedOn,
 }: {
   /** The workspace's account id: the script is kept under it. */
   workspace: string;
   accountCode: string;
   m: DaptiMessages;
   arrival: DaptiScriptArrival | null;
+  /** The workspace has a published form when the page loads. */
+  hasLiveForm: boolean;
   conversationId: string | null;
   /** The home still reads the conversation this tab had open: nothing is sent meanwhile. */
   restoring: boolean;
@@ -299,14 +310,17 @@ export function useDaptiScript({
   onShowPreview: () => void;
   /** The person left the guided onboarding: the page reads its shell again. */
   onExit: () => void;
+  /** Another tab took the script further than this one: the page has to be read again. */
+  onMovedOn: () => void;
 }): DaptiScriptHandle {
   // An arrival is drawn at once (the server's render too): no empty start page first.
   const [state, setState] = useState<DaptiScriptState | null>(() => (arrival ? arrivalScript(arrival, 0) : null));
+  // The latest one, always ahead of what is drawn: what is being typed is kept
+  // here with no new drawing (`keepDraft`), so a drawing never writes it back.
   const stateRef = useRef(state);
-  stateRef.current = state;
   // What the callbacks read of this render, whatever moment they run at.
-  const live = useRef({ m, messageCount, eventProps, previewForm, onForm, onPublished, onExit });
-  live.current = { m, messageCount, eventProps, previewForm, onForm, onPublished, onExit };
+  const live = useRef({ m, messageCount, eventProps, previewForm, onForm, onPublished, onExit, onMovedOn });
+  live.current = { m, messageCount, eventProps, previewForm, onForm, onPublished, onExit, onMovedOn };
   // The kept script names its flow: a reload draws the resource hub's steps with no arrival.
   const flow = state?.flow ?? arrival?.flow ?? 'general';
   const def = DAPTI_SCRIPTS[flow];
@@ -316,14 +330,34 @@ export function useDaptiScript({
   );
   const here = useCallback(() => live.current.messageCount(), []);
 
+  /** The home's mount effect ran (and it has not left): until then the state is the first render's. */
+  const mounted = useRef(false);
+  /** The storage took no write: what it keeps says nothing about this tab. */
+  const unkept = useRef(false);
+  /**
+   * Another tab took the same script further: this one is an old copy of it.
+   * It changes nothing any more, or it would put the script back where it is.
+   */
+  const behind = useCallback((): boolean => {
+    const mine = stateRef.current;
+    return Boolean(mine && !unkept.current && movedOn(DAPTI_SCRIPTS[mine.flow], mine, readScript(workspace)));
+  }, [workspace]);
+  /** The same, as the person (or the page) acts on it: the page is read again, on the step the script is on now. */
+  const overtaken = useCallback((): boolean => {
+    if (!behind()) return false;
+    if (mounted.current) live.current.onMovedOn();
+    return true;
+  }, [behind]);
+
   /** Keep a new state: drawn, stored, and each step it shows for the first time reported. */
   const commit = useCallback(
     (next: DaptiScriptState | null) => {
+      if (overtaken()) return;
       const prev = stateRef.current;
       stateRef.current = next;
       setState(next);
       if (!next || next === prev) return;
-      storeScript(workspace, next);
+      unkept.current = !storeScript(workspace, next);
       const shown = prev && prev.startedAt === next.startedAt ? prev.trail.length : 0;
       for (const step of next.trail.slice(shown)) {
         capture('onboarding_script_step_shown', { step });
@@ -340,14 +374,17 @@ export function useDaptiScript({
       }
       if (prev?.status === 'running' && next.status === 'done') capture('onboarding_script_ended', { step: next.step, ended_by: next.endedBy });
     },
-    [workspace, capture],
+    [workspace, capture, overtaken],
   );
 
   /** The script on this step now, waiting for the person; null otherwise. */
-  const on = useCallback((step: string): DaptiScriptState | null => {
-    const s = stateRef.current;
-    return s && s.status === 'running' && s.step === step ? s : null;
-  }, []);
+  const on = useCallback(
+    (step: string): DaptiScriptState | null => {
+      const s = stateRef.current;
+      return s && s.status === 'running' && s.step === step && !overtaken() ? s : null;
+    },
+    [overtaken],
+  );
   /** The step got its answer. */
   const answer = useCallback(
     (step: string, patch: Partial<DaptiScriptData> = {}) => {
@@ -360,12 +397,12 @@ export function useDaptiScript({
   const keepDraft = useCallback(
     (draft: Partial<DaptiScriptDrafts>) => {
       const s = stateRef.current;
-      if (!s || s.status !== 'running') return;
+      if (!s || s.status !== 'running' || overtaken()) return;
       const next = patchScript(s, { drafts: { ...s.data.drafts, ...draft } });
       stateRef.current = next;
-      storeScript(workspace, next);
+      unkept.current = !storeScript(workspace, next);
     },
-    [workspace],
+    [workspace, overtaken],
   );
 
   /**
@@ -375,18 +412,18 @@ export function useDaptiScript({
    * chat's own mount, when the state is still the first render's (null with
    * no arrival). Read from the tab then, as the mount effect will, so none of
    * it is lost. Never while rendering: the server's render has no storage.
+   * Null too in a tab left behind: its turns are none of the script's.
    */
-  const mounted = useRef(false);
   const current = useCallback((): DaptiScriptState | null => {
     if (!mounted.current && stateRef.current === null) {
-      const kept = keptScript(workspace);
+      const kept = keptScript(workspace, hasLiveForm);
       if (kept) {
         stateRef.current = kept;
         setState(kept);
       }
     }
-    return stateRef.current;
-  }, [workspace]);
+    return behind() ? null : stateRef.current;
+  }, [workspace, hasLiveForm, behind]);
 
   const conversationRef = useRef(conversationId);
   conversationRef.current = conversationId;
@@ -539,6 +576,7 @@ export function useDaptiScript({
       const send = sendRef.current;
       if (!s || s.status !== 'running' || s.turn || !send) return false;
       commit(startTurn(s, kind, text));
+      if (!stateRef.current?.turn) return false;
       sentRef.current = false;
       sending.current = kind;
       alone.current = opts.byItself ?? false;
@@ -554,7 +592,7 @@ export function useDaptiScript({
   const onboardingFor = useCallback(
     (question: string): DaptiOnboardingTurn | null => {
       const s = stateRef.current;
-      if (!s) return null;
+      if (!s || behind()) return null;
       if (s.status !== 'running') {
         // A conversation that opened on a demo form (no script makes one any more) still names it.
         if (s.data.demo && scriptContextOwns(s, conversationRef.current)) return demoTurn(s);
@@ -594,7 +632,7 @@ export function useDaptiScript({
       // After the build the context is in the conversation already.
       return kind === 'typed' && !beforeBuild(at) ? null : scriptTurn(next, kind);
     },
-    [commit, capture, def, here],
+    [behind, commit, capture, def, here],
   );
 
   const onQuestion = useCallback(() => {
@@ -647,6 +685,10 @@ export function useDaptiScript({
           : [];
       if (proposed.length) {
         const { askFailed: _ask, writing: _writing, ...data } = s.data;
+        if (isPastedList(data.pasted, data.questions)) {
+          commit({ ...endTurn(s), data: { ...data, questionsKept: true, cardOpen: false } });
+          return;
+        }
         capture('onboarding_script_questions_proposed', { count: proposed.length });
         commit({ ...endTurn(s), data: { ...data, questions: mergeQuestions(s.data.questions, proposed), cardOpen: false } });
         return;
@@ -676,7 +718,12 @@ export function useDaptiScript({
         void settleLost();
       } else {
         const quiet = end.how === 'stopped' || Boolean(end.gated);
-        void toPartial(formId, { cardOpen: Boolean(heard && end.closing), ...(quiet ? {} : { buildFailed: true, failures }) });
+        void toPartial(formId, {
+          cardOpen: Boolean(heard && end.closing),
+          ...(quiet ? {} : { buildFailed: true, failures }),
+          // It may have saved the form as it was stopped: the next build looks for it (`build`).
+          ...(end.how === 'stopped' && !formId ? { stopped: { sentAt: turn.at, at: Date.now() } } : {}),
+        });
       }
       if (formId && end.published) onFormPublished(formId);
     },
@@ -686,9 +733,15 @@ export function useDaptiScript({
   const leave = useCallback(() => {
     const s = stateRef.current;
     if (!s || (s.status !== 'running' && s.conversationId)) return;
+    // The other tab's script is not this one's to end: it just leaves this page.
+    if (behind()) {
+      stateRef.current = null;
+      setState(null);
+      return;
+    }
     // A script left with no conversation of its own never shows in another one.
     commit({ ...endTurn(endScript(s, 'left')), conversationId: s.conversationId ?? NO_CONVERSATION });
-  }, [commit]);
+  }, [behind, commit]);
 
   const releaseConversation = useCallback(
     (id: string): boolean => {
@@ -726,7 +779,7 @@ export function useDaptiScript({
   useEffect(() => {
     mounted.current = true;
     setReady(true);
-    const kept = keptScript(workspace);
+    const kept = keptScript(workspace, hasLiveForm);
     if (!kept) {
       commit(arrival ? arrivalScript(arrival) : null);
       return;
@@ -767,7 +820,13 @@ export function useDaptiScript({
     };
     // Once per mount: the home is keyed by workspace.
   }, []);
-  useEffect(() => () => settling.current?.abort(), []);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+      settling.current?.abort();
+    },
+    [],
+  );
 
   // --- Steps ---
 
@@ -815,7 +874,7 @@ export function useDaptiScript({
       if (!s || s.status !== 'running') return null;
       capture('onboarding_script_questions_pasted', { count: read.questions.length, step: s.step });
       if (s.step === 'paste') answer('paste', { questions: read.questions, pasted: text.trim() });
-      else if (s.step === 'questions') commit(patchScript(s, { questions: read.questions, askFailed: undefined, writing: undefined }));
+      else if (s.step === 'questions') commit(patchScript(s, { questions: read.questions, pasted: text.trim(), askFailed: undefined, writing: undefined }));
       return null;
     },
     [answer, commit, capture],
@@ -917,21 +976,38 @@ export function useDaptiScript({
     },
     [on, commit, sendTurn],
   );
-  const build = useCallback(() => {
+  const build = useCallback(async () => {
     const s = on('build');
     if (!s || s.turn || !s.data.questions?.length) return;
     commit(patchScript(s, { partial: undefined, buildFailed: undefined, cardOpen: undefined }));
-    const { formId, questions } = s.data;
+    const { questions, stopped } = s.data;
+    let { formId } = s.data;
+    if (!formId && stopped) {
+      // The one stopped may have made its form before anything named it: one look, or this build would make a second one.
+      setChecking(true);
+      const now = Date.now();
+      const res = await callAction(() => findOnboardingFormAction(now - stopped.sentAt, workspace, now - stopped.at), { timeoutMs: 10_000 });
+      if (!mounted.current) return;
+      setChecking(false);
+      const still = on('build');
+      if (!still || still.turn) return;
+      formId = isTransportError(res) ? undefined : (res ?? undefined);
+      commit(patchScript(still, { stopped: undefined, ...(formId ? { formId } : {}) }));
+      if (formId) {
+        capture('onboarding_script_form_created', { form_id: formId, recovered: true });
+        live.current.onForm(formId);
+      }
+    }
     if (sendTurn('build', buildMessage(live.current.m.script.buildRequest, questions), { formId })) return;
     void toPartial(formId ?? null);
-  }, [on, commit, sendTurn, toPartial]);
+  }, [on, commit, capture, sendTurn, toPartial, workspace]);
   const approve = useCallback(() => {
     const s = on('questions');
     // A second tap finds the script on the build already.
     if (!s || s.turn || !s.data.questions?.length) return;
     capture('onboarding_script_questions_approved', { count: s.data.questions.length, own: s.data.questions.filter((q) => q.own).length });
-    answer('questions', { buildFailed: undefined, drafts: { ...s.data.drafts, add: undefined } });
-    build();
+    answer('questions', { buildFailed: undefined, questionsKept: undefined, drafts: { ...s.data.drafts, add: undefined } });
+    void build();
   }, [on, capture, answer, build]);
   const addOne = useCallback(
     (text: string): boolean => {
@@ -939,15 +1015,19 @@ export function useDaptiScript({
       const questions = s ? addQuestion(s.data.questions ?? [], text) : null;
       if (!s || !questions) return false;
       capture('onboarding_script_question_added', { count: questions.length });
-      commit(patchScript(s, { questions }));
+      commit(patchScript(s, { questions, questionsKept: undefined }));
       return true;
     },
     [on, commit, capture],
   );
+  const writeOwn = useCallback(() => {
+    const s = on('questions');
+    if (s) commit(patchScript(s, { writing: true }));
+  }, [on, commit]);
   const removeOne = useCallback(
     (index: number) => {
       const s = on('questions');
-      if (s) commit(patchScript(s, { questions: s.data.questions?.filter((_, i) => i !== index) }));
+      if (s) commit(patchScript(s, { questions: s.data.questions?.filter((_, i) => i !== index), questionsKept: undefined }));
     },
     [on, commit],
   );
@@ -1063,6 +1143,7 @@ export function useDaptiScript({
     const s = stateRef.current;
     if (!ready || restoring || step !== 'recs' || !s || s.turn || s.step !== 'recs' || s.data.recsTurn !== 'pending') return;
     commit(recursosRecsSent(s));
+    if (stateRef.current?.data.recsTurn !== 'sent') return;
     sentRef.current = false;
     alone.current = true;
     sendRef.current?.(live.current.m.script.recursos.recsMessage);
@@ -1185,8 +1266,9 @@ export function useDaptiScript({
   };
 
   const onScreen = (s: DaptiScriptState): ReactNode => {
-    const d = s.data;
-    const drafts = d.drafts ?? {};
+    // What is being typed is ahead of the last drawing (`keepDraft`).
+    const drafts = stateRef.current?.data.drafts ?? {};
+    const d = { ...s.data, drafts };
     switch (s.step) {
       case 'guide':
         return <RecursosGuideView m={words.recursos} data={d} part="question" current onRecs={answerRecs} onPdf={pdfDownloaded} shown={lineShown} />;
@@ -1258,6 +1340,7 @@ export function useDaptiScript({
                 m={words}
                 questions={d.questions}
                 failed={d.buildFailed}
+                kept={d.questionsKept}
                 draft={drafts.add ?? null}
                 onDraft={(v) => keepDraft({ add: v ?? undefined })}
                 onAdd={addOne}
@@ -1268,7 +1351,7 @@ export function useDaptiScript({
           );
         return d.askFailed ? (
           <ScriptMessage step="questions">
-            <QuestionsFailedBlock m={words} gate={d.askFailed === 'gate'} onRetry={() => ask()} onWrite={() => commit(patchScript(s, { writing: true }))} />
+            <QuestionsFailedBlock m={words} gate={d.askFailed === 'gate'} onRetry={() => ask()} onWrite={writeOwn} />
           </ScriptMessage>
         ) : null;
       case 'build':
@@ -1288,7 +1371,7 @@ export function useDaptiScript({
               publishable={d.partial.publishable}
               status={next}
               later={later}
-              onFinish={build}
+              onFinish={() => void build()}
               onPublish={() => void publish()}
               onLater={() => void finishLater()}
             />
@@ -1367,7 +1450,8 @@ export function useDaptiScript({
     ) : null;
 
   const scriptedAnswer = useMemo<DaptiScriptedAnswer | null>(() => {
-    if (!state || !owns || (!state.askTexts && !state.buildTexts)) return null;
+    // A running script with a pasted list asked Dapti for nothing, and still draws the only list.
+    if (!state || !owns || (!running && !state.askTexts && !state.buildTexts)) return null;
     const asked = (question: string) => Boolean(state.askTexts?.includes(question));
     const built = (question: string) => Boolean(state.buildTexts?.includes(question));
     const form = previewForm && previewForm.id === state.data.formId ? previewForm : null;

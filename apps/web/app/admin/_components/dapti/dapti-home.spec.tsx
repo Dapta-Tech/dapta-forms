@@ -24,6 +24,7 @@ import { sseText, USAGE_FREE, type SseFrame } from '@/lib/dapti/fixtures';
 import type { DaptiAllowance } from '@/lib/dapti/usage';
 import { DaptiInfoContext, type DaptiInfo } from '@/components/announcement/dapti-info';
 import { DaptiHome, type DaptiAnalyticsContext } from './dapti-home';
+import { LOST_BUILD_TIMING } from './dapti-script';
 import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 import { resetHomeSnapshotsForTests } from '@/lib/dapti/home-snapshot';
 import { resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
@@ -1774,6 +1775,25 @@ describe('DaptiHome, a reload or a back navigation mid conversation', () => {
       expect(streamPosts()).toHaveLength(0);
     });
 
+    it('a build never found again leaves its buttons, not a script that waits for ever', async () => {
+      storeScript('acme', nameScriptConversation(startTurn(advanceScript(GENERAL_SCRIPT, atQuestions(), 'questions'), 'build', QUESTION), 'c-fly'));
+      sessionStorage.setItem('dapti:conv:acme', 'c-fly');
+      inflight('c-fly');
+      serveFlight(Number.POSITIVE_INFINITY);
+      const lost = { ...LOST_BUILD_TIMING };
+      Object.assign(LOST_BUILD_TIMING, { pollMs: 5, quietMs: 0 });
+      try {
+        await mountIn();
+        await waitFor(() => lastAnswer()?.getAttribute('data-status') === 'lost');
+        await waitFor(() => q('[data-testid="dapti-script-approve"]') !== null);
+      } finally {
+        Object.assign(LOST_BUILD_TIMING, lost);
+      }
+      expect(readScript('acme')).toMatchObject({ status: 'running', step: 'questions', data: { buildFailed: true } });
+      expect(readScript('acme')!.turn).toBeUndefined();
+      expect(streamPosts()).toHaveLength(0);
+    });
+
     it.each([
       ['not found', 404],
       ['not readable now', 502],
@@ -2364,7 +2384,7 @@ describe('DaptiHome, arriving from the onboarding', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  async function arrive() {
+  async function arrive(over: Partial<Parameters<typeof DaptiHome>[0]> = {}) {
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -2383,6 +2403,7 @@ describe('DaptiHome, arriving from the onboarding', () => {
           showAttribution
           analytics={{ ...analytics, fromOnboarding: true }}
           onboardingArrival={{ flow: 'general', useCase: 'leads', domain: null, about: { purpose: 'agendar visitas' } }}
+          {...over}
         />,
       );
     });
@@ -2406,6 +2427,17 @@ describe('DaptiHome, arriving from the onboarding', () => {
     for (const key of ['start', 'use_case', 'demo']) expect(params.has(key)).toBe(false);
     expect(streamPosts()).toHaveLength(0);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('frm_demo'))).toBe(false);
+  });
+
+  it('with a form published since, a script kept before its own form gives way to the start page', async () => {
+    await arrive();
+    expect(readScript('acme')).toMatchObject({ status: 'running', step: 'website' });
+    await act(async () => root!.unmount());
+    host?.remove();
+    await arrive({ onboardingArrival: null, hasLiveForm: true });
+    expect(q('[data-testid="dapti-script-website"]')).toBeNull();
+    expect(q('[data-testid="dapti-suggestions"]')).not.toBeNull();
+    expect(readScript('acme')).toMatchObject({ status: 'done', endedBy: 'published' });
   });
 
   it('a message typed on a step carries what is known, and the step waits under the answer', async () => {

@@ -90,6 +90,15 @@ export function addQuestion(list: readonly DaptiScriptQuestion[], text: string):
 
 const same = (a: string, b: string) => oneLine(a).toLowerCase() === oneLine(b).toLowerCase();
 
+/**
+ * The list on screen is the one they pasted. Dapti never saw it (it goes out
+ * with the build), so what it proposes is no change of it: the list is only
+ * changed on the card.
+ */
+export function isPastedList(pasted: string | undefined, list: readonly DaptiScriptQuestion[] | undefined): boolean {
+  return Boolean(pasted && list?.length && list.every((q) => q.own));
+}
+
 /** A new proposal of Dapti over the list on screen: what the person wrote that it does not name stays, at the end. */
 export function mergeQuestions(current: readonly DaptiScriptQuestion[] | undefined, proposed: readonly DaptiScriptQuestion[]): DaptiScriptQuestion[] {
   const kept = (current ?? []).filter((q) => q.own && !proposed.some((p) => same(p.label, q.label)));
