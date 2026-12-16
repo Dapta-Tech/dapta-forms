@@ -131,9 +131,16 @@ test.describe('a short window: the folded rail keeps its menu', () => {
 
   // A pinned foot covers the end of the list: it is pinned only where the
   // whole menu fits above it, "More" included, at rest and widened.
-  for (const height of [640, 660, 680, 700, 720, 760]) {
-    test(`the form builder at 1280x${height}: More is in sight, never under the foot`, async ({ page }) => {
-      await open(page, { width: 1280, height }, { path: EDITOR });
+  // With Dapti's row and More left open (its rows drawn when the rail widens),
+  // the threshold that fits the bare menu does not: the rows drawn decide.
+  const shells = [
+    { name: '', spec: {}, groups: [] },
+    { name: ', Dapti and More open', spec: { dapti: true, productHunt: true }, groups: ['more'] },
+  ];
+  for (const shell of shells)
+  for (const height of [640, 660, 680, 700, 720, 730, 745, 760, 800]) {
+    test(`the form builder at 1280x${height}${shell.name}: More is in sight, never under the foot`, async ({ page }) => {
+      await open(page, { width: 1280, height }, { path: EDITOR, ...shell.spec }, shell.groups);
       const more = page.locator(`${rail} [data-testid="nav-more"]`);
       const inSight = () =>
         more.evaluate((el) => {
@@ -148,6 +155,43 @@ test.describe('a short window: the folded rail keeps its menu', () => {
       expect(await inSight(), 'widened').toBe(true);
     });
   }
+
+  // The rows drawn decide, not a window height: two more rows (a workspace
+  // whose menu is longer, a taller font) leave no room for the foot at a
+  // height where the bare menu has it, and a menu with no referral entry
+  // keeps it pinned lower than the bare one could.
+  for (const height of [720, 745, 760]) {
+    test(`the form builder at 1280x${height} with two more rows: More is never under the foot`, async ({ page }) => {
+      await open(page, { width: 1280, height }, { path: EDITOR });
+      await page.locator(`${rail} [data-testid="sidebar-nav"] > ul`).evaluate((list) => {
+        for (const label of ['Extra one', 'Extra two']) {
+          const row = list.lastElementChild!.cloneNode(true) as HTMLElement;
+          row.querySelectorAll('[data-testid]').forEach((el) => el.removeAttribute('data-testid'));
+          row.setAttribute('aria-label', label);
+          list.insertBefore(row, list.lastElementChild);
+        }
+      });
+      const more = page.locator(`${rail} [data-testid="nav-more"]`);
+      await expect
+        .poll(() =>
+          more.evaluate((el) => {
+            const nav = el.closest('[data-testid="sidebar-nav"]')!.getBoundingClientRect();
+            const r = el.getBoundingClientRect();
+            const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.bottom <= nav.bottom + 1 && el.contains(top);
+          }),
+        )
+        .toBe(true);
+    });
+  }
+
+  test('the form builder at 1280x680 with no referral entry pins its foot', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 680 });
+    await mount(page, `<div data-admin-home='${JSON.stringify({ path: EDITOR })}'></div>`);
+    const help = page.locator(`${rail} ${FOOT.help}`);
+    await expect(help).toBeVisible();
+    expect(await help.evaluate((el) => getComputedStyle(el.closest('[data-testid="sidebar-foot"]')!).position)).toBe('sticky');
+  });
 
   test('the form builder leaves the foot to the wide rail, one hover away', async ({ page }) => {
     await open(page, { width: 1280, height: 560 }, { path: EDITOR });

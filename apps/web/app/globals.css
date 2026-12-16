@@ -9,15 +9,19 @@
    rail has a taller header and one more row, so it needs more
    (`data-foot-late`). So does the form builder's rail at both widths: it
    rests folded and widens under the pointer, and the foot must be pinned at
-   both widths or at neither. */
+   both widths or at neither. Once the shell has measured the rail
+   (`data-foot`), what fits decides instead of the window's height. */
 @custom-variant foot-pinned {
+  aside[data-foot='pinned'] & {
+    @slot;
+  }
   @media (min-height: 640px) {
-    aside:not([data-foot-late]) & {
+    aside:not([data-foot]):not([data-foot-late]) & {
       @slot;
     }
   }
   @media (min-height: 720px) {
-    aside[data-foot-late] & {
+    aside:not([data-foot])[data-foot-late] & {
       @slot;
     }
   }

@@ -33,7 +33,8 @@ import type { FormConfig } from '@quill/engine';
  * `data-admin-home` is the real admin shell (desktop rail, mobile drawer, two
  * workspaces so the switcher has a list) around the Home's "Connect your
  * agent" card, the animated content that sits under the rail's dialogs. `path`
- * is the page the shell believes it is on, `referral` adds the referral entry.
+ * is the page the shell believes it is on, `referral` adds the referral entry,
+ * `dapti` draws the home's row as Dapti's and `productHunt` sets that row.
  *
  * A spec can replace a mounted Select's options, the way a list that finishes
  * loading would, by dispatching `qa:options` on its placeholder:
@@ -119,6 +120,8 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-admin-home]')) 
     collapsed?: boolean;
     path?: string;
     referral?: boolean;
+    dapti?: boolean;
+    productHunt?: boolean;
   };
   if (spec.path) document.documentElement.dataset.pathname = spec.path;
   const messages = getMessages(spec.locale ?? 'en').admin;
@@ -142,6 +145,8 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-admin-home]')) 
         workspaces={[workspace('acme', 'Acme Inc.'), workspace('globex', 'Globex')]}
         currentAccountId="acme"
         initialCollapsed={spec.collapsed ?? false}
+        dapti={spec.dapti}
+        productHunt={spec.productHunt}
         referral={
           spec.referral
             ? { link: 'https://app.example.com/r/abc123', count: 0, goal: 5, badgeLabel: 'Made with dForms' }

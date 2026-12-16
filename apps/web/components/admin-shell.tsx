@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1339,6 +1340,31 @@ export function AdminShell({
     arrivalRests ? () => true : railAutoCollapsedOnServer,
   );
   const railCollapsed = studio ? !peeking : collapsed || autoCollapsed;
+
+  // The rail's foot is pinned only where the whole menu fits above it, as
+  // drawn: the rows this workspace has, the groups left open, the font. Tried
+  // pinned, it stays so unless the nav then overflows (the foot would cover
+  // the end of the list, "More" first). Before this runs, and in the drawer,
+  // `foot-pinned` falls back to a window height (globals.css). In the builder
+  // the folded rail decides for both widths, so the foot never moves while it
+  // widens under the pointer.
+  const footMeasure = studio && peeking ? null : `${studio}:${railCollapsed}`;
+  const hasReferral = referral !== null;
+  useLayoutEffect(() => {
+    const aside = railRef.current;
+    const nav = aside?.querySelector<HTMLElement>('[data-testid="sidebar-nav"]');
+    if (!aside || !nav || footMeasure === null || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      if (!nav.querySelector('[data-testid="sidebar-foot"]')) return aside.removeAttribute('data-foot');
+      aside.setAttribute('data-foot', 'pinned');
+      if (nav.scrollHeight > nav.clientHeight + 1) aside.setAttribute('data-foot', 'scroll');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(aside);
+    for (const child of nav.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [footMeasure, menuHeld, hasReferral]);
 
   // ── In-app announcement ──────────────────────────────────────────────────
   // The layout is not re-rendered on client navigation, so what it read at load
