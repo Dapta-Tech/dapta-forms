@@ -1,8 +1,7 @@
 import type { OnboardingUseCase } from '@quill/types';
 import type { DaptiOnboardingStart, DaptiOnboardingTurn } from './onboarding-context';
 import { advanceScript, startScript, type DaptiScriptData, type DaptiScriptDefinition, type DaptiScriptState } from './script';
-import type { DaptiScriptDemo } from './demo-tour';
-import { DEMO_STEPS, buildNext } from './script-demo';
+import { FORM_STEPS } from './script-form';
 
 /**
  * The resource hub's onboarding script (`onboarding_flow=recursos`): for a
@@ -24,14 +23,16 @@ import { DEMO_STEPS, buildNext } from './script-demo';
  *     before this step showed two guide cards instead, and still does.)
  *  3. `offer`: one offer, by the guide's topic (`guideOffer`): a form to qualify
  *     leads unless the guide calls for feedback, an event or applications.
- *     "Yes, build it" goes on with the demo or the general script; "No,
- *     thanks" ends the script there with a goodbye, and the chat is free.
- *  4. `website`, `brand`, `build`, `next`: the general script's steps (the
- *     url-input asks for the website as usual), with
+ *     "Yes, build it" goes on with the steps that build a form; "No, thanks"
+ *     ends the script there with a goodbye, and the chat is free. Someone with
+ *     a published form is made no offer (`noOffer`): the script ends with the
+ *     guide and its recommendations.
+ *  4. `website` to `next`: the general script's steps (`script-form.ts`), with
  *     `onboarding_flow=recursos` and `guide` in the context.
  *
- * Every step but `recs` is drawn by the page: none of them spends a free
- * message of the day. The steps after `recs` show under its answer. Pure (no React, no fetch): the server reads the guide and the
+ * Every step up to the offer but `recs` is drawn by the page: none of them
+ * spends a free message of the day. The steps after `recs` show under its
+ * answer. Pure (no React, no fetch): the server reads the guide and the
  * playbooks once, on arrival (`recursos-server.ts`), and they are kept in the
  * script's state, so a reload draws the same steps without reading again.
  */
@@ -81,6 +82,8 @@ export interface RecursosArrival {
    */
   pdf: boolean;
   context: RecursosContext;
+  /** They have a published form: the guide comes without the offer to build one. */
+  noOffer?: boolean;
 }
 
 /** How many guide cards a Yes shows. */
@@ -91,19 +94,17 @@ export const RECURSOS_REC_NAMED = 3;
 export const RECURSOS_SCRIPT: DaptiScriptDefinition = {
   flow: 'recursos',
   steps: [
-    { id: 'guide', block: 'guide-summary', place: 'before', next: (d) => (d.recsTurn ? 'recs' : 'offer') },
+    { id: 'guide', block: 'guide-summary', next: (d) => (d.recsTurn ? 'recs' : offerNext(d)) },
     // Dapti's recommendations: a turn of the conversation, then the offer under it.
-    { id: 'recs', block: 'recs-turn', place: 'turn', next: () => 'offer' },
-    // The form taken goes on with its demo (`script-demo.ts`) when one could
-    // be made, else with the general script, from its website question.
-    { id: 'offer', block: 'offer', place: 'before', next: (d) => (d.offerAccepted ? (d.demo ? 'demo' : 'website') : null) },
-    { id: 'website', block: 'url-input', place: 'before', next: (d) => (d.website ? 'brand' : 'build') },
-    { id: 'brand', block: 'scan-progress', place: 'before', next: () => 'build' },
-    { id: 'build', block: 'build-progress', place: 'turn', next: buildNext },
-    { id: 'next', block: 'next-steps', place: 'after', next: () => null },
-    ...DEMO_STEPS,
+    { id: 'recs', block: 'recs-turn', next: offerNext },
+    { id: 'offer', block: 'offer', next: (d) => (d.offerAccepted ? 'website' : null) },
+    ...FORM_STEPS,
   ],
 };
+
+function offerNext(d: DaptiScriptData): string | null {
+  return d.noOffer ? null : 'offer';
+}
 
 /** The builder templates a playbook's `template` line names (`plantilla \`lead\``), as offers. */
 const TEMPLATE_OFFER: Readonly<Record<string, RecursosOffer>> = {
@@ -193,6 +194,7 @@ export function handleOfSource(source: unknown): string | null {
 export function recursosData(start: DaptiOnboardingStart, arrival: RecursosArrival): DaptiScriptData {
   const data: DaptiScriptData = { start, guide: arrival.guide, recursos: arrival.context };
   if (arrival.pdf) data.pdf = 'pending';
+  if (arrival.noOffer) data.noOffer = true;
   return data;
 }
 
@@ -205,25 +207,18 @@ export function startRecursosScript(data: DaptiScriptData, now: number = Date.no
   return data.recursos && recsToShow(data.recursos).length ? s : advanceScript(RECURSOS_SCRIPT, s, 'guide', { recsWanted: null });
 }
 
-/**
- * The person took the form the offer proposed: its demo follows when one was
- * made for it (`demo`), else the general script's steps.
- */
-export function recursosOfferAccepted(state: DaptiScriptState, demo: DaptiScriptDemo | null = null): DaptiScriptState {
+/** The person took the form the offer proposed: the steps that build it follow. */
+export function recursosOfferAccepted(state: DaptiScriptState, at: number = 0): DaptiScriptState {
   const start = state.data.recursos?.offer;
   if (!start || state.status !== 'running' || state.step !== 'offer') return state;
-  // The form taken is what the first turn builds (its `onboarding_start`), or the demo it edits.
-  return advanceScript(RECURSOS_SCRIPT, state, 'offer', {
-    offerAccepted: true,
-    start,
-    ...(demo ? { demo, formId: demo.formId } : {}),
-  });
+  // The form taken is the one Dapti builds (its `onboarding_start`).
+  return advanceScript(RECURSOS_SCRIPT, state, 'offer', { offerAccepted: true, start }, at);
 }
 
 /** "No, thanks": the script ends at the offer (`finished`), with Dapti's goodbye under it. */
-export function recursosOfferDeclined(state: DaptiScriptState): DaptiScriptState {
+export function recursosOfferDeclined(state: DaptiScriptState, at: number = 0): DaptiScriptState {
   if (state.status !== 'running' || state.step !== 'offer' || !state.data.recursos) return state;
-  return advanceScript(RECURSOS_SCRIPT, state, 'offer', { offerAccepted: false, offerDeclined: true });
+  return advanceScript(RECURSOS_SCRIPT, state, 'offer', { offerAccepted: false, offerDeclined: true }, at);
 }
 
 /**
@@ -231,9 +226,9 @@ export function recursosOfferDeclined(state: DaptiScriptState): DaptiScriptState
  * (`recs`). "No": straight to the offer. A script kept from before answers
  * through `advanceScript` with `recsWanted` alone, and still shows the cards.
  */
-export function recursosRecsAnswered(state: DaptiScriptState, yes: boolean): DaptiScriptState {
+export function recursosRecsAnswered(state: DaptiScriptState, yes: boolean, at: number = 0): DaptiScriptState {
   if (state.status !== 'running' || state.step !== 'guide' || !state.data.recursos) return state;
-  return advanceScript(RECURSOS_SCRIPT, state, 'guide', { recsWanted: yes, ...(yes ? { recsTurn: 'pending' as const } : {}) });
+  return advanceScript(RECURSOS_SCRIPT, state, 'guide', { recsWanted: yes, ...(yes ? { recsTurn: 'pending' as const } : {}) }, at);
 }
 
 /** The recommendations' turn is going out now: from here on, nothing sends it again. */
@@ -243,9 +238,9 @@ export function recursosRecsSent(state: DaptiScriptState): DaptiScriptState {
 }
 
 /** The recommendations' turn ended (or never went out): on to the offer. */
-export function recursosRecsDone(state: DaptiScriptState): DaptiScriptState {
+export function recursosRecsDone(state: DaptiScriptState, at: number = 0): DaptiScriptState {
   if (state.status !== 'running' || state.step !== 'recs') return state;
-  return advanceScript(RECURSOS_SCRIPT, state, 'recs', { recsTurn: 'done' });
+  return advanceScript(RECURSOS_SCRIPT, state, 'recs', { recsTurn: 'done' }, at);
 }
 
 /**
@@ -255,13 +250,4 @@ export function recursosRecsDone(state: DaptiScriptState): DaptiScriptState {
  */
 export function recursosRecsTurn(state: DaptiScriptState): DaptiOnboardingTurn {
   return { flow: 'recursos', ...(state.data.guide ? { guide: state.data.guide } : {}) };
-}
-
-/**
- * The steps that show under the recommendations' answer instead of above the
- * conversation: every step after `recs` in the trail. Empty without that turn.
- */
-export function stepsAfterRecs(trail: readonly string[]): ReadonlySet<string> {
-  const at = trail.indexOf('recs');
-  return new Set(at < 0 ? [] : trail.slice(at + 1));
 }

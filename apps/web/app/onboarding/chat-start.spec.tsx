@@ -16,7 +16,10 @@ vi.mock('./actions', () => ({
   saveOnboardingStepAction: vi.fn(async () => undefined),
   completeOnboardingAction: (input: Record<string, unknown>) => completeOnboardingAction(input),
 }));
-vi.mock('next/headers', () => ({ cookies: vi.fn(async () => ({ get: () => undefined })) }));
+vi.mock('next/headers', () => ({
+  cookies: vi.fn(async () => ({ get: () => undefined })),
+  headers: vi.fn(async () => new Headers({ 'cf-ipcountry': 'EC', 'accept-language': 'es-CO' })),
+}));
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
@@ -103,15 +106,30 @@ async function reachLastScreenWith(useCaseLabel: string) {
     const option = buttons.find((b) => b.textContent?.includes(useCaseLabel)) ?? buttons[0];
     if (!option) break;
     await act(async () => option.click());
+    // "Something else" asks what for before it goes on.
+    const own = host!.querySelector<HTMLInputElement>('[data-testid="onboarding-own-words"]');
+    if (own) {
+      await type(own, 'Agendar visitas');
+      await act(async () => (host!.querySelector('.ob__cta') as HTMLButtonElement).click());
+    }
   }
   expect(host!.querySelector(CREATE)).not.toBeNull();
 }
 
-async function wizardChatProp(): Promise<unknown> {
-  const page = (await OnboardingPage({ searchParams: Promise.resolve({}) })) as ReactElement<{ children: ReactNode }>;
-  const wizard = (page.props.children as ReactElement<{ chat?: boolean }>[]).find((c) => c.type === OnboardingWizard);
-  return wizard!.props.chat;
+/** Type into a controlled input, as React hears it. */
+async function type(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 }
+
+async function wizardProps(): Promise<Record<string, unknown>> {
+  const page = (await OnboardingPage({ searchParams: Promise.resolve({}) })) as ReactElement<{ children: ReactNode }>;
+  const wizard = (page.props.children as ReactElement<Record<string, unknown>>[]).find((c) => c.type === OnboardingWizard);
+  return wizard!.props;
+}
+const wizardChatProp = async () => (await wizardProps()).chat;
 
 beforeEach(() => {
   completeOnboardingAction.mockClear();
@@ -259,7 +277,11 @@ describe('the last screen of the wizard', () => {
     await reachLastScreenWith(m.useCase.options.other);
     await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
     await settle();
-    expect(completeOnboardingAction.mock.calls[0]![0]).toMatchObject({ template: 'lead-qualifier', useCase: 'other' });
+    expect(completeOnboardingAction.mock.calls[0]![0]).toMatchObject({
+      template: 'lead-qualifier',
+      useCase: 'other',
+      purpose: 'Agendar visitas',
+    });
   });
 
   it('turns the option on only where the deployment has the chat and the workspace reaches Dapti', async () => {
@@ -269,6 +291,12 @@ describe('the last screen of the wizard', () => {
     daptaWorkspaceId = 'ws-iam-1';
     vi.stubEnv('DAPTI_CHAT_ENABLED', 'false');
     expect(await wizardChatProp()).toBe(false);
+  });
+});
+
+describe('where the phone starts', () => {
+  it('hands the wizard what the request says of their country', async () => {
+    expect((await wizardProps()).phoneCountry).toEqual({ address: 'EC', language: 'CO' });
   });
 });
 

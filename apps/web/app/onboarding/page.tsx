@@ -7,6 +7,7 @@ import { preferredLocale } from '@/lib/locale';
 import { hubEntry } from '@/lib/hub-entry';
 import { NEXT_COOKIE } from '@/lib/return-path';
 import { currentOnboardingCohort } from '@/lib/dapta-onboarding';
+import { visitorCountry } from '@/lib/visitor-country';
 import { resolveProductAnalytics } from '@/lib/product-analytics';
 import { ProductAnalytics } from '@/components/analytics/product-analytics';
 import { DocumentLang } from '@/components/document-lang';
@@ -115,6 +116,7 @@ export default async function OnboardingPage({
         // The first form can be born in the chat with Dapti where the home has
         // it: the deployment turned it on and the workspace can reach Dapti.
         chat={daptiChatEnabled() && Boolean(me.daptaWorkspaceId)}
+        phoneCountry={await visitorCountry()}
       />
     </>
   );

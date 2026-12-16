@@ -74,6 +74,14 @@ async function signIn(page: Page, email: string): Promise<void> {
   await Promise.all([page.waitForURL(/\/(admin|onboarding)/), page.click('button[type="submit"]')]);
 }
 
+/** The steps the page draws by itself, up to the first turn: Dapti proposes the questions. */
+async function askForQuestions(page: Page) {
+  const at = (id: string) => page.getByTestId(`dapti-script-${id}`);
+  await at('no-website').click();
+  for (const id of ['business', 'sells', 'customers']) await at(id).fill('Example');
+  for (const id of ['business-submit', 'logo-skip', 'brand-confirm']) await at(id).click();
+}
+
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
@@ -182,16 +190,17 @@ test('the first published form brings the menu back, and deleting it does not ta
 test('a direct link to a form leaves a way out, and the language and log out', async ({ page, request }) => {
   const email = freshEmail('direct');
   const user = await guidedWorkspace(request, email);
-  const forms = (await (await user.get('/v1/forms')).json()) as { id: string }[];
-  const id = forms[0]?.id;
-  expect(id, 'the chat path makes a draft').toBeTruthy();
+  // The wizard makes no form: this is the draft the chat would have built.
+  const created = await user.post('/v1/forms', { name: 'Draft', config: { version: 1, steps: [] } });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { id } = (await created.json()) as { id: string };
   await signIn(page, email);
   for (const url of [`/admin/forms/${id}/edit`, '/admin/forms', '/admin/developers/connect', '/admin/playbooks']) {
     await page.goto(url);
     await expectNoMenu(page);
     await expect(page.getByTestId('onboarding-back')).toBeVisible();
     await expect(exit(page)).toBeVisible();
-    await shot(page, `direct${url.replace(id!, 'id').replaceAll('/', '-')}`);
+    await shot(page, `direct${url.replace(id, 'id').replaceAll('/', '-')}`);
   }
 
   await page.getByTestId('onboarding-account').click();
@@ -211,8 +220,8 @@ test('in the middle of the script, with no form yet, the way out waits on the ho
   request,
 }) => {
   const email = freshEmail('script');
-  // The resource hub's wizard makes no form.
-  const user = await guidedWorkspace(request, email, { flow: 'hub' });
+  // The wizard ends with no form, whatever the person chose.
+  const user = await guidedWorkspace(request, email);
   expect(await (await user.get('/v1/forms')).json()).toHaveLength(0);
   await signIn(page, email);
   await page.goto('/admin?start=chat&use_case=leads');
@@ -252,7 +261,7 @@ for (const mode of ['down', 'ghost', 'nousage']) {
     await page.goto('/admin?start=chat&use_case=leads');
     await expect(page.locator('[data-dapti-script-running]').first()).toBeAttached();
     await expect(exit(page)).toHaveCount(0);
-    await page.getByTestId('dapti-script-no-website').click();
+    await askForQuestions(page);
     await expect(exit(page)).toBeVisible();
     expect(await (await request.get(`${MOCK}/__requests`)).json()).toHaveLength(1);
     expect(await (await user.get('/v1/forms')).json()).toHaveLength(0);
@@ -260,8 +269,8 @@ for (const mode of ['down', 'ghost', 'nousage']) {
     await shot(page, `failed-${mode}`);
 
     await page.reload();
-    // The error is gone with the page: "Build my form" sends the turn again.
-    await expect(page.getByTestId('dapti-script-send-first')).toBeVisible();
+    // The step and its buttons are there: ask again, or write the questions.
+    await expect(page.getByTestId('dapti-script-questions-retry')).toBeVisible();
     await expect(exit(page)).toBeVisible();
     await shot(page, `failed-${mode}-reload`);
     await exit(page).click();
@@ -271,14 +280,14 @@ for (const mode of ['down', 'ghost', 'nousage']) {
   });
 }
 
-test('while Dapti is really building the form, the way out still waits, a reload included', async ({ page, request }) => {
+test('while Dapti is really writing, the way out still waits, a reload included', async ({ page, request }) => {
   await request.post(`${MOCK}/__reset`);
   await request.post(`${MOCK}/__mode`, { data: { mode: 'slow' } });
   const email = freshEmail('slow');
   await linkToDapti(await guidedWorkspace(request, email, { flow: 'hub' }));
   await signIn(page, email);
   await page.goto('/admin?start=chat&use_case=leads');
-  await page.getByTestId('dapti-script-no-website').click();
+  await askForQuestions(page);
   const answer = page.getByTestId('dapti-assistant-message').last();
   await expect(answer).toHaveAttribute('data-status', 'streaming');
   await expect(answer).toContainText('Listo');

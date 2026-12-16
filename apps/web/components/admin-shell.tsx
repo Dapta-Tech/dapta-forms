@@ -1352,7 +1352,7 @@ export function AdminShell({
     () => dapti && !!currentAccountId && scriptOnScreen(currentAccountId, pathname, search),
     () => dapti && pathname === SCRIPT_HOME_PATH && scriptArrival(search),
   );
-  // The script is leading the person to a form: on screen, and its first turn did not fail.
+  // The script is leading the person to a form: on screen, and no turn of it failed.
   const onboardingScriptLeads = useSyncExternalStore(
     subscribeScripts,
     () => dapti && !!currentAccountId && scriptLeads(currentAccountId, pathname, search),
@@ -1680,9 +1680,9 @@ export function AdminShell({
 
   // "I'll finish later" waits only on the home while the script is on its way
   // to a form. On any other page, with no script in this browser, or once the
-  // script's first turn failed, nothing leads the person, so it shows at once.
+  // script had a turn that failed, nothing leads the person, so it shows at once.
   // CSS keeps it off only until the script is read (`untilScriptRead`): read
-  // and still shown, its first turn failed.
+  // and still shown, a turn of it failed.
   const exitWaits = menuHeld && !menuHold.exitDue && !exitOverdue;
   const exitShown = menuHeld && !(exitWaits && onboardingScriptLeads);
 

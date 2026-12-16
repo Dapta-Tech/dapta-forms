@@ -6,10 +6,10 @@
  * Three answers:
  *  - `website`: a real site, normalized to `https://host/path` (no query, no
  *    fragment, no credentials, no port), the brand is read from it;
- *  - `none`: no web of their own. A placeholder answer ("no tengo", "ninguna",
- *    "test", example.com) or a profile on a social network or a link-in-bio
- *    page (Instagram, Linktree...) counts as no web, silently: the script goes
- *    on without one, as with "No tengo web";
+ *  - `none`: no site to read. `social`: a profile on a social network or a
+ *    link-in-bio page (Instagram, Linktree...), the script goes on by asking
+ *    about the business. `placeholder`: an answer written instead of a site
+ *    ("no tengo", "test", example.com, notengositio.com), the step asks again;
  *  - `invalid`: something that is not an address at all ("hola"); the step
  *    asks again.
  */
@@ -89,6 +89,15 @@ const PLACEHOLDER_LABELS = new Set([
   'localhost',
 ]);
 
+/** How a made-up address that means "I have none" starts (`notengositio.com`), whatever follows. */
+const PLACEHOLDER_STARTS = ['notengo', 'notieneweb', 'sinweb', 'sinpagina'];
+
+/** Whether a name of the address says there is no site behind it. */
+function isPlaceholderLabel(label: string): boolean {
+  const bare = label.replace(/-/g, '');
+  return PLACEHOLDER_LABELS.has(bare) || PLACEHOLDER_STARTS.some((start) => bare.startsWith(start));
+}
+
 /** Top-level domains reserved for examples and tests (RFC 2606, RFC 6761). */
 const RESERVED_TLDS = new Set(['test', 'example', 'invalid', 'localhost', 'local']);
 
@@ -167,7 +176,7 @@ export function normalizeOnboardingWebsite(input: unknown): OnboardingWebsite {
   if (!TLD.test(tld)) return { kind: 'invalid' };
   if (RESERVED_TLDS.has(tld)) return { kind: 'none', reason: 'placeholder' };
   if (isSocial(host)) return { kind: 'none', reason: 'social' };
-  if (labels.slice(0, -1).some((l) => PLACEHOLDER_LABELS.has(l.replace(/-/g, '')))) return { kind: 'none', reason: 'placeholder' };
+  if (labels.slice(0, -1).some(isPlaceholderLabel)) return { kind: 'none', reason: 'placeholder' };
   const path = url.pathname === '/' ? '' : url.pathname.replace(/\/+$/, '');
   return { kind: 'website', url: `https://${url.hostname.toLowerCase()}${path}` };
 }

@@ -26,33 +26,13 @@ import type {
   OnboardingCompleteInput,
   OnboardingProgressInput,
 } from '@quill/types';
-import type { ServerEnv } from '@quill/config/env';
 import type { HostPrincipal } from './auth.service';
 import { isAdmin } from './permissions';
 import { upstreamWorkspaceIdOf } from './staff';
 import { DisabledEntitlementsProvider, type EntitlementsProvider } from './entitlements.provider';
 import { DaptaSyncEffects } from './dapta-sync-effects';
 import { EmailEffects } from './email-effects';
-import { DB, ENTITLEMENTS, ENV, ONBOARDING_ENABLED, PREMIUM_MODE } from './tokens';
-import { z } from 'zod';
-import { ensureOnboardingDemoForm } from './onboarding-demo';
-
-/**
- * `POST /v1/account/onboarding/demo`: the form the resource hub's offer
- * proposes, and the interface's language. Strict: nothing else is read.
- */
-export const onboardingDemoInputSchema = z
-  .object({ useCase: z.enum(['leads', 'feedback']), locale: z.enum(['es', 'en']).optional() })
-  .strict();
-export type OnboardingDemoInput = z.infer<typeof onboardingDemoInputSchema>;
-
-/**
- * How long a claim's loser on the chat path waits for the winner's demo, and
- * how often it looks. The winner builds it right after its claim, in well
- * under a second; past the wait the loser lands on the home without one.
- */
-const DEMO_WAIT_MS = 5_000;
-const DEMO_POLL_MS = 100;
+import { DB, ENTITLEMENTS, ONBOARDING_ENABLED, PREMIUM_MODE } from './tokens';
 
 /** How long a cached Dapta AI entitlement verdict stays fresh before re-asking upstream. */
 const ENTITLEMENT_TTL_MS = 6 * 3600_000;
@@ -78,13 +58,31 @@ function answerCount(blob: AccountOnboarding): number {
 
 /**
  * What finishing the wizard answers. `formId` is the form the template path
- * made (the wizard opens it in the builder); `demoFormId`, only on the chat
- * path, is the demo draft the home opens on.
+ * made (the wizard opens it in the builder); null on the chat path, where the
+ * first form is made later, with Dapti.
  */
 export interface OnboardingCompletion {
   completed: boolean;
   formId: string | null;
-  demoFormId?: string | null;
+}
+
+/**
+ * What the person said about their business in the wizard, for Dapti's first
+ * turn: what they want the form for, in their words, and their industry (their
+ * words, or the list's label in the language they read it in). Null when they
+ * said neither: a bare "other" tells nobody anything.
+ */
+function onboardingAbout(
+  blob: AccountOnboarding | null | undefined,
+  locale: 'en' | 'es' | null,
+): { purpose?: string; industry?: string } | null {
+  if (!blob) return null;
+  const listed = blob.industry && blob.industry !== 'other' ? blob.industry : null;
+  const industry =
+    blob.industryText ||
+    (listed && getMessages(blob.locale ?? locale ?? 'en').admin.onboarding.industry.options[listed]);
+  if (!blob.purpose && !industry) return null;
+  return { ...(blob.purpose ? { purpose: blob.purpose } : {}), ...(industry ? { industry } : {}) };
 }
 
 /** Authed host/dashboard operations. All are scoped to the caller's account. */
@@ -109,9 +107,6 @@ export class AdminService {
     @Optional() @Inject(DaptaSyncEffects) private readonly daptaSync?: DaptaSyncEffects,
     // Optional and last for the same reason: without it no signup email is queued.
     @Optional() @Inject(EmailEffects) private readonly email?: EmailEffects,
-    // Optional and last too: only `PUBLIC_APP_URL` is read, for the onboarding
-    // demo's images. Without it the demo is built without images.
-    @Optional() @Inject(ENV) private readonly env?: Pick<ServerEnv, 'PUBLIC_APP_URL'>,
   ) {}
 
   /**
@@ -162,9 +157,10 @@ export class AdminService {
     const account = await this.db.get<{ external_id: string | null }>(
       sql`SELECT external_id FROM account WHERE id = ${p.accountId} LIMIT 1`,
     );
-    // The onboarding demo draft, if the workspace has one: the dashboard keeps
-    // it out of "has this workspace made its first form" (the Dapti events'
-    // `first_form`), since it exists before the person has made anything.
+    // The onboarding demo draft, if the workspace has one (earlier versions made
+    // it): the dashboard keeps it out of "has this workspace made its first
+    // form" (the Dapti events' `first_form`), since it existed before the person
+    // had made anything.
     const onboarding = view.onboardingCompletedAt != null ? (await getAccountOnboarding(this.db, p.accountId))?.onboarding : null;
     const onboardingDemoFormId = onboarding?.formIsDemo && onboarding.formId ? onboarding.formId : null;
     // Whether the chat with Dapti is still leading THIS person through their
@@ -182,6 +178,8 @@ export class AdminService {
       daptaWorkspaceId: upstreamWorkspaceIdOf(account?.external_id),
       onboardingRequired: required,
       onboardingDemoFormId,
+      // Only for whoever can answer the wizard: it is what the home hands Dapti.
+      onboardingAbout: isAdmin(p.role) && !view.accessGrant ? onboardingAbout(onboarding, view.locale) : null,
       guidedOnboarding,
       ...(required ? { foundingMember: await this.founded(p) } : {}),
     };
@@ -281,12 +279,15 @@ export class AdminService {
       {
         role: input.role,
         industry: input.industry,
+        industryText: input.industryText,
         useCase: input.useCase,
+        purpose: input.purpose,
         crm: input.crm,
         leadVolume: input.leadVolume,
         leadSource: input.leadSource,
         phone: input.phone,
         flow: input.flow,
+        locale: input.locale,
       },
       // The cohort comes from the WIZARD, which is where the IAM probe runs —
       // the API has no `IAM_BASE_URL` and giving it one would mean a configmap
@@ -298,6 +299,9 @@ export class AdminService {
       input.start === 'chat' && input.demo !== false ? { guidedBy: p.memberId } : {},
     );
     if (!won) {
+      // On the chat path the loser goes where the winner went: the home, with
+      // no form to name.
+      if (input.start === 'chat') return { completed: false, formId: null };
       // A loser must not create a second form. It still needs somewhere to send
       // the person, so hand back the form the WINNER made — read from the blob
       // the winner recorded it in, never guessed from the account's oldest form.
@@ -305,19 +309,7 @@ export class AdminService {
       // toggled the flag) the oldest form is an unrelated one, and the loser
       // would land in it with the first-run tour armed.
       const state = await getAccountOnboarding(this.db, p.accountId);
-      const recorded = state?.onboarding?.formId ?? null;
-      // A loser on the chat path goes where the winner went: the home, with
-      // the demo the winner made (never into the builder with the tour). A
-      // double click or a second tab arrives while the winner is still
-      // building it, so the loser waits for the record instead of landing
-      // without a demo. Never for the hub's flow, which makes none here.
-      if (input.start === 'chat') {
-        const demoFormId =
-          recorded ??
-          (state?.onboarding?.flow === 'hub' || input.demo === false ? null : await this.awaitRecordedForm(p.accountId));
-        return { completed: false, formId: null, demoFormId };
-      }
-      return { completed: false, formId: recorded };
+      return { completed: false, formId: state?.onboarding?.formId ?? null };
     }
 
     // The claim is won — the answers are stored — so the estate sync fires
@@ -328,21 +320,10 @@ export class AdminService {
     await this.sendHubPlaybook(p, input);
 
     // The first form is born in the chat with Dapti: the wizard is done, the
-    // answers are stored and synced, and the home opens on a demo DRAFT built
-    // by code from the use case's template, in the wizard's language (see
-    // `onboarding-demo.ts`). `formId` stays null on this path: it is what
-    // sends the wizard into the builder with the tour, and the demo is shown
-    // on the home instead. The resource hub's flow gets no demo: its arrival
-    // is the playbook's script, which never shows one.
-    if (input.start === 'chat') {
-      if (input.flow === 'hub') return { completed: true, formId: null };
-      // On its way to another destination (`demo: false`, the web's `next`):
-      // the home never opens, so a demo would sit unseen in Forms and count as
-      // a created form. Dapti opened later starts on its plain home.
-      if (input.demo === false) return { completed: true, formId: null, demoFormId: null };
-      const demoFormId = await this.createDemo(p, input);
-      return { completed: true, formId: null, demoFormId };
-    }
+    // answers are stored and synced, and the workspace has NO form yet. The
+    // home's script makes it with the person, from their business. `formId`
+    // null is also what keeps the wizard out of the builder and its tour.
+    if (input.start === 'chat') return { completed: true, formId: null };
 
     // Not guarded by `hasExtraHubspotDestination`, unlike POST /v1/forms: the
     // config here is a static server-authored template from the registry, never
@@ -383,69 +364,6 @@ export class AdminService {
    */
   async finishOnboardingLater(p: HostPrincipal): Promise<void> {
     await finishGuidedOnboarding(this.db, p.accountId, p.memberId);
-  }
-
-  /**
-   * The resource hub's demo (`POST /v1/account/onboarding/demo`): the workspace's
-   * demo draft when its wizard finished on the hub's flow, made now if it has
-   * none. `created` says this call made it (for the `form_created` event).
-   * Null for every other workspace: its onboarding record may name a template
-   * form, which is not a demo to hand back.
-   */
-  async hubOnboardingDemo(p: HostPrincipal, input: OnboardingDemoInput): Promise<{ formId: string | null; created: boolean }> {
-    const state = await getAccountOnboarding(this.db, p.accountId);
-    if (!state?.completedAt || state.onboarding?.flow !== 'hub') return { formId: null, created: false };
-    try {
-      // `created` comes from the guarded record, not from comparing with what
-      // was read above: two tabs both read an empty record, and only one of
-      // them may announce the form.
-      return await ensureOnboardingDemoForm(this.db, {
-        accountId: p.accountId,
-        memberId: p.memberId,
-        useCase: input.useCase,
-        locale: input.locale,
-        appUrl: this.env?.PUBLIC_APP_URL,
-      });
-    } catch (err) {
-      this.log.error(`failed to create the hub onboarding demo of ${p.accountId}: ${String(err)}`);
-      return { formId: null, created: false };
-    }
-  }
-
-  /**
-   * The workspace's onboarding demo. Never rejects: the claim is already spent,
-   * so a failure here costs the demo, never the completion (the home then opens
-   * on the chat alone, as it did before demos existed).
-   */
-  private async createDemo(p: HostPrincipal, input: OnboardingCompleteInput): Promise<string | null> {
-    try {
-      const demo = await ensureOnboardingDemoForm(this.db, {
-        accountId: p.accountId,
-        memberId: p.memberId,
-        useCase: input.useCase,
-        locale: input.locale,
-        appUrl: this.env?.PUBLIC_APP_URL,
-      });
-      return demo.formId;
-    } catch (err) {
-      this.log.error(`failed to create the onboarding demo of ${p.accountId}: ${String(err)}`);
-      return null;
-    }
-  }
-
-  /**
-   * The form the claim's winner records, once it does: re-read every
-   * `DEMO_POLL_MS` for up to `DEMO_WAIT_MS`. Null if nothing is recorded by
-   * then (the winner's create failed): the home opens on the chat alone.
-   */
-  private async awaitRecordedForm(accountId: string): Promise<string | null> {
-    const until = Date.now() + DEMO_WAIT_MS;
-    while (Date.now() < until) {
-      await new Promise((resolve) => setTimeout(resolve, DEMO_POLL_MS));
-      const formId = (await getAccountOnboarding(this.db, accountId))?.onboarding?.formId;
-      if (formId) return formId;
-    }
-    return null;
   }
 
   /**

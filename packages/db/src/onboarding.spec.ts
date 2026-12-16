@@ -466,8 +466,8 @@ describe('the guided onboarding (the part after the wizard, in the chat)', () =>
       }
       return row as never;
     };
-    expect(await recordOnboardingFormId(racing, ACCOUNT, 'form_x', { demo: true })).toBe(true);
-    expect(await blob()).toMatchObject({ formId: 'form_x', formIsDemo: true, guidedBy: ME, guidedEndedAt: 8000 });
+    expect(await recordOnboardingFormId(racing, ACCOUNT, 'form_x')).toBe(true);
+    expect(await blob()).toMatchObject({ formId: 'form_x', guidedBy: ME, guidedEndedAt: 8000 });
   });
 
   it('a published form about to be deleted ends it; a draft, or another workspace\'s form, does not', async () => {
@@ -646,5 +646,61 @@ describe('the hub flow', () => {
     const blob = (await getAccountOnboarding(db, ACCOUNT))!.onboarding!;
     expect(blob.flow).toBeUndefined();
     expect(blob.sources?.phone).toBe('skipped');
+  });
+});
+
+describe('what the person wrote in their own words', () => {
+  it('keeps the purpose under "other" and the industry that is not on the list', async () => {
+    await saveOnboardingProgress(db, ACCOUNT, { industry: 'other', industryText: 'Farming', lastStep: 'crm' }, 1000);
+    await claimOnboardingComplete(
+      db,
+      ACCOUNT,
+      'blank',
+      { industry: 'other', industryText: 'Farming', useCase: 'other', purpose: 'Book visits', locale: 'es' },
+      'cold',
+      2000,
+    );
+    expect((await getAccountOnboarding(db, ACCOUNT))?.onboarding).toMatchObject({
+      industry: 'other',
+      industryText: 'Farming',
+      useCase: 'other',
+      purpose: 'Book visits',
+      locale: 'es',
+    });
+  });
+
+  it('drops each text once its question is answered with one from the list', async () => {
+    // They wrote something, went back and picked a card: the words no longer
+    // describe the answer, and Dapti must not read them.
+    await saveOnboardingProgress(
+      db,
+      ACCOUNT,
+      { industry: 'other', industryText: 'Farming', useCase: 'other', purpose: 'Book visits' },
+      1000,
+    );
+    const saved = await saveOnboardingProgress(db, ACCOUNT, { industry: 'retail', useCase: 'leads' }, 2000);
+    expect(saved).toMatchObject({ industry: 'retail', useCase: 'leads' });
+    expect(saved).not.toHaveProperty('industryText');
+    expect(saved).not.toHaveProperty('purpose');
+  });
+
+  it('never keeps a text whose question was not answered with "other"', async () => {
+    const saved = await saveOnboardingProgress(db, ACCOUNT, { useCase: 'leads', purpose: 'Book visits' }, 1000);
+    expect(saved).not.toHaveProperty('purpose');
+  });
+
+  it('a patch without the text keeps it; an emptied one clears it', async () => {
+    await saveOnboardingProgress(db, ACCOUNT, { industry: 'other', industryText: 'Farming' }, 1000);
+    expect(await saveOnboardingProgress(db, ACCOUNT, { industry: 'other' }, 2000)).toMatchObject({ industryText: 'Farming' });
+    expect(await saveOnboardingProgress(db, ACCOUNT, { industryText: null }, 3000)).toMatchObject({ industryText: 'Farming' });
+    expect(await saveOnboardingProgress(db, ACCOUNT, { industry: 'other', industryText: '' }, 4000)).not.toHaveProperty('industryText');
+  });
+
+  it('reads a stored text of the wrong shape as absent, never the whole record', async () => {
+    const blob = JSON.stringify({ version: 1, useCase: 'other', purpose: ['x'], locale: 'fr' });
+    await db.run(sql`UPDATE account SET onboarding = ${blob} WHERE id = ${ACCOUNT}`);
+    const state = await getAccountOnboarding(db, ACCOUNT);
+    expect(state?.onboarding?.useCase).toBe('other');
+    expect(state?.onboarding?.purpose).toBeUndefined();
   });
 });

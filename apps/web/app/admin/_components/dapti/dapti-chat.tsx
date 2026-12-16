@@ -30,7 +30,7 @@ import {
   type DaptiConfirmState,
   type DaptiUsage,
 } from '@/lib/dapti/chat-state';
-import { splitDaptiSegments, waitingBlock } from '@/lib/dapti/dcb';
+import { splitDaptiSegments, waitingBlock, type DaptiBlock } from '@/lib/dapti/dcb';
 import { DAPTI_MAX_QUESTION_CHARS, foldsUserMessage, isTooLong, questionLength, showsCharCount } from '@/lib/dapti/long-message';
 import {
   DAPTI_RECOVERY_TIMING,
@@ -102,6 +102,8 @@ const COMPOSER_FOCUS =
 const PINNED_SLACK_PX = 32;
 /** How long a question that waits stays in sight while it grows (a card's pictures loading). */
 const WAITING_STICK_MS = 8000;
+/** A scroll this soon after a wheel, a finger or a key in the list is the person's. */
+const GESTURE_MS = 500;
 
 const COMPOSER_MAX_PX = 160;
 
@@ -111,10 +113,15 @@ export const DAPTI_STREAM_PATH = '/api/dapti/stream';
 /** The workspace dForms is on now, read when the tab comes back into view. */
 export const DAPTI_CURRENT_WORKSPACE_PATH = '/api/workspace/current';
 
+/** The chat's `send`, as the onboarding script uses it. */
+export type DaptiSend = (text: string, opts?: Pick<SendOptions, 'formId'>) => void;
+
 interface SendOptions {
   liteUpgradeAck?: boolean;
   /** A chip of the empty chat: the server adds the full request it stands for (`lib/dapti/suggestions.ts`). */
   suggestion?: DaptiSuggestionTurn | null;
+  /** The form the turn is about, even with the preview closed (the onboarding script's half built form). */
+  formId?: string;
 }
 
 /** Where the limit screen sends people when the home handed no links. */
@@ -187,32 +194,26 @@ export interface DaptiTurnEnd {
    * reports it (`forms_dapti_turn_empty`).
    */
   empty: DaptiEmptyTurn | null;
-  /**
-   * The `id` of the select the turn waits on (`dforms-onboarding`,
-   * `dforms-demo-extras`), when Dapti wrote one: the onboarding script reads
-   * it to tell the closing it replaces from one it leaves in sight. Absent
-   * otherwise.
-   */
-  closingId?: string;
+  /** The block the turn waits on, when there is one: the onboarding script reads it (`script.ts`). */
+  closing: DaptiBlock | null;
+  /** The turn hit the free messages' limit: Dapti did not run it. */
+  gated: boolean;
 }
 
+/** A choice card of Dapti. */
+export type DaptiSelect = Extract<DaptiBlock, { type: 'dcb-select' }>;
+
 /**
- * The script's first answer (`DaptiChat`'s `scriptedAnswer`): `steps` draws
- * its steps (undefined: the chat's own), and with `hideClosingSelect` its
- * closing choice card is left out: a select with no `id`, or one whose `id`
- * is in `replacesSelectIds` (the closing the script's next steps stand in
- * for). A select with any other `id` stays in sight (the demo's extras).
- * Without `replacesSelectIds`, every closing select is left out.
+ * How the onboarding script draws Dapti's answers in its conversation
+ * (`DaptiChat`'s `scriptedAnswer`): `steps` draws the steps of the answer to
+ * `question` (undefined: the chat's own), and a closing select that
+ * `replaces` names is left out, the script's own card standing in for it.
+ * While one streams its `id` is not known yet (null): `replaces` then says
+ * whether that answer ends on one of those, so nothing shows and then goes.
  */
 export interface DaptiScriptedAnswer {
-  steps: (message: DaptiChatMessage) => ReactNode | undefined;
-  hideClosingSelect: boolean;
-  replacesSelectIds?: readonly string[];
-  /**
-   * Which of Dapti's answers it is, counted from 0: the first by default, the
-   * second after the resource hub's recommendations (a turn of their own).
-   */
-  answerIndex?: number;
+  steps: (message: DaptiChatMessage, question: string) => ReactNode | undefined;
+  replaces: (select: DaptiSelect | null, question: string) => boolean;
 }
 
 /** The person asked the system for less motion: scrolls jump instead of gliding. */
@@ -255,8 +256,10 @@ interface ChatTurnEnd {
   lost: Recovery | null;
   /** The turn finished with no text (`DaptiTurnEnd.empty`). */
   empty: DaptiEmptyTurn | null;
-  /** `DaptiTurnEnd.closingId`. */
-  closingId?: string;
+  /** `DaptiTurnEnd.closing`. */
+  closing: DaptiBlock | null;
+  /** `DaptiTurnEnd.gated`. */
+  gated: boolean;
 }
 
 /**
@@ -331,8 +334,7 @@ export function DaptiChat({
   onStayInWorkspace,
   onReloadWorkspace,
   greeting,
-  scriptBefore = null,
-  scriptBetween = null,
+  scriptAt,
   scriptAfter = null,
   sendRef,
   onboardingFor,
@@ -439,26 +441,18 @@ export function DaptiChat({
   onReloadWorkspace?: (current: DaptiWorkspace) => void;
   /**
    * The scripted onboarding's steps the page draws by itself
-   * (`lib/dapti/script.ts`): `scriptBefore` above the conversation (the chat
-   * is not empty while it is there), `scriptAfter` under it.
+   * (`lib/dapti/script.ts`), by where they go: `scriptAt` holds the answered
+   * ones, each before the message it was answered ahead of (0: above the
+   * conversation; past the last message: under it), and `scriptAfter` the one
+   * on screen, under everything. The chat is not empty while there is any.
    */
-  scriptBefore?: ReactNode;
-  /**
-   * The script's steps after Dapti's first answer (the resource hub's
-   * recommendations), drawn right under it, before anything sent after.
-   * Under the conversation when that answer is not in it.
-   */
-  scriptBetween?: ReactNode;
+  scriptAt?: ReadonlyMap<number, ReactNode>;
   scriptAfter?: ReactNode;
-  /** Where the chat leaves its `send`, for the script's first turn (sent as if typed). */
-  sendRef?: MutableRefObject<((text: string) => void) | null>;
+  /** Where the chat leaves its `send`, for the script's own turns (sent as if typed). */
+  sendRef?: MutableRefObject<DaptiSend | null>;
   /** What a turn going out tells Dapti about the script (`DaptiOnboardingTurn`), read as it is sent. */
   onboardingFor?: (question: string) => DaptiOnboardingTurn | null;
-  /**
-   * The script's first answer: its steps are drawn by `steps` (the
-   * build-progress), and with `hideClosingSelect` its closing choice card is
-   * left out, since the script's next steps stand in for it (`DaptiScriptedAnswer`).
-   */
+  /** How the script draws Dapti's answers (`DaptiScriptedAnswer`). */
   scriptedAnswer?: DaptiScriptedAnswer | null;
 }) {
   const [messages, setMessagesState] = useState<DaptiChatMessage[]>(() => liveTurn?.messages ?? initialMessages ?? []);
@@ -675,8 +669,11 @@ export function DaptiChat({
   /** Until when a question that waits is kept in sight as it grows (`waitingScroll`). */
   const stickUntil = useRef(0);
   const column = useRef<HTMLDivElement | null>(null);
+  /** When the person last touched the list themselves (wheel, finger, key). */
+  const gestureAt = useRef(0);
   const releaseStick = useCallback(() => {
     stickUntil.current = 0;
+    gestureAt.current = Date.now();
   }, []);
   /** Where the list was at its last scroll, to tell the person going up from the list moving down. */
   const lastTop = useRef(0);
@@ -686,6 +683,9 @@ export function DaptiChat({
     const up = el.scrollTop < lastTop.current - 2;
     lastTop.current = el.scrollTop;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= PINNED_SLACK_PX;
+    // The content changed under the list and it did not follow yet (a card
+    // landing right after the last words): nobody went up, so it stays pinned.
+    if (!atBottom && pinned.current && el.scrollHeight !== lastHeight.current && Date.now() - gestureAt.current > GESTURE_MS) return;
     // On its own way down: only the arrival counts.
     if (!atBottom && !up && Date.now() < autoUntil.current) return;
     // Going up to read lets go of a question kept in sight too: nothing
@@ -763,6 +763,7 @@ export function DaptiChat({
       return;
     }
     stickUntil.current = Date.now() + WAITING_STICK_MS;
+    autoUntil.current = Date.now() + 800;
     el.scrollIntoView({ block: 'end', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }, [waitingScroll]);
 
@@ -923,7 +924,7 @@ export function DaptiChat({
     quiet: (id, on) => setQuietId((current) => (on ? id : current === id ? null : current)),
     moved: setMoved,
     giveBack: (question) => setDraft((d) => (d.trim() ? d : question)),
-    end: ({ turn, assistantId, outcome, waiting, lost, empty, closingId }) => {
+    end: ({ turn, assistantId, outcome, waiting, lost, empty, closing, gated }) => {
       releaseLiveTurn(turn);
       if (turnRef.current === turn) turnRef.current = null;
       setQuietId((id) => (id === assistantId ? null : id));
@@ -932,7 +933,7 @@ export function DaptiChat({
       if (waiting) setWaitingScroll((n) => n + 1);
       // The one place a turn ends: the home clears or keeps its marker, and
       // decides the phone's tab, here.
-      onTurnEnd?.(outcome, { waiting, empty, ...(closingId ? { closingId } : {}) });
+      onTurnEnd?.(outcome, { waiting, empty, closing, gated });
       // The turn spent a message (or credits): the counter catches up with
       // the server, which also knows what other tabs spent meanwhile.
       if (outcome === 'finished' || outcome === 'cut' || outcome === 'stopped') void refreshUsage();
@@ -1061,7 +1062,7 @@ export function DaptiChat({
           body: JSON.stringify({
             question,
             conversationId: conversationId.current,
-            formId,
+            formId: opts.formId ?? formId,
             timezone: browserTimezone(),
             liteUpgradeAck: liteAck.current,
             device: dock ? 'phone' : 'desktop',
@@ -1170,7 +1171,6 @@ export function DaptiChat({
         const settled = settleMessage(answer, true);
         const closing = outcome === 'finished' && settled.status === 'done' ? waitingBlock(answer.text) : null;
         const waiting = closing !== null;
-        const closingId = closing?.type === 'dcb-select' ? closing.id : undefined;
         // Finished, and nothing to read: reported by the home, once.
         const empty: DaptiEmptyTurn | null =
           outcome === 'finished' && isEmptyAnswer(settled)
@@ -1184,18 +1184,18 @@ export function DaptiChat({
         // the home does when it picks the turn up (`ChatTurnView.end`).
         turn.ended = true;
         markDaptiTurn(assistantId, false);
-        const end: ChatTurnEnd = { turn, assistantId, outcome, waiting, lost, empty, ...(closingId ? { closingId } : {}) };
+        const end: ChatTurnEnd = { turn, assistantId, outcome, waiting, lost, empty, closing, gated: settled.status === 'limit' };
         turn.run((v) => v.end(end));
       }
     },
     [formId, setMessages, onQuestion, view, workspace, dock],
   );
 
-  // The script's first turn goes out through the same `send` as a typed message.
+  // The script's own turns go out through the same `send` as a typed message.
   // A layout effect: it is in place before any effect of the home runs.
   useLayoutEffect(() => {
     if (!sendRef) return;
-    sendRef.current = (text: string) => void send(text);
+    sendRef.current = (text, opts) => void send(text, opts);
     return () => {
       sendRef.current = null;
     };
@@ -1393,16 +1393,15 @@ export function DaptiChat({
   }, []);
 
   // A conversation still loading is drawn as one (its placeholders), not as the empty chat.
-  const restoringView = loading && messages.length === 0 && !scriptBefore;
-  const empty = messages.length === 0 && !loading && !scriptBefore;
-  const answerIndexes = messages.flatMap((msg, i) => (msg.role === 'assistant' ? [i] : []));
-  const firstAnswer = scriptedAnswer ? (answerIndexes[scriptedAnswer.answerIndex ?? 0] ?? -1) : -1;
-  // The steps after the recommendations go under Dapti's first answer, or at the end without one.
+  const scripting = Boolean(scriptAt?.size || scriptAfter);
+  const restoringView = loading && messages.length === 0 && !scripting;
+  const empty = messages.length === 0 && !loading && !scripting;
+  // The script's steps answered past the last message (a stored conversation may come back shorter).
+  const scriptLate = scriptAt ? [...scriptAt].filter(([at]) => at >= messages.length) : [];
   // The last answer that made or changed a form: the card to see it goes under it.
   const formAt = formCard
     ? messages.reduce((at, msg, i) => (msg.role === 'assistant' && msg.status === 'done' && msg.tools.some((x) => x.status === 'done' && leavesForm(x.name)) ? i : at), -1)
     : -1;
-  const betweenAt = scriptBetween ? (answerIndexes[0] ?? -1) : -1;
   // The composer counts like the server (trimmed): a counter from 2,000
   // characters, and past the limit Send is off with a line that says why.
   const draftLength = questionLength(draft);
@@ -1678,21 +1677,21 @@ export function DaptiChat({
             </div>
           ) : (
             <>
-            {scriptBefore}
-            {messages.map((msg, i) =>
-              msg.role === 'user' ? (
+            {messages.map((msg, i) => (
+              <Fragment key={msg.id}>
+              {scriptAt?.get(i)}
+              {msg.role === 'user' ? (
                 // The label sits outside the row that pushes the bubble right:
                 // an `sr-only` box placed at the end of a flex row stuck out
                 // 1 px past the column (its -1 px margin), and that pixel gave
                 // the whole message list a side-to-side scrollbar.
-                <div key={msg.id} data-testid="dapti-user-message" className={i >= privateFrom ? PRIVATE : undefined}>
+                <div data-testid="dapti-user-message" className={i >= privateFrom ? PRIVATE : undefined}>
                   <p className="sr-only">{m.you}</p>
                   <div className="flex justify-end">
                     <UserBubble text={bubbleText(i)} m={m} />
                   </div>
                 </div>
               ) : (
-                <Fragment key={msg.id}>
                 <AssistantMessage
                   message={msg}
                   hidden={i >= privateFrom}
@@ -1721,14 +1720,16 @@ export function DaptiChat({
                   workspaceNote={
                     i === lastIndex && backOnTab !== null && workspace ? t(m.workspace.sendAgain, { tab: workspace.name }) : null
                   }
-                  scripted={i === firstAnswer ? scriptedAnswer : null}
+                  scripted={scriptedAnswer}
+                  question={messages[i - 1]?.role === 'user' ? messages[i - 1]!.text : ''}
                   formCard={i === formAt ? formCard : null}
                 />
-                {i === betweenAt ? scriptBetween : null}
-                </Fragment>
-              ),
-            )}
-            {betweenAt < 0 ? scriptBetween : null}
+              )}
+              </Fragment>
+            ))}
+            {scriptLate.map(([at, views]) => (
+              <Fragment key={at}>{views}</Fragment>
+            ))}
             {scriptAfter}
             </>
           )}
@@ -1812,11 +1813,6 @@ function UserBubble({ text, m }: { text: string; m: DaptiMessages }) {
   );
 }
 
-/** Whether the script's next steps stand in for a closing select with this `id` (`DaptiScriptedAnswer`). */
-function replacedSelect(id: string | undefined, replaces: readonly string[] | undefined): boolean {
-  return !id || !replaces || replaces.includes(id);
-}
-
 /** The index of the last segment that came from a fence (a block, raw or pending), or -1. */
 function lastFenceIndex(segments: ReturnType<typeof splitDaptiSegments>): number {
   for (let i = segments.length - 1; i >= 0; i--) if (segments[i]!.kind !== 'markdown') return i;
@@ -1850,6 +1846,7 @@ function AssistantMessage({
   workspaceCard = null,
   workspaceNote = null,
   scripted = null,
+  question = '',
   formCard = null,
 }: {
   message: DaptiChatMessage;
@@ -1892,27 +1889,26 @@ function AssistantMessage({
   workspaceCard?: ReactNode;
   /** What a refused turn says once the person stayed on this tab's workspace. */
   workspaceNote?: string | null;
-  /** The script's first answer (`DaptiChat`'s `scriptedAnswer`). */
+  /** How the script draws Dapti's answers (`DaptiChat`'s `scriptedAnswer`). */
   scripted?: DaptiScriptedAnswer | null;
+  /** The message it answers. */
+  question?: string;
   /** The way to the form this answer left (`DaptiChat`'s `formCard`). */
   formCard?: ReactNode;
 }) {
   const all = splitDaptiSegments(message.text);
-  // The closing choice card of the script's first answer: the next steps under
-  // it stand in for it. Left out while it streams too (its "Preparing options"
-  // outline included), so the card that stays is drawn once: never the
-  // choice first and the next steps in its place a moment later.
-  const closing = scripted?.hideClosingSelect ? (message.status === 'done' ? lastFenceIndex(all) : all.length - 1) : -1;
+  // A closing card the script's own one stands in for. Left out while it
+  // streams too (its "Preparing options" outline included), so the card that
+  // stays is drawn once: never the choice first and the script's a moment later.
+  const closing = scripted ? (message.status === 'done' ? lastFenceIndex(all) : all.length - 1) : -1;
   const closingSeg = closing >= 0 && closing === all.length - 1 ? all[closing]! : null;
   const closingSelect =
     closingSeg !== null &&
-    ((closingSeg.kind === 'block' &&
-      closingSeg.block.type === 'dcb-select' &&
-      replacedSelect(closingSeg.block.id, scripted?.replacesSelectIds)) ||
-      (closingSeg.kind === 'pending' && closingSeg.type === 'dcb-select'));
+    ((closingSeg.kind === 'block' && closingSeg.block.type === 'dcb-select' && scripted!.replaces(closingSeg.block, question)) ||
+      (closingSeg.kind === 'pending' && closingSeg.type === 'dcb-select' && scripted!.replaces(null, question)));
   const segments = closingSelect ? all.slice(0, closing) : all;
-  // The script draws the steps of its first answer; undefined leaves the chat's own.
-  const scriptedSteps = scripted ? scripted.steps(message) : undefined;
+  // The script draws the steps of its build; undefined leaves the chat's own.
+  const scriptedSteps = scripted ? scripted.steps(message, question) : undefined;
   // The language Dapti answered in, read from its text: the cards and files
   // that carry no words of their own (figures, rows, a CSV) speak it too.
   const answerLocale = answerWordsLocale(message.text);

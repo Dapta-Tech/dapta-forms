@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 /**
  * The scripted onboarding on the Dapti home (`dapti-script.tsx`,
- * `lib/dapti/script.ts`): it starts once per workspace, comes back on the
- * same step after a reload, never sends its first turn twice, draws its steps
- * without Dapti (no stream, so no free message spent), and a message of the
- * person's own cuts it.
+ * `lib/dapti/script.ts`): its steps in order, what each one tells Dapti, what
+ * a reload or a message typed in the middle keeps, and the way every failed
+ * turn leaves a button. Only two messages go to Dapti (the questions, the
+ * build); every other step is drawn by the page.
  */
 import { act, useEffect, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -15,37 +15,64 @@ import type { OnboardingUseCase } from '@quill/types';
 import type { DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
 import { daptiContextFor } from '@/lib/dapti/context';
 import { GENERAL_SCRIPT } from '@/lib/dapti/script-general';
+import { advanceScript, readScript, startScript, storeScript, type DaptiScriptData, type DaptiScriptState } from '@/lib/dapti/script';
 import { storeInflight } from '@/lib/dapti/conversation-store';
-import { advanceScript, markFirstTurn, nameScriptConversation, readScript, startScript, storeScript } from '@/lib/dapti/script';
+import { waitingBlock } from '@/lib/dapti/dcb';
+import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
 
-const { brandAction, publishAction, previewFetch, downloadSpy, captured } = vi.hoisted(() => ({
+const { brandAction, kitAction, saveAction, findAction, laterAction, publishAction, previewFetch, downloadSpy, pollSpy, runsSpy, captured } = vi.hoisted(() => ({
   brandAction: vi.fn(),
+  kitAction: vi.fn(),
+  saveAction: vi.fn(),
+  findAction: vi.fn(),
+  laterAction: vi.fn(),
   downloadSpy: vi.fn(),
   publishAction: vi.fn(),
   previewFetch: vi.fn(),
+  pollSpy: vi.fn(),
+  runsSpy: vi.fn(),
   captured: [] as { event: string; props: Record<string, unknown> }[],
 }));
-vi.mock('../../dapti-onboarding-actions', () => ({ readOnboardingBrandAction: brandAction }));
+vi.mock('../../dapti-onboarding-actions', () => ({
+  readOnboardingBrandAction: brandAction,
+  readWorkspaceBrandAction: kitAction,
+  saveOnboardingBrandAction: saveAction,
+  findOnboardingFormAction: findAction,
+}));
+vi.mock('../../onboarding-exit-actions', () => ({ finishOnboardingLaterAction: laterAction }));
 vi.mock('../../actions', () => ({ publishFormAction: publishAction }));
 vi.mock('@/lib/dapti/preview-form', () => ({ fetchPreviewForm: previewFetch }));
+vi.mock('@/lib/dapti/recovery', async (original) => ({
+  ...(await original<typeof import('@/lib/dapti/recovery')>()),
+  pollStoredReply: pollSpy,
+  turnStillRunning: runsSpy,
+}));
 vi.mock('@/components/playbooks/playbook-pdf', () => ({ startDownload: downloadSpy }));
 vi.mock('@/lib/product-analytics', () => ({
   captureEvent: (event: string, props: Record<string, unknown>) => captured.push({ event, props }),
 }));
 
-import { useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle } from './dapti-script';
+import { LOST_BUILD_TIMING, useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle, type DaptiScriptTurnEnd } from './dapti-script';
+import type { DaptiSend } from './dapti-chat';
 import { RECURSOS_SCRIPT, recursosData, startRecursosScript, type RecursosArrival, type RecursosContext } from '@/lib/dapti/script-recursos';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const es = getMessages('es').admin.home.dapti;
+const w = es.script;
 const WS = 'acc_1';
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 let handle: DaptiScriptHandle;
-let sent: { text: string; onboarding: DaptiOnboardingTurn | null }[] = [];
+let sent: { text: string; onboarding: DaptiOnboardingTurn | null; formId?: string }[] = [];
+/** The chat takes no message now (another turn runs): `send` drops it. */
+let chatBusy = false;
 const fetchSpy = vi.fn();
+const onForm = vi.fn();
+const onExit = vi.fn();
+const onPublished = vi.fn();
+const onMovedOn = vi.fn();
 
 /** A child whose mount runs before the hook's own (as `DaptiChat` replaying a turn left running). */
 function ChildMount({ run }: { run: (h: DaptiScriptHandle) => void }) {
@@ -56,38 +83,50 @@ function ChildMount({ run }: { run: (h: DaptiScriptHandle) => void }) {
 function Harness({
   arrival,
   conversationId = null,
-  chatStarted = false,
+  restoring = false,
+  hasLiveForm = false,
   childMount,
 }: {
   arrival: OnboardingUseCase | DaptiScriptArrival | null;
   conversationId?: string | null;
-  chatStarted?: boolean;
+  restoring?: boolean;
+  hasLiveForm?: boolean;
   childMount?: (h: DaptiScriptHandle) => void;
 }) {
-  const sendRef = useRef<((text: string) => void) | null>(null);
+  const sendRef = useRef<DaptiSend | null>(null);
   const h = useDaptiScript({
     workspace: WS,
     accountCode: 'acme',
     m: es,
     arrival: typeof arrival === 'string' ? { flow: 'general', useCase: arrival } : arrival,
+    hasLiveForm,
     conversationId,
-    chatStarted,
+    restoring,
+    messageCount: () => sent.length * 2,
     sendRef,
     previewForm: null,
-    activeFormId: null,
+    previewInSight: true,
     eventProps: () => ({ surface: 'home' }),
-    onPublished: () => {},
+    onForm,
+    onPublished,
+    onShowPreview: () => {},
+    onExit,
+    onMovedOn,
   });
   handle = h;
   // What `DaptiChat.send` does with a message: asks what it tells Dapti, then reports it.
-  sendRef.current = (text: string) => {
-    sent.push({ text, onboarding: handle.onboardingFor(text) });
+  sendRef.current = (text, opts) => {
+    if (chatBusy) return;
+    sent.push({ text, onboarding: handle.onboardingFor(text), ...(opts?.formId ? { formId: opts.formId } : {}) });
     handle.onQuestion(text);
   };
   return (
     <div>
-      {h.before}
-      {h.between}
+      {[...h.at].map(([at, views]) => (
+        <div key={at} data-slot={at}>
+          {views}
+        </div>
+      ))}
       {h.after}
       {childMount ? <ChildMount run={childMount} /> : null}
     </div>
@@ -100,44 +139,110 @@ async function mount(props: Parameters<typeof Harness>[0]) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
+  await rerender(props);
+}
+/** The home drawn again, as when a phone's keyboard opens. */
+async function rerender(props: Parameters<typeof Harness>[0]) {
   await act(async () => root!.render(<Harness {...props} />));
 }
 
 const q = (id: string) => host!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const all = (id: string) => [...host!.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
 const events = () => captured.map((c) => c.event);
+const script = () => readScript(WS)!;
 
-async function typeWebsite(value: string) {
-  const input = q('dapti-script-website') as HTMLInputElement;
+async function type(id: string, value: string) {
+  const input = q(id) as HTMLInputElement | HTMLTextAreaElement;
+  const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+}
+async function submit(id: string) {
   await act(async () => {
-    input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    (q(id) as HTMLInputElement).form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   });
 }
-
+async function typeWebsite(value: string) {
+  await type('dapti-script-website', value);
+  await submit('dapti-script-website');
+}
 async function click(id: string) {
   await act(async () => q(id)!.click());
 }
-
-/** Let the brand read (a mocked promise) settle. */
+/** Let the mocked promises settle. */
 async function flush() {
   await act(async () => {
     await new Promise((r) => setTimeout(r, 0));
   });
 }
 
+const QUESTIONS_BLOCK = waitingBlock(
+  [
+    'Estas son.',
+    '```dcb-select',
+    'id: dforms-onboarding-questions',
+    'question: "Estas son las preguntas de tu form"',
+    'multiple: true',
+    'options:',
+    '  - label: "¿Qué carro buscas?"',
+    '    description: "Sedán, SUV, Pickup"',
+    '  - label: "¿Cómo te llamas?"',
+    '```',
+  ].join('\n'),
+);
+const READY_BLOCK = waitingBlock(
+  ['Listo.', '```dcb-select', 'id: dforms-onboarding', 'form_id: "f1"', 'question: "¿Qué quieres hacer ahora?"', 'options:', '  - label: Publicar', '```'].join('\n'),
+);
+async function end(e: DaptiScriptTurnEnd) {
+  await act(async () => handle.onTurnEnd(e));
+  await flush();
+}
+
+/** A form as the preview reads it. */
+const draft = (over: { steps?: number; ending?: boolean; updatedAt?: number; live?: boolean } = {}) => ({
+  id: 'f1',
+  name: 'Autos Ejemplo',
+  slug: 'autos-ejemplo',
+  config: {
+    version: 1,
+    steps: Array.from({ length: over.steps ?? 0 }, (_, i) => ({ key: `q${i}`, type: 'question' })),
+    ...(over.ending ? { ending: { headline: 'Gracias' } } : {}),
+  },
+  hasDraft: !over.live,
+  liveConfig: null,
+  updatedAt: over.updatedAt ?? 1,
+});
+
+const LIST = [{ label: '¿Qué carro buscas?', description: 'Sedán, SUV, Pickup' }, { label: '¿Cómo te llamas?' }];
+/** A kept script on this step, as the tab stored it. */
+function keep(step: string, data: Partial<DaptiScriptData> = {}, over: Partial<DaptiScriptState> = {}) {
+  const base = startScript(GENERAL_SCRIPT, { start: 'leads', website: null, kit: null, questions: LIST, ...data });
+  storeScript(WS, { ...base, step, trail: ['website', step], ...over });
+}
+/** On the list, a tap on "Así está bien": the build is out. */
+async function building(data: Partial<DaptiScriptData> = {}) {
+  keep('questions', data);
+  await mount({ arrival: null });
+  await click('dapti-script-approve');
+}
+
 beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   sent = [];
+  chatBusy = false;
   captured.length = 0;
-  brandAction.mockReset();
-  publishAction.mockReset();
-  previewFetch.mockReset();
-  downloadSpy.mockReset();
-  fetchSpy.mockReset();
+  for (const fn of [brandAction, kitAction, saveAction, findAction, laterAction, publishAction, previewFetch, downloadSpy, pollSpy, runsSpy, fetchSpy, onForm, onExit, onPublished, onMovedOn])
+    fn.mockReset();
+  kitAction.mockResolvedValue({ kit: null, pageLive: false });
+  saveAction.mockResolvedValue({ ok: true });
+  findAction.mockResolvedValue(null);
+  laterAction.mockResolvedValue({ ok: true });
+  previewFetch.mockResolvedValue(null);
+  pollSpy.mockResolvedValue(null);
+  runsSpy.mockResolvedValue(false);
   vi.stubGlobal('fetch', fetchSpy);
 });
 
@@ -146,6 +251,7 @@ afterEach(async () => {
   host?.remove();
   root = undefined;
   host = undefined;
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -153,28 +259,68 @@ describe('starting', () => {
   it('starts on arrival from the wizard with the website question', async () => {
     await mount({ arrival: 'leads' });
     expect(q('dapti-script-website')).not.toBeNull();
-    expect(host!.textContent).toContain(es.script.websiteAsk);
-    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'website', data: { start: 'leads' } });
+    expect(host!.textContent).toContain(w.websiteAsk);
+    expect(script()).toMatchObject({ status: 'running', step: 'website', data: { start: 'leads' } });
     expect(events()).toEqual(['onboarding_script_step_shown']);
     expect(captured[0]!.props).toMatchObject({ step: 'website', flow: 'general', surface: 'home' });
     expect(handle.active).toBe(true);
   });
 
+  it('the domain of a company email comes written, and waits for the person to send it', async () => {
+    await mount({ arrival: { flow: 'general', useCase: 'leads', domain: 'acme.co' } });
+    expect((q('dapti-script-website') as HTMLInputElement).value).toBe('acme.co');
+    expect(brandAction).not.toHaveBeenCalled();
+    expect(script().step).toBe('website');
+  });
+
   it('starts only once per workspace: a second arrival keeps the script it had', async () => {
     await mount({ arrival: 'leads' });
-    const first = readScript(WS)!;
+    const first = script();
     await mount({ arrival: 'feedback' });
-    expect(readScript(WS)).toEqual(first);
+    expect(script()).toEqual(first);
     expect(captured.filter((c) => c.event === 'onboarding_script_step_shown')).toHaveLength(1);
   });
 
   it('never starts again once it ended', async () => {
     await mount({ arrival: 'leads' });
-    act(() => void handle.onboardingFor('Quiero una encuesta'));
-    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'cut' });
+    act(() => handle.leave());
+    expect(script()).toMatchObject({ status: 'done', endedBy: 'left' });
     await mount({ arrival: 'leads' });
     expect(q('dapti-script-website')).toBeNull();
-    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'cut' });
+    expect(script()).toMatchObject({ status: 'done', endedBy: 'left' });
+  });
+
+  it('a script kept on a step that no longer exists (the demo) is closed, and never starts again', async () => {
+    storeScript(WS, { ...startScript(GENERAL_SCRIPT, { start: 'leads' }), step: 'tour', trail: ['demo', 'tour'] });
+    await mount({ arrival: 'leads' });
+    expect(script()).toMatchObject({ status: 'done', endedBy: 'expired' });
+    expect(q('dapti-script-website')).toBeNull();
+  });
+
+  describe('with a form published already', () => {
+    it.each(['website', 'questions'])('a script kept on %s, before its own form, ends: nobody is asked for a first form', async (step) => {
+      keep(step, step === 'website' ? { website: undefined } : {});
+      await mount({ arrival: null, hasLiveForm: true });
+      expect(host!.textContent).toBe('');
+      expect(script()).toMatchObject({ status: 'done', endedBy: 'published' });
+      expect(handle.running).toBe(false);
+      expect(sent).toHaveLength(0);
+    });
+
+    it('a script with its own form stays, with the link it was published on', async () => {
+      const url = 'https://forms.example.com/acme/f/autos-ejemplo';
+      keep('next', { formId: 'f1', ready: true, published: { formId: 'f1', url } });
+      await mount({ arrival: null, hasLiveForm: true });
+      expect(q('dapti-script-link')!.textContent).toBe(url);
+      expect(script().status).toBe('running');
+    });
+
+    it('a build that is out is never dropped: its form may be there already', async () => {
+      keep('build', {}, { turn: { kind: 'build', text: 'x', at: 1 }, buildTexts: ['x'], conversationId: 'c1' });
+      runsSpy.mockReturnValue(new Promise(() => {}));
+      await mount({ arrival: null, conversationId: 'c1', hasLiveForm: true });
+      expect(script()).toMatchObject({ status: 'running', step: 'build' });
+    });
   });
 
   it('starts nothing without an arrival', async () => {
@@ -185,17 +331,14 @@ describe('starting', () => {
     expect(handle.running).toBe(false);
   });
 
-  it('says it is running from the first render of an arrival, and not once it ended', () => {
+  it('says it is running from the first render of an arrival, and not once it ended', async () => {
     // The server's render: nothing stored yet, the arrival already drawn.
     renderToStaticMarkup(<Harness arrival="leads" />);
     expect(handle.running).toBe(true);
     expect(readScript(WS)).toBeNull();
-  });
-
-  it('stops saying so when the script ends', async () => {
     await mount({ arrival: 'leads' });
     expect(handle.running).toBe(true);
-    act(() => void handle.onboardingFor('Quiero una encuesta'));
+    act(() => handle.leave());
     expect(handle.running).toBe(false);
   });
 });
@@ -204,322 +347,840 @@ describe('the website step', () => {
   it('the field keeps its 44 px on a phone, where the row is a column', async () => {
     await mount({ arrival: 'leads' });
     const classes = q('dapti-script-website')!.className.split(' ');
-    expect(classes).toContain('h-11');
-    // `flex-1` in a column is the height's: it crushed the field to its text.
+    expect(classes).toEqual(expect.arrayContaining(['h-11', 'shrink-0', 'sm:flex-1']));
     expect(classes).not.toContain('flex-1');
-    expect(classes).toContain('sm:flex-1');
   });
 
-  it('"No tengo web" goes on without a website and sends the first turn', async () => {
+  it.each(['No tengo', 'test', 'Ana', 'notengositio.com'])('"%s" is not a website: the step asks for a real address', async (text) => {
+    await mount({ arrival: 'leads' });
+    await typeWebsite(text);
+    expect(q('dapti-script-website-invalid')!.textContent).toBe('Revisa la dirección: debe verse como tunegocio.com');
+    expect(script().step).toBe('website');
+    expect(brandAction).not.toHaveBeenCalled();
+  });
+
+  it('a social profile goes on to the business, without trying to read it', async () => {
+    await mount({ arrival: 'leads' });
+    await typeWebsite('instagram.com/acme');
+    expect(script()).toMatchObject({ step: 'business', data: { website: null, noWebsite: 'social', social: 'instagram.com/acme' } });
+    expect(host!.textContent).toContain(w.businessAskSocial);
+    expect(brandAction).not.toHaveBeenCalled();
+  });
+
+  it('"No tengo web" asks for the business, then for the logo', async () => {
     await mount({ arrival: 'leads' });
     await click('dapti-script-no-website');
-    expect(captured.find((c) => c.event === 'onboarding_script_website_skipped')?.props).toMatchObject({ reason: 'skipped' });
-    expect(brandAction).not.toHaveBeenCalled();
-    expect(sent).toEqual([{ text: es.script.firstTurn.leads, onboarding: { flow: 'general', start: 'leads', noWebsite: true } }]);
-    expect(host!.querySelector('[data-testid="dapti-script-answer"]')?.textContent).toBe(es.script.websiteNone);
+    expect(host!.textContent).toContain(w.businessAskNone);
+    // All three are asked: what it is called alone does not go on.
+    await type('dapti-script-business', 'Autos Ejemplo');
+    expect((q('dapti-script-business-submit') as HTMLButtonElement).disabled).toBe(true);
+    await type('dapti-script-sells', 'carros usados');
+    await type('dapti-script-customers', 'familias');
+    await submit('dapti-script-customers');
+    expect(script()).toMatchObject({ step: 'logo', data: { about: { business: 'Autos Ejemplo', sells: 'carros usados', customers: 'familias' } } });
+    await type('dapti-script-logo', 'mi logo');
+    await submit('dapti-script-logo');
+    expect(q('dapti-script-logo-invalid')).not.toBeNull();
+    await click('dapti-script-logo-skip');
+    expect(script()).toMatchObject({ step: 'brand', data: { logo: null } });
   });
 
-  it.each([
-    ['notengo', 'placeholder'],
-    ['example.com', 'placeholder'],
-    ['instagram.com/acme', 'social'],
-    ['linktr.ee/acme', 'social'],
-  ])('a fake web (%s) is ignored: no brand read, no website in the turn', async (value, reason) => {
-    await mount({ arrival: 'event' });
-    await typeWebsite(value);
-    expect(captured.find((c) => c.event === 'onboarding_script_website_skipped')?.props).toMatchObject({ reason });
-    expect(brandAction).not.toHaveBeenCalled();
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.onboarding).toEqual({ flow: 'general', start: 'event', noWebsite: true });
-  });
-
-  it('something that is not an address asks again', async () => {
+  it('a website that cannot be read asks for the business, and Dapti hears neither a website nor the lack of one', async () => {
+    brandAction.mockResolvedValue({ ok: false, kit: null, pageLive: false });
     await mount({ arrival: 'leads' });
-    await typeWebsite('hola');
-    expect(q('dapti-script-website-invalid')).not.toBeNull();
-    expect(readScript(WS)?.step).toBe('website');
-    expect(sent).toHaveLength(0);
+    await typeWebsite('acme.co');
+    await flush();
+    expect(script()).toMatchObject({ step: 'business', data: { website: 'https://acme.co', unread: true } });
+    expect(host!.textContent).toContain('No pude leer acme.co.');
+    let turn: DaptiOnboardingTurn | null = null;
+    act(() => void (turn = handle.onboardingFor('hola')));
+    expect(turn).toEqual({ flow: 'general', useCase: 'leads' });
+  });
+
+  it('a read that throws or hangs up goes on the same way', async () => {
+    brandAction.mockRejectedValue(new Error('Failed to fetch'));
+    await mount({ arrival: 'leads' });
+    await typeWebsite('acme.co');
+    await flush();
+    expect(script().step).toBe('business');
   });
 });
 
-describe('the brand step', () => {
-  it('draws a light logo on the dark checkerboard, so a white logo does not vanish', async () => {
-    brandAction.mockResolvedValue({ ok: true, applied: true, brand: { logo: 'https://acme.co/logo-white.png', primaryColor: '#123456' } });
-    await mount({ arrival: 'application' });
-    await typeWebsite('acme.co');
+describe('their own questions', () => {
+  it('pasted: the list is theirs, Dapti proposes none, and only the build goes out', async () => {
+    await mount({ arrival: 'leads' });
+    await click('dapti-script-own-questions');
+    await type('dapti-script-paste', '1. ¿Qué carro buscas?\n- Sedán\n- SUV\n\n2) ¿Cómo te llamas?');
+    await submit('dapti-script-paste');
+    // Only the name of the business, and it can be skipped.
+    expect(q('dapti-script-sells')).toBeNull();
+    await click('dapti-script-business-skip');
+    await click('dapti-script-logo-skip');
+    await click('dapti-script-brand-confirm');
     await flush();
-    expect(q('dapti-script-brand-logo')?.parentElement?.getAttribute('data-logo-tone')).toBe('light');
-  });
-
-  it('keeps the light checkerboard for a dark or unknown logo', async () => {
-    brandAction.mockResolvedValue({ ok: true, applied: true, brand: { logo: 'https://acme.co/logo.png', primaryColor: '#123456' } });
-    await mount({ arrival: 'application' });
-    await typeWebsite('acme.co');
-    await flush();
-    expect(q('dapti-script-brand-logo')?.parentElement?.getAttribute('data-logo-tone')).toBe('dark');
-  });
-
-  it('reads the brand, shows it, and the first turn says it was applied', async () => {
-    brandAction.mockResolvedValue({ ok: true, applied: true, brand: { logo: 'https://acme.co/logo.png', primaryColor: '#123456', fontFamily: 'inter' } });
-    await mount({ arrival: 'application' });
-    await typeWebsite('acme.co');
-    await flush();
-    expect(brandAction).toHaveBeenCalledWith('https://acme.co', WS);
-    expect(q('dapti-script-brand-logo')?.getAttribute('src')).toBe('https://acme.co/logo.png');
-    expect(q('dapti-script-brand-color')?.textContent).toContain('#123456');
-    expect(q('dapti-script-brand-line')?.textContent).toBe(es.script.brandApplied);
-    expect(events()).toContain('onboarding_script_website_given');
-    expect(captured.find((c) => c.event === 'onboarding_script_brand_read')?.props).toMatchObject({ ok: true, applied: true, logo: true });
+    expect(sent).toHaveLength(0);
+    expect(all('dapti-script-question')).toHaveLength(2);
+    await click('dapti-script-approve');
     expect(sent).toEqual([
       {
-        text: es.script.firstTurn.applications,
-        onboarding: { flow: 'general', start: 'applications', website: 'https://acme.co', brand: 'applied' },
+        text: `${w.buildRequest}\n1. ¿Qué carro buscas? (Sedán, SUV)\n2. ¿Cómo te llamas?`,
+        onboarding: { flow: 'general', start: 'leads', questions: 2 },
       },
     ]);
   });
 
-  it('a read that fails goes on without a brand, silently', async () => {
-    brandAction.mockResolvedValue({ ok: false });
-    await mount({ arrival: 'leads' });
-    await typeWebsite('acme.co');
-    await flush();
-    expect(q('dapti-script-brand')).toBeNull();
-    expect(q('dapti-script-scanning')).toBeNull();
-    expect(sent[0]!.onboarding).toEqual({ flow: 'general', start: 'leads', website: 'https://acme.co' });
+  it('a change typed to Dapti never adds to a pasted list: it stays as it was, and the card says how to change it', async () => {
+    const own = ['¿Qué carro buscas?', '¿Cómo te llamas?', '¿Cuál es tu correo?'].map((label) => ({ label, own: true as const }));
+    keep('questions', { own: true, pasted: own.map((x) => x.label).join('\n'), questions: own });
+    await mount({ arrival: null });
+    expect(q('dapti-script-questions-kept')).toBeNull();
+    let turn: DaptiOnboardingTurn | null = null;
+    act(() => void (turn = handle.onboardingFor('quita la 2')));
+    expect(turn).toMatchObject({ useCase: 'leads', step: 'questions' });
+    const proposal = waitingBlock(
+      '```dcb-select\nid: dforms-onboarding-questions\nquestion: "q"\nmultiple: true\noptions:\n  - label: "¿Cuál es tu presupuesto?"\n  - label: "¿Cuál es tu WhatsApp?"\n```',
+    );
+    await end({ how: 'finished', closing: proposal });
+    expect(script().data.questions).toEqual(own);
+    expect(q('dapti-script-questions-kept')!.textContent).toBe(w.questionsKept);
+    // Never the questions it proposed beside theirs.
+    expect(handle.scriptedAnswer?.replaces(proposal as never, 'quita la 2')).toBe(true);
+    // Theirs to change, here: with the x, and with one more.
+    await act(async () => all('dapti-script-question-remove')[1]!.click());
+    expect(script().data.questions!.map((x) => x.label)).toEqual(['¿Qué carro buscas?', '¿Cuál es tu correo?']);
+    expect(q('dapti-script-questions-kept')).toBeNull();
+    await click('dapti-script-approve');
+    expect(sent[0]!.text).toBe(`${w.buildRequest}\n1. ¿Qué carro buscas?\n2. ¿Cuál es tu correo?`);
   });
 
-  it('a read that throws goes on too', async () => {
-    brandAction.mockRejectedValue(new Error('boom'));
+  it('a list pasted in place of a proposal that did not come is kept the same way', async () => {
+    keep('questions', { questions: undefined, askFailed: 'failed' });
+    await mount({ arrival: null });
+    await click('dapti-script-questions-write');
+    await type('dapti-script-paste', '¿Cómo te llamas?\n¿Cuál es tu correo?');
+    await submit('dapti-script-paste');
+    act(() => void handle.onboardingFor('cambia la 1'));
+    await end({ how: 'finished', closing: QUESTIONS_BLOCK });
+    expect(script().data.questions!.map((x) => x.label)).toEqual(['¿Cómo te llamas?', '¿Cuál es tu correo?']);
+  });
+
+  it('past the limit it asks for a shorter text, and loses nothing of it', async () => {
+    await mount({ arrival: 'leads' });
+    await click('dapti-script-own-questions');
+    const many = Array.from({ length: 31 }, (_, i) => `¿Pregunta ${i + 1}?`).join('\n');
+    await type('dapti-script-paste', many);
+    await submit('dapti-script-paste');
+    expect(q('dapti-script-paste-error')!.textContent).toContain('30');
+    expect((q('dapti-script-paste') as HTMLTextAreaElement).value).toBe(many);
+    expect(script().step).toBe('paste');
+    await click('dapti-script-paste-back');
+    expect(q('dapti-script-website')).not.toBeNull();
+  });
+});
+
+describe('the brand step', () => {
+  const read = { ok: true, brand: { siteName: 'Acme', logo: 'https://acme.co/logo.png', primaryColor: '#0B7285', fontFamily: 'poppins' }, kit: null, pageLive: false };
+
+  it('shows what was read and saves nothing until it is confirmed', async () => {
+    brandAction.mockResolvedValue(read);
     await mount({ arrival: 'leads' });
     await typeWebsite('acme.co');
     await flush();
+    expect(brandAction).toHaveBeenCalledWith('https://acme.co', WS);
+    expect(host!.textContent).toContain(w.brandAsk);
+    expect(q('dapti-script-brand-logo')!.getAttribute('src')).toBe('https://acme.co/logo.png');
+    expect(saveAction).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+    await click('dapti-script-brand-confirm');
+    await flush();
+    expect(saveAction).toHaveBeenCalledWith({ logo: 'https://acme.co/logo.png', primaryColor: '#0B7285', fontFamily: 'poppins' }, WS);
+    expect(script().data.brandApplied).toBe(true);
+    expect(sent[0]!.onboarding).toEqual({ flow: 'general', useCase: 'leads', step: 'questions', website: 'https://acme.co', brand: 'applied' });
+  });
+
+  it('what they change is what is saved', async () => {
+    brandAction.mockResolvedValue(read);
+    await mount({ arrival: 'leads' });
+    await typeWebsite('acme.co');
+    await flush();
+    await type('dapti-script-brand-color', '#ff0000');
+    await click('dapti-script-brand-logo-edit');
+    await click('dapti-script-brand-logo-remove');
+    await click('dapti-script-brand-confirm');
+    expect(saveAction).toHaveBeenCalledWith({ logo: undefined, primaryColor: '#FF0000', fontFamily: 'poppins' }, WS);
+  });
+
+  it('a kit the workspace already had wins over the site; confirmed as it is, nothing is saved again', async () => {
+    const kit = { logo: 'https://acme.co/kit.png', primaryColor: '#111111' };
+    brandAction.mockResolvedValue({ ...read, kit, pageLive: true });
+    await mount({ arrival: 'leads' });
+    await typeWebsite('acme.co');
+    await flush();
+    expect(host!.textContent).toContain(w.brandAskKit);
+    expect(q('dapti-script-brand-page')!.textContent).toBe(w.brandPageNote);
+    expect(q('dapti-script-brand-logo')!.getAttribute('src')).toBe(kit.logo);
+    await click('dapti-script-brand-confirm');
+    await flush();
+    expect(saveAction).not.toHaveBeenCalled();
+    expect(sent[0]!.onboarding).toMatchObject({ brand: 'applied' });
+  });
+
+  it('a brand that could not be saved says so in one line, and Dapti is not told it was', async () => {
+    brandAction.mockResolvedValue(read);
+    saveAction.mockResolvedValue({ ok: false });
+    await mount({ arrival: 'leads' });
+    await typeWebsite('acme.co');
+    await flush();
+    await click('dapti-script-brand-confirm');
+    await flush();
+    expect(host!.textContent).toContain(w.brandFailed);
+    expect(sent[0]!.onboarding!.brand).toBeUndefined();
+  });
+});
+
+describe('the questions step', () => {
+  const asked = async () => {
+    keep('brand', { questions: undefined });
+    await mount({ arrival: null });
+    await click('dapti-script-brand-confirm');
+    await flush();
+  };
+
+  it('asks Dapti once, and draws one card with the list', async () => {
+    await asked();
+    expect(sent).toEqual([{ text: w.questionsRequest, onboarding: { flow: 'general', useCase: 'leads', step: 'questions', noWebsite: true } }]);
+    await end({ how: 'finished', closing: QUESTIONS_BLOCK });
+    expect(all('dapti-script-question').map((li) => li.textContent)).toEqual(['1.¿Qué carro buscas?Sedán, SUV, Pickup', '2.¿Cómo te llamas?']);
+    expect(q('dapti-script-approve')!.textContent).toBe('Así está bien');
+    expect(q('dapti-script-add-question')!.textContent).toBe('Agregar otra');
+    // Dapti's own card steps aside for this one, in this answer and while it streams.
+    expect(handle.scriptedAnswer!.replaces(QUESTIONS_BLOCK as never, w.questionsRequest)).toBe(true);
+    expect(handle.scriptedAnswer!.replaces(null, w.questionsRequest)).toBe(true);
+    expect(handle.scriptedAnswer!.replaces(null, 'otra cosa')).toBe(false);
     expect(sent).toHaveLength(1);
-    expect(readScript(WS)?.step).toBe('build');
+  });
+
+  it('"Agregar otra" adds it here, with no message to Dapti, and a new proposal keeps it', async () => {
+    await asked();
+    await end({ how: 'finished', closing: QUESTIONS_BLOCK });
+    await click('dapti-script-add-question');
+    await type('dapti-script-question-new', '¿Cuándo puedes venir?');
+    await submit('dapti-script-question-new');
+    expect(all('dapti-script-question')).toHaveLength(3);
+    expect(sent).toHaveLength(1);
+    act(() => void handle.onboardingFor('quita la del carro'));
+    const shorter = { ...(QUESTIONS_BLOCK as { options: { label: string }[] }), options: [{ label: '¿Cómo te llamas?' }] };
+    await end({ how: 'finished', closing: shorter as never });
+    expect(script().data.questions!.map((x) => x.label)).toEqual(['¿Cómo te llamas?', '¿Cuándo puedes venir?']);
+  });
+
+  it('approving sends the build with the list, and a double tap sends one', async () => {
+    keep('questions', { brandApplied: true, about: { business: 'Autos Ejemplo' } });
+    await mount({ arrival: null });
+    const button = q('dapti-script-approve')!;
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    expect(sent).toEqual([
+      {
+        text: `${w.buildRequest}\n1. ¿Qué carro buscas? (Sedán, SUV, Pickup)\n2. ¿Cómo te llamas?`,
+        onboarding: { flow: 'general', start: 'leads', questions: 2, noWebsite: true, brand: 'applied', about: { business: 'Autos Ejemplo' } },
+      },
+    ]);
+    expect(daptiContextFor({ kind: 'home' }, [], null, sent[0]!.onboarding)).toContain(
+      '- Onboarding: onboarding_start=leads questions=2 no_website=1 brand=applied onboarding_flow=general',
+    );
+    expect(script()).toMatchObject({ step: 'build', turn: { kind: 'build' } });
+  });
+
+  it('a question typed and never added goes with the list that is approved', async () => {
+    keep('questions');
+    await mount({ arrival: null });
+    await click('dapti-script-add-question');
+    await type('dapti-script-question-new', '¿Cuándo puedes venir?');
+    await click('dapti-script-approve');
+    expect(sent[0]!.text).toContain('3. ¿Cuándo puedes venir?');
+    expect(sent[0]!.onboarding).toMatchObject({ start: 'leads', questions: 3 });
+  });
+
+  it('a chat that is busy drops the message: the button stays', async () => {
+    chatBusy = true;
+    await building();
+    expect(sent).toHaveLength(0);
+    expect(script().turn).toBeUndefined();
+    expect(q('dapti-script-approve')).not.toBeNull();
+  });
+
+  it.each([
+    ['finished with no list', { how: 'finished' }],
+    ['stopped', { how: 'stopped' }],
+    ['refused', { how: 'refused' }],
+    ['lost', { how: 'lost' }],
+  ] as [string, DaptiScriptTurnEnd][])('%s: ask again or write them', async (_name, how) => {
+    await asked();
+    await end(how);
+    expect(q('dapti-script-questions-failed')!.textContent).toBe(w.questionsFailed);
+    await click('dapti-script-questions-write');
+    await type('dapti-script-paste', '¿Cómo te llamas?');
+    await submit('dapti-script-paste');
+    expect(all('dapti-script-question')).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('with no free messages left it says so, and the button asks again later', async () => {
+    await asked();
+    await end({ how: 'finished', gated: true });
+    expect(q('dapti-script-questions-failed')!.textContent).toBe(w.questionsGate);
+    await click('dapti-script-questions-retry');
+    expect(sent).toHaveLength(2);
+    await end({ how: 'finished', closing: QUESTIONS_BLOCK });
+    expect(all('dapti-script-question')).toHaveLength(2);
+  });
+
+  it('an engine that builds the form at once: it is theirs, and the script goes on with it', async () => {
+    await asked();
+    act(() => handle.onFormCreated('f1'));
+    await end({ how: 'finished', closing: READY_BLOCK });
+    expect(script()).toMatchObject({ step: 'next', data: { formId: 'f1', ready: true } });
+    expect(q('dapti-script-publish')).not.toBeNull();
+  });
+
+  it('after two turns that failed, "Lo termino después" shows', async () => {
+    await asked();
+    await end({ how: 'finished' });
+    expect(q('dapti-script-later')).toBeNull();
+    await click('dapti-script-questions-retry');
+    await end({ how: 'refused' });
+    await click('dapti-script-later');
+    await flush();
+    expect(laterAction).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(script()).toMatchObject({ status: 'done', endedBy: 'later' });
+  });
+});
+
+describe('the build', () => {
+  it('ready: the form, "Publicar" and "Lo termino después"', async () => {
+    await building();
+    expect(q('dapti-script-after')).toBeNull();
+    act(() => handle.onFormCreated('f1'));
+    await end({ how: 'finished', closing: READY_BLOCK });
+    expect(script()).toMatchObject({ step: 'next', data: { formId: 'f1', ready: true } });
+    expect(q('dapti-script-publish')!.textContent).toBe(w.publish);
+    expect(q('dapti-script-later')!.textContent).toBe('Lo termino después');
+    expect(q('dapti-script-later')!.hasAttribute('data-onboarding-exit')).toBe(true);
+  });
+
+  it('the form comes from the stream, else the stored answer, else the block', async () => {
+    await building();
+    await end({ how: 'recovered', formIds: ['f9'], closing: READY_BLOCK });
+    expect(script().data.formId).toBe('f9');
+    window.localStorage.clear();
+    await building();
+    await end({ how: 'finished', closing: READY_BLOCK });
+    expect(script().data.formId).toBe('f1');
+  });
+
+  it.each([
+    ['finished with no ready block', { how: 'finished' }],
+    ['stopped', { how: 'stopped' }],
+    ['refused', { how: 'refused' }],
+    ['with no free messages left', { how: 'finished', gated: true }],
+  ] as [string, DaptiScriptTurnEnd][])('%s, and no form: back to the list', async (_name, how) => {
+    await building();
+    await end(how);
+    expect(script()).toMatchObject({ step: 'questions', data: { questions: LIST } });
+    expect(q('dapti-script-approve')).not.toBeNull();
+  });
+
+  it.each([
+    ['finished with no ready block', { how: 'finished' }],
+    ['stopped', { how: 'stopped' }],
+    ['with no free messages left', { how: 'finished', gated: true }],
+  ] as [string, DaptiScriptTurnEnd][])('%s, and half a form: finish it, publish it only with a question, or later', async (_name, how) => {
+    await building();
+    act(() => handle.onFormCreated('f1'));
+    previewFetch.mockResolvedValue(draft({ steps: 0 }));
+    await end(how);
+    expect(q('dapti-script-finish')!.textContent).toBe('Terminar de armar');
+    expect(q('dapti-script-later')).not.toBeNull();
+    expect(q('dapti-script-publish')).toBeNull();
+    // "Terminar de armar" names the form, so Dapti never makes another.
+    await click('dapti-script-finish');
+    expect(sent[1]).toEqual({ ...sent[0]!, formId: 'f1' });
+    previewFetch.mockResolvedValue(draft({ steps: 2 }));
+    await end(how);
+    expect(q('dapti-script-publish')).not.toBeNull();
+  });
+
+  it('stopped before its form was named: approving again looks for it once, and goes on with that form', async () => {
+    await building();
+    await end({ how: 'stopped' });
+    expect(q('dapti-script-approve')).not.toBeNull();
+    expect(findAction).not.toHaveBeenCalled();
+    let found!: (id: string | null) => void;
+    findAction.mockReturnValue(new Promise((r) => (found = r)));
+    await click('dapti-script-approve');
+    // Nothing goes out while it looks, and it says what it does.
+    expect(sent).toHaveLength(1);
+    expect(q('dapti-script-checking')).not.toBeNull();
+    const [sentAgo, ws, stoppedAgo] = findAction.mock.calls[0] as [number, string, number];
+    expect(ws).toBe(WS);
+    expect(sentAgo).toBeGreaterThanOrEqual(stoppedAgo);
+    await act(async () => found('f1'));
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual({ ...sent[0]!, formId: 'f1' });
+    expect(onForm).toHaveBeenCalledWith('f1');
+    expect(script()).toMatchObject({ step: 'build', data: { formId: 'f1' }, turn: { kind: 'build' } });
+    expect(findAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('stopped with no form made: a plain build goes out, also after a reload', async () => {
+    await building();
+    await end({ how: 'stopped' });
+    await mount({ arrival: null });
+    await click('dapti-script-approve');
+    await flush();
+    expect(findAction).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.formId).toBeUndefined();
+  });
+
+  it('a lost build waits while the draft changes, then goes on when it is whole: never two builds', async () => {
+    await building();
+    act(() => handle.onFormCreated('f1'));
+    act(() => handle.onConversation('c1'));
+    await mount({ arrival: null, conversationId: 'c1' });
+    vi.useFakeTimers();
+    const step = async (ms: number) => void (await act(async () => void (await vi.advanceTimersByTimeAsync(ms))));
+    previewFetch.mockResolvedValue(draft({ steps: 0, updatedAt: Date.now() }));
+    await act(async () => handle.onTurnEnd({ how: 'lost' }));
+    await step(0);
+    expect(q('dapti-script-checking')).not.toBeNull();
+    expect(q('dapti-script-finish')).toBeNull();
+    previewFetch.mockResolvedValue(draft({ steps: 3, updatedAt: Date.now() + 1 }));
+    await step(LOST_BUILD_TIMING.pollMs);
+    expect(onForm).toHaveBeenCalledWith('f1');
+    previewFetch.mockResolvedValue(draft({ steps: 3, ending: true, updatedAt: Date.now() + 2 }));
+    await step(LOST_BUILD_TIMING.pollMs);
+    expect(script()).toMatchObject({ step: 'next', data: { ready: true } });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('a lost build that stopped changing for a minute is half built; one Dapti still runs is waited for', async () => {
+    await building();
+    act(() => handle.onFormCreated('f1'));
+    act(() => handle.onConversation('c1'));
+    await mount({ arrival: null, conversationId: 'c1' });
+    vi.useFakeTimers();
+    const step = async (ms: number) => void (await act(async () => void (await vi.advanceTimersByTimeAsync(ms))));
+    previewFetch.mockResolvedValue(draft({ steps: 2, updatedAt: Date.now() }));
+    runsSpy.mockResolvedValue(true);
+    await act(async () => handle.onTurnEnd({ how: 'lost' }));
+    await step(LOST_BUILD_TIMING.quietMs * 2);
+    expect(q('dapti-script-checking')).not.toBeNull();
+    runsSpy.mockResolvedValue(false);
+    await step(LOST_BUILD_TIMING.pollMs);
+    expect(q('dapti-script-checking')).toBeNull();
+    expect(q('dapti-script-finish')).not.toBeNull();
+    expect(q('dapti-script-publish')).not.toBeNull();
+  });
+
+  it('a build lost before anything named its form finds the one it made, and finishes that one', async () => {
+    await building();
+    vi.useFakeTimers();
+    const step = async (ms: number) => void (await act(async () => void (await vi.advanceTimersByTimeAsync(ms))));
+    findAction.mockResolvedValue('f1');
+    previewFetch.mockResolvedValue(draft({ steps: 1, updatedAt: Date.now() }));
+    await act(async () => handle.onTurnEnd({ how: 'lost' }));
+    await step(LOST_BUILD_TIMING.quietMs + LOST_BUILD_TIMING.pollMs);
+    expect(findAction).toHaveBeenCalledWith(expect.any(Number), WS);
+    expect(script()).toMatchObject({ data: { formId: 'f1' } });
+    expect(q('dapti-script-finish')).not.toBeNull();
+  });
+
+  it('a message typed while a lost build is looked for leaves a button too', async () => {
+    await building();
+    act(() => handle.onFormCreated('f1'));
+    previewFetch.mockResolvedValue(draft({ steps: 2, updatedAt: Date.now() }));
+    await act(async () => handle.onTurnEnd({ how: 'lost' }));
+    act(() => void handle.onboardingFor('¿ya quedó?'));
+    await end({ how: 'finished' });
+    expect(q('dapti-script-finish')).not.toBeNull();
+  });
+
+  it('the stages it draws: four, and the tool names when the form came in one write', async () => {
+    await building();
+    const answer = (writes: string[]): DaptiChatMessage =>
+      ({
+        id: 'a',
+        role: 'assistant',
+        text: '',
+        status: 'streaming',
+        tools: writes.map((name, i) => ({ id: String(i), name, status: 'done' })),
+      }) as never;
+    const drawn = (m: DaptiChatMessage) => renderToStaticMarkup(<>{handle.scriptedAnswer!.steps(m, sent[0]!.text)}</>);
+    const html = drawn(answer(['dforms_create_form', 'dforms_update_form']));
+    expect([...html.matchAll(/data-stage="(\w+)" data-status="(\w+)"/g)].map((x) => `${x[1]}:${x[2]}`)).toEqual([
+      'cover:done',
+      'brand:done',
+      'questions:running',
+      'ending:pending',
+    ]);
+    // Any other answer keeps the chat's own steps.
+    expect(handle.scriptedAnswer!.steps(answer(['dforms_create_form']), 'otra cosa')).toBeUndefined();
+  });
+
+  it('a turn replayed before the hook mounted (the person came back to the home) keeps its form and its end', async () => {
+    await building();
+    await mount({
+      arrival: null,
+      childMount: (h) => {
+        h.onFormCreated('f1');
+        h.onTurnEnd({ how: 'finished', closing: READY_BLOCK });
+      },
+    });
+    expect(script()).toMatchObject({ step: 'next', data: { formId: 'f1' } });
+  });
+
+  it('a form deleted elsewhere takes the script back to the list', async () => {
+    keep('next', { formId: 'f1', ready: true });
+    await mount({ arrival: null });
+    act(() => handle.onFormGone('f1'));
+    expect(script().step).toBe('questions');
+    expect(script().data.formId).toBeUndefined();
+    expect(all('dapti-script-question')).toHaveLength(2);
+    expect(sent).toHaveLength(0);
   });
 });
 
 describe('the steps never reach Dapti', () => {
-  it('the website and brand steps call no stream, so they spend no free message', async () => {
-    let release!: (v: unknown) => void;
-    brandAction.mockReturnValue(new Promise((r) => (release = r)));
+  it('everything but the questions and the build is drawn by the page: no stream, no free message', async () => {
+    brandAction.mockResolvedValue({ ok: false, kit: null, pageLive: false });
     await mount({ arrival: 'leads' });
     await typeWebsite('acme.co');
-    expect(q('dapti-script-scanning')).not.toBeNull();
-    expect(sent).toHaveLength(0);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    release({ ok: false });
     await flush();
-    // Only the first turn goes out, through the chat's own send.
-    expect(sent).toHaveLength(1);
+    for (const id of ['business', 'sells', 'customers']) await type(`dapti-script-${id}`, 'x');
+    await submit('dapti-script-business');
+    await click('dapti-script-logo-skip');
+    expect(q('dapti-script-brand-confirm')).not.toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
   });
 });
 
-describe('a reload in the middle of the script', () => {
-  it('on the website step: the question again', async () => {
-    await mount({ arrival: 'leads' });
-    await mount({ arrival: null });
-    expect(q('dapti-script-website')).not.toBeNull();
-  });
+/** Every step the person answers, and the mark of it on screen. */
+const STEPS: [string, Partial<DaptiScriptData>, string][] = [
+  ['website', { website: undefined }, 'dapti-script-website'],
+  ['paste', { own: true, website: undefined }, 'dapti-script-paste'],
+  ['business', { noWebsite: 'skipped' }, 'dapti-script-business'],
+  ['logo', { businessGiven: true, about: { business: 'Autos Ejemplo' } }, 'dapti-script-logo'],
+  ['brand', { logo: null }, 'dapti-script-brand-confirm'],
+  ['questions', {}, 'dapti-script-approve'],
+  ['build', { formId: 'f1', partial: { publishable: false } }, 'dapti-script-finish'],
+  ['next', { formId: 'f1', ready: true }, 'dapti-script-publish'],
+];
 
-  it('on the brand step: the brand is read again', async () => {
-    storeScript(WS, advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: 'https://acme.co' }));
-    brandAction.mockResolvedValue({ ok: false });
+describe('a reload on every step', () => {
+  it.each(STEPS)('%s: the same step with everything answered, and nothing sent', async (step, data, mark) => {
+    keep(step, data);
+    const before = script();
     await mount({ arrival: null });
     await flush();
+    expect(q(mark)).not.toBeNull();
+    expect(script().step).toBe(step);
+    expect(script().data).toMatchObject(before.data);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('reading: the website is read again', async () => {
+    brandAction.mockReturnValue(new Promise(() => {}));
+    keep('reading', { website: 'https://acme.co' });
+    await mount({ arrival: null });
+    expect(q('dapti-script-scanning')!.textContent).toBe('Leyendo la marca de acme.co');
     expect(brandAction).toHaveBeenCalledTimes(1);
-    expect(sent).toHaveLength(1);
   });
 
-  it('on the build step after the first turn went out: never sent twice', async () => {
-    const built = advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: null });
-    storeScript(WS, nameScriptConversation(markFirstTurn(built), 'c1'));
-    await mount({ arrival: null, conversationId: 'c1', chatStarted: true });
-    await mount({ arrival: 'leads', conversationId: 'c1', chatStarted: true });
-    expect(sent).toHaveLength(0);
-    expect(readScript(WS)).toMatchObject({ step: 'build', status: 'running' });
-  });
-
-  it('on the build step with the turn lost: a button sends it, once', async () => {
-    const built = advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'other' }), 'website', { website: null });
-    storeScript(WS, markFirstTurn(built));
-    await mount({ arrival: null, chatStarted: false });
-    expect(sent).toHaveLength(0);
-    await click('dapti-script-send-first');
-    expect(sent).toEqual([{ text: es.script.firstTurn.other, onboarding: { flow: 'general', start: 'other', noWebsite: true } }]);
-  });
-
-  it('a first turn still in flight in this tab is not taken as failed', async () => {
-    const built = advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: null });
-    storeScript(WS, markFirstTurn(built));
-    storeInflight(WS, { conversationId: null, question: es.script.firstTurn.leads, sentAt: Date.now() });
+  it('what was being typed comes back', async () => {
+    await mount({ arrival: 'leads' });
+    await type('dapti-script-website', 'acme');
     await mount({ arrival: null });
-    expect(readScript(WS)!.turnFailed).toBeUndefined();
-    // Nothing in flight any more and no form: nobody is building it.
-    storeInflight(WS, null);
+    expect((q('dapti-script-website') as HTMLInputElement).value).toBe('acme');
+    await click('dapti-script-no-website');
+    await type('dapti-script-business', 'Autos');
     await mount({ arrival: null });
-    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'build', turnFailed: true });
+    expect((q('dapti-script-business') as HTMLInputElement).value).toBe('Autos');
   });
 
-  it('on the next steps: they show again in the conversation the script started', async () => {
-    const built = advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: null });
-    const next = advanceScript(GENERAL_SCRIPT, nameScriptConversation(markFirstTurn(built), 'c1'), 'build', { formId: 'f1' });
-    storeScript(WS, next);
-    await mount({ arrival: null, conversationId: 'c1', chatStarted: true });
-    expect(q('dapti-script-next')).not.toBeNull();
-    await mount({ arrival: null, conversationId: 'c2', chatStarted: true });
-    expect(q('dapti-script-next')).toBeNull();
+  it('what was being typed outlives the home drawn again, then the next step saved, a message typed and a reload', async () => {
+    let kitRead!: (v: unknown) => void;
+    kitAction.mockReturnValue(new Promise((r) => (kitRead = r)));
+    await mount({ arrival: 'leads' });
+    await click('dapti-script-no-website');
+    await type('dapti-script-business', 'Autos Ejemplo');
+    await type('dapti-script-sells', 'carros usados');
+    await rerender({ arrival: 'leads' });
+    // The workspace's kit lands behind the field, and is kept with what is in it.
+    await act(async () => kitRead({ kit: null, pageLive: false }));
+    const typed = { business: 'Autos Ejemplo', sells: 'carros usados' };
+    expect(script().data).toMatchObject({ kit: null, drafts: { business: typed } });
+
+    await type('dapti-script-customers', 'familias');
+    await rerender({ arrival: 'leads' });
+    act(() => void handle.onboardingFor('¿Esto cuánto cuesta?'));
+    await end({ how: 'finished' });
+    const fields = () => ['business', 'sells', 'customers'].map((id) => (q(`dapti-script-${id}`) as HTMLInputElement).value);
+    expect(fields()).toEqual(['Autos Ejemplo', 'carros usados', 'familias']);
+    await mount({ arrival: null });
+    expect(fields()).toEqual(['Autos Ejemplo', 'carros usados', 'familias']);
+  });
+
+  it('a pasted text outlives the home drawn again and a message typed', async () => {
+    await mount({ arrival: 'leads' });
+    await click('dapti-script-own-questions');
+    await type('dapti-script-paste', '¿Qué carro buscas?\n¿Cómo te llamas?');
+    await rerender({ arrival: 'leads' });
+    act(() => void handle.onboardingFor('¿Esto cuánto cuesta?'));
+    await end({ how: 'finished' });
+    expect((q('dapti-script-paste') as HTMLTextAreaElement).value).toBe('¿Qué carro buscas?\n¿Cómo te llamas?');
+  });
+
+  it('with the questions out: their stored answer is used, and they are not asked again', async () => {
+    keep('questions', { questions: undefined }, { conversationId: 'c1', turn: { kind: 'questions', text: w.questionsRequest, at: 1 }, askTexts: [w.questionsRequest] });
+    const text = '```dcb-select\nid: dforms-onboarding-questions\nquestion: "q"\nmultiple: true\noptions:\n  - label: "¿Cómo te llamas?"\n```';
+    pollSpy.mockResolvedValue({ conversationId: 'c1', reply: { text, formIds: [], tools: [] } });
+    await mount({ arrival: null, conversationId: 'c1' });
+    await flush();
+    expect(all('dapti-script-question')).toHaveLength(1);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('with the questions out and no answer: the buttons', async () => {
+    keep('questions', { questions: undefined }, { turn: { kind: 'questions', text: w.questionsRequest, at: 1 } });
+    await mount({ arrival: null });
+    await flush();
+    expect(q('dapti-script-questions-retry')).not.toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('with the build out: nothing is sent, and what was saved decides', async () => {
+    keep('build', { formId: 'f1' }, { turn: { kind: 'build', text: 'x', at: 1 }, buildTexts: ['x'] });
+    previewFetch.mockResolvedValue(draft({ steps: 2, ending: true }));
+    await mount({ arrival: null });
+    await flush();
+    expect(script().step).toBe('next');
+    expect(sent).toHaveLength(0);
   });
 });
 
-describe('free text cuts the script', () => {
-  it('before the first turn: it goes as a normal turn with what the script gathered', async () => {
-    await mount({ arrival: 'feedback' });
-    let turn: DaptiOnboardingTurn | null = null;
-    act(() => void (turn = handle.onboardingFor('Necesito una encuesta de 3 preguntas')));
-    expect(turn).toEqual({ flow: 'general', useCase: 'feedback' });
-    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'cut' });
-    expect(captured.find((c) => c.event === 'onboarding_script_cut')?.props).toMatchObject({ step: 'website' });
-    expect(q('dapti-script-website')).toBeNull();
-    // Its first turn is never sent after that.
-    expect(sent).toHaveLength(0);
+describe('two tabs on the same script', () => {
+  /** What the other tab stored since: the same script, further along. */
+  const elsewhere = (step: string, data: Partial<DaptiScriptData>, over: Partial<DaptiScriptState> = {}) => {
+    const s = script();
+    storeScript(WS, { ...s, step, trail: [...s.trail, step], data: { ...s.data, ...data }, ...over });
+    return script();
+  };
+  beforeEach(async () => {
+    keep('brand', { logo: null, questions: undefined });
+    await mount({ arrival: null });
   });
 
-  it('after the first answer: a normal turn, the context already in the thread', async () => {
-    const built = advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: null });
-    storeScript(WS, advanceScript(GENERAL_SCRIPT, nameScriptConversation(markFirstTurn(built), 'c1'), 'build', { formId: 'f1' }));
-    await mount({ arrival: null, conversationId: 'c1', chatStarted: true });
-    let turn: DaptiOnboardingTurn | null | undefined;
-    act(() => void (turn = handle.onboardingFor('Cambia el color a rojo')));
+  it('a tab left behind changes nothing and sends nothing: the page is read again', async () => {
+    const ahead = elsewhere('next', { questions: LIST, formId: 'f1', ready: true }, { conversationId: 'c1' });
+    await click('dapti-script-brand-confirm');
+    await flush();
+    expect(script()).toEqual(ahead);
+    expect(sent).toHaveLength(0);
+    expect(saveAction).not.toHaveBeenCalled();
+    expect(onMovedOn).toHaveBeenCalled();
+  });
+
+  it('what is typed in it, and a script the other tab ended, stay as the other tab left them', async () => {
+    const ended = elsewhere('brand', {}, { status: 'done', endedBy: 'later' });
+    await type('dapti-script-brand-color', '#ff0000');
+    expect(script()).toEqual(ended);
+    expect(onMovedOn).toHaveBeenCalled();
+  });
+
+  it('a message typed in it goes out as any other, and its end moves nothing', async () => {
+    const ahead = elsewhere('questions', { questions: LIST }, { conversationId: 'c1', turn: { kind: 'typed', text: 'hola', at: 1 } });
+    let turn: DaptiOnboardingTurn | null = null;
+    act(() => void (turn = handle.onboardingFor('¿Esto cuánto cuesta?')));
     expect(turn).toBeNull();
-    expect(q('dapti-script-next')).toBeNull();
+    act(() => handle.onConversation('c2'));
+    await end({ how: 'finished' });
+    expect(script()).toEqual(ahead);
+    expect(onMovedOn).not.toHaveBeenCalled();
+    // A new conversation there does not end the script either.
+    act(() => handle.leave());
+    expect(script()).toEqual(ahead);
+    expect(handle.running).toBe(false);
+  });
+
+  it('a tab that is not behind goes on as always', async () => {
+    const s = script();
+    storeScript(WS, { ...s, data: { ...s.data, drafts: { add: 'x' } } });
+    await click('dapti-script-brand-confirm');
+    await flush();
+    expect(script().step).toBe('questions');
+    expect(onMovedOn).not.toHaveBeenCalled();
   });
 });
 
-describe('the first turn', () => {
-  it('carries the contract into the [dForms] context line', async () => {
-    await mount({ arrival: 'leads' });
-    await click('dapti-script-no-website');
-    const context = daptiContextFor({ kind: 'home' }, [], null, sent[0]!.onboarding);
-    expect(context).toContain('- Onboarding: onboarding_start=leads no_website=1 onboarding_flow=general');
-    // The message on screen is short: the recipe lives in the engine's skill.
-    expect(sent[0]!.text.length).toBeLessThan(120);
-  });
-
-  it('a form it creates moves to the next steps when the turn ends', async () => {
-    await mount({ arrival: 'leads' });
-    await click('dapti-script-no-website');
-    // From the turn's first token: its closing choice never shows, the next steps take its place once.
-    expect(handle.scriptedAnswer?.hideClosingSelect).toBe(true);
-    act(() => handle.onConversation('c1'));
-    act(() => handle.onFormCreated('f1'));
-    expect(events()).toContain('onboarding_script_form_created');
-    await mount({ arrival: null, conversationId: 'c1', chatStarted: true });
-    act(() => handle.onTurnEnd(true));
-    expect(readScript(WS)).toMatchObject({ step: 'next', data: { formId: 'f1' } });
-    expect(q('dapti-script-next')).not.toBeNull();
-    expect(handle.scriptedAnswer?.hideClosingSelect).toBe(true);
-  });
-
-  it('a build that makes no form ends the script and leaves Dapti\'s closing choice in sight', async () => {
-    await mount({ arrival: 'leads' });
-    await click('dapti-script-no-website');
-    act(() => handle.onConversation('c1'));
-    act(() => handle.onTurnEnd(true));
-    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'no_form' });
-    expect(handle.scriptedAnswer?.hideClosingSelect ?? false).toBe(false);
-  });
-
-  it('a turn replayed before the hook mounted (the person came back to the home) keeps its form and its end', async () => {
-    const built = advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: null });
-    storeScript(WS, markFirstTurn(built));
-    await mount({
-      arrival: null,
-      chatStarted: true,
-      childMount: (h) => {
-        h.onConversation('c1');
-        h.onFormCreated('f1');
-        h.onTurnEnd(true);
-      },
-    });
-    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'next', conversationId: 'c1', data: { formId: 'f1' } });
-    expect(events()).toContain('onboarding_script_form_created');
-  });
-
-  it('one that ended with no answer is kept as failed, and a retry that builds the form goes on', async () => {
-    await mount({ arrival: 'leads' });
-    await click('dapti-script-no-website');
-    expect(readScript(WS)!.turnFailed).toBeUndefined();
-    act(() => handle.onTurnEnd(false));
-    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'build', turnFailed: true });
-    // "Try again" under the error sends the same words: still the script's first turn.
+describe('a message typed on every step', () => {
+  it.each(STEPS)('%s: Dapti answers, and the same step waits under it with everything answered', async (step, data, mark) => {
+    keep(step, data);
+    await mount({ arrival: null });
+    await flush();
+    const before = script().data;
     let turn: DaptiOnboardingTurn | null = null;
-    act(() => void (turn = handle.onboardingFor(es.script.firstTurn.leads)));
-    expect(turn).toMatchObject({ start: 'leads' });
-    act(() => handle.onFormCreated('f1'));
-    act(() => handle.onTurnEnd(true));
-    expect(readScript(WS)).toMatchObject({ status: 'running', step: 'next', data: { formId: 'f1' } });
+    act(() => void (turn = handle.onboardingFor('¿Esto cuánto cuesta?')));
+    expect(turn === null || !('start' in (turn as object))).toBe(true);
+    if (step === 'build' || step === 'next') expect(turn).toBeNull();
+    else expect(turn).toMatchObject({ flow: 'general', useCase: 'leads' });
+    // While Dapti answers, the card steps aside.
+    expect(q(mark)).toBeNull();
+    act(() => handle.onConversation('c1'));
+    previewFetch.mockResolvedValue(draft({ steps: 0 }));
+    await end({ how: 'finished' });
+    await mount({ arrival: null, conversationId: 'c1' });
+    await flush();
+    expect(q(mark)).not.toBeNull();
+    const { cardOpen: _cardOpen, ...after } = script().data;
+    expect(after).toMatchObject(before);
+    expect(script()).toMatchObject({ status: 'running', step });
+    expect(sent).toHaveLength(0);
   });
 
-  it('a turn that made no form ends the script; the chat goes on freely', async () => {
+  it('the steps answered stay where they were answered, above and below what was typed', async () => {
     await mount({ arrival: 'leads' });
+    sent.push({ text: 'hola', onboarding: null });
+    act(() => void handle.onboardingFor('hola'));
+    await end({ how: 'finished' });
     await click('dapti-script-no-website');
-    act(() => handle.onConversation('c1'));
-    act(() => handle.onTurnEnd(true));
-    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'no_form' });
+    expect(host!.querySelector('[data-slot="2"]')!.textContent).toContain(w.websiteNone);
+    expect(host!.querySelector('[data-slot="0"]')).toBeNull();
+  });
+
+  it('with a card of Dapti waiting under the next steps, theirs does not show: never two Publish', async () => {
+    keep('next', { formId: 'f1', ready: true });
+    await mount({ arrival: null });
+    act(() => void handle.onboardingFor('quita la última'));
+    await end({ how: 'finished', closing: waitingBlock('```dcb-confirm\ntitle: "¿Publico?"\nconfirm: Publicar\nform_id: f1\n```') });
+    expect(q('dapti-script-publish')).toBeNull();
+    act(() => void handle.onboardingFor('Publicar'));
+    await end({ how: 'finished' });
+    expect(q('dapti-script-publish')).not.toBeNull();
+  });
+
+  describe('with no form yet, the shell offers its own way out once a turn failed (`turnFailed`)', () => {
+    const asked = { kind: 'questions' as const, text: es.script.questionsRequest, at: Date.now() };
+    const built = { kind: 'build' as const, text: 'x', at: Date.now() };
+
+    it('not while it is out, nor when it brings the questions', async () => {
+      keep('questions', { questions: undefined }, { turn: asked, askTexts: [asked.text] });
+      storeInflight(WS, { conversationId: null, question: asked.text, sentAt: asked.at });
+      await mount({ arrival: null });
+      expect(script().turnFailed).toBeUndefined();
+      storeInflight(WS, null);
+      await end({ how: 'finished', closing: QUESTIONS_BLOCK });
+      expect(script().data.questions).toHaveLength(2);
+      expect(script().turnFailed).toBeUndefined();
+    });
+
+    it.each([
+      ['the proposal failed', 'questions', asked, { how: 'refused' }],
+      ['the proposal was stopped', 'questions', asked, { how: 'stopped' }],
+      ['there are no free messages left', 'questions', asked, { how: 'finished', gated: true }],
+      ['the build failed', 'build', built, { how: 'refused' }],
+      ['the build was stopped', 'build', built, { how: 'stopped' }],
+      ['what they typed got no answer', 'questions', { kind: 'typed' as const, text: 'hola', at: Date.now() }, { how: 'refused' }],
+    ] as const)('%s', async (_why, step, turn, how) => {
+      keep(step, turn.kind === 'questions' ? { questions: undefined } : {}, { turn });
+      storeInflight(WS, { conversationId: null, question: turn.text, sentAt: turn.at });
+      await mount({ arrival: null });
+      await end(how);
+      expect(script()).toMatchObject({ status: 'running', turnFailed: true });
+      // It stays once offered: trying again does not take it away.
+      act(() => void handle.onboardingFor('otra cosa'));
+      expect(script().turnFailed).toBe(true);
+    });
+
+    it('a build that failed with its form saved does not: the form has its own buttons', async () => {
+      keep('build', { formId: 'f1' }, { turn: built });
+      storeInflight(WS, { conversationId: null, question: built.text, sentAt: built.at });
+      previewFetch.mockResolvedValue(draft({ steps: 1 }));
+      await mount({ arrival: null });
+      await end({ how: 'refused' });
+      expect(script().turnFailed).toBeUndefined();
+    });
   });
 });
 
 describe('the next steps', () => {
-  async function atNext() {
-    const built = advanceScript(GENERAL_SCRIPT, startScript(GENERAL_SCRIPT, { start: 'leads' }), 'website', { website: null });
-    storeScript(WS, advanceScript(GENERAL_SCRIPT, nameScriptConversation(markFirstTurn(built), 'c1'), 'build', { formId: 'f1' }));
-    await mount({ arrival: null, conversationId: 'c1', chatStarted: true });
-  }
+  const copied: string[] = [];
+  beforeEach(async () => {
+    copied.length = 0;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => void copied.push(t) } });
+    keep('next', { formId: 'f1', ready: true }, { conversationId: 'c1' });
+    previewFetch.mockResolvedValue(draft({ steps: 2, ending: true, live: true }));
+    await mount({ arrival: null, conversationId: 'c1' });
+  });
 
-  it('"Publicar y copiar el link" comes first, publishes and copies the public link', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  it('"Publicar" publishes and copies the public link', async () => {
     publishAction.mockResolvedValue({ ok: true, live: true });
-    previewFetch.mockResolvedValue({ id: 'f1', slug: 'mi-form' });
-    await atNext();
-    const buttons = [...q('dapti-script-next')!.querySelectorAll('button')].map((b) => b.textContent?.trim());
-    expect(buttons[0]).toContain(es.script.publish);
     await click('dapti-script-publish');
     await flush();
     expect(publishAction).toHaveBeenCalledWith('f1');
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/acme/f/mi-form`);
-    expect(q('dapti-script-link')?.textContent).toBe(`${window.location.origin}/acme/f/mi-form`);
-    expect(captured.find((c) => c.event === 'onboarding_script_published')?.props).toMatchObject({ form_id: 'f1', copied: true });
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(q('dapti-script-link')!.textContent).toMatch(/\/acme\/f\/autos-ejemplo$/);
+    expect(copied).toEqual([q('dapti-script-link')!.textContent]);
+    expect(onPublished).toHaveBeenCalledWith('f1');
+    expect(q('dapti-script-publish')).toBeNull();
+    expect(script().data.published).toMatchObject({ formId: 'f1' });
   });
 
   it('a failed publish says so and keeps the button', async () => {
-    publishAction.mockResolvedValue({ ok: false, message: 'no' });
-    await atNext();
+    publishAction.mockResolvedValue({ ok: false });
     await click('dapti-script-publish');
     await flush();
     expect(q('dapti-script-publish-failed')).not.toBeNull();
     expect(q('dapti-script-publish')).not.toBeNull();
   });
 
-  it('"Usar otro formato" opens the format card, and a pick goes to Dapti', async () => {
-    await atNext();
-    await click('dapti-script-other-format');
-    const grid = q('dapti-choice-motion-grid');
-    expect(grid).not.toBeNull();
-    const tiles = [...grid!.querySelectorAll<HTMLElement>('[data-testid="dapti-choice-motion"]')].map((t) => t.dataset.variant);
-    expect(tiles).toEqual(['slides', 'vertical']);
-    await act(async () => grid!.querySelector<HTMLElement>('[data-testid="dapti-choice-option"]')!.click());
-    expect(sent.map((s) => s.text)).toEqual([es.script.layoutSlidesMessage]);
-    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'finished' });
+  it('publishing from the card of Dapti counts the same, with the same link', async () => {
+    act(() => handle.onFormPublished('other'));
+    await flush();
+    expect(script().data.published).toBeUndefined();
+    act(() => handle.onFormPublished('f1'));
+    await flush();
+    expect(script().data.published!.url).toMatch(/\/acme\/f\/autos-ejemplo$/);
+    expect(q('dapti-script-published')).not.toBeNull();
+    expect(captured.find((c) => c.event === 'onboarding_script_published')!.props).toMatchObject({ by: 'dapti' });
   });
 
-  it('"Cambiar el diseño" opens the background and the cover cards', async () => {
-    await atNext();
-    await click('dapti-script-design');
-    const kinds = [...host!.querySelectorAll<HTMLElement>('[data-testid="dapti-choice-motion"]')].map((t) => `${t.dataset.kind}:${t.dataset.variant}`);
-    expect(kinds).toEqual(['background:solid', 'background:photo', 'background:gradient', 'cover:with', 'cover:without']);
+  it('a form that is not live is never taken for published', async () => {
+    previewFetch.mockResolvedValue(draft({ steps: 2, ending: true }));
+    act(() => handle.onFormPublished('f1'));
+    await flush();
+    expect(script().data.published).toBeUndefined();
+  });
+
+  it('"Lo termino después" that was not saved says so and stays', async () => {
+    laterAction.mockResolvedValue({ ok: false });
+    await click('dapti-script-later');
+    await flush();
+    expect(q('dapti-script-later-failed')!.textContent).toBe(w.laterFailed);
+    expect(script().status).toBe('running');
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it('"Usar otro formato" opens the format card, and a pick goes to Dapti', async () => {
+    await click('dapti-script-other-format');
+    expect(script().data.panel).toBe('layout');
+    const option = [...host!.querySelectorAll('button')].find((b) => b.textContent!.includes(es.choice.layoutVertical))!;
+    await act(async () => option.click());
+    expect(sent).toEqual([{ text: w.layoutVerticalMessage, onboarding: null }]);
   });
 });
 
@@ -651,11 +1312,11 @@ describe('the resource hub script (recursos)', () => {
     expect(readScript(WS)).toMatchObject({ status: 'running', step: 'recs', data: { recsWanted: true, recsTurn: 'sent' } });
     // While Dapti writes, no offer yet.
     expect(q('dapti-recursos-offer')).toBeNull();
-    act(() => handle.onTurnEnd(true));
+    act(() => handle.onTurnEnd({ how: 'finished' }));
     expect(readScript(WS)).toMatchObject({ step: 'offer', data: { recsTurn: 'done' } });
     // Once, under the recommendations (never above the conversation).
     expect(host!.querySelectorAll('[data-testid="dapti-recursos-offer"]')).toHaveLength(1);
-    expect(q('dapti-script-between')!.querySelector('[data-testid="dapti-recursos-offer"]')).not.toBeNull();
+    expect(q('dapti-script-after')!.querySelector('[data-testid="dapti-recursos-offer"]')).not.toBeNull();
     expect(q('dapti-script-before')!.querySelector('[data-testid="dapti-recursos-offer"]')).toBeNull();
     expect(q('dapti-recursos-offer')!.textContent).toBe(r.offerLeads);
     expect(ofKind('onb_recursos_offer_shown')[0]!.props).toMatchObject({ offer: 'leads' });
@@ -666,21 +1327,20 @@ describe('the resource hub script (recursos)', () => {
     expect(readScript(WS)!.conversationId).toBe('conv-recs');
   });
 
-  it('after the recommendations, a form taken goes on as before, and its build is Dapti\'s second answer', async () => {
+  it('after the recommendations, a form taken goes on with the steps that build it, under them', async () => {
     await mount({ arrival: recursos() });
     await click('dapti-recursos-recs-yes');
-    act(() => handle.onTurnEnd(true));
+    act(() => handle.onTurnEnd({ how: 'finished' }));
     await click('dapti-recursos-accept');
-    expect(q('dapti-script-between')!.textContent).toContain(es.script.websiteAsk);
-    await click('dapti-script-no-website');
-    expect(sent[1]).toEqual({ text: es.script.firstTurn.leads, onboarding: { flow: 'recursos', start: 'leads', noWebsite: true, guide: 'hook-de-dolor' } });
-    expect(handle.scriptedAnswer?.answerIndex).toBe(1);
+    expect(q('dapti-script-between')!.textContent).toContain(r.offerYes);
+    expect(q('dapti-script-after')!.textContent).toContain(w.websiteAsk);
+    expect(sent).toHaveLength(1);
   });
 
   it('a recommendations turn that did not finish still moves on to the offer', async () => {
     await mount({ arrival: recursos() });
     await click('dapti-recursos-recs-yes');
-    act(() => handle.onTurnEnd(false));
+    act(() => handle.onTurnEnd({ how: 'stopped' }));
     expect(readScript(WS)!.step).toBe('offer');
     expect(q('dapti-recursos-accept')).not.toBeNull();
   });
@@ -694,21 +1354,23 @@ describe('the resource hub script (recursos)', () => {
     expect(sent).toHaveLength(1);
   });
 
-  it('a question typed at the offer after the recommendations cuts the script and still carries the guide', async () => {
+  it('a question typed at the offer after the recommendations carries the guide, and the offer waits under the answer', async () => {
     await mount({ arrival: recursos() });
     await click('dapti-recursos-recs-yes');
-    act(() => handle.onTurnEnd(true));
+    act(() => handle.onTurnEnd({ how: 'finished' }));
     let turn: DaptiOnboardingTurn | null = null;
     act(() => void (turn = handle.onboardingFor('¿Y la guía de Meta Ads de qué trata?')));
     expect(turn).toEqual({ flow: 'recursos', useCase: 'leads', guide: 'hook-de-dolor' });
+    act(() => handle.onTurnEnd({ how: 'finished' }));
+    expect(q('dapti-recursos-accept')).not.toBeNull();
   });
 
   it('"No, thanks" after the recommendations: the next message in that conversation carries the guide', async () => {
     await mount({ arrival: recursos() });
     await click('dapti-recursos-recs-yes');
     act(() => handle.onConversation('conv-recs'));
-    act(() => handle.onTurnEnd(true));
-    await mount({ arrival: null, conversationId: 'conv-recs', chatStarted: true });
+    act(() => handle.onTurnEnd({ how: 'finished' }));
+    await mount({ arrival: null, conversationId: 'conv-recs' });
     await click('dapti-recursos-decline');
     expect(q('dapti-recursos-declined')).not.toBeNull();
     let turn: DaptiOnboardingTurn | null = null;
@@ -732,43 +1394,32 @@ describe('the resource hub script (recursos)', () => {
     expect(q('dapti-recursos-offer')).not.toBeNull();
   });
 
-  it('a form taken asks for the website as the general script does, then builds with guide and no ad spend', async () => {
-    await mount({ arrival: recursos() });
-    await click('dapti-recursos-recs-no');
-    await click('dapti-recursos-accept');
-    expect(ofKind('onb_recursos_offer_accepted')).toHaveLength(1);
-    expect(ofKind('onb_recursos_offer_accepted')[0]!.props).toMatchObject({ offer: 'leads', guide: 'hook-de-dolor' });
-    expect(host!.textContent).toContain(es.script.websiteAsk);
-    await click('dapti-script-no-website');
-    expect(sent).toEqual([
-      {
-        text: es.script.firstTurn.leads,
-        onboarding: { flow: 'recursos', start: 'leads', noWebsite: true, guide: 'hook-de-dolor' },
-      },
-    ]);
-    const line = daptiContextFor({ kind: 'home' }, [], null, sent[0]!.onboarding);
-    expect(line).toContain('- Onboarding: onboarding_start=leads no_website=1 onboarding_flow=recursos guide=hook-de-dolor');
-    expect(line).not.toContain('ad_spend');
-  });
-
-  it('a website typed in the url-input reads its brand and rides the first turn', async () => {
-    brandAction.mockResolvedValue({ ok: true, brand: { primaryColor: '#123456' }, applied: true });
-    await mount({ arrival: recursos() });
-    await click('dapti-recursos-recs-no');
-    await click('dapti-recursos-accept');
-    await typeWebsite('acme.co');
-    await flush();
-    expect(brandAction).toHaveBeenCalledWith('https://acme.co', WS);
-    expect(sent[0]!.onboarding).toEqual({ flow: 'recursos', start: 'leads', website: 'https://acme.co', brand: 'applied', guide: 'hook-de-dolor' });
-  });
-
-  it('the feedback offer builds a feedback form', async () => {
+  it('a form taken asks for the website as the general script does, then both turns carry the guide', async () => {
     await mount({ arrival: recursos({ useCase: 'feedback' }, { offer: 'feedback' }) });
     await click('dapti-recursos-recs-no');
     expect(q('dapti-recursos-offer')!.textContent).toBe(r.offerFeedback);
     await click('dapti-recursos-accept');
-    await click('dapti-script-no-website');
-    expect(sent[0]).toMatchObject({ text: es.script.firstTurn.feedback, onboarding: { start: 'feedback', flow: 'recursos' } });
+    expect(ofKind('onb_recursos_offer_accepted')).toHaveLength(1);
+    expect(ofKind('onb_recursos_offer_accepted')[0]!.props).toMatchObject({ offer: 'feedback', guide: 'hook-de-dolor' });
+    brandAction.mockResolvedValue({ ok: true, brand: { primaryColor: '#123456' }, kit: null, pageLive: false });
+    await typeWebsite('acme.co');
+    await flush();
+    await click('dapti-script-brand-confirm');
+    await flush();
+    const known = { flow: 'recursos', website: 'https://acme.co', brand: 'applied', guide: 'hook-de-dolor' };
+    expect(sent[0]!.onboarding).toEqual({ ...known, useCase: 'feedback', step: 'questions' });
+    await end({ how: 'finished', closing: QUESTIONS_BLOCK });
+    await click('dapti-script-approve');
+    expect(sent[1]!.onboarding).toEqual({ ...known, start: 'feedback', questions: 2 });
+  });
+
+  it('with a form published already: the guide and the recommendations, never the offer', async () => {
+    await mount({ arrival: recursos({ noOffer: true }) });
+    expect(q('dapti-recursos-guide-title')).not.toBeNull();
+    await click('dapti-recursos-recs-yes');
+    act(() => handle.onTurnEnd({ how: 'finished' }));
+    expect(q('dapti-recursos-offer')).toBeNull();
+    expect(script()).toMatchObject({ status: 'done', endedBy: 'finished' });
   });
 
   it('its steps call no stream, so they spend no free message (only a Yes to the recommendations asks Dapti)', async () => {
@@ -837,13 +1488,17 @@ describe('the resource hub script (recursos)', () => {
     expect(turn).toBeNull();
   });
 
-  it('free text cuts it and goes with guide and use case', async () => {
+  it('a message typed on the guide goes with the guide and the use case; the guide stays, its question waits', async () => {
     await mount({ arrival: recursos({ useCase: 'event' }) });
     let turn: DaptiOnboardingTurn | null = null;
     act(() => void (turn = handle.onboardingFor('¿Qué guía me sirve para Meta?')));
     expect(turn).toEqual({ flow: 'recursos', useCase: 'event', guide: 'hook-de-dolor' });
-    expect(readScript(WS)).toMatchObject({ status: 'done', endedBy: 'cut' });
+    expect(q('dapti-recursos-guide-title')).not.toBeNull();
     expect(q('dapti-recursos-recs-yes')).toBeNull();
+    act(() => handle.onTurnEnd({ how: 'finished' }));
+    expect(script()).toMatchObject({ status: 'running', step: 'guide' });
+    expect(q('dapti-recursos-recs-yes')).not.toBeNull();
+    expect(all('dapti-recursos-guide-title')).toHaveLength(1);
   });
 });
 
