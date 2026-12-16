@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The MCP item's icon: Claude, ChatGPT and Cursor take turns every 2.6s, hold
+ * The MCP item's icon: Claude, ChatGPT and Cursor take turns every 3.6s, hold
  * still while the pointer is on the row, and never move under
  * prefers-reduced-motion.
  */

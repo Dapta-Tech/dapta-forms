@@ -98,6 +98,8 @@ const childrenOf = (rail: ParentNode, group: string) => [
   ...rail.querySelectorAll(`[data-testid="nav-${group}-list"] > li > [data-testid]`),
 ];
 const footer = (rail: ParentNode) => rail.querySelector<HTMLElement>('[data-testid="sidebar-footer"]')!;
+/** The rows right above the footer, at the end of the nav. */
+const foot = (rail: ParentNode) => rail.querySelector<HTMLElement>('[data-testid="sidebar-nav"] > [data-testid="sidebar-foot"]')!;
 const click = (el: Element) => act(async () => void (el as HTMLElement).click());
 const key = (el: Element, k: string) =>
   act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
@@ -169,10 +171,12 @@ describe('AdminShell: the short menu', () => {
 
   it('puts the referral entry and Help, an icon with its name, at the foot', () => {
     for (const collapsed of [false, true]) {
-      for (const rail of rails(parse(renderToStaticMarkup(shell({ collapsed }))))) {
-        expect(footer(rail).contains(at(rail, 'referral'))).toBe(true);
+      for (const [i, rail] of rails(parse(renderToStaticMarkup(shell({ collapsed })))).entries()) {
+        expect(foot(rail).contains(at(rail, 'referral'))).toBe(true);
+        expect(foot(rail).nextElementSibling).toBeNull();
         const help = at(rail, 'help');
-        expect(footer(rail).contains(help)).toBe(true);
+        // Beside the theme toggle in the open rail and the drawer; a row of its own in the folded rail.
+        expect((collapsed && i === 0 ? foot(rail) : footer(rail)).contains(help)).toBe(true);
         expect(help.querySelector('.pi-question-circle')).not.toBeNull();
         expect(help.querySelector('.sr-only')!.textContent).toBe('Help');
         expect(help.getAttribute('title')).toBe('Help');
@@ -404,6 +408,27 @@ describe('AdminShell: the two rows of logos', () => {
     expect(pair(rail!)).toEqual(['hubspot', 'openai']);
     await tick(1);
     expect(pair(rail!)).toEqual(['salesforce', 'cursor']);
+  });
+
+  it.each([
+    ['Escape', (menu: HTMLElement) => key(menu.querySelector('[role="menuitem"]')!, 'Escape')],
+    ['Tab', (menu: HTMLElement) => key(menu.querySelector('[role="menuitem"]')!, 'Tab')],
+    ['its own button', () => click(at(rails(host!)[0]!, 'connect'))],
+  ])('move together again when the folded menu, closed with %s under the pointer, is reopened', async (_, close) => {
+    vi.useFakeTimers();
+    await mount({ collapsed: true });
+    const flyout = () => document.querySelector<HTMLElement>('[data-testid="nav-connect-flyout"]')!;
+    const tile = at(rails(host!)[0]!, 'connect');
+    await click(tile);
+    await act(async () => void at(flyout(), 'integrations').dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
+    await tick(LOGO_ROTATE_MS);
+    expect(pair(flyout())).toEqual(['hubspot', 'openai']);
+    // The link goes with the menu: no pointerleave ever reaches it.
+    await close(flyout());
+    expect(flyout()).toBeNull();
+    await click(tile);
+    await tick(LOGO_ROTATE_MS);
+    expect(pair(flyout())).toEqual(['salesforce', 'openai']);
   });
 
   it('hold still under prefers-reduced-motion', async () => {

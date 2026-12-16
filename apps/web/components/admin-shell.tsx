@@ -697,7 +697,7 @@ function NavLinks({
   };
 
   return (
-    <ul className="flex flex-col gap-1">
+    <ul className="flex shrink-0 flex-col gap-1">
       {navEntries(dapti, productHunt !== null).map((entry) =>
         isNavGroup(entry) ? (
           <li key={entry.key}>
@@ -797,6 +797,11 @@ function NavGroupEntry({
   const closeFlyout = useCallback(() => setFlyoutOpen(false), []);
   // The flyout's link under the pointer: rotating logos hold still there, as in the open rail.
   const [hovered, setHovered] = useState<string | null>(null);
+  // However it closes: a link taken away under the pointer never gets its
+  // pointerleave, and its logo would still be held the next time it opens.
+  useEffect(() => {
+    if (!flyoutOpen) setHovered(null);
+  }, [flyoutOpen]);
   // The editor's peek widens the rail under an open flyout: the list takes over.
   useEffect(() => {
     if (!collapsed) setFlyoutOpen(false);
@@ -902,7 +907,6 @@ function NavGroupEntry({
             );
             const done = () => {
               setFlyoutOpen(false);
-              setHovered(null);
               item.onNavigate?.();
             };
             return item.external ? (
@@ -1686,8 +1690,9 @@ export function AdminShell({
     </div>
   );
 
-  // The footer: the referral entry (while the program is on), a row of icons
-  // (the theme toggle and Help), and the profile button last.
+  // The footer: the theme toggle (with Help beside it while the rail is open)
+  // and the profile button last. The referral entry, and Help in the folded
+  // rail, come right above it (`renderFoot`).
   // The profile button is the door to Account settings and Log out (see
   // profile-menu.tsx) — the loose "view public page" and "sign out" icons that
   // used to sit beside the toggle are gone, so the identity row no longer has
@@ -1715,10 +1720,18 @@ export function AdminShell({
   // agent" paint inside it as they did when the <aside> was the scroller,
   // while the rows sit exactly where they did: nothing moves when everything
   // fits. The vertical 12px is taken from the 24px gaps around the nav.
-  const navScrollClass = (navCollapsed: boolean) =>
-    `min-h-0 flex-1 overflow-y-auto no-scrollbar -my-3 py-3 ${
-      navCollapsed ? '-mx-2 px-2' : '-mx-4 px-4'
-    }`;
+  //
+  // Its last part is the foot's own (`renderFoot`), so the footer is two rows
+  // tall whatever the rail shows: see `foot-pinned` in globals.css. Pinned, the
+  // foot covers the end of the list, so the scroll padding is its height and a
+  // link reached with Tab stops above it, not under it.
+  const navScrollClass = (navCollapsed: boolean, ownHelpRow: boolean) =>
+    cn(
+      'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto no-scrollbar -my-3 py-3',
+      navCollapsed ? '-mx-2 px-2' : '-mx-4 px-4',
+      (referral || ownHelpRow) && 'foot-pinned:-mb-6 foot-pinned:pb-0 foot-pinned:scroll-pb-16',
+      referral && ownHelpRow && 'foot-pinned:scroll-pb-28',
+    );
 
   const rail: RailProps = {
     nav: messages.nav,
@@ -1730,30 +1743,74 @@ export function AdminShell({
     productHunt: productHunt ? messages.productHunt : null,
   };
 
-  const renderFooter = (footerCollapsed: boolean, onNavigate?: () => void) => (
+  // The rows above the footer, at the end of the nav: the referral entry
+  // (while the program is on), then Help when it has a row of its own. While
+  // the window is tall enough for the whole menu they are pinned to the bottom
+  // of it and read as one foot with the footer. On a shorter one they scroll
+  // with the list, so what gives way is the foot and not the menu.
+  //
+  // Help has its own row in the folded rail, and in the builder at both
+  // widths: there the rail widens under the pointer, and a button that moved
+  // from its column to the theme toggle's side would hand the click aimed at
+  // it to a neighbour. For the same reason the builder's folded rail leaves the
+  // foot out while it would scroll: the wide rail, one hover away, has it. A
+  // touch screen has no hover, so there it scrolls like anywhere else.
+  const helpRow = (footCollapsed: boolean) => footCollapsed || studio;
+  const renderFoot = (footCollapsed: boolean, ownHelpRow: boolean, onNavigate?: () => void) =>
+    referral || ownHelpRow ? (
+      <div
+        data-testid="sidebar-foot"
+        className={cn(
+          'mt-auto shrink-0 bg-sidebar foot-pinned:sticky foot-pinned:bottom-0 foot-pinned:pb-1',
+          // As wide as the nav's scroll box, so a row scrolling under it is
+          // covered to the edge, glow included.
+          footCollapsed ? '-mx-2 px-2' : '-mx-4 px-4',
+          footCollapsed && studio && '[@media(hover:hover)]:hidden foot-pinned:block',
+        )}
+      >
+        <div className={cn('flex flex-col gap-1 border-t border-border pt-3', footCollapsed && 'items-center')}>
+          {referral ? (
+            <ReferralNavEntry referral={referral} m={messages.referral} collapsed={footCollapsed} onOpen={openReferral} />
+          ) : null}
+          {ownHelpRow ? (
+            // Alone in its row, an icon still: in its column, not centred, when the rail is wide.
+            <span className={cn('flex', !footCollapsed && 'self-start')}>
+              <HelpMenu {...rail} onNavigate={onNavigate} />
+            </span>
+          ) : null}
+        </div>
+      </div>
+    ) : null;
+
+  const renderFooter = (footerCollapsed: boolean, ownHelpRow: boolean, onNavigate?: () => void) => (
     <div
       data-testid="sidebar-footer"
-      className={`mt-auto flex shrink-0 flex-col border-t border-border pt-3 ${
-        footerCollapsed ? 'items-center gap-1' : 'gap-1'
-      }`}
+      className={cn(
+        'mt-auto flex shrink-0 flex-col gap-1 border-t border-border pt-3',
+        (referral || ownHelpRow) && 'foot-pinned:border-t-0 foot-pinned:pt-0',
+        footerCollapsed && 'items-center',
+      )}
     >
-      {referral ? (
-        <ReferralNavEntry referral={referral} m={messages.referral} collapsed={footerCollapsed} onOpen={openReferral} />
-      ) : null}
       {/* Icon actions stay reachable in the collapsed rail too. */}
-      <span className={cn('flex items-center', footerCollapsed && 'flex-col gap-1')}>
+      <span className="flex items-center">
         <ThemeToggle pref={themePref} m={messages.theme} />
-        <span>
-          <HelpMenu {...rail} onNavigate={onNavigate} />
-        </span>
+        {ownHelpRow ? null : (
+          <span>
+            <HelpMenu {...rail} onNavigate={onNavigate} />
+          </span>
+        )}
       </span>
-      <ProfileMenu
-        user={user}
-        collapsed={footerCollapsed}
-        m={messages.profileMenu}
-        nav={accountNav}
-        onNavigate={onNavigate}
-      />
+      {/* In the builder the avatar alone takes the two-line row's height, so
+          widening the rail lifts nothing above it. */}
+      <span className={studio ? 'flex min-h-12 w-full items-center justify-center' : 'contents'}>
+        <ProfileMenu
+          user={user}
+          collapsed={footerCollapsed}
+          m={messages.profileMenu}
+          nav={accountNav}
+          onNavigate={onNavigate}
+        />
+      </span>
     </div>
   );
 
@@ -1918,6 +1975,8 @@ export function AdminShell({
         onFocus={studio ? onRailFocus : undefined}
         onBlur={studio ? closePeek : undefined}
         onTransitionEnd={studio ? onRailTransitionEnd : undefined}
+        // Folded, the whole menu needs a taller window before its foot can be pinned.
+        data-foot-late={(railCollapsed && !studio) || undefined}
         // `md:z-30` is load-bearing, not decoration. The rail is a stacking
         // context at `z-auto` sitting BEFORE <main> in the DOM, so overlaying
         // the canvas at auto would let every `relative` question card paint
@@ -1930,11 +1989,12 @@ export function AdminShell({
         // already zeroes every transition under prefers-reduced-motion.
         //
         // No overflow of its own: the nav inside scrolls (`navScrollClass`).
-        className={`hidden shrink-0 flex-col gap-6 border-r border-border bg-sidebar py-4 transition-[width] md:flex md:h-dvh ${
+        // Under 480px tall (a phone on its side) the gaps halve: the rows need it.
+        className={`hidden shrink-0 flex-col gap-6 border-r border-border bg-sidebar py-4 transition-[width] md:flex md:h-dvh [@media(max-height:480px)]:gap-3 ${
           studio ? 'md:fixed md:left-0 md:top-0 md:z-30' : 'md:sticky md:top-0'
         } ${railCollapsed ? 'w-[64px] px-2' : 'w-60 px-4'}`}
       >
-        <div data-testid="sidebar-header" className="flex shrink-0 flex-col gap-6">
+        <div data-testid="sidebar-header" className="flex shrink-0 flex-col gap-6 [@media(max-height:480px)]:gap-3">
           {brand}
           {/* Directly under the wordmark and above the nav: which tenant every
               link below belongs to, and where a new one is made. Always
@@ -1956,7 +2016,7 @@ export function AdminShell({
             the rail and took 11px of a 64px column, shoving every icon left.
             Wheel, touch and a Tab into an off-screen link still scroll it.
             See `.no-scrollbar`. */}
-        <nav aria-label="Primary" data-testid="sidebar-nav" className={navScrollClass(railCollapsed)}>
+        <nav aria-label="Primary" data-testid="sidebar-nav" className={navScrollClass(railCollapsed, helpRow(railCollapsed))}>
           <NavLinks
             collapsed={railCollapsed}
             {...rail}
@@ -1964,8 +2024,9 @@ export function AdminShell({
             onToggleGroup={navGroups.toggle}
             dapti={dapti}
           />
+          {renderFoot(railCollapsed, helpRow(railCollapsed))}
         </nav>
-        {renderFooter(railCollapsed)}
+        {renderFooter(railCollapsed, helpRow(railCollapsed))}
       </aside>
       )}
 
@@ -2016,7 +2077,7 @@ export function AdminShell({
             />
           ) : null}
         </div>
-        <nav data-testid="sidebar-nav" className={navScrollClass(false)}>
+        <nav data-testid="sidebar-nav" className={navScrollClass(false, false)}>
           <NavLinks
             collapsed={false}
             {...rail}
@@ -2025,8 +2086,9 @@ export function AdminShell({
             onToggleGroup={navGroups.toggle}
             dapti={dapti}
           />
+          {renderFoot(false, false, () => setDrawerOpen(false))}
         </nav>
-        {renderFooter(false, () => setDrawerOpen(false))}
+        {renderFooter(false, false, () => setDrawerOpen(false))}
       </aside>
       )}
 

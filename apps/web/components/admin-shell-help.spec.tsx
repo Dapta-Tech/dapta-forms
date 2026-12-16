@@ -106,7 +106,7 @@ describe('AdminShell: Help, server markup', () => {
       for (const collapsed of [false, true]) {
         for (const rail of rails(parse(renderToStaticMarkup(shell({ collapsed, locale }))))) {
           const button = helpButton(rail);
-          expect(button.closest('[data-testid="sidebar-footer"]')).not.toBeNull();
+          expect(button.closest('[data-testid="sidebar-footer"], [data-testid="sidebar-foot"]')).not.toBeNull();
           expect(button.tagName).toBe('BUTTON');
           expect(button.getAttribute('type')).toBe('button');
           expect(button.getAttribute('aria-haspopup')).toBe('menu');

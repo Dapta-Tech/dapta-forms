@@ -106,8 +106,8 @@ const scrolls = (el: Element) => classes(el).some((c) => SCROLLS.test(c));
 /**
  * The structure every sidebar shares: header, nav, footer, in that order and
  * nothing else; only the nav scrolls; the rows of the menu are all inside it,
- * and the switcher, the referral entry, the toggle, Help and the profile row
- * are not.
+ * with the referral entry (and Help, when it has a row of its own) as its last
+ * part, and the switcher, the toggle and the profile row are not.
  */
 function expectPinnedLayout(aside: HTMLElement, { collapsed }: { collapsed: boolean }) {
   const parts = [...aside.children].map((el) => el.getAttribute('data-testid') ?? el.tagName.toLowerCase());
@@ -151,10 +151,16 @@ function expectPinnedLayout(aside: HTMLElement, { collapsed }: { collapsed: bool
   for (const id of ['nav-connect', 'nav-more', ...(collapsed ? [] : ['nav-developers', 'nav-product-hunt'])]) {
     expect(navEl.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
   }
-  for (const id of ['nav-referral', 'nav-help']) {
-    expect(footer.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
-    expect(navEl.querySelector(`[data-testid="${id}"]`)).toBeNull();
-  }
+  // The foot is the nav's last part: pinned to its bottom on a tall window, and
+  // on a short one at the end of the list, so the footer is two rows tall at
+  // every width and what gives way is never the menu
+  // (qa/component/rail-foot.spec.ts measures it in a browser).
+  const foot = navEl.lastElementChild as HTMLElement;
+  expect(foot.getAttribute('data-testid')).toBe('sidebar-foot');
+  expect(classes(foot)).toEqual(expect.arrayContaining(['mt-auto', 'shrink-0', 'foot-pinned:sticky', 'foot-pinned:bottom-0']));
+  expect(foot.querySelector('[data-testid="nav-referral"]')).not.toBeNull();
+  expect((collapsed ? foot : footer).querySelector('[data-testid="nav-help"]')).not.toBeNull();
+  expect(footer.children).toHaveLength(2);
   expect(navEl.querySelector('a[href="/admin"]')).not.toBeNull();
   expect(footer.querySelector('[data-testid="profile-menu-trigger"]')).not.toBeNull();
   expect(footer.querySelector(`button[aria-label]`)).not.toBeNull();

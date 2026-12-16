@@ -106,7 +106,8 @@ describe('IntegrationLogos', () => {
     await tick(LOGO_ROTATE_MS);
     expect(active()).toBe('salesforce');
     await act(async () => root.render(<IntegrationLogos paused />));
-    await tick(LOGO_ROTATE_MS * 3);
+    // Not a multiple of the three logos: a full turn would look like holding still.
+    await tick(LOGO_ROTATE_MS * 4);
     expect(active()).toBe('salesforce');
     await act(async () => root.render(<IntegrationLogos />));
     await tick(LOGO_ROTATE_MS);
