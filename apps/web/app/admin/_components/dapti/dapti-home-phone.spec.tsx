@@ -45,6 +45,13 @@ const FORMS: Record<string, unknown> = {
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 let narrow = true;
+/** What listens to the width: a turn of the phone tells them. */
+const widthListeners = new Set<() => void>();
+async function turnPhone(phone: boolean) {
+  narrow = phone;
+  await act(async () => widthListeners.forEach((fn) => fn()));
+  await settle();
+}
 let streams: (Response | Promise<Response>)[] = [];
 /** The conversation as Dapti keeps it, and what its read waits for. */
 let stored: unknown[] = [];
@@ -127,11 +134,14 @@ beforeEach(() => {
   resetRailAutoCollapseForTests();
   window.history.replaceState(null, '', '/admin');
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
+  widthListeners.clear();
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query.includes('reduce') ? true : narrow,
+    get matches() {
+      return query.includes('reduce') ? true : narrow;
+    },
     media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (_type: string, fn: () => void) => widthListeners.add(fn),
+    removeEventListener: (_type: string, fn: () => void) => widthListeners.delete(fn),
   }));
   window.matchMedia = globalThis.matchMedia;
   fetchMock.mockReset();
@@ -415,6 +425,50 @@ describe('the count on the Preview tab', () => {
     await ask(question);
     await answered('Aquí está tu form.');
   }
+
+  it('is cleared by turning the phone sideways, where the form shows beside the chat', async () => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    expect(count()).toBe('1');
+    await turnPhone(false);
+    await turnPhone(true);
+    expect(count()).toBeNull();
+  });
+
+  it('is cleared when Dapti deletes the form it counted: the next form on screen has no news', async () => {
+    streams.push(writes(), sse(turn('dforms_update_form', { input: { form_id: 'frm_2' } })), sse(turn('dforms_delete_form', { input: { form_id: 'frm_2' } })));
+    await mount();
+    await ask('Crea el form');
+    await ask('Cambia el otro');
+    expect(q('dapti-preview')!.getAttribute('data-form-id')).toBe('frm_2');
+    expect(count()).toBe('2');
+    await ask('Borra el otro');
+    expect(q('dapti-preview')!.getAttribute('data-form-id')).toBe('frm_1');
+    expect(count()).toBeNull();
+  });
+
+  it('adds one for a turn stopped after it changed the form', async () => {
+    const encoder = new TextEncoder();
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        ctrl = c;
+      },
+    });
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      init.signal?.addEventListener('abort', () => ctrl.error(new DOMException('aborted', 'AbortError')));
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    });
+    await mount();
+    await type('dapti-input', 'Crea el form');
+    await tap('dapti-send');
+    await act(async () => ctrl.enqueue(encoder.encode(sseText(turn('dforms_update_form', { input: { form_id: 'frm_1' } }).slice(0, 3)))));
+    await settle();
+    await act(async () => host!.querySelector<HTMLButtonElement>(`button[aria-label="${messages.home.dapti.stop}"]`)!.click());
+    await settle();
+    expect(count()).toBe('1');
+  });
 
   it('says 9+ past nine, and the exact number to a screen reader', async () => {
     for (let i = 0; i < 10; i++) streams.push(writes());
