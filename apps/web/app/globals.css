@@ -724,8 +724,10 @@ html:has([data-dapti-script-running]) [data-quiet-while-script] {
 }
 
 /* "I'll finish later" (components/onboarding-bar.tsx): the shell's gives its
-   place to the one the onboarding script draws (`data-onboarding-exit`). */
-html:has([data-onboarding-exit]) [data-onboarding-exit-shell] {
+   place to the one the onboarding script draws (`data-onboarding-exit`), but
+   only while that one can be seen. On a phone's Preview tab the chat's
+   messages are `hidden`, its button with them, and the shell's is the way out. */
+html:has([data-onboarding-exit]):not(:has([hidden] [data-onboarding-exit])) [data-onboarding-exit-shell] {
   display: none;
 }
 
