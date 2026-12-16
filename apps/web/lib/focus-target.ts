@@ -24,6 +24,22 @@ export function focusTargetOf(search: string): string | null {
   return name && /^[a-z][a-z0-9-]{0,30}$/.test(name) ? name : null;
 }
 
+/**
+ * The card was shown: its mark leaves the address, or a tab of the page drawn
+ * again (or a reload) would bring it into view and highlight it once more.
+ * `null` as the state, never Next's own (`connect-panel.tsx` says why).
+ */
+function forgetFocusParam(): void {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(FOCUS_PARAM)) return;
+    url.searchParams.delete(FOCUS_PARAM);
+    window.history.replaceState(null, '', url);
+  } catch {
+    /* an address that cannot be rewritten keeps its mark */
+  }
+}
+
 /** Bring the card `name` into view and focus it once it is on the page. Returns a stop. */
 export function focusWhenShown(name: string): () => void {
   let waited = 0;
@@ -47,6 +63,7 @@ export function focusWhenShown(name: string): () => void {
     el.focus({ preventScroll: true });
     el.setAttribute('data-focused', '');
     mark = setTimeout(() => el.removeAttribute('data-focused'), MARK_MS);
+    forgetFocusParam();
   }, EVERY_MS);
   return () => {
     clearInterval(timer);

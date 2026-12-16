@@ -1340,6 +1340,16 @@ describe('after publishing: confetti, where to share it, the badge and the conne
     expect(captured.find((c) => c.event === 'onboarding_script_shared')!.props).toMatchObject({ via: 'embed' });
   });
 
+  it('the embed code copied before the form name is read still names its frame', async () => {
+    previewFetch.mockReturnValue(new Promise(() => {}));
+    keep('share', PUBLISHED, { conversationId: 'c1', trail: ['website', 'build', 'next', 'share'] });
+    await mount({ arrival: null, conversationId: 'c1' });
+    await flush();
+    await tab('embed');
+    await click('dapti-after-embed-copy');
+    expect(copied[0]).toContain('title="Autos ejemplo"');
+  });
+
   it('the QR encodes the public link and downloads in the chat, as PNG or SVG', async () => {
     keep('next', PUBLISHED, { conversationId: 'c1' });
     await mount({ arrival: null, conversationId: 'c1' });

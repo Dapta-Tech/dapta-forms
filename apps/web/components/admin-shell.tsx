@@ -69,6 +69,7 @@ import type { Workspace } from '@/lib/admin-api';
 import { captureEvent } from '@/lib/product-analytics';
 import { markQuiet, SCRIPT_HOME_PATH, scriptArrival, scriptLeads, scriptOnScreen, subscribeScripts } from '@/lib/dapti/script';
 import { daptiTurnHolds } from '@/lib/dapti/turn-activity';
+import { focusTargetOf } from '@/lib/focus-target';
 import type { OnboardingMenuHold } from '@/lib/onboarding-quiet';
 import { IS_DAPTA_BRAND } from '@/lib/product-name';
 import { PLATFORM_URL, suiteHref } from '@/lib/suite';
@@ -1436,8 +1437,17 @@ export function AdminShell({
   // while the script is on the home (`onboardingQuiet`).
   const holdInterruptions = onboardingScript || newAccountQuiet;
   const quiet = editor || holdInterruptions;
+  // A link that opened one card of a page (`?focus=`, `lib/focus-target.ts`):
+  // the pop-up never covers it while the person stays on that page, even once
+  // the page took the mark out of its address.
+  const focusHere = focusTargetOf(search) !== null;
+  const [cardPage, setCardPage] = useState<string | null>(() => (focusHere ? pathname : null));
+  useEffect(() => {
+    if (focusHere) setCardPage(pathname);
+  }, [focusHere, pathname]);
+  const onCard = focusHere || cardPage === pathname;
   const modalDue =
-    !!announcement?.modal && !!announcement.copy && !quiet && !onAnnouncementRoute && !followed && !drawerOpen;
+    !!announcement?.modal && !!announcement.copy && !quiet && !onCard && !onAnnouncementRoute && !followed && !drawerOpen;
   // Back or a swipe can take the page somewhere it must not be shown while it
   // is up (portalled, it would stay): it leaves with the page, unreported, and
   // does not come back on this load.

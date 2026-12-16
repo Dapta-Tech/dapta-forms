@@ -1155,7 +1155,7 @@ export interface FormsMessages {
             qrHint: string;
             copyEmbed: string;
             embedCopied: string;
-            /** The browser refused the copy: the code is selected to copy by hand. */
+            /** The browser refused the copy: the person is asked to select the text and copy it by hand. */
             copyFailed: string;
             qrAlt: string;
             qrDownloadPng: string;

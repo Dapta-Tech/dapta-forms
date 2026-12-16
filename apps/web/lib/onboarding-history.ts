@@ -29,8 +29,10 @@ export function pushStep(index: number): void {
  * state stay, so a retry has nothing more to take out.
  */
 export function restoreStep(index: number): void {
-  const state: unknown = window.history.state;
-  window.history.replaceState(state && typeof state === 'object' ? state : null, '', stepParam(index));
+  // The wizard's own state, as `pushStep` writes it, never Next's: handed its
+  // own state back, Next's router keeps the old address and puts it back on
+  // the next server action (`connect-panel.tsx` learned it).
+  window.history.replaceState({ [ENTRIES]: entriesIn() }, '', stepParam(index));
 }
 
 /**
