@@ -76,10 +76,13 @@ export function unreadablePage(p: PageSigns): string | null {
   }
   // A shop's home may hold a login box: alone it makes no login page. The
   // page's address or its title has to say so, or there is nothing else on it.
+  // A home with a box and few links is a one page site (a clinic, a members'
+  // club): its own brand, so only a page away from the home counts on that.
   const atLogin = LOGIN_PATH.test(path);
   const named = atLogin || saysLogin(title);
+  const atHome = path === '/' || path === '';
   const login =
-    (p.hasPasswordField && (named || p.linkCount < 5)) ||
+    (p.hasPasswordField && (named || (p.linkCount < 5 && !atHome))) ||
     (named && p.hasTextField && p.linkCount < 15) ||
     // A login a script draws has no fields in its markup, and hardly a link.
     (atLogin && p.linkCount < 5);

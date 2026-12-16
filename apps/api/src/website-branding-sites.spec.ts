@@ -382,6 +382,11 @@ describe('a page that is not the business website', () => {
     expect(unreadablePage({ ...form, title: 'Acceder con confianza - Acme Seguros' })).toBeNull();
     expect(unreadablePage({ ...bare, title: 'Security Checks Ltd | Background screening', linkCount: 40 })).toBeNull();
     expect(unreadablePage({ ...bare, title: 'Acme Dental', hasPasswordField: true, linkCount: 6 })).toBeNull();
+    // A one page site whose home holds a login box, with a link or four.
+    expect(unreadablePage({ ...bare, title: 'Acme Dental', hasPasswordField: true, linkCount: 4 })).toBeNull();
+    expect(unreadablePage({ ...bare, title: 'Acme Dental', hasPasswordField: true, linkCount: 0, url: 'https://acme.example' })).toBeNull();
+    // Away from the home, a box and hardly a link is still a login.
+    expect(unreadablePage({ ...bare, title: 'Acme', hasPasswordField: true, linkCount: 2, url: 'https://acme.example/account' })).toMatch(/login page/);
     expect(unreadablePage({ ...bare, title: 'Acme', url: 'https://acme.example/auth/', linkCount: 60 })).toBeNull();
     expect(unreadablePage({ ...form, title: 'Acceder a tu cuenta | Acme' })).toMatch(/login page/);
     expect(unreadablePage({ ...form, title: 'Entrar' })).toMatch(/login page/);
