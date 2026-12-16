@@ -1696,7 +1696,10 @@ export function DaptiChat({
                 // an `sr-only` box placed at the end of a flex row stuck out
                 // 1 px past the column (its -1 px margin), and that pixel gave
                 // the whole message list a side-to-side scrollbar.
-                <div data-testid="dapti-user-message" className={i >= privateFrom ? PRIVATE : undefined}>
+                // Keyed on the mark: the recorder masks a text when it first
+                // records its node and never sends it again for a class taken
+                // off, so a question shown in clear after its turn is a new node.
+                <div key={i >= privateFrom ? 'private' : 'clear'} data-testid="dapti-user-message" className={i >= privateFrom ? PRIVATE : undefined}>
                   <p className="sr-only">{m.you}</p>
                   <div className="flex justify-end">
                     <UserBubble text={bubbleText(i)} m={m} />
@@ -1953,7 +1956,8 @@ function AssistantMessage({
       {segments.length ? (
         // The cards beside the text draw this app's public links as the text does.
         <DaptiLinksProvider value={linkChips}>
-          <div className={cn(hidden && PRIVATE, 'w-full min-w-0')}>
+          {/* A new node when the mark comes off, for the recorder (see the question's). */}
+          <div key={hidden ? 'private' : 'clear'} className={cn(hidden && PRIVATE, 'w-full min-w-0')}>
             {segments.map((seg, i) => {
               switch (seg.kind) {
                 case 'markdown':

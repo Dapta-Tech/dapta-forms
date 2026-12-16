@@ -22,7 +22,9 @@ import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 import { resumedChatMessages } from '@/lib/dapti/resume';
 import { liveTurnFor, resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
 import type { DaptiChatTurn } from './dapti-chat';
-import { PRIVATE } from '@/lib/replay-privacy';
+import { PRIVATE, REPLAY_PRIVACY_JS } from '@/lib/replay-privacy';
+
+const PRIVATE_STARS = (text: string) => text.replace(/\S/g, '*');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -808,6 +810,91 @@ describe('DaptiChat confirm cards', () => {
     };
     expect([hidden('Crea un form de leads'), hidden('Listo, creé Leads Q1.')]).toEqual([false, false]);
     expect([hidden('¿Qué respondió Laura?'), hidden('Laura respondió que sí.')]).toEqual([true, true]);
+  });
+
+  /**
+   * The session recorder masks a text when it first records its node (the
+   * snapshot, a node added, a text changed). A class taken off later records
+   * as an attribute and the text is never sent again, so a turn shown in clear
+   * after its run must come back as new nodes. This keeps what a replay shows
+   * for each text node, the way the recorder fills it.
+   */
+  function record() {
+    const privacy = new Function(`return ${REPLAY_PRIVACY_JS}`)() as { text(s: string, e: Element | null): string };
+    const shown = new Map<Node, string>();
+    const take = (node: Node) => {
+      const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      for (let at: Node | null = node.nodeType === Node.TEXT_NODE ? node : texts.nextNode(); at; at = texts.nextNode())
+        shown.set(at, privacy.text(at.nodeValue ?? '', at.parentElement));
+    };
+    take(document.body);
+    const observer = new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === 'characterData') take(r.target);
+        else if (r.type === 'childList') r.addedNodes.forEach(take);
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    onTestFinished(() => observer.disconnect());
+    return (text: string) => {
+      observer.takeRecords().forEach((r) => (r.type === 'characterData' ? take(r.target) : r.type === 'childList' ? r.addedNodes.forEach(take) : null));
+      const node = qa('p').find((p) => p.textContent === text)!.firstChild!;
+      return shown.get(node);
+    };
+  }
+
+  it('shows a turn that read nothing private in clear in the recording once it ends, and keeps one that did starred', async () => {
+    const encoder = new TextEncoder();
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const turn = () =>
+      fetchMock.mockImplementationOnce(
+        async () =>
+          new Response(new ReadableStream<Uint8Array>({ start: (c) => void streams.push(c) }), {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+      );
+    const answer = (content: string, tool: string) => {
+      const c = streams.at(-1)!;
+      c.enqueue(
+        encoder.encode(
+          sseText([
+            { data: { type: 'tool_started', data: { tool } } },
+            { data: { type: 'tool_result', data: { tool, success: true } } },
+            { data: { type: 'llm_token', data: { token: content.slice(0, 6) } } },
+          ]),
+        ),
+      );
+      return () => {
+        c.enqueue(encoder.encode(sseText([{ data: { type: 'final_response', content } }, { data: { type: 'done' } }])));
+        c.close();
+      };
+    };
+    await mountWith();
+    const shown = record();
+
+    turn();
+    await type('Crea un form de leads');
+    const end = answer('Listo, creé Leads Q1.', 'dforms_create_form');
+    await settle();
+    // While the turn runs, its question is starred.
+    expect(shown('Crea un form de leads')).toBe(PRIVATE_STARS('Crea un form de leads'));
+    await act(async () => end());
+    await settle();
+    expect([shown('Crea un form de leads'), shown('Listo, creé Leads Q1.')]).toEqual(['Crea un form de leads', 'Listo, creé Leads Q1.']);
+
+    turn();
+    await type('¿Qué respondió Laura?');
+    const end2 = answer('Laura respondió que sí.', 'dforms_list_responses');
+    await settle();
+    await act(async () => end2());
+    await settle();
+    expect([shown('¿Qué respondió Laura?'), shown('Laura respondió que sí.')]).toEqual([
+      PRIVATE_STARS('¿Qué respondió Laura?'),
+      PRIVATE_STARS('Laura respondió que sí.'),
+    ]);
+    // The turn before stays in clear.
+    expect(shown('Crea un form de leads')).toBe('Crea un form de leads');
   });
 
   it('keeps the answer language over a card that names a form written in another one', async () => {
