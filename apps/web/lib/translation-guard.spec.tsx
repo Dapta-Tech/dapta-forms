@@ -156,6 +156,36 @@ describe('with the guard', () => {
     expect(() => a.insertBefore(document.createElement('i'), child)).toThrow();
   });
 
+  describe('a real bug on a translated page still throws', () => {
+    let other: HTMLElement;
+    beforeEach(() => {
+      // A first swap elsewhere, so the guard knows the page is being translated.
+      other = document.body.appendChild(document.createElement('p'));
+      other.textContent = 'x';
+      other.replaceChild(document.createElement('font'), other.firstChild!);
+    });
+    afterEach(() => other.remove());
+
+    it('an element that is out of the page is not taken for a translated text', () => {
+      const parent = document.createElement('div');
+      const gone = document.createElement('i');
+      expect(() => parent.removeChild(gone)).toThrow();
+      expect(() => parent.insertBefore(document.createElement('b'), gone)).toThrow();
+    });
+
+    it('a node inside something other than the translator\'s <font> is not taken for a wrapped text', () => {
+      const parent = document.body.appendChild(document.createElement('div'));
+      const box = parent.appendChild(document.createElement('section'));
+      const deep = box.appendChild(document.createElement('i'));
+      expect(() => parent.removeChild(deep)).toThrow();
+      expect(() => parent.insertBefore(document.createElement('b'), deep)).toThrow();
+      // Nothing else was removed in its place.
+      expect(parent.firstChild).toBe(box);
+      expect(box.firstChild).toBe(deep);
+      parent.remove();
+    });
+  });
+
   it('installs once', () => {
     const { removeChild } = Node.prototype;
     installTranslationGuard();

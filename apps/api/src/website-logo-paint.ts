@@ -89,8 +89,17 @@ function paintOf(samples: Sample[]): LogoPaint {
 
 // --- PNG ------------------------------------------------------------------------
 
+type Rgba = [number, number, number, number];
+
+interface PngPixels {
+  /** RGBA samples spread over the rows read. */
+  all: Rgba[];
+  /** Every pixel of the border of the rows read: the first and last row, the first and last column. */
+  edge: Rgba[];
+}
+
 /** The pixels of a PNG's first rows as RGBA samples, or null for one this does not read (broken). */
-function pngSamples(b: Buffer): Array<[number, number, number, number]> | null {
+function pngSamples(b: Buffer): PngPixels | null {
   if (b.length < 33) return null;
   const width = b.readUInt32BE(16);
   const height = b.readUInt32BE(20);
@@ -142,7 +151,7 @@ interface Rows {
 }
 
 /** Undoes the filters of the rows there are and samples their pixels. */
-function rowSamples(raw: Buffer, { width, height, stride, depth, type, channels, palette, trns }: Rows): Array<[number, number, number, number]> | null {
+function rowSamples(raw: Buffer, { width, height, stride, depth, type, channels, palette, trns }: Rows): PngPixels | null {
   const rows = Math.min(height, Math.floor(Math.min(raw.length, MAX_PIXEL_BYTES) / (stride + 1)));
   if (!rows) return null;
   const bpp = Math.max(1, (channels * depth) >> 3);
@@ -169,46 +178,62 @@ function rowSamples(raw: Buffer, { width, height, stride, depth, type, channels,
       px[to + i] = raw[from + i]! + add;
     }
   }
-  const step = Math.max(1, Math.floor((rows * width) / MAX_SAMPLES));
-  const out: Array<[number, number, number, number]> = [];
   const wide = depth === 16 ? 2 : 1;
-  for (let n = 0; n < rows * width; n += step) {
-    const y = Math.floor(n / width);
-    const x = n % width;
+  const pixel = (x: number, y: number): Rgba => {
     const row = y * stride;
     if (depth < 8) {
       const v = (px[row + ((x * depth) >> 3)]! >> (8 - depth - ((x * depth) & 7))) & ((1 << depth) - 1);
-      if (type === 3) out.push([palette![v * 3] ?? 0, palette![v * 3 + 1] ?? 0, palette![v * 3 + 2] ?? 0, trns?.[v] ?? 255]);
-      else {
-        const g = Math.round((v * 255) / ((1 << depth) - 1));
-        out.push([g, g, g, 255]);
-      }
-      continue;
+      if (type === 3) return [palette![v * 3] ?? 0, palette![v * 3 + 1] ?? 0, palette![v * 3 + 2] ?? 0, trns?.[v] ?? 255];
+      const g = Math.round((v * 255) / ((1 << depth) - 1));
+      return [g, g, g, 255];
     }
     const at = row + x * channels * wide;
     const c = (i: number) => px[at + i * wide]!;
-    if (type === 3) out.push([palette![c(0) * 3] ?? 0, palette![c(0) * 3 + 1] ?? 0, palette![c(0) * 3 + 2] ?? 0, trns?.[c(0)] ?? 255]);
-    else if (type === 0) out.push([c(0), c(0), c(0), 255]);
-    else if (type === 4) out.push([c(0), c(0), c(0), c(1)]);
-    else out.push([c(0), c(1), c(2), type === 6 ? c(3) : 255]);
-  }
-  return out;
+    if (type === 3) return [palette![c(0) * 3] ?? 0, palette![c(0) * 3 + 1] ?? 0, palette![c(0) * 3 + 2] ?? 0, trns?.[c(0)] ?? 255];
+    if (type === 0) return [c(0), c(0), c(0), 255];
+    if (type === 4) return [c(0), c(0), c(0), c(1)];
+    return [c(0), c(1), c(2), type === 6 ? c(3) : 255];
+  };
+  const step = Math.max(1, Math.floor((rows * width) / MAX_SAMPLES));
+  const all: Rgba[] = [];
+  for (let n = 0; n < rows * width; n += step) all.push(pixel(n % width, Math.floor(n / width)));
+  // The border, a few thousand pixels at most: what a box is painted with shows there.
+  const edge: Rgba[] = [];
+  const across = Math.max(1, Math.floor(width / 2000));
+  const down = Math.max(1, Math.floor(rows / 2000));
+  for (let x = 0; x < width; x += across) edge.push(pixel(x, 0), pixel(x, rows - 1));
+  for (let y = 0; y < rows; y += down) edge.push(pixel(0, y), pixel(width - 1, y));
+  return { all, edge };
+}
+
+/**
+ * The colour a box is painted with: the most common opaque one on its border.
+ * A rounded icon's corners are clear, and the colour a clear pixel carries is
+ * never seen.
+ */
+function boxColor(edge: Rgba[]): [number, number, number] | null {
+  const counts = new Map<number, number>();
+  for (const [r, g, b, a] of edge) if (a >= 128) counts.set((r << 16) | (g << 8) | b, (counts.get((r << 16) | (g << 8) | b) ?? 0) + 1);
+  if (!counts.size) return null;
+  const top = [...counts].reduce((best, c) => (c[1] > best[1] ? c : best))[0];
+  return [top >> 16, (top >> 8) & 255, top & 255];
 }
 
 function pngPaint(body: Buffer): LogoPaint | null {
-  const all = pngSamples(body);
-  if (!all?.length) return null;
+  const pixels = pngSamples(body);
+  if (!pixels?.all.length) return null;
+  const { all } = pixels;
   const solid = all.filter((p) => p[3] >= 128);
   if (!solid.length) return null;
-  const asSample = ([r, g, b]: [number, number, number, number]): Sample => ({ r, g, b, weight: 1 });
+  const asSample = ([r, g, b]: Rgba): Sample => ({ r, g, b, weight: 1 });
   if (solid.length < all.length * 0.98) {
     const paint = paintOf(solid.map(asSample));
     // Lettering leaves most of its box empty: a fuller one is a badge, seen on a white page too.
     return paint.tone === 'light' && solid.length > all.length * 0.7 ? { ...paint, tone: null } : paint;
   }
-  // No transparency: the image brings its own background, the colour of its
-  // first pixels. The mark is what differs from it.
-  const [r, g, b] = all[0]!;
+  // No transparency, or only a rounded box's corners: the image brings its own
+  // background, the colour of its border. The mark is what differs from it.
+  const [r, g, b] = boxColor(pixels.edge) ?? solid[0]!;
   const mark = solid.filter((p) => Math.abs(p[0] - r) + Math.abs(p[1] - g) + Math.abs(p[2] - b) > 60);
   const paint = paintOf(mark.map(asSample));
   const l = luminance(r, g, b);
@@ -232,6 +257,23 @@ function svgRgb(value: string): [number, number, number] | null {
   }
   const rgb = v.match(/^rgb\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*\)$/);
   return rgb ? [Number(rgb[1]) & 255, Number(rgb[2]) & 255, Number(rgb[3]) & 255] : null;
+}
+
+/**
+ * The x of every point of a path drawn with absolute commands (a rounded
+ * square is curves), for how wide it is. A path with relative commands or arcs
+ * is not read: none.
+ */
+function pathXs(d: string): number[] {
+  if (d.length > 2000 || /[a-df-z]|A/.test(d)) return [];
+  const xs: number[] = [];
+  for (const m of d.matchAll(/([MLCSQTHV])([^MLCSQTHVZ]*)/g)) {
+    const nums = [...m[2]!.matchAll(/-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g)].map((n) => Number(n[0]));
+    if (m[1] === 'V') continue;
+    if (m[1] === 'H') xs.push(...nums);
+    else for (let i = 0; i < nums.length; i += 2) xs.push(nums[i]!);
+  }
+  return xs;
 }
 
 /** How much each colour paints is told by how much drawing uses it: the length of its paths. */
@@ -281,7 +323,7 @@ function svgPaint(text: string): LogoPaint | null {
     }
     const d = attrs.match(/\sd\s*=\s*["']([^"']*)/i)?.[1];
     if (!samples.length && chromatic(...rgb)) {
-      const xs = d && d.length <= 80 ? [...d.matchAll(/[MHL]\s*(-?[\d.]+)/g)].map((m) => Number(m[1])) : [];
+      const xs = d ? pathXs(d) : [];
       const width = attrs.match(/\swidth\s*=\s*["']([\d.]+%?)/i)?.[1];
       backed ||= width === '100%' || Math.max(Number(width) || 0, Math.max(...xs) - Math.min(...xs)) >= viewWidth * 0.9;
     }

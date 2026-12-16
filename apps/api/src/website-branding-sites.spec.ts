@@ -21,13 +21,19 @@ type Rgb = [number, number, number];
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 
 /** A PNG drawn like a logo: a mark in `accent`, lettering in `ink`, on `box` or on nothing. `round` leaves the box's sides clear. */
-function logoPng({ ink, accent, box, round }: { ink?: string; accent?: string; box?: string; round?: boolean }): Buffer {
+/** `clear` rounds the box's corners: a few clear pixels that still carry that colour, as icon exporters leave them. */
+function logoPng({ ink, accent, box, round, clear }: { ink?: string; accent?: string; box?: string; round?: boolean; clear?: string }): Buffer {
   const [width, height] = [64, 32];
   const rows = Buffer.alloc(height * (1 + width * 4));
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
+      const at = y * (1 + width * 4) + 1 + x * 4;
+      if (clear && Math.min(x, width - 1 - x) + Math.min(y, height - 1 - y) < 2) {
+        rows.set([...rgb(clear), 0], at);
+        continue;
+      }
       const color = round && (x < 4 || x >= 60) ? undefined : y < 8 || y >= 24 || x >= 56 ? box : x < 24 ? (accent ?? ink) : (ink ?? accent);
-      if (color) rows.set([...rgb(color), 255], y * (1 + width * 4) + 1 + x * 4);
+      if (color) rows.set([...rgb(color), 255], at);
     }
   }
   const chunk = (name: string, data: Buffer) => {
@@ -255,6 +261,17 @@ describe('the colour a site declares', () => {
     expect((await colors(`<style>.btn{background:#000}</style>${body('<a class="btn"></a>')}`)).primary).toBe('#000000');
   });
 
+  it('weighs an icon that is not tied to the business below a button the page paints', async () => {
+    const css = '.btn{background-color:#1a7f37}';
+    const page = (logo: string) => `<head>${logo}<style>${css}</style></head>${body('<a class="btn"></a>')}`;
+    const icon = { ink: '#ffffff', box: '#6a1b9a' };
+    // A home screen icon may be a template's or a product's: it backs a colour, it does not decide it.
+    expect((await colors(page('<link rel="apple-touch-icon" href="/icon.png">'), icon)).primary).toBe('#1a7f37');
+    // The logo the header links home with is the business's own.
+    const header = '<header><a href="/"><img class="logo" alt="Acme" src="/acme-logo.png"></a></header><a class="btn"></a>';
+    expect((await colors(`<head><style>${css}</style></head>${body(header)}`, icon)).primary).toBe('#6a1b9a');
+  });
+
   it("does not take a library's dark button for the brand's black", async () => {
     const css = '.btn-dark{background-color:#343a40}.btn{background-color:#212529}.hero{background-color:#f9e168}';
     expect((await colors(`<style>${css}</style>${body('<a class="btn btn-dark"></a><div class="hero"></div>')}`)).primary).toBe('#f9e168');
@@ -345,6 +362,14 @@ describe('a page that is not the business website', () => {
     'Sucuri WebSite Firewall - Access Denied',
     'Just a moment...',
     'Acme | Verifica que no eres un robot',
+    'Request Rejected',
+    'Web Page Blocked!',
+    'Please Wait... | Cloudflare',
+    'Client Challenge',
+    'Performing security verification',
+    'Bot Detected',
+    'Not Acceptable!',
+    'Verificação de segurança',
   ])('refuses the block page titled "%s", on any site', (title) => {
     expect(unreadablePage({ ...bare, title })).toMatch(/check for robots/);
     // The same words over a whole site are the business's own.
@@ -357,11 +382,42 @@ describe('a page that is not the business website', () => {
     expect(unreadablePage({ ...form, title: 'Acceder con confianza - Acme Seguros' })).toBeNull();
     expect(unreadablePage({ ...bare, title: 'Security Checks Ltd | Background screening', linkCount: 40 })).toBeNull();
     expect(unreadablePage({ ...bare, title: 'Acme Dental', hasPasswordField: true, linkCount: 6 })).toBeNull();
+    // A one page site whose home holds a login box, with a link or four.
+    expect(unreadablePage({ ...bare, title: 'Acme Dental', hasPasswordField: true, linkCount: 4 })).toBeNull();
+    expect(unreadablePage({ ...bare, title: 'Acme Dental', hasPasswordField: true, linkCount: 0, url: 'https://acme.example' })).toBeNull();
+    // Away from the home, a box and hardly a link is still a login.
+    expect(unreadablePage({ ...bare, title: 'Acme', hasPasswordField: true, linkCount: 2, url: 'https://acme.example/account' })).toMatch(/login page/);
     expect(unreadablePage({ ...bare, title: 'Acme', url: 'https://acme.example/auth/', linkCount: 60 })).toBeNull();
     expect(unreadablePage({ ...form, title: 'Acceder a tu cuenta | Acme' })).toMatch(/login page/);
     expect(unreadablePage({ ...form, title: 'Entrar' })).toMatch(/login page/);
     // A login a script draws has no fields in its markup.
     expect(unreadablePage({ ...bare, title: 'Acme', url: 'https://acme.example/login' })).toMatch(/login page/);
+  });
+
+  it.each([
+    ['Roundcube Webmail :: Welcome to Roundcube Webmail', 'https://webmail.acme.example/'],
+    ['Roundcube Webmail :: Welcome to Roundcube Webmail', 'https://mail.acme.example/'],
+    ['Acme', 'https://login.acme.example/'],
+    ['Acme', 'https://auth.acme.example/'],
+    ['Acme', 'https://sso.acme.example/'],
+    ['Zimbra Web Client Sign In', 'https://acme.example/'],
+    ['cPanel Login', 'https://acme.example/'],
+    ['Acme webmail: log in here', 'https://acme.example/'],
+    ['Portal de clientes, iniciar sesión', 'https://acme.example/'],
+    ['Login | Salesforce', 'https://login.salesforce.example/'],
+    ['Roundcube Webmail :: Welcome to Roundcube Webmail', 'https://correo.acme.example/'],
+    ['Roundcube Webmail :: Welcome to Roundcube Webmail', 'https://acme.example/'],
+    ['Inicio de sesión de cPanel', 'https://acme.example/'],
+  ])('refuses a home with a login box titled "%s" at %s', (title, url) => {
+    expect(unreadablePage({ ...bare, title, url, hasPasswordField: true, linkCount: 3 })).toMatch(/login page/);
+  });
+
+  it('reads a one page site whose host or title only looks like a login', () => {
+    const home = { ...bare, hasPasswordField: true, linkCount: 3, url: 'https://acme.example/' };
+    expect(unreadablePage({ ...home, title: 'Mailbox Dental | Bloginator' })).toBeNull();
+    expect(unreadablePage({ ...home, url: 'https://mailchimp-fans.example/', title: 'Acme' })).toBeNull();
+    // The login words count on a home with a box and hardly a link, not over a whole site.
+    expect(unreadablePage({ ...home, title: 'Acme: sign in for deals', hasPasswordField: false, linkCount: 40 })).toBeNull();
   });
 });
 
@@ -374,6 +430,12 @@ describe('what a logo is painted with', () => {
     expect(logoPaint(logoPng({ ink: '#101010', box: '#ffffff' }))).toMatchObject({ tone: 'dark' });
     expect(logoPaint(logoPng({ ink: '#ffffff', box: '#000000' }))).toMatchObject({ tone: 'light' });
     expect(logoPaint(logoPng({ ink: '#ffffff', box: '#d31a2a' }))).toEqual({ tone: null, color: '#d31a2a' });
+  });
+
+  it('takes the colour of a rounded icon from its box, never from a clear corner', () => {
+    // A blue app icon whose clear corners hold a light blue nobody sees.
+    expect(logoPaint(logoPng({ ink: '#ffffff', box: '#0068ff', clear: '#70e0ff' }))).toEqual({ tone: null, color: '#0068ff' });
+    expect(logoPaint(logoPng({ ink: '#101010', box: '#ffffff', clear: '#000000' }))).toMatchObject({ tone: 'dark' });
   });
 
   it('reads an SVG, its classes and groups included', () => {
@@ -395,6 +457,10 @@ describe('what a logo is painted with', () => {
     expect(svg(`<path d="M100 0H0V20H100V0Z" fill="#FC3554"/>${word}`)).toMatchObject({ tone: null });
     expect(svg(`<rect width="100" height="20" fill="#FC3554"/>${word}`)).toMatchObject({ tone: null });
     expect(svg(`<path d="M9 9c1 1 2 2 3 3z" fill="url(#g)"/>${word}`)).toMatchObject({ tone: null });
+    // An app icon: a rounded square drawn with curves, white marks on it.
+    const square = 'M52 8.75C52 3.9 48 0 43.2 0H8.8C3.9 0 0 3.9 0 8.8V43.2C0 48 3.9 52 8.8 52H43.2C48 52 52 48 52 43.2V8.75Z';
+    const icon = (body: string) => logoPaint(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52">${body}</svg>`));
+    expect(icon(`<path d="${square}" fill="#FC4C02"/><path fill="white" d="M20 20${'h9v9z'.repeat(60)}"/>`)).toEqual({ tone: null, color: '#fc4c02' });
     // A small coloured mark beside the lettering backs nothing.
     expect(svg(`<rect width="10" height="10" fill="#FC3554"/>${word}`)).toMatchObject({ tone: 'light' });
   });

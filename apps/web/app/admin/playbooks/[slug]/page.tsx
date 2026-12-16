@@ -234,7 +234,9 @@ export default async function PlaybookPage({
         </article>
 
         <aside className="hidden lg:block">
-          <div className="sticky top-8 flex flex-col gap-8">
+          {/* Below the shell's 52px bar when the onboarding holds the menu
+              (`data-onboarding-bar`, admin-shell.tsx): it is sticky at the top too. */}
+          <div className="sticky top-8 flex flex-col gap-8 [html:has([data-onboarding-bar])_&]:top-[84px]">
             {toc.length > 0 ? (
               <nav aria-label={m.reader.toc}>
                 <p className="mb-3 text-xs font-semibold text-muted-foreground">{m.reader.toc}</p>

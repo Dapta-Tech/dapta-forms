@@ -606,7 +606,8 @@ function ConfirmBlock({
     <button
       key="confirm"
       type="button"
-      disabled={disabled}
+      // A deleted form has no draft to publish or discard.
+      disabled={disabled || gone}
       data-testid="dapti-confirm-accept"
       onClick={() => {
         markAnswered();
@@ -621,7 +622,7 @@ function ConfirmBlock({
     <button
       key="cancel"
       type="button"
-      disabled={disabled}
+      disabled={disabled || gone}
       data-testid="dapti-confirm-cancel"
       onClick={() => {
         markAnswered();

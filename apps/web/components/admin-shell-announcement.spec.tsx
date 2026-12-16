@@ -18,10 +18,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages, type Locale } from '@quill/shared';
 
-const nav = vi.hoisted(() => ({ pathname: '/admin' }));
+const nav = vi.hoisted(() => ({ pathname: '/admin', search: '' }));
 vi.mock('next/navigation', () => ({
   usePathname: () => nav.pathname,
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(nav.search),
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 const calls = vi.hoisted(() => ({ actions: [] as [string, string][], events: [] as [string, unknown][] }));
@@ -116,6 +116,7 @@ function viewport(wide: boolean) {
 
 beforeEach(() => {
   nav.pathname = '/admin';
+  nav.search = '';
   calls.actions = [];
   calls.events = [];
   window.sessionStorage.clear();
@@ -320,6 +321,43 @@ describe('AdminShell: the announcement pop-up', () => {
       host!.remove();
     }
     root = undefined;
+  });
+
+  it('never covers the card a link opened (`?focus=`) while the person stays on that page', async () => {
+    const elsewhere = { ...DUE, cta: '/admin/playbooks', railBadge: null };
+    nav.pathname = '/admin/integrations';
+    nav.search = 'focus=calendar';
+    await mount(shell({ announcement: elsewhere }));
+    await sleep(450);
+    expect(dialog()).toBeNull();
+    // The page takes the mark out of its address once the card is shown: it still waits.
+    nav.search = '';
+    await act(async () => root!.render(shell({ announcement: elsewhere })));
+    await sleep(1100);
+    expect(dialog()).toBeNull();
+    // Another page: it may open.
+    nav.pathname = '/admin/submissions';
+    await act(async () => root!.render(shell({ announcement: elsewhere })));
+    await sleep(1100);
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('forgets the card a link opened once the person leaves its page', async () => {
+    const elsewhere = { ...DUE, cta: '/admin/playbooks', railBadge: null };
+    nav.pathname = '/admin/integrations';
+    nav.search = 'focus=calendar';
+    await mount(shell({ announcement: elsewhere }));
+    nav.search = '';
+    await act(async () => root!.render(shell({ announcement: elsewhere })));
+    // To the builder, where it never opens, and back by the menu, with no `?focus=`.
+    nav.pathname = '/admin/forms/f1/edit';
+    await act(async () => root!.render(shell({ announcement: elsewhere })));
+    await sleep(450);
+    expect(dialog()).toBeNull();
+    nav.pathname = '/admin/integrations';
+    await act(async () => root!.render(shell({ announcement: elsewhere })));
+    await sleep(1100);
+    expect(dialog()).not.toBeNull();
   });
 
   it('waits for another open dialog to close before it opens', async () => {

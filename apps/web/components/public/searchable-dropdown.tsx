@@ -81,6 +81,23 @@ export function SearchableDropdown({
   useEffect(() => {
     if (picked && !open && document.activeElement === inputRef.current) inputRef.current?.select();
   }, [picked, open]);
+  // Whatever a click left of the selection (a double click can drop it), a
+  // key typed over the chosen answer replaces it: never glued to its name.
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el || !takesText) return;
+    const onBeforeInput = (e: InputEvent) => {
+      if (!pickedRef.current || e.isComposing || e.inputType !== 'insertText' || !e.data) return;
+      if (el.selectionStart === 0 && el.selectionEnd === el.value.length) return;
+      e.preventDefault();
+      setQuery(e.data);
+      setOpen(true);
+    };
+    el.addEventListener('beforeinput', onBeforeInput);
+    return () => el.removeEventListener('beforeinput', onBeforeInput);
+  }, [takesText]);
 
   /** What they typed, when it can be taken as it is. */
   const typed = freeText && filtered.length === 0 ? query.trim() : '';

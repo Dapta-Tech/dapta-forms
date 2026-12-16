@@ -48,20 +48,25 @@ const m = getMessages('es').admin.onboarding;
  * `popstate` come later, never inside the call).
  */
 let entries: unknown[] = [];
+/** The address of each entry. */
+let urls: string[] = [];
 let at = 0;
 /** What a tag that counts page views on `popstate` gets to see. */
 const tag = vi.fn();
 function stubHistory() {
   tag.mockClear();
   entries = [null];
+  urls = ['/onboarding'];
   at = 0;
   vi.spyOn(window.history, 'state', 'get').mockImplementation(() => entries[at]);
-  vi.spyOn(window.history, 'pushState').mockImplementation((state) => {
+  vi.spyOn(window.history, 'pushState').mockImplementation((state, _title, url) => {
     entries = [...entries.slice(0, at + 1), state];
+    urls = [...urls.slice(0, at + 1), String(url)];
     at += 1;
   });
-  vi.spyOn(window.history, 'replaceState').mockImplementation((state) => {
+  vi.spyOn(window.history, 'replaceState').mockImplementation((state, _title, url) => {
     entries[at] = state;
+    if (url != null) urls[at] = String(url);
   });
   vi.spyOn(window.history, 'go').mockImplementation((delta = 0) => {
     setTimeout(() => {
@@ -175,6 +180,26 @@ describe("the browser's back after the wizard", () => {
     // Only that one: a real back after it is heard again.
     window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
     expect(tag).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed completion puts back the address of the screen on view: no tag counts step one', async () => {
+    await mount(true);
+    await reachLastScreen();
+    const last = urls[at];
+    expect(last).not.toBe('?step=1');
+    completeOnboardingAction.mockResolvedValueOnce({ ok: false as const });
+    await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    await settle();
+    expect(host!.querySelector('[role="alert"]')).not.toBeNull();
+    expect(at).toBe(0);
+    expect(urls[at]).toBe(last);
+    expect(tag).not.toHaveBeenCalled();
+    // The retry has nothing more to take out of the history.
+    vi.mocked(window.history.go).mockClear();
+    await act(async () => (host!.querySelector('[role="alert"] button') as HTMLButtonElement).click());
+    await settle();
+    expect(window.history.go).not.toHaveBeenCalled();
+    expect(completeOnboardingAction).toHaveBeenCalledTimes(2);
   });
 
   it('counts the entries, not the steps: going back inside the wizard adds one too', async () => {

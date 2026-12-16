@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -69,6 +70,7 @@ import type { Workspace } from '@/lib/admin-api';
 import { captureEvent } from '@/lib/product-analytics';
 import { markQuiet, SCRIPT_HOME_PATH, scriptArrival, scriptLeads, scriptOnScreen, subscribeScripts } from '@/lib/dapti/script';
 import { daptiTurnHolds } from '@/lib/dapti/turn-activity';
+import { focusTargetOf } from '@/lib/focus-target';
 import type { OnboardingMenuHold } from '@/lib/onboarding-quiet';
 import { IS_DAPTA_BRAND } from '@/lib/product-name';
 import { PLATFORM_URL, suiteHref } from '@/lib/suite';
@@ -1339,6 +1341,35 @@ export function AdminShell({
   );
   const railCollapsed = studio ? !peeking : collapsed || autoCollapsed;
 
+  // The rail's foot is pinned only where the whole menu fits above it, as
+  // drawn: the rows this workspace has, the groups left open, the font. Tried
+  // pinned, it stays so unless the nav then overflows (the foot would cover
+  // the end of the list, "More" first). Before this runs, and in the drawer,
+  // `foot-pinned` falls back to a window height (globals.css). In the builder
+  // the folded rail decides for both widths, so the foot never moves while it
+  // widens under the pointer.
+  const footMeasure = studio && peeking ? null : `${studio}:${railCollapsed}`;
+  const hasReferral = referral !== null;
+  useLayoutEffect(() => {
+    const aside = railRef.current;
+    const nav = aside?.querySelector<HTMLElement>('[data-testid="sidebar-nav"]');
+    if (!aside || !nav || footMeasure === null || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      if (!nav.querySelector('[data-testid="sidebar-foot"]')) return aside.removeAttribute('data-foot');
+      // The trial pins the foot for a moment, which shortens the list's scroll
+      // range: the browser clamps its position, so it is put back after.
+      const top = nav.scrollTop;
+      aside.setAttribute('data-foot', 'pinned');
+      if (nav.scrollHeight > nav.clientHeight + 1) aside.setAttribute('data-foot', 'scroll');
+      nav.scrollTop = top;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(aside);
+    for (const child of nav.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [footMeasure, menuHeld, hasReferral]);
+
   // ── In-app announcement ──────────────────────────────────────────────────
   // The layout is not re-rendered on client navigation, so what it read at load
   // is followed here: reaching the announcement's route ends the badge at once,
@@ -1436,8 +1467,17 @@ export function AdminShell({
   // while the script is on the home (`onboardingQuiet`).
   const holdInterruptions = onboardingScript || newAccountQuiet;
   const quiet = editor || holdInterruptions;
+  // A link that opened one card of a page (`?focus=`, `lib/focus-target.ts`):
+  // the pop-up never covers it while the person stays on that page, even once
+  // the page took the mark out of its address. Another page forgets it.
+  const focusHere = focusTargetOf(search) !== null;
+  const [cardPage, setCardPage] = useState<string | null>(() => (focusHere ? pathname : null));
+  useEffect(() => {
+    setCardPage((page) => (focusHere || page === pathname ? pathname : null));
+  }, [focusHere, pathname]);
+  const onCard = focusHere || cardPage === pathname;
   const modalDue =
-    !!announcement?.modal && !!announcement.copy && !quiet && !onAnnouncementRoute && !followed && !drawerOpen;
+    !!announcement?.modal && !!announcement.copy && !quiet && !onCard && !onAnnouncementRoute && !followed && !drawerOpen;
   // Back or a swipe can take the page somewhere it must not be shown while it
   // is up (portalled, it would stay): it leaves with the page, unreported, and
   // does not come back on this load.
@@ -1970,8 +2010,11 @@ export function AdminShell({
         onFocus={studio ? onRailFocus : undefined}
         onBlur={studio ? closePeek : undefined}
         onTransitionEnd={studio ? onRailTransitionEnd : undefined}
-        // Folded, the whole menu needs a taller window before its foot can be pinned.
-        data-foot-late={(railCollapsed && !studio) || undefined}
+        // Folded, the whole menu needs a taller window before its foot can be
+        // pinned. The builder's rail rests folded and widens under the
+        // pointer, and its foot is pinned at both widths or at neither: the
+        // folded rail's height decides for both, or the foot covers More.
+        data-foot-late={railCollapsed || studio || undefined}
         // `md:z-30` is load-bearing, not decoration. The rail is a stacking
         // context at `z-auto` sitting BEFORE <main> in the DOM, so overlaying
         // the canvas at auto would let every `relative` question card paint

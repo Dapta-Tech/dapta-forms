@@ -3,8 +3,10 @@
  * for the specs that check the app survives it.
  *
  * It does to the DOM what the translator does: each text node leaves the page
- * and `<font><font>translation</font></font>` takes its place, and new or
- * changed text is translated the same way a moment after it appears. The
+ * and `<font><font>translation</font></font>` takes its place, and new
+ * text is translated the same way a moment after it appears. It also
+ * translates changed text again, which Chrome's translator does not always
+ * do: a spec that passes here may show the new words untranslated there. The
  * translation here is the same text with a `~` at the end, so a spec can tell
  * translated text from text that is not.
  *

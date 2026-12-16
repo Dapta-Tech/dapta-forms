@@ -7,17 +7,21 @@
    pinned under the menu once the window is tall enough for both; on a shorter
    one it scrolls at the end of the list, so the rows keep the room. The folded
    rail has a taller header and one more row, so it needs more
-   (`data-foot-late`). Except in the form builder, where the rail folds and
-   widens under the pointer and the foot must be pinned at both widths or at
-   neither. */
+   (`data-foot-late`). So does the form builder's rail at both widths: it
+   rests folded and widens under the pointer, and the foot must be pinned at
+   both widths or at neither. Once the shell has measured the rail
+   (`data-foot`), what fits decides instead of the window's height. */
 @custom-variant foot-pinned {
+  aside[data-foot='pinned'] & {
+    @slot;
+  }
   @media (min-height: 640px) {
-    aside:not([data-foot-late]) & {
+    aside:not([data-foot]):not([data-foot-late]) & {
       @slot;
     }
   }
   @media (min-height: 720px) {
-    aside[data-foot-late] & {
+    aside:not([data-foot])[data-foot-late] & {
       @slot;
     }
   }
@@ -724,8 +728,10 @@ html:has([data-dapti-script-running]) [data-quiet-while-script] {
 }
 
 /* "I'll finish later" (components/onboarding-bar.tsx): the shell's gives its
-   place to the one the onboarding script draws (`data-onboarding-exit`). */
-html:has([data-onboarding-exit]) [data-onboarding-exit-shell] {
+   place to the one the onboarding script draws (`data-onboarding-exit`), but
+   only while that one can be seen. On a phone's Preview tab the chat's
+   messages are `hidden`, its button with them, and the shell's is the way out. */
+html:has([data-onboarding-exit]):not(:has([hidden] [data-onboarding-exit])) [data-onboarding-exit-shell] {
   display: none;
 }
 

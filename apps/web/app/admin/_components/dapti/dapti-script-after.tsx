@@ -88,6 +88,12 @@ export function AfterSkip({ m, used, last = false, onSkip }: { m: ScriptMessages
   );
 }
 
+/** `autos-ejemplo` as `Autos ejemplo`. */
+function titleOfSlug(slug: string): string {
+  const words = slug.replace(/[-_]+/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /**
  * "Where will you share it?": the link, the embed code or the QR, each
  * copied or downloaded right here, on a phone as on a desktop.
@@ -125,7 +131,8 @@ export function ShareBlock({
     { id: 'embed', label: a.tabEmbed, icon: 'pi-code' },
     { id: 'qr', label: a.tabQr, icon: 'pi-qrcode' },
   ] as const;
-  const snippet = embedSnippet({ url, title: formName });
+  // Copied before the form's name was read, the frame is still named: after its link, which the name made.
+  const snippet = embedSnippet({ url, title: formName || titleOfSlug(slugOfPublicUrl(url)) });
   return (
     <ScriptCard block="share">
       <div role="tablist" aria-label={a.shareAsk} className="flex flex-wrap gap-2">

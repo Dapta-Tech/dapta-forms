@@ -11,8 +11,9 @@
  * The guard remembers which `<font>` stands for which text node, and:
  *  - removing a replaced text removes its stand-in;
  *  - inserting before a replaced text inserts before its stand-in;
- *  - changing a replaced text puts the real node back, with its new words, and
- *    the translator translates it again.
+ *  - changing a replaced text puts the real node back, with its new words.
+ *    Chrome's translator does not always translate it again: the new words
+ *    may then show in the page's own language, right but untranslated.
  *
  * Nothing changes on a page nobody translates: the two patched methods only
  * step in when the node is not where React left it AND a translation was seen.
@@ -91,8 +92,12 @@ export function installTranslationGuard(win: Window & typeof globalThis = window
   const placeOf = (node: Node, parent: Node): Node | null => {
     const font = standIns.get(node);
     if (font?.parentNode === parent) return font;
-    // Wrapped where it was, not taken out: the wrapper is its place.
-    for (let at: Node | null = node; at; at = at.parentNode) if (at.parentNode === parent) return at;
+    // Wrapped where it was, not taken out: the wrapper is its place. Only the
+    // translator's `<font>` wraps, so anything else in between is not its doing.
+    for (let at: Node = node; at.parentNode; at = at.parentNode) {
+      if (at.parentNode === parent) return at;
+      if (!isFont(at.parentNode)) return null;
+    }
     return null;
   };
 
@@ -100,7 +105,10 @@ export function installTranslationGuard(win: Window & typeof globalThis = window
   const moved = (node: Node | null, parent: Node): node is Node => {
     if (!node || node.parentNode === parent) return false;
     learn(swaps.takeRecords());
-    return translated && (node.parentNode === null || parent.contains(node));
+    if (!translated) return false;
+    // Out of the page: only a text the translator took out, never an element.
+    if (node.parentNode === null) return isText(node) || standIns.has(node);
+    return placeOf(node, parent) !== null;
   };
 
   proto.removeChild = function <T extends Node>(this: Node, child: T): T {

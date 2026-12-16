@@ -40,6 +40,22 @@ describe('focusWhenShown', () => {
     stop();
   });
 
+  it('takes the mark out of the address once the card is shown, so drawing the page again does not repeat it', () => {
+    vi.useFakeTimers();
+    window.history.replaceState(null, '', '/admin/forms/f1/edit?tab=connect&focus=crm');
+    const card = document.createElement('section');
+    card.setAttribute('data-focus-target', 'crm');
+    card.scrollIntoView = vi.fn();
+    document.body.appendChild(card);
+    focusWhenShown('crm');
+    expect(window.location.search).toBe('?tab=connect&focus=crm');
+    vi.advanceTimersByTime(150);
+    expect(card.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe('/admin/forms/f1/edit');
+    expect(window.location.search).toBe('?tab=connect');
+    expect(focusTargetOf(window.location.search)).toBeNull();
+  });
+
   it('gives up after a while when the card never comes', () => {
     vi.useFakeTimers();
     focusWhenShown('calendar');
