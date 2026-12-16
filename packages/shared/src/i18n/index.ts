@@ -445,14 +445,12 @@ export interface FormsMessages {
         sr: string;
       };
       /**
-       * The Product Hunt review row under the referral entry, on Dapta's own
-       * builds only. The open rail shows it on two lines, `lead` (small) over
-       * `label`, which together are its name; `title` is the full sentence, the
-       * tooltip, and the name of the collapsed rail's mark.
+       * The Product Hunt review row under "More", on Dapta's own builds only.
+       * The open rail shows `lead` (small) over `nav.productHunt`; `title` is
+       * the full sentence, its name and its tooltip.
        */
       productHunt: {
         lead: string;
-        label: string;
         title: string;
       };
       /**
@@ -578,33 +576,34 @@ export interface FormsMessages {
         analytics: string;
         integrations: string;
         /**
-         * "Connect your agent" (/admin/developers/connect), between
-         * Integrations and Docs, set apart with the AI apps' logos. The key
-         * keeps its old name; the addresses do too, because skill zips already
-         * handed out links there.
+         * "Connect your agent" (/admin/developers/connect), after
+         * Integrations, set apart with the AI apps' logos. The key keeps its
+         * old name; the addresses do too, because skill zips already handed out
+         * links there.
          */
         developers: string;
-        /**
-         * "Help": the rail group that opens onto Tools and Docs. It has no page
-         * of its own; it is marked while one of its children is.
-         */
+        /** "More": the rail group with Playbooks, the platform door and Product Hunt. */
+        more: string;
+        /** "Help": the icon at the foot of the rail, a menu with Tools and Docs. */
         help: string;
         /** The Tools page (/admin/developers/tools): what an agent can do with dForms. Under Help. */
         tools: string;
         /**
-         * The playbooks gallery (/admin/playbooks), right after the Help
-         * group. Carries the "New" badge while the person has playbooks they
-         * have not seen (see `newBadge`).
+         * The playbooks gallery (/admin/playbooks), under More. Carries the
+         * "New" badge while the person has playbooks they have not seen (see
+         * `newBadge`), and so does More while its list is closed.
          */
         playbooks: string;
         /** The product documentation, an EXTERNAL link (see `docsHref`). Under Help. */
         docs: string;
         /**
-         * The door to the wider platform (agents), an EXTERNAL link. Rendered
-         * only when the deployment configures a platform URL, so a fork's rail
-         * never carries a dead item.
+         * The door to the wider platform (agents), an EXTERNAL link, under
+         * More. Rendered only when the deployment configures a platform URL, so
+         * a fork's rail never carries a dead item.
          */
         agents: string;
+        /** The review page on Product Hunt, a proper noun, under More (see `productHunt`). */
+        productHunt: string;
       };
       /** The bottom-left profile button (avatar + name) and its menu. */
       profileMenu: {
@@ -4502,7 +4501,6 @@ export const en: FormsMessages = {
       },
       productHunt: {
         lead: 'Like dForms?',
-        label: 'Review on Product Hunt',
         title: 'Like dForms? Review us on Product Hunt',
       },
       referral: {
@@ -4573,11 +4571,13 @@ export const en: FormsMessages = {
         analytics: 'Analytics',
         integrations: 'Integrations',
         developers: 'Connect your agent',
+        more: 'More',
         help: 'Help',
         tools: 'Tools',
         playbooks: 'Playbooks',
         docs: 'Docs',
         agents: 'Sales AI Agents',
+        productHunt: 'Product Hunt',
       },
       profileMenu: {
         label: 'Account menu',
@@ -8183,7 +8183,6 @@ export const es: FormsMessages = {
       },
       productHunt: {
         lead: '¿Te gusta dForms?',
-        label: 'Reseña en Product Hunt',
         title: '¿Te gusta dForms? Déjanos una reseña en Product Hunt',
       },
       referral: {
@@ -8254,11 +8253,13 @@ export const es: FormsMessages = {
         analytics: 'Analíticas',
         integrations: 'Integraciones',
         developers: 'Conecta tu agente',
+        more: 'Más',
         help: 'Ayuda',
         tools: 'Herramientas',
         playbooks: 'Playbooks',
         docs: 'Documentación',
         agents: 'Agentes de ventas con IA',
+        productHunt: 'Product Hunt',
       },
       profileMenu: {
         label: 'Menú de cuenta',

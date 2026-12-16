@@ -84,7 +84,7 @@ afterEach(async () => {
 });
 
 describe('AdminShell: the Playbooks item', () => {
-  it('links to the gallery, right after the Help group (Tools and Docs), in both rails', () => {
+  it('links to the gallery, first under More, in both rails', () => {
     const doc = parse(renderToStaticMarkup(shell()));
     const { desktop, drawer } = playbooksLinks(doc);
     for (const link of [desktop, drawer]) {
@@ -93,15 +93,10 @@ describe('AdminShell: the Playbooks item', () => {
       expect(link.querySelector('.pi-book-check')).not.toBeNull();
     }
     const nav = doc.querySelector('[data-testid="sidebar-nav"]')!;
-    // The rail's own rows, top level only: the group's children live in its list.
-    const order = [...nav.querySelectorAll(':scope > ul > li > [data-testid^="nav-"]')]
-      .map((a) => a.getAttribute('data-testid'))
-      .filter((id) => !id?.endsWith('-list'));
-    expect(order.indexOf('nav-playbooks')).toBe(order.indexOf('nav-help') + 1);
-    const children = [...nav.querySelectorAll('[data-testid="nav-help-list"] > li > [data-testid]')].map((a) =>
+    const children = [...nav.querySelectorAll('[data-testid="nav-more-list"] > li > [data-testid]')].map((a) =>
       a.getAttribute('data-testid'),
     );
-    expect(children).toEqual(['nav-tools', 'nav-docs']);
+    expect(children[0]).toBe('nav-playbooks');
   });
 
   it('is the page you are on in the gallery and in the reader', () => {
@@ -133,11 +128,11 @@ describe('AdminShell: the Playbooks item', () => {
     expect(accessibleName(es)).toBe('Playbooks, nuevo');
   });
 
-  it('is a dot on the icon in the collapsed rail', () => {
-    const { desktop } = playbooksLinks(parse(renderToStaticMarkup(shell({ playbooksNew: 2, collapsed: true }))));
-    expect(desktop.querySelector('[data-testid="nav-badge"]')).toBeNull();
-    expect(desktop.querySelector('[data-testid="nav-badge-dot"]')!.classList.contains('nav-badge-pop')).toBe(true);
-    expect(desktop.getAttribute('title')).toBe('Playbooks, new');
+  it('is a dot on More in the collapsed rail', () => {
+    const more = parse(renderToStaticMarkup(shell({ playbooksNew: 2, collapsed: true }))).querySelector('[data-testid="nav-more"]')!;
+    expect(more.querySelector('[data-testid="nav-badge"]')).toBeNull();
+    expect(more.querySelector('[data-testid="nav-badge-dot"]')!.classList.contains('nav-badge-pop')).toBe(true);
+    expect(more.getAttribute('title')).toBe('More, new');
   });
 
   it('pops only where the CSS lets it: never with reduced motion', async () => {

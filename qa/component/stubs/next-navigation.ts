@@ -4,6 +4,7 @@
  */
 const router = { replace: () => {}, push: () => {}, refresh: () => {}, back: () => {}, prefetch: () => {} };
 export const useRouter = () => router;
-export const usePathname = () => '/';
+// A spec names the page with `data-admin-home`'s `path` (see entry.tsx).
+export const usePathname = () => document.documentElement.dataset.pathname ?? '/';
 export const useSearchParams = () => new URLSearchParams();
 export const unstable_rethrow = () => {};
