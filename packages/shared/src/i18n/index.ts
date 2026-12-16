@@ -4087,6 +4087,8 @@ export interface FormsMessages {
         cta: string;
         creating: string;
         creatingSubtitle: string;
+        /** Helper of the use case question: what the answer is for, on the way to a guide. */
+        useCaseHelper: string;
       };
       role: {
         question: string;
@@ -7840,6 +7842,7 @@ export const en: FormsMessages = {
         cta: 'Open my guide',
         creating: 'Opening your guide…',
         creatingSubtitle: 'One moment and it is yours.',
+        useCaseHelper: 'So we know what else to recommend after your guide.',
       },
       role: {
         question: 'What best describes your role?',
@@ -11601,6 +11604,7 @@ export const es: FormsMessages = {
         cta: 'Abrir mi guía',
         creating: 'Abriendo tu guía…',
         creatingSubtitle: 'Un momento y es tuya.',
+        useCaseHelper: 'Así sabemos qué más recomendarte después de tu guía.',
       },
       role: {
         question: '¿Cuál es tu rol?',

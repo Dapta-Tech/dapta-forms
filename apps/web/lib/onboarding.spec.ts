@@ -46,6 +46,18 @@ describe('wizardQuestions — who is asked what', () => {
     expect(keys('dapta')).toEqual(['lead_source', 'use_case']);
   });
 
+  it('on the way to a guide, no question promises a first form, in either language', () => {
+    for (const locale of ['es', 'en'] as const) {
+      const lm = getMessages(locale).admin.onboarding;
+      const questions = wizardQuestions(lm, 'cold', 'hub');
+      expect(questions.map((q) => q.key), locale).toEqual(['lead_source', 'use_case']);
+      expect(questions.find((q) => q.key === 'use_case')!.step.helper, locale).toBe(lm.hub.useCaseHelper);
+      for (const q of questions) expect(q.step.helper, locale).not.toBe(lm.useCase.helper);
+    }
+    // Everyone else keeps the first form promise: it is what the next screen delivers.
+    expect(wizardQuestions(m, 'dapta').find((q) => q.key === 'use_case')!.step.helper).toBe(m.useCase.helper);
+  });
+
   it('never asks for a role — the field lives on only so old blobs still parse', () => {
     expect(keys('cold')).not.toContain('role');
     expect(keys('dapta')).not.toContain('role');
