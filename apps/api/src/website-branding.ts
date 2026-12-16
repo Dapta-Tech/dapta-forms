@@ -1907,7 +1907,8 @@ export function assembleBranding(
     const near = [...scores.entries()]
       .filter(([hex, e]) => e.shown && colorDistance(hex, inLogo) < 48)
       .sort((a, b) => b[1].score - a[1].score)[0];
-    vote(near?.[0] ?? inLogo, 'logo', 8);
+    // A logo tied to the business outweighs one rule; an icon that may be a template's backs a colour.
+    vote(near?.[0] ?? inLogo, 'logo', pick?.confidence === 'high' ? 8 : 4);
   }
   // The page's background is not its brand's colour, unless the site says so.
   const pageBg = css.background ? scores.get(css.background) : undefined;
