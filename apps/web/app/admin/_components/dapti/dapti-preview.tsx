@@ -78,6 +78,8 @@ export function DaptiPreview({
   onLoaded,
   onGone,
   onClose,
+  openAt = null,
+  onOpened,
   accountCode,
   locale,
   showAttribution,
@@ -104,6 +106,14 @@ export function DaptiPreview({
   onGone: (id: string) => void;
   /** The person closed the preview. */
   onClose?: () => void;
+  /**
+   * The person asked for a form from a card of the chat: once it is read, the
+   * preview opens `key` (null: where it stands) and takes the focus, and a ring
+   * says where to look when it was already in sight. `onOpened` is told, so it
+   * happens once.
+   */
+  openAt?: { formId: string; key: string | null } | null;
+  onOpened?: () => void;
   accountCode: string;
   locale: string;
   showAttribution: boolean;
@@ -189,6 +199,16 @@ export function DaptiPreview({
     // Read again on a new form or a new write only: `onGone` and `onLoaded` are
     // the parent's callbacks, and a new identity of theirs is not a new read.
   }, [formId, version]);
+
+  const panelRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!openAt || state !== 'ready' || form?.id !== openAt.formId) return;
+    const { key } = openAt;
+    if (key !== null) setFocus((f) => ({ key, tick: (f?.tick ?? 0) + 1 }));
+    panelRef.current?.focus({ preventScroll: true });
+    panelRef.current?.animate?.([{ boxShadow: '0 0 0 3px var(--signal)' }, { boxShadow: '0 0 0 3px transparent' }], { duration: 1200, easing: 'ease-in' });
+    onOpened?.();
+  }, [openAt, state, form, onOpened]);
 
   // The form on screen while the next read is in flight: the last one drawn, so
   // the frame never blanks between two writes.
@@ -288,6 +308,9 @@ export function DaptiPreview({
     );
     return (
       <section
+        ref={panelRef}
+        tabIndex={-1}
+        style={{ outline: 'none' }}
         aria-label={m.previewLabel}
         data-testid="dapti-preview"
         data-form-id={shown?.id ?? formId}
@@ -339,6 +362,9 @@ export function DaptiPreview({
 
   return (
     <section
+      ref={panelRef}
+      tabIndex={-1}
+      style={{ outline: 'none' }}
       aria-label={m.previewLabel}
       data-testid="dapti-preview"
       data-form-id={shown?.id ?? formId}

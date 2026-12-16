@@ -1656,6 +1656,27 @@ describe('DaptiChat, following what comes in', () => {
     await settle();
   }
 
+  it('keeps following when a card lands under a scroll to the end, before the list hears of that scroll', async () => {
+    const live = liveStream();
+    fetchMock.mockResolvedValueOnce(live.response);
+    await mount();
+    const log = q('[data-testid="dapti-log"]') as HTMLElement;
+    const box = geometry(log);
+    await send('Hola');
+    await act(async () => live.push(sseText([USAGE_FREE, { data: { type: 'llm_token', data: { token: 'Uno. ' } } }])));
+    await settle();
+    expect(box.top).toBe(700);
+    // The scroll to 700 is told once the content is already 170 px taller.
+    box.height = 1170;
+    await act(async () => log.dispatchEvent(new Event('scroll')));
+    await act(async () => live.push(sseText([{ data: { type: 'llm_token', data: { token: 'Dos.' } } }])));
+    await settle();
+    expect(box.top).toBe(870);
+    expect(q('[data-testid="dapti-new-messages"]')).toBeNull();
+    await act(async () => live.close());
+    await settle();
+  });
+
   it('follows the answer only from the bottom: scrolled up to read, nothing moves and "New messages" takes them down', async () => {
     const live = liveStream();
     fetchMock.mockResolvedValueOnce(live.response);

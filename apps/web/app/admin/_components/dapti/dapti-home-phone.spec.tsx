@@ -26,6 +26,11 @@ const messages = getMessages('es').admin;
 const DEMO = demoFromConfig('frm_demo', DEMO_LEADS_CONFIG as unknown as FormConfig);
 const form = (id: string, name: string, config: unknown) => ({ id, name, slug: id, config, hasDraft: true, updatedAt: 1 });
 const FORMS: Record<string, unknown> = {
+  // Question 3 changes over what is published.
+  frm_5: {
+    ...form('frm_5', 'Registro', { version: 1, steps: [1, 2, 3, 4].map((n) => ({ key: `s${n}`, type: 'text', question: n === 3 ? 'Nueva' : `P${n}` })) }),
+    liveConfig: { version: 1, steps: [1, 2, 3, 4].map((n) => ({ key: `s${n}`, type: 'text', question: `P${n}` })) },
+  },
   frm_1: form('frm_1', 'Leads Q1', { version: 1, steps: [{ key: 'a', type: 'text', question: 'Uno' }] }),
   frm_demo: form('frm_demo', 'Demo', DEMO_LEADS_CONFIG),
 };
@@ -142,8 +147,9 @@ describe('the form is one tap away', () => {
     await mount();
     await ask('Crea el form');
     expect(tab()).toBe('chat');
-    const card = q('dapti-form-card')!;
+    const card = q('dapti-form-card-frame')!;
     expect(card.textContent).toContain('Leads Q1');
+    expect(card.textContent).toContain('1 pregunta');
     expect(card.textContent).toContain(messages.home.daptiHome.viewForm);
     expect(q('dapti-log')!.contains(card)).toBe(true);
     await tap('dapti-form-card');
@@ -192,6 +198,64 @@ describe('the form is one tap away', () => {
     await ask('Crea el form');
     expect(q('dapti-preview')).not.toBeNull();
     expect(q('dapti-form-card')).toBeNull();
+  });
+});
+
+describe('the publish card opens the form', () => {
+  const card = () =>
+    sse([
+      USAGE_FREE,
+      { data: { type: 'tool_started', conversation_id: 'conv-1', data: { tool: 'dforms_update_form' } } },
+      { data: { type: 'tool_result', data: { tool: 'dforms_update_form', success: true, input: { form_id: 'frm_5' } } } },
+      { data: { type: 'final_response', conversation_id: 'conv-1', content: 'Listo.\n\n```dcb-confirm\ntitle: "Publicar los cambios"\nconfirm: Publicar\ncancel: Descartar cambios\n```' } },
+      { data: { type: 'done' } },
+    ]);
+  const position = () => q('preview-position')!.textContent;
+
+  it('on a phone, in the Preview tab, on the question that changed', async () => {
+    streams.push(card());
+    await mount();
+    await ask('Cambia la tres');
+    expect(tab()).toBe('chat');
+    await tap('dapti-publish-open');
+    await settle();
+    expect(tab()).toBe('preview');
+    expect(position()).toContain('3');
+    // The keyboard goes with it: its tab hid the button that had the focus.
+    expect(document.activeElement).toBe(q('dapti-preview'));
+    // Nothing was published.
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream')).toHaveLength(1);
+  });
+
+  it('on a desktop, back on that question and back in sight once it was closed', async () => {
+    narrow = false;
+    streams.push(card());
+    await mount();
+    await ask('Cambia la tres');
+    await act(async () => document.querySelector<HTMLElement>('[data-testid="preview-next"]')!.click());
+    expect(position()).toContain('4');
+    await tap('dapti-publish-open');
+    await settle();
+    expect(position()).toContain('3');
+    await tap('dapti-preview-close');
+    expect(q('dapti-preview')).toBeNull();
+    await tap('dapti-publish-open');
+    await settle();
+    expect(q('dapti-preview')).not.toBeNull();
+    expect(position()).toContain('3');
+  });
+
+  it('a tap once is a move once: the preview brought back later stays with the person', async () => {
+    narrow = false;
+    streams.push(card());
+    await mount();
+    await ask('Cambia la tres');
+    await tap('dapti-publish-open');
+    await settle();
+    await tap('dapti-preview-close');
+    await tap('dapti-preview-show');
+    await settle();
+    expect(document.activeElement).not.toBe(q('dapti-preview'));
   });
 });
 

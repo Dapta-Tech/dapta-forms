@@ -12,7 +12,7 @@ import {
   type PreviewConfigMessage,
 } from '@/app/preview/protocol';
 import { getPreviewExtras, type EditorMessages } from './messages';
-import { DEMO_COVER_KEY as PREVIEW_COVER_KEY } from '@/lib/dapti/demo-tour';
+import { PREVIEW_COVER_KEY } from '@/lib/preview-cover';
 
 export type PreviewDevice = 'mobile' | 'tablet' | 'desktop';
 
