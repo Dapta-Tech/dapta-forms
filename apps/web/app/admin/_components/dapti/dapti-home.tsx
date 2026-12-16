@@ -44,6 +44,7 @@ import type { EditorMessages } from '../../forms/[id]/edit/_components/messages'
 import { DaptiChat, type DaptiChatCarry, type DaptiChatTurn, type DaptiSend, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiFormCard } from './dapti-form-card';
+import { DaptiFormOpener } from './dapti-form-opener';
 import { DaptiHistory } from './dapti-history';
 import { DaptiInfoButton } from '@/components/announcement/dapti-info';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
@@ -58,6 +59,7 @@ import { claimEmptyTurn, emptyTurnKey, emptyTurnProperties, NO_TURN_FACTS, type 
 import { isTextEntry, revealField } from '@/lib/keyboard-reveal';
 import { usePhoneKeyboard } from './phone-keyboard';
 import { recoveredEnd, useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle } from './dapti-script';
+import type { ReferralLock } from '@/lib/referral-lock';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
@@ -485,6 +487,7 @@ export function DaptiHome({
   startCards,
   onboardingArrival = null,
   hasLiveForm = false,
+  referralLock = null,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
@@ -496,6 +499,8 @@ export function DaptiHome({
   onboardingArrival?: DaptiScriptArrival | null;
   /** The workspace has a published form: a script kept from before its own form does not go on (`withLiveForm`). */
   hasLiveForm?: boolean;
+  /** The referral program, when it can remove this workspace's badge: offered after the first form is published. */
+  referralLock?: ReferralLock | null;
   /**
    * The home that is only the chat: the recent conversations under the empty
    * chat are drawn with this copy. Absent, they are not drawn.
@@ -1018,6 +1023,25 @@ export function DaptiHome({
     if (closedRef.current.includes(next)) setPreviewAside(true);
   }, [activeFormId, touched]);
 
+  // A tap on a publish card: its form in the preview, on the screen the card
+  // pictures. One the person closed comes back, as with "Show preview".
+  const [openAt, setOpenAt] = useState<{ formId: string; key: string | null } | null>(null);
+  const onOpened = useCallback(() => setOpenAt(null), []);
+  const openFromCard = useCallback(
+    (formId: string, key: string | null) => {
+      if (closedRef.current.includes(formId)) {
+        closedRef.current = closedRef.current.filter((f) => f !== formId);
+        setClosedForms(closedRef.current);
+        storeClosedForms(conversationRef.current, closedRef.current);
+      }
+      setOpenAt({ formId, key });
+      showForm(formId);
+      goToPreview();
+    },
+    [showForm, goToPreview],
+  );
+  const formOpener = useMemo(() => ({ open: openFromCard, activeFormId }), [openFromCard, activeFormId]);
+
   // The form the live preview last read, for the choice cards in the chat (the
   // font or color in use, the sample line), and what a hover over one of
   // their options draws on it for now (`dapti-choice.tsx`): nothing is saved.
@@ -1075,6 +1099,7 @@ export function DaptiHome({
     m,
     arrival: analytics.fromOnboarding ? onboardingArrival : null,
     hasLiveForm,
+    badgeOffer: referralLock,
     conversationId,
     restoring,
     messageCount,
@@ -1705,6 +1730,7 @@ export function DaptiHome({
           // person can ask for a change while looking at the form.
           className={cn('min-h-0', ((tall && !collapsed) || phoneStart) && 'h-full')}
         >
+          <DaptiFormOpener.Provider value={formOpener}>
           <DaptiChat
             key={chatKey}
             m={m}
@@ -1746,6 +1772,7 @@ export function DaptiHome({
             onboardingFor={script.onboardingFor}
             scriptedAnswer={script.scriptedAnswer}
           />
+          </DaptiFormOpener.Provider>
         </div>
         {hasPreview ? (
           <div
@@ -1775,6 +1802,8 @@ export function DaptiHome({
               }}
               onLoaded={onLoaded}
               onGone={onGone}
+              openAt={openAt}
+              onOpened={onOpened}
               onClose={() => {
                 // Closed by the person: Dapti never opens this form again on
                 // its own in this conversation.

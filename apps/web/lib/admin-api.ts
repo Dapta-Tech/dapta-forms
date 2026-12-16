@@ -1109,6 +1109,8 @@ export const adminApi = {
     ),
   /** "I'll finish later": ends the caller's guided onboarding, for every device. */
   finishOnboardingLater: () => req<{ ok: boolean }>('POST', '/v1/account/onboarding/finish-later'),
+  /** Claim the workspace's one celebration of its first published form: `celebrate` true only for the call that claims it. */
+  celebrateOnboarding: () => req<{ celebrate: boolean }>('POST', '/v1/account/onboarding/celebrate'),
 
   vanityStatus: () =>
     req<{ vanitySlug: string | null; shortCode: string; canClaim: boolean }>('GET', '/v1/vanity'),

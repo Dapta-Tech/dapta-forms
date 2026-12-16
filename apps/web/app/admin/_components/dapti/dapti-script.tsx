@@ -74,7 +74,9 @@ import { playbookPdfHref } from '@/lib/playbooks';
 import { startDownload } from '@/components/playbooks/playbook-pdf';
 import { publishFormAction } from '../../actions';
 import { findOnboardingFormAction, readOnboardingBrandAction, readWorkspaceBrandAction, saveOnboardingBrandAction } from '../../dapti-onboarding-actions';
-import { finishOnboardingLaterAction } from '../../onboarding-exit-actions';
+import { claimOnboardingCelebrationAction, finishOnboardingLaterAction } from '../../onboarding-exit-actions';
+import type { ReferralLock } from '@/lib/referral-lock';
+import type { DaptiConnectKind } from '@/lib/dapti/after-publish';
 import type { DaptiMessages } from './dapti-blocks';
 import type { DaptiScriptedAnswer, DaptiSelect, DaptiSend } from './dapti-chat';
 import {
@@ -100,6 +102,7 @@ import {
   type NextStepsState,
 } from './dapti-script-cards';
 import { ScriptAnswer, ScriptMessage } from './dapti-script-parts';
+import { BadgeBlock, Confetti, ConnectBlock, ShareBlock, type ShareVia } from './dapti-script-after';
 import { RecursosGuideView, RecursosOfferView, ScriptTyping, recursosLines } from './dapti-script-recursos';
 
 /**
@@ -272,6 +275,7 @@ export function useDaptiScript({
   m,
   arrival,
   hasLiveForm,
+  badgeOffer = null,
   conversationId,
   restoring,
   messageCount,
@@ -292,6 +296,12 @@ export function useDaptiScript({
   arrival: DaptiScriptArrival | null;
   /** The workspace has a published form when the page loads. */
   hasLiveForm: boolean;
+  /**
+   * The person's referral program, when it can remove the badge of this
+   * workspace's forms (they own it, the badge shows, the goal is not reached):
+   * the step after sharing offers it. Null: that step is skipped.
+   */
+  badgeOffer?: ReferralLock | null;
   conversationId: string | null;
   /** The home still reads the conversation this tab had open: nothing is sent meanwhile. */
   restoring: boolean;
@@ -541,16 +551,20 @@ export function useDaptiScript({
     },
     [accountCode],
   );
-  /** Dapti published it from the conversation: the same as the script's own button. The form says whether it is live. */
-  const onFormPublished = useCallback(
-    (formId: string) => {
+  /**
+   * Dapti published it from the conversation (or the person did, in the
+   * builder the preview links to): the same as the script's own button. The
+   * form says whether it is live.
+   */
+  const formPublished = useCallback(
+    (formId: string, by: 'dapti' | 'builder') => {
       const s = current();
       if (!s || s.status !== 'running' || s.data.formId !== formId || s.data.published) return;
       void fetchPreviewForm(formId).then((form) => {
         const now = stateRef.current;
         if (!form || form === 'gone' || (form.hasDraft && !form.liveConfig?.steps.length)) return;
         if (now?.status !== 'running' || now.data.formId !== formId || now.data.published) return;
-        capture('onboarding_script_published', { form_id: formId, by: 'dapti' });
+        capture('onboarding_script_published', { form_id: formId, by });
         const url = `${window.location.origin}${publicFormPath(accountCode, form.slug)}`;
         commit(patchScript(now, { published: { formId, url } }));
         if (now.step === 'build' && !now.turn) toNext(formId);
@@ -558,6 +572,7 @@ export function useDaptiScript({
     },
     [current, capture, accountCode, commit, toNext],
   );
+  const onFormPublished = useCallback((formId: string) => formPublished(formId, 'dapti'), [formPublished]);
 
   // --- Turns ---
 
@@ -807,6 +822,9 @@ export function useDaptiScript({
     }
     stateRef.current = s;
     setState(s);
+    // Back from the builder (the preview's link) with a form live now: it was
+    // published there, and the steps after publishing follow all the same.
+    if (running && hasLiveForm && s.data.formId && !s.data.published && !s.turn) formPublished(s.data.formId, 'builder');
     // A turn that was out, with no marker of it left: it ended as the page
     // went. Its answer is looked for once; the chat looks for every other.
     const turn = running && !flying ? s.turn : undefined;
@@ -1218,6 +1236,90 @@ export function useDaptiScript({
     [commit, capture],
   );
 
+  // --- After publishing (`lib/dapti/after-publish.ts`) ---
+
+  // A published form moves the next steps on, however it was published (the
+  // script's button, Dapti's card, the builder), once no turn of Dapti is out.
+  const publishedId = data?.published?.formId ?? null;
+  const turnOut = Boolean(state?.turn);
+  useEffect(() => {
+    const s = stateRef.current;
+    if (!ready || !s || s.status !== 'running' || s.turn || s.step !== 'next') return;
+    if (!s.data.published || s.data.published.formId !== s.data.formId) return;
+    commit(advanceScript(def, s, 'next', { panel: null, cardOpen: undefined }, here()));
+  }, [ready, step, publishedId, turnOut, def, commit, here]);
+
+  // Published in the builder in another tab: looked at again when this one is back in sight.
+  const waitsPublish = ready && step === 'next' && Boolean(formId) && !publishedId;
+  useEffect(() => {
+    if (!waitsPublish) return;
+    const look = () => {
+      const id = stateRef.current?.data.formId;
+      if (document.visibilityState === 'visible' && id) formPublished(id, 'builder');
+    };
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, [waitsPublish, formPublished]);
+
+  // The workspace's one celebration: asked of the server once per page life,
+  // only while nobody kept its answer. The confetti only for the call that
+  // claims it, and never with reduced motion: the line says it either way.
+  const [confetti, setConfetti] = useState(false);
+  const claiming = useRef(false);
+  const celebrateNow = ready && owns && step === 'share' && data?.celebrated === undefined;
+  useEffect(() => {
+    if (!celebrateNow || claiming.current) return;
+    claiming.current = true;
+    void callAction(() => claimOnboardingCelebrationAction()).then((res) => {
+      if (isTransportError(res)) return;
+      const now = stateRef.current;
+      if (!now || now.status !== 'running' || now.data.celebrated !== undefined) return;
+      commit(patchScript(now, { celebrated: res.celebrate }));
+      if (!res.celebrate) return;
+      capture('onboarding_script_celebrated', { form_id: now.data.formId ?? null, motion: !prefersReducedMotion() });
+      if (!prefersReducedMotion()) setConfetti(true);
+    });
+  }, [celebrateNow, commit, capture]);
+
+  // The form's name, for the embed code's title: the preview has it, or one read.
+  const [formName, setFormName] = useState<{ id: string; name: string } | null>(null);
+  const sharing = step === 'share' && Boolean(formId);
+  useEffect(() => {
+    if (!sharing || !formId) return;
+    const read = live.current.previewForm;
+    if (read?.id === formId) {
+      setFormName({ id: formId, name: read.name });
+      return;
+    }
+    let open = true;
+    void fetchPreviewForm(formId).then((form) => {
+      if (open && form && form !== 'gone') setFormName({ id: form.id, name: form.name });
+    });
+    return () => {
+      open = false;
+    };
+  }, [sharing, formId]);
+
+  /** One of the steps after publishing is done or skipped: on to the next, and the page read again at the end (the menu). */
+  const afterDone = useCallback(
+    (from: 'share' | 'badge' | 'connect') => {
+      const s = on(from);
+      if (!s) return;
+      capture('onboarding_script_after_step', { step: from });
+      commit(advanceScript(def, s, from, from === 'share' ? { badgeOffer: Boolean(badgeOffer) } : {}, here()));
+      if (stateRef.current?.status === 'done') live.current.onExit();
+    },
+    [on, capture, commit, def, here, badgeOffer],
+  );
+  // The program went away meanwhile (a reload after the goal was reached): nothing to offer, on to the connections.
+  const badgeGone = ready && owns && step === 'badge' && !badgeOffer;
+  useEffect(() => {
+    const s = badgeGone ? on('badge') : null;
+    if (s) commit(advanceScript(def, s, 'badge', {}, here()));
+  }, [badgeGone, on, commit, def, here]);
+  const shared = useCallback((via: ShareVia) => capture('onboarding_script_shared', { via }), [capture]);
+  const connectOpened = useCallback((kind: DaptiConnectKind) => capture('onboarding_script_connect_opened', { kind }), [capture]);
+
   // --- What is drawn ---
 
   const words = m.script;
@@ -1258,6 +1360,8 @@ export function useDaptiScript({
       }
       case 'logo':
         return d.logo === undefined ? null : [says(id, words.logoAsk), <ScriptAnswer key="logo-answer" text={d.logo ?? words.skip} />];
+      case 'share':
+        return d.published ? celebrated(d.published.url) : null;
       case 'brand':
         if (!d.brandChoice) return null;
         return [
@@ -1269,6 +1373,18 @@ export function useDaptiScript({
         return null;
     }
   };
+
+  /** The line that celebrates the published form, with its link: it stays in the conversation once the steps go. */
+  const celebrated = (url: string) => (
+    <ScriptMessage key="share-celebrate" step="share-celebrate">
+      <p className="text-base leading-[1.6] text-foreground" data-testid="dapti-after-celebrate">
+        {words.after.celebrate}
+      </p>
+      <a href={url} target="_blank" rel="noopener noreferrer" className="mt-1 block truncate text-sm text-muted-foreground underline underline-offset-2">
+        {url}
+      </a>
+    </ScriptMessage>
+  );
 
   const onScreen = (s: DaptiScriptState): ReactNode => {
     // What is being typed is ahead of the last drawing (`keepDraft`).
@@ -1401,6 +1517,39 @@ export function useDaptiScript({
             onChoice={request}
           />
         );
+      case 'share': {
+        const pub = d.published;
+        if (!pub) return null;
+        return [
+          <ScriptMessage key="share-celebrate" step="share-celebrate">
+            <p className="text-base leading-[1.6] text-foreground" data-testid="dapti-after-celebrate">
+              {words.after.celebrate}
+            </p>
+            {confetti ? <Confetti onDone={() => setConfetti(false)} /> : null}
+          </ScriptMessage>,
+          says(
+            'share',
+            words.after.shareAsk,
+            <ShareBlock
+              m={words}
+              url={pub.url}
+              formName={formName?.id === pub.formId ? formName.name : ''}
+              onShared={shared}
+              onSkip={() => afterDone('share')}
+            />,
+          ),
+        ];
+      }
+      case 'badge':
+        return badgeOffer ? (
+          <ScriptMessage step="badge">
+            <BadgeBlock m={words} lock={badgeOffer} onSkip={() => afterDone('badge')} />
+          </ScriptMessage>
+        ) : null;
+      case 'connect':
+        return d.formId
+          ? says('connect', words.after.connectAsk, <ConnectBlock m={words} formId={d.formId} onOpen={connectOpened} onSkip={() => afterDone('connect')} />)
+          : null;
       default:
         return null;
     }

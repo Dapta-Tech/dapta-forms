@@ -19,13 +19,18 @@ import { advanceScript, readScript, startScript, storeScript, type DaptiScriptDa
 import { storeInflight } from '@/lib/dapti/conversation-store';
 import { waitingBlock } from '@/lib/dapti/dcb';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
+import { svgDataUrl } from '@/lib/download-blob';
+import { QR_EXPORT_PX, qrSvg } from '@/lib/qr-code';
+import { IS_DAPTA_BRAND } from '@/components/brand/brand';
 
-const { brandAction, kitAction, saveAction, findAction, laterAction, publishAction, previewFetch, downloadSpy, pollSpy, runsSpy, captured } = vi.hoisted(() => ({
+const { brandAction, kitAction, saveAction, findAction, laterAction, celebrateAction, saveBlobSpy, publishAction, previewFetch, downloadSpy, pollSpy, runsSpy, captured } = vi.hoisted(() => ({
   brandAction: vi.fn(),
   kitAction: vi.fn(),
   saveAction: vi.fn(),
   findAction: vi.fn(),
   laterAction: vi.fn(),
+  celebrateAction: vi.fn(),
+  saveBlobSpy: vi.fn(),
   downloadSpy: vi.fn(),
   publishAction: vi.fn(),
   previewFetch: vi.fn(),
@@ -39,7 +44,12 @@ vi.mock('../../dapti-onboarding-actions', () => ({
   saveOnboardingBrandAction: saveAction,
   findOnboardingFormAction: findAction,
 }));
-vi.mock('../../onboarding-exit-actions', () => ({ finishOnboardingLaterAction: laterAction }));
+vi.mock('../../onboarding-exit-actions', () => ({ finishOnboardingLaterAction: laterAction, claimOnboardingCelebrationAction: celebrateAction }));
+vi.mock('@/lib/download-blob', async (original) => ({
+  ...(await original<typeof import('@/lib/download-blob')>()),
+  saveBlob: saveBlobSpy,
+  svgToPngBlob: async () => new Blob(['png'], { type: 'image/png' }),
+}));
 vi.mock('../../actions', () => ({ publishFormAction: publishAction }));
 vi.mock('@/lib/dapti/preview-form', () => ({ fetchPreviewForm: previewFetch }));
 vi.mock('@/lib/dapti/recovery', async (original) => ({
@@ -85,12 +95,14 @@ function Harness({
   conversationId = null,
   restoring = false,
   hasLiveForm = false,
+  badgeOffer = null,
   childMount,
 }: {
   arrival: OnboardingUseCase | DaptiScriptArrival | null;
   conversationId?: string | null;
   restoring?: boolean;
   hasLiveForm?: boolean;
+  badgeOffer?: { link: string; count: number; goal: number } | null;
   childMount?: (h: DaptiScriptHandle) => void;
 }) {
   const sendRef = useRef<DaptiSend | null>(null);
@@ -100,6 +112,7 @@ function Harness({
     m: es,
     arrival: typeof arrival === 'string' ? { flow: 'general', useCase: arrival } : arrival,
     hasLiveForm,
+    badgeOffer,
     conversationId,
     restoring,
     messageCount: () => sent.length * 2,
@@ -234,12 +247,13 @@ beforeEach(() => {
   sent = [];
   chatBusy = false;
   captured.length = 0;
-  for (const fn of [brandAction, kitAction, saveAction, findAction, laterAction, publishAction, previewFetch, downloadSpy, pollSpy, runsSpy, fetchSpy, onForm, onExit, onPublished, onMovedOn])
+  for (const fn of [brandAction, kitAction, saveAction, findAction, laterAction, celebrateAction, saveBlobSpy, publishAction, previewFetch, downloadSpy, pollSpy, runsSpy, fetchSpy, onForm, onExit, onPublished, onMovedOn])
     fn.mockReset();
   kitAction.mockResolvedValue({ kit: null, pageLive: false });
   saveAction.mockResolvedValue({ ok: true });
   findAction.mockResolvedValue(null);
   laterAction.mockResolvedValue({ ok: true });
+  celebrateAction.mockResolvedValue({ celebrate: false });
   previewFetch.mockResolvedValue(null);
   pollSpy.mockResolvedValue(null);
   runsSpy.mockResolvedValue(false);
@@ -1181,6 +1195,162 @@ describe('the next steps', () => {
     const option = [...host!.querySelectorAll('button')].find((b) => b.textContent!.includes(es.choice.layoutVertical))!;
     await act(async () => option.click());
     expect(sent).toEqual([{ text: w.layoutVerticalMessage, onboarding: null }]);
+  });
+});
+
+describe('after publishing: confetti, where to share it, the badge and the connections', () => {
+  const a = w.after;
+  const URL_ = 'http://localhost:3000/acme/f/autos-ejemplo';
+  const copied: string[] = [];
+  let reducedMotion = false;
+  const PUBLISHED = { formId: 'f1', ready: true, published: { formId: 'f1', url: URL_ } };
+  beforeEach(() => {
+    copied.length = 0;
+    reducedMotion = false;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => void copied.push(t) } });
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('reduce') ? reducedMotion : false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    window.matchMedia = globalThis.matchMedia;
+    previewFetch.mockResolvedValue(draft({ steps: 2, ending: true, live: true }));
+  });
+  const tab = async (name: 'link' | 'embed' | 'qr') => click(`dapti-after-tab-${name}`);
+
+  it('"Publicar" celebrates with confetti and a short line, then asks where it goes, with no message to Dapti', async () => {
+    keep('next', { formId: 'f1', ready: true }, { conversationId: 'c1' });
+    celebrateAction.mockResolvedValue({ celebrate: true });
+    publishAction.mockResolvedValue({ ok: true, live: true });
+    await mount({ arrival: null, conversationId: 'c1' });
+    await click('dapti-script-publish');
+    await flush();
+    expect(script()).toMatchObject({ status: 'running', step: 'share' });
+    expect(celebrateAction).toHaveBeenCalledTimes(1);
+    expect(script().data.celebrated).toBe(true);
+    expect(q('dapti-confetti')).not.toBeNull();
+    expect(q('dapti-after-celebrate')!.textContent).toBe(a.celebrate);
+    expect(host!.textContent).toContain(a.shareAsk);
+    expect(q('dapti-script-link')!.textContent).toBe(URL_);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('with reduced motion, only the line: no confetti at all', async () => {
+    reducedMotion = true;
+    keep('next', PUBLISHED, { conversationId: 'c1' });
+    celebrateAction.mockResolvedValue({ celebrate: true });
+    await mount({ arrival: null, conversationId: 'c1' });
+    await flush();
+    expect(script().step).toBe('share');
+    expect(q('dapti-confetti')).toBeNull();
+    expect(q('dapti-after-celebrate')!.textContent).toBe(a.celebrate);
+  });
+
+  it('a reload in the middle never celebrates again: the claim is asked once, and the server has the last word', async () => {
+    keep('share', { ...PUBLISHED, celebrated: true }, { conversationId: 'c1', trail: ['website', 'build', 'next', 'share'] });
+    await mount({ arrival: null, conversationId: 'c1' });
+    await flush();
+    expect(celebrateAction).not.toHaveBeenCalled();
+    expect(q('dapti-confetti')).toBeNull();
+    // Reloaded before its answer was kept: the server says it was claimed already.
+    keep('share', PUBLISHED, { conversationId: 'c1', trail: ['website', 'build', 'next', 'share'] });
+    celebrateAction.mockResolvedValue({ celebrate: false });
+    await mount({ arrival: null, conversationId: 'c1' });
+    await flush();
+    expect(celebrateAction).toHaveBeenCalledTimes(1);
+    expect(q('dapti-confetti')).toBeNull();
+    expect(script().data.celebrated).toBe(false);
+  });
+
+  it('publishing from the card of Dapti leads to the same steps', async () => {
+    keep('next', { formId: 'f1', ready: true }, { conversationId: 'c1' });
+    celebrateAction.mockResolvedValue({ celebrate: true });
+    await mount({ arrival: null, conversationId: 'c1' });
+    act(() => handle.onFormPublished('f1'));
+    await flush();
+    expect(script().step).toBe('share');
+    expect(q('dapti-confetti')).not.toBeNull();
+  });
+
+  it('back from publishing in the builder (the preview\'s link), the page finds the form live and goes on the same way', async () => {
+    keep('next', { formId: 'f1', ready: true }, { conversationId: 'c1' });
+    await mount({ arrival: null, conversationId: 'c1', hasLiveForm: true });
+    await flush();
+    expect(script().data.published).toMatchObject({ formId: 'f1', url: URL_ });
+    expect(script().step).toBe('share');
+    expect(captured.find((c) => c.event === 'onboarding_script_published')!.props).toMatchObject({ by: 'builder' });
+    expect(celebrateAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('the embed code is copied in the chat, and opens the published form', async () => {
+    keep('next', PUBLISHED, { conversationId: 'c1' });
+    await mount({ arrival: null, conversationId: 'c1' });
+    await flush();
+    await tab('embed');
+    const code = q('dapti-after-embed-code')!.textContent!;
+    expect(code).toContain(`src="${URL_}?embed=1"`);
+    expect(code).toContain('title="Autos Ejemplo"');
+    await click('dapti-after-embed-copy');
+    expect(copied).toEqual([code]);
+    expect(q('dapti-after-embed-copy')!.textContent).toBe(a.embedCopied);
+    expect(captured.find((c) => c.event === 'onboarding_script_shared')!.props).toMatchObject({ via: 'embed' });
+  });
+
+  it('the QR encodes the public link and downloads in the chat, as PNG or SVG', async () => {
+    keep('next', PUBLISHED, { conversationId: 'c1' });
+    await mount({ arrival: null, conversationId: 'c1' });
+    await flush();
+    await tab('qr');
+    // The builder's own generator, on exactly the published link.
+    expect(q('dapti-after-qr')!.getAttribute('src')).toBe(svgDataUrl(qrSvg(URL_, QR_EXPORT_PX, { logo: IS_DAPTA_BRAND })));
+    expect(q('dapti-after-qr')!.getAttribute('alt')).toBe(a.qrAlt);
+    await click('dapti-after-qr-png');
+    await flush();
+    expect(saveBlobSpy).toHaveBeenCalledWith(expect.any(Blob), 'autos-ejemplo-qr.png');
+    await click('dapti-after-qr-svg');
+    expect(saveBlobSpy).toHaveBeenLastCalledWith(expect.any(Blob), 'autos-ejemplo-qr.svg');
+  });
+
+  it('the badge step offers the referral link, ready to copy, with the progress', async () => {
+    keep('next', PUBLISHED, { conversationId: 'c1' });
+    await mount({ arrival: null, conversationId: 'c1', badgeOffer: { link: 'https://forms.example.com/r/abc', count: 2, goal: 5 } });
+    await flush();
+    await click('dapti-after-skip');
+    expect(script().step).toBe('badge');
+    expect(q('dapti-after-badge-title')!.textContent).toBe('Quita el badge invitando a 5 amigos');
+    expect(q('dapti-after-badge-progress')!.textContent).toBe('2 de 5 amigos');
+    expect((q('referral-link') as HTMLInputElement).value).toBe('https://forms.example.com/r/abc');
+    await click('referral-copy');
+    expect(copied).toEqual(['https://forms.example.com/r/abc']);
+  });
+
+  it('each connection opens the exact screen of that form', async () => {
+    keep('next', PUBLISHED, { conversationId: 'c1' });
+    await mount({ arrival: null, conversationId: 'c1' });
+    await flush();
+    await click('dapti-after-skip');
+    expect(script().step).toBe('connect');
+    expect(q('dapti-after-connect-crm')!.getAttribute('href')).toBe('/admin/forms/f1/edit?tab=connect&focus=crm');
+    expect(q('dapti-after-connect-email')!.getAttribute('href')).toBe('/admin/forms/f1/edit?tab=connect&focus=emails');
+    expect(q('dapti-after-connect-calendar')!.getAttribute('href')).toBe('/admin/integrations?focus=calendar');
+  });
+
+  it('skipping the three steps leaves the person in the chat, the script over and the page read again for its menu', async () => {
+    keep('next', PUBLISHED, { conversationId: 'c1', firstTurnAt: 1 });
+    await mount({ arrival: null, conversationId: 'c1', badgeOffer: { link: 'https://forms.example.com/r/abc', count: 0, goal: 5 } });
+    await flush();
+    for (const step of ['share', 'badge', 'connect']) {
+      expect(script().step).toBe(step);
+      await click('dapti-after-skip');
+    }
+    expect(script()).toMatchObject({ status: 'done', endedBy: 'finished' });
+    expect(handle.running).toBe(false);
+    expect(handle.after).toBeNull();
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(0);
+    // What was said stays in the conversation: the celebration and the link.
+    expect(q('dapti-after-celebrate')).not.toBeNull();
   });
 });
 

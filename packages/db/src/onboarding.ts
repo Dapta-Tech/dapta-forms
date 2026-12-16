@@ -455,3 +455,34 @@ export async function endGuidedOnboardingIfPublished(
   );
   return Boolean(written);
 }
+
+/**
+ * Claim the celebration of the workspace's first published form (the
+ * confetti in the chat), once per workspace. True on the one call that
+ * claimed it; false when it was claimed before, nothing of the workspace is
+ * live yet, or the workspace never ran the wizard.
+ *
+ * Kept next to the end of the guided onboarding (`guidedEndedAt`) and written
+ * the same way: one guarded statement that sets one key, so two tabs (or a
+ * reload in the middle) can never both win.
+ */
+export async function claimOnboardingCelebration(
+  db: Db,
+  accountId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const at = String(Math.trunc(now));
+  const published = sql`EXISTS (SELECT 1 FROM form WHERE account_id = ${accountId} AND ${liveStepCountSql(db)} > 0)`;
+  const written = await db.get<{ id: string }>(
+    db.dialect === 'postgres'
+      ? sql`UPDATE account SET onboarding = jsonb_set(onboarding, '{celebratedAt}', CAST(${at} AS jsonb))
+            WHERE id = ${accountId} AND onboarding IS NOT NULL
+              AND onboarding->>'celebratedAt' IS NULL AND ${published}
+            RETURNING id`
+      : sql`UPDATE account SET onboarding = json_set(onboarding, '$.celebratedAt', json(${at}))
+            WHERE id = ${accountId} AND onboarding IS NOT NULL
+              AND json_extract(onboarding, '$.celebratedAt') IS NULL AND ${published}
+            RETURNING id`,
+  );
+  return Boolean(written);
+}

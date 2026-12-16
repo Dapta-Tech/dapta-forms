@@ -15,6 +15,7 @@ import {
   endGuidedOnboardingIfPublished,
   finishGuidedOnboarding,
   readGuidedOnboarding,
+  claimOnboardingCelebration,
 } from './onboarding';
 
 let db: Db;
@@ -490,6 +491,48 @@ describe('the guided onboarding (the part after the wizard, in the chat)', () =>
     expect((await blob())?.guidedEndedAt).toBe(9000);
     await db.run(sql`DELETE FROM form WHERE account_id = ${ACCOUNT}`);
     expect(await read()).toBeNull();
+  });
+});
+
+describe('the celebration of the first published form (once per workspace)', () => {
+  const blob = async () => (await getAccountOnboarding(db, ACCOUNT))!.onboarding;
+  const addForm = (id: string, live: boolean, account = ACCOUNT) => {
+    const config = jsonParam({ version: 1, steps: live ? [{ key: 'a', type: 'text', question: 'A' }] : [] });
+    return db.run(
+      sql`INSERT INTO form (id, account_id, name, slug, config, created_at, updated_at)
+          VALUES (${`${account}_${id}`}, ${account}, ${id}, ${id}, ${config}, 1, 1)`,
+    );
+  };
+
+  it('is claimed once, by the first call after a form went live, and kept next to the end of the onboarding', async () => {
+    await claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000, { guidedBy: 'mem_x' });
+    await addForm('live', true);
+    expect(await claimOnboardingCelebration(db, ACCOUNT, 8000)).toBe(true);
+    expect(await blob()).toMatchObject({ guidedBy: 'mem_x', celebratedAt: 8000 });
+    // A reload, a second tab, a later publish: never again.
+    expect(await claimOnboardingCelebration(db, ACCOUNT, 9000)).toBe(false);
+    expect((await blob())?.celebratedAt).toBe(8000);
+  });
+
+  it('is not claimed while nothing is published, nor by another workspace\'s form', async () => {
+    await claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000);
+    await addForm('draft', false);
+    await addForm('other', true, OTHER_ACCOUNT);
+    expect(await claimOnboardingCelebration(db, ACCOUNT, 8000)).toBe(false);
+    expect((await blob())?.celebratedAt).toBeUndefined();
+  });
+
+  it('a workspace that never ran the wizard has nothing to celebrate', async () => {
+    await addForm('live', true, OTHER_ACCOUNT);
+    expect(await claimOnboardingCelebration(db, OTHER_ACCOUNT, 8000)).toBe(false);
+    expect(await getAccountOnboarding(db, OTHER_ACCOUNT)).toEqual({ onboarding: null, completedAt: null });
+  });
+
+  it('two calls at once: exactly one wins', async () => {
+    await claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000);
+    await addForm('live', true);
+    const both = await Promise.all([claimOnboardingCelebration(db, ACCOUNT, 8000), claimOnboardingCelebration(db, ACCOUNT, 8001)]);
+    expect(both.filter(Boolean)).toHaveLength(1);
   });
 });
 

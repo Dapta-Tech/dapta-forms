@@ -1137,6 +1137,47 @@ export interface FormsMessages {
           coverWithMessage: string;
           coverWithoutMessage: string;
           /**
+           * The steps after the form is published (ticket 3.1), drawn by the
+           * page with no message to Dapti: the celebration, where to share
+           * it, the badge with the referral program, and the connections.
+           */
+          after: {
+            /** The short line that celebrates the first published form (under the confetti). */
+            celebrate: string;
+            shareAsk: string;
+            tabLink: string;
+            tabEmbed: string;
+            tabQr: string;
+            linkHint: string;
+            embedHint: string;
+            qrHint: string;
+            copyEmbed: string;
+            embedCopied: string;
+            /** The browser refused the copy: the code is selected to copy by hand. */
+            copyFailed: string;
+            qrAlt: string;
+            qrDownloadPng: string;
+            qrDownloadSvg: string;
+            qrPngFailed: string;
+            /** `{goal}` friends remove the badge. */
+            badgeTitle: string; // {goal}
+            badgeBody: string; // {goal}
+            badgeProgress: string; // {count} {goal}
+            badgeLinkLabel: string;
+            badgeCopy: string;
+            badgeCopied: string;
+            connectAsk: string;
+            connectCrm: string;
+            connectCrmHint: string;
+            connectEmail: string;
+            connectEmailHint: string;
+            connectCalendar: string;
+            connectCalendarHint: string;
+            skip: string;
+            next: string;
+            done: string;
+          };
+          /**
            * The resource hub's script (`onboarding_flow=recursos`): a signup on
            * its way to a playbook lands on the home with its guide, guides to
            * recommend, and one offer.
@@ -1368,6 +1409,42 @@ export interface FormsMessages {
           thumbnailAlt: string;
           /** The same, when the form has no question yet. // {state} */
           thumbnailAltEmpty: string;
+          /** A picture's accessible name when it is of a change. // {state} {where} {question} */
+          thumbnailAltAt: string;
+          /** Where a pictured change is, after its version ("Draft · Question 5"). // {n} */
+          atQuestion: string;
+          atCover: string;
+          atEnding: string;
+          /** In place of the live picture: the draft adds this screen. */
+          notThereYet: string;
+          /** In place of the draft's picture: the draft takes this screen out. */
+          notThereAnymore: string;
+          /** On a publish card whose form was deleted since. */
+          formGone: string;
+          /** Opens the form in the preview, from the publish card. */
+          openForm: string;
+          /** How many questions the form has. */
+          questionsOne: string;
+          /** // {count} */
+          questionsOther: string;
+          /** What changed in the pictured screen, in one line. // {n}: the question's number */
+          contentChange: {
+            added: string;
+            removed: string;
+            moved: string;
+            answer: string;
+            text: string;
+            options: string;
+            logic: string;
+            settings: string;
+            cover: string;
+            ending: string;
+            form: string;
+          };
+          /** That line when the draft changes one more thing. // {change} */
+          contentMoreOne: string;
+          /** Several more. // {change} {count} */
+          contentMoreOther: string;
           /** The draft changes one design setting. */
           designChangesOne: string;
           /** The draft changes several. // {count} */
@@ -4982,6 +5059,39 @@ export const en: FormsMessages = {
           backgroundGradientMessage: 'Use a gradient background',
           coverWithMessage: 'Add a cover with a banner',
           coverWithoutMessage: 'Remove the cover',
+          after: {
+            celebrate: 'Your form is live! It can take answers now.',
+            shareAsk: 'Where will you share it?',
+            tabLink: 'Link',
+            tabEmbed: 'Embed',
+            tabQr: 'QR',
+            linkHint: 'For WhatsApp, social media or email.',
+            embedHint: 'Paste this code into your website.',
+            qrHint: 'To print on flyers or show at your place.',
+            copyEmbed: 'Copy code',
+            embedCopied: 'Code copied',
+            copyFailed: 'It could not be copied. Select it and copy it.',
+            qrAlt: 'QR code of your form',
+            qrDownloadPng: 'Download PNG',
+            qrDownloadSvg: 'Download SVG',
+            qrPngFailed: 'The PNG could not be made. Download the SVG.',
+            badgeTitle: 'Remove the badge by inviting {goal} friends',
+            badgeBody: 'When {goal} friends create their account with your link, the "Made with dForms" badge leaves your forms.',
+            badgeProgress: '{count} of {goal} friends',
+            badgeLinkLabel: 'Your invite link',
+            badgeCopy: 'Copy link',
+            badgeCopied: 'Copied',
+            connectAsk: 'Where should your answers go?',
+            connectCrm: 'Your CRM',
+            connectCrmHint: 'HubSpot, Salesforce or GoHighLevel',
+            connectEmail: 'Email',
+            connectEmailHint: 'A message for every answer',
+            connectCalendar: 'Your calendar',
+            connectCalendarHint: 'Book a meeting in the form',
+            skip: 'Skip',
+            next: 'Next',
+            done: 'Done',
+          },
           recursos: {
             greetingNameHandle: 'Hi {name}, I see you came for the guide by @{handle}.',
             greetingName: 'Hi {name}, I see you came for this guide.',
@@ -5112,6 +5222,31 @@ export const en: FormsMessages = {
           compareLabel: 'What changes when you publish',
           thumbnailAlt: '{state}: first screen of the form, "{question}"',
           thumbnailAltEmpty: '{state}: first screen of the form',
+          thumbnailAltAt: '{state}: {where}, "{question}"',
+          atQuestion: 'Question {n}',
+          atCover: 'Cover',
+          atEnding: 'Final screen',
+          notThereYet: 'Not there yet',
+          notThereAnymore: 'No longer there',
+          formGone: 'This form no longer exists.',
+          openForm: 'See the form',
+          questionsOne: '1 question',
+          questionsOther: '{count} questions',
+          contentChange: {
+            added: 'Question {n} is new',
+            removed: 'Question {n} is removed',
+            moved: 'The questions are in a new order',
+            answer: 'Question {n}: new answer type',
+            text: 'Question {n}: new text',
+            options: 'Question {n}: new options',
+            logic: 'Question {n}: new logic',
+            settings: 'Question {n}: new settings',
+            cover: 'The cover changes',
+            ending: 'The final screen changes',
+            form: 'The form settings change',
+          },
+          contentMoreOne: '{change}, and 1 more change',
+          contentMoreOther: '{change}, and {count} more changes',
           designChangesOne: '1 design change',
           designChangesOther: '{count} design changes',
           designChangesNone: 'The design stays the same',
@@ -8673,6 +8808,39 @@ export const es: FormsMessages = {
           backgroundGradientMessage: 'Pon un fondo degradado',
           coverWithMessage: 'Ponle una portada con banner',
           coverWithoutMessage: 'Quítale la portada',
+          after: {
+            celebrate: '¡Tu form ya está publicado! Ya puede recibir respuestas.',
+            shareAsk: '¿Dónde lo vas a poner?',
+            tabLink: 'Link',
+            tabEmbed: 'Embed',
+            tabQr: 'QR',
+            linkHint: 'Para WhatsApp, redes o correo.',
+            embedHint: 'Pega este código en tu página web.',
+            qrHint: 'Para imprimirlo en volantes o mostrarlo en tu local.',
+            copyEmbed: 'Copiar código',
+            embedCopied: 'Código copiado',
+            copyFailed: 'No se pudo copiar. Selecciónalo y cópialo.',
+            qrAlt: 'Código QR de tu form',
+            qrDownloadPng: 'Descargar PNG',
+            qrDownloadSvg: 'Descargar SVG',
+            qrPngFailed: 'No se pudo crear el PNG. Descarga el SVG.',
+            badgeTitle: 'Quita el badge invitando a {goal} amigos',
+            badgeBody: 'Cuando {goal} amigos creen su cuenta con tu link, el badge "Hecho con dForms" sale de tus forms.',
+            badgeProgress: '{count} de {goal} amigos',
+            badgeLinkLabel: 'Tu link de invitación',
+            badgeCopy: 'Copiar link',
+            badgeCopied: 'Copiado',
+            connectAsk: '¿A dónde quieres que lleguen tus respuestas?',
+            connectCrm: 'Tu CRM',
+            connectCrmHint: 'HubSpot, Salesforce o GoHighLevel',
+            connectEmail: 'Correo',
+            connectEmailHint: 'Un aviso por cada respuesta',
+            connectCalendar: 'Tu agenda',
+            connectCalendarHint: 'Agenda una reunión en el form',
+            skip: 'Saltar',
+            next: 'Siguiente',
+            done: 'Listo',
+          },
           recursos: {
             greetingNameHandle: 'Hola {name}, vi que llegaste por la guía de @{handle}.',
             greetingName: 'Hola {name}, vi que llegaste por esta guía.',
@@ -8803,6 +8971,31 @@ export const es: FormsMessages = {
           compareLabel: 'Qué cambia al publicar',
           thumbnailAlt: '{state}: primera pantalla del form, "{question}"',
           thumbnailAltEmpty: '{state}: primera pantalla del form',
+          thumbnailAltAt: '{state}: {where}, "{question}"',
+          atQuestion: 'Pregunta {n}',
+          atCover: 'Portada',
+          atEnding: 'Pantalla final',
+          notThereYet: 'Todavía no está',
+          notThereAnymore: 'Ya no está',
+          formGone: 'Este form ya no existe.',
+          openForm: 'Ver el form',
+          questionsOne: '1 pregunta',
+          questionsOther: '{count} preguntas',
+          contentChange: {
+            added: 'Pregunta {n}: es nueva',
+            removed: 'Pregunta {n}: se quita',
+            moved: 'Cambia el orden de las preguntas',
+            answer: 'Pregunta {n}: cambia el tipo de respuesta',
+            text: 'Pregunta {n}: cambia el texto',
+            options: 'Pregunta {n}: cambian las opciones',
+            logic: 'Pregunta {n}: cambia su lógica',
+            settings: 'Pregunta {n}: cambian sus ajustes',
+            cover: 'Cambia la portada',
+            ending: 'Cambia la pantalla final',
+            form: 'Cambian los ajustes del form',
+          },
+          contentMoreOne: '{change}, y 1 cambio más',
+          contentMoreOther: '{change}, y {count} cambios más',
           designChangesOne: '1 cambio en el diseño',
           designChangesOther: '{count} cambios en el diseño',
           designChangesNone: 'El diseño no cambia',

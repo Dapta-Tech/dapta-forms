@@ -1,0 +1,40 @@
+/* The confetti over the chat when the first form is published
+   (dapti-script-after.tsx). Pieces fall once and the layer leaves; with
+   reduced motion it is never drawn (the component checks too). */
+.dapti-confetti {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dapti-confetti__piece {
+  position: absolute;
+  top: -16px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: dapti-confetti-fall var(--fall, 2.2s) cubic-bezier(0.25, 0.6, 0.5, 1) var(--delay, 0s) 1 forwards;
+}
+
+@keyframes dapti-confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift, 0px), 105vh, 0) rotate(var(--spin, 540deg));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dapti-confetti {
+    display: none;
+  }
+}

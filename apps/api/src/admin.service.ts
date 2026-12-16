@@ -4,6 +4,7 @@ import {
   cacheEntitlement,
   claimOnboardingComplete,
   createForm,
+  claimOnboardingCelebration,
   finishGuidedOnboarding,
   getAccountOnboarding,
   getFormTemplate,
@@ -364,6 +365,16 @@ export class AdminService {
    */
   async finishOnboardingLater(p: HostPrincipal): Promise<void> {
     await finishGuidedOnboarding(this.db, p.accountId, p.memberId);
+  }
+
+  /**
+   * The confetti of the workspace's first published form
+   * (`POST /v1/account/onboarding/celebrate`): true for the one call that
+   * claims it, false for every other (claimed before, or nothing is live).
+   * Per workspace, not per person: whoever claims it, nobody sees it twice.
+   */
+  async celebrateOnboarding(p: HostPrincipal): Promise<boolean> {
+    return claimOnboardingCelebration(this.db, p.accountId);
   }
 
   /**

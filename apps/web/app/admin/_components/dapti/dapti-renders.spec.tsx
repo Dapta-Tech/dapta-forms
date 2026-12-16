@@ -19,7 +19,10 @@ import { splitDaptiSegments, type DaptiBlock } from '@/lib/dapti/dcb';
 import { designChangeCount, firstScreen, isPublishCard, publishCardFormId, wasPublished } from '@/lib/dapti/publish-preview';
 import { customFontFace, formFontStack } from '@/lib/font-stacks';
 import { DaptiBlockView, type BlockProps } from './dapti-blocks';
+import { DaptiFormOpener, type FormOpener } from './dapti-form-opener';
 import { forgetPublishPreviewReads } from './dapti-publish-preview';
+// Loaded with the first card that needs it; here, before any test waits for one.
+import './dapti-form-picture';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,14 +53,16 @@ function block(text: string): DaptiBlock {
   return seg.block;
 }
 
-async function render(b: DaptiBlock, props: Partial<BlockProps> = {}) {
+async function render(b: DaptiBlock, { opener = null, ...props }: Partial<BlockProps> & { opener?: FormOpener | null } = {}) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   const onSend = props.onSend ?? vi.fn();
   await act(async () => {
     root!.render(
-      <DaptiBlockView block={b} m={es} onSend={onSend} answer={null} disabled={false} daptaUrl={null} confirmState="open" {...props} />,
+      <DaptiFormOpener.Provider value={opener}>
+        <DaptiBlockView block={b} m={es} onSend={onSend} answer={null} disabled={false} daptaUrl={null} confirmState="open" {...props} />
+      </DaptiFormOpener.Provider>,
     );
   });
   for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
@@ -98,12 +103,10 @@ describe('publish card pictures', () => {
     const thumbs = qa('[data-testid="dapti-publish-thumb"]');
     expect(thumbs.map((t) => t.getAttribute('data-state'))).toEqual(['published', 'draft']);
     expect(thumbs.map((t) => t.querySelector('figcaption')!.textContent)).toEqual(['Publicado', 'Borrador']);
-    const buttons = thumbs.map((t) => (t.querySelector('[role="img"] > div > span:last-child') as HTMLElement).style.background);
-    expect(buttons[0]).toContain('#ef4444');
-    expect(buttons[1]).toContain('#7c3aed');
-    const fonts = thumbs.map((t) => (t.querySelector('[role="img"] > div') as HTMLElement).style.fontFamily);
-    expect(fonts[0]).toContain('manrope');
-    expect(fonts[1]).toContain('playfair');
+    const designs = thumbs.map((t) => (t.querySelector('[role="img"] .pf') as HTMLElement).style);
+    expect(designs.map((d) => d.getPropertyValue('--pf-primary'))).toEqual(['#ef4444', '#7c3aed']);
+    expect(designs[0]!.getPropertyValue('--pf-font')).toContain('manrope');
+    expect(designs[1]!.getPropertyValue('--pf-font')).toContain('playfair');
     // The rows say what changes, read from the two configs: the description and the count give way.
     expect(q('[data-testid="dapti-publish-changes"]')).toBeNull();
     expect(host!.textContent).not.toContain('#ef4444 a #7c3aed');
@@ -122,7 +125,8 @@ describe('publish card pictures', () => {
     expect(q('[data-testid="dapti-publish-diff-more"]')).toBeNull();
     expect(thumbs[1]!.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Borrador: primera pantalla del form, "¿Cuál es tu nombre?"');
     // A picture, never a form: nothing in it takes focus.
-    expect(q('[data-testid="dapti-publish-preview"] input, [data-testid="dapti-publish-preview"] button')).toBeNull();
+    const fields = qa('[data-testid="dapti-publish-preview"] input, [data-testid="dapti-publish-preview"] button');
+    expect(fields.filter((el) => !el.closest('[inert]'))).toEqual([]);
     // The card's own buttons are still there, after the pictures; Discard in one word.
     expect(qa('[data-dcb-type="dcb-confirm"] button').map((b) => b.textContent)).toEqual(['Publicar', 'Descartar']);
   });
@@ -346,13 +350,14 @@ describe('publish card pictures', () => {
 });
 
 describe('publish card pictures, other designs', () => {
-  const ground = (state: string) =>
-    q(`[data-testid="dapti-publish-thumb"][data-state="${state}"] [role="img"] > div`) as HTMLElement;
+  const ground = (state: string) => q(`[data-testid="dapti-publish-thumb"][data-state="${state}"] [role="img"] .pf`) as HTMLElement;
 
   it('draws a form with no colours of its own on the dark legacy ground, as its page does', async () => {
     fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: config('Hola', { primaryColor: '#7c3aed' }), liveConfig: config('Hola') }));
     await render(block(PUBLISH), { conversationFormId: 'frm_1' });
-    expect(ground('published').style.background).toMatch(/#0a0c0e|rgb\(10, 12, 14\)/);
+    // It names no ground, so `.pf.pf` (public-form.css) paints the one its page has.
+    expect(ground('published').style.getPropertyValue('--background')).toBe('');
+    expect(ground('published').getAttribute('data-pf-theme')).not.toBe('light');
   });
 
   it('paints an image ground under its overlay, and loads a custom face once, cleaned', async () => {
@@ -370,7 +375,8 @@ describe('publish card pictures, other designs', () => {
       }),
     );
     await render(block(PUBLISH), { conversationFormId: 'frm_1' });
-    expect(ground('draft').style.backgroundImage).toContain('https://cdn.example.com/bg.jpg');
+    expect(ground('draft').getAttribute('data-pf-bg')).toBe('image');
+    expect(ground('draft').style.getPropertyValue('--pf-bg-image')).toContain('https://cdn.example.com/bg.jpg');
     const faces = qa('[data-testid="dapti-publish-preview"] style').map((el) => el.textContent ?? '');
     expect(faces).toHaveLength(1);
     // A line break or a brace in the name never closes the rule.
@@ -385,7 +391,9 @@ describe('publish card pictures, other designs', () => {
     // A second form joined the conversation: the one in front may not be the card's.
     await act(async () => {
       root!.render(
-        <DaptiBlockView block={block(PUBLISH)} m={es} onSend={onSend} answer={null} disabled={false} daptaUrl={null} confirmState="open" conversationFormId={null} />,
+        <DaptiFormOpener.Provider value={null}>
+          <DaptiBlockView block={block(PUBLISH)} m={es} onSend={onSend} answer={null} disabled={false} daptaUrl={null} confirmState="open" conversationFormId={null} />
+        </DaptiFormOpener.Provider>,
       );
     });
     for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
@@ -398,6 +406,153 @@ describe('publish card pictures, other designs', () => {
     await render(block(PUBLISH), { conversationFormId: 'frm_1', confirmState: 'stale', disabled: true });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(q('[data-testid="dapti-publish-preview"]')).toBeNull();
+  });
+});
+
+describe('publish card, the change and the way to the form', () => {
+  const twelve = (fifth: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+    ({
+      version: 1,
+      steps: Array.from({ length: 12 }, (_, i) => ({ key: `q${i + 1}`, type: 'text', question: `Pregunta ${i + 1}`, ...(i === 4 ? fifth : {}) })),
+      ...extra,
+    }) as unknown as FormConfig;
+  const thumbs = () => qa('[data-testid="dapti-publish-thumb"]');
+  const captions = () => thumbs().map((t) => t.querySelector('figcaption')!.textContent);
+  const opener = () => ({ open: vi.fn(), activeFormId: 'frm_1' });
+  const click = (el: Element | null) => act(async () => (el as HTMLElement).click());
+  const frame = () => q('[data-dcb-type="dcb-confirm"]');
+  const openButton = () => q('[data-testid="dapti-publish-open"]');
+
+  it('a change in question 5 shows question 5, before and after, and says so in one line', async () => {
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: twelve({ type: 'slider', min: 1, max: 10 }), liveConfig: twelve() }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(captions()).toEqual(['Publicado · Pregunta 5', 'Borrador · Pregunta 5']);
+    expect(thumbs().map((t) => t.querySelector('.pf__question')!.textContent)).toEqual(['Pregunta 5', 'Pregunta 5']);
+    expect(thumbs()[0]!.querySelector('.pf-slider')).toBeNull();
+    expect(thumbs()[1]!.querySelector('.pf-slider')).not.toBeNull();
+    expect(q('[data-testid="dapti-publish-content"]')!.textContent).toBe('Pregunta 5: cambia el tipo de respuesta');
+    // "The design does not change" said nothing happened.
+    expect(q('[data-testid="dapti-publish-changes"]')).toBeNull();
+    expect(q('[data-testid="dapti-publish-count"]')!.textContent).toBe('12 preguntas');
+    expect(thumbs()[1]!.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Borrador: Pregunta 5, "Pregunta 5"');
+  });
+
+  it('counts the questions, not the screens that ask nothing', async () => {
+    const draft = twelve();
+    draft.steps = [
+      ...draft.steps.slice(0, 3),
+      { key: 'info', type: 'message', question: 'Ya casi' },
+      { key: 'result', type: 'reveal', question: '' },
+    ] as FormConfig['steps'];
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: draft, liveConfig: { version: 1, steps: [] } }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-count"]')!.textContent).toBe('3 preguntas');
+  });
+
+  it('a change in the message of a result shows that final screen, before and after', async () => {
+    const result = (message: string) => twelve({}, { outcomes: [{ id: 'good', label: 'Calificas', message }] });
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: result('Otro mensaje'), liveConfig: result('Te llamamos') }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(captions()).toEqual(['Publicado · Pantalla final', 'Borrador · Pantalla final']);
+    expect(thumbs().map((t) => t.querySelector('.pf-done__body')!.textContent)).toEqual(['Te llamamos', 'Otro mensaje']);
+    expect(q('[data-testid="dapti-publish-content"]')!.textContent).toBe('Cambia la pantalla final');
+    expect(thumbs()[1]!.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Borrador: Pantalla final, "Calificas"');
+  });
+
+  it('counts the other changes in the same line, in English too', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({ hasDraft: true, config: twelve({ question: 'X' }, { ending: { headline: 'Bye' }, cover: { headline: 'Hi' } }), liveConfig: twelve() }),
+    );
+    // A card speaks the language it is written in.
+    const card = '```dcb-confirm\ntitle: "Publish the changes to Signup"\nconfirm: Publish\ncancel: Discard changes\n```';
+    await render(block(card), { conversationFormId: 'frm_1', m: en });
+    expect(q('[data-testid="dapti-publish-content"]')!.textContent).toBe('Question 5: new text, and 2 more changes');
+  });
+
+  it('a question that is new says there is nothing published to compare', async () => {
+    const draft = twelve();
+    draft.steps = [...draft.steps, { key: 'q13', type: 'email', question: '¿Tu correo?' }] as FormConfig['steps'];
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: draft, liveConfig: twelve() }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(thumbs()[0]!.textContent).toContain(es.renders.notThereYet);
+    expect(thumbs()[0]!.querySelector('.pf')).toBeNull();
+    expect(captions()).toEqual(['Publicado', 'Borrador · Pregunta 13']);
+  });
+
+  it('a new form shows its cover and how many questions it has', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({ hasDraft: true, config: twelve({}, { cover: { headline: 'Agenda tu cita' } }), liveConfig: { version: 1, steps: [] } }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(thumbs()).toHaveLength(1);
+    expect(thumbs()[0]!.querySelector('.pf__title')!.textContent).toBe('Agenda tu cita');
+    expect(q('[data-testid="dapti-publish-count"]')!.textContent).toBe('12 preguntas');
+  });
+
+  it('the pictures open the form on the question that changed, and answer nothing', async () => {
+    const to = opener();
+    fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: twelve({ question: 'X' }), liveConfig: twelve() }));
+    const { onSend } = await render(block(PUBLISH), { conversationFormId: 'frm_1', opener: to });
+    // One real button, with its words: a keyboard and a screen reader reach it.
+    expect(openButton()!.tagName).toBe('BUTTON');
+    expect(openButton()!.textContent).toContain('Ver el form');
+    await click(openButton());
+    expect(to.open.mock.calls).toEqual([['frm_1', 'q5']]);
+    // Anywhere else on the card too, once.
+    await click(thumbs()[0]!);
+    await click(frame()!.firstElementChild);
+    expect(to.open).toHaveBeenCalledTimes(3);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('Publicar and Descartar answer, and never open the form', async () => {
+    const to = opener();
+    fetchMock.mockImplementation(async () => formResponse({ hasDraft: true, config: twelve({ question: 'X' }), liveConfig: twelve() }));
+    const { onSend } = await render(block(PUBLISH), { conversationFormId: 'frm_1', opener: to });
+    await click(q('[data-testid="dapti-confirm-accept"]'));
+    await click(q('[data-testid="dapti-confirm-cancel"]'));
+    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(to.open).not.toHaveBeenCalled();
+  });
+
+  it('still opens the form while it loads, when it cannot be pictured and when the card does not say which', async () => {
+    let to = opener();
+    fetchMock.mockReturnValueOnce(new Promise<Response>(() => {}));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1', opener: to });
+    await click(frame());
+    expect(to.open.mock.calls).toEqual([['frm_1', null]]);
+    for (const conversationFormId of ['frm_1', null]) {
+      await act(async () => root?.unmount());
+      host?.remove();
+      to = opener();
+      fetchMock.mockResolvedValueOnce(new Response('{}', { status: 500 }));
+      await render(block(PUBLISH), { conversationFormId, opener: to });
+      await click(openButton());
+      expect(to.open.mock.calls).toEqual([['frm_1', null]]);
+    }
+  });
+
+  it('a form that no longer exists says so, and its card opens nothing', async () => {
+    const to = opener();
+    fetchMock.mockResolvedValue(new Response('{}', { status: 404 }));
+    await render(block(PUBLISH), { conversationFormId: 'frm_1', opener: to });
+    expect(frame()!.textContent).toContain('Este form ya no existe.');
+    expect(frame()!.className).not.toContain('cursor-pointer');
+    expect(openButton()).toBeNull();
+    await click(frame());
+    expect(to.open).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing from an answered card, or a card that does not publish', async () => {
+    const to = opener();
+    await render(block(PUBLISH), { conversationFormId: 'frm_1', confirmState: 'confirmed', disabled: true, opener: to });
+    await click(frame());
+    await act(async () => root?.unmount());
+    host?.remove();
+    await render(block('```dcb-confirm\ntitle: Borrar el form\nconfirm: Borrar\ncancel: Cancelar\n```'), { conversationFormId: 'frm_1', opener: to });
+    await click(frame());
+    expect(openButton()).toBeNull();
+    expect(to.open).not.toHaveBeenCalled();
   });
 });
 
