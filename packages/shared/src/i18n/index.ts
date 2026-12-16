@@ -745,7 +745,7 @@ export interface FormsMessages {
         notPublished: string;
         /** The preview's close button. */
         closePreview: string;
-        /** The dot on a phone's Preview tab when a turn changed or opened the form. */
+        /** Says what the count on a phone's Preview tab is: answers that changed or opened the form. */
         previewUpdated: string;
         /**
          * The phone preview's overflow button (restart, the note that nothing
