@@ -143,7 +143,7 @@ describe('AdminShell: the announcement badge in the server markup', () => {
     }
   });
 
-  it('is a dot on the icon in the collapsed rail, still named, still a tooltip', () => {
+  it('is a dot on its tile in the collapsed rail, still named, still a tooltip', () => {
     const { desktop, drawer } = integrationLinks(renderToStaticMarkup(shell({ collapsed: true })));
     expect(desktop.querySelector('[data-testid="nav-badge"]')).toBeNull();
     expect(desktop.querySelector('[data-testid="nav-badge-dot"]')).not.toBeNull();
