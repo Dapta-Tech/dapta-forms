@@ -574,17 +574,10 @@ export interface FormsMessages {
         forms: string;
         submissions: string;
         analytics: string;
-        /**
-         * "Connect": the rail group that opens onto Integrations and "Connect
-         * your agent". A group has no page of its own; it is marked while one
-         * of its children is.
-         */
-        connect: string;
-        /** Under Connect. */
         integrations: string;
         /**
-         * "Connect your agent" (/admin/developers/connect), after Integrations
-         * under Connect, set apart with the AI apps' logos. The key keeps its
+         * "Connect your agent" (/admin/developers/connect), after
+         * Integrations, set apart with the AI apps' logos. The key keeps its
          * old name; the addresses do too, because skill zips already handed out
          * links there.
          */
@@ -4576,7 +4569,6 @@ export const en: FormsMessages = {
         forms: 'Forms',
         submissions: 'Submissions',
         analytics: 'Analytics',
-        connect: 'Connect',
         integrations: 'Integrations',
         developers: 'Connect your agent',
         more: 'More',
@@ -8259,7 +8251,6 @@ export const es: FormsMessages = {
         forms: 'Formularios',
         submissions: 'Respuestas',
         analytics: 'Analíticas',
-        connect: 'Conectar',
         integrations: 'Integraciones',
         developers: 'Conecta tu agente',
         more: 'Más',

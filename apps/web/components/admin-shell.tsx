@@ -88,7 +88,6 @@ type IconName =
   | 'forms'
   | 'submissions'
   | 'analytics'
-  | 'connect'
   | 'integrations'
   | 'mcp'
   | 'tools'
@@ -143,23 +142,26 @@ const isNavGroup = (entry: NavEntry): entry is NavGroup => 'children' in entry;
 export const PRODUCT_HUNT_REVIEW_URL = 'https://www.producthunt.com/products/dforms/reviews/new';
 
 // Forms information architecture, kept short: Home, Forms, Submissions,
-// Analytics and Connect in sight, everything else under More, and the referral
-// entry and Help (`HELP`) at the foot of the rail. Submissions, Analytics
-// and Integrations are per-form surfaces reached through a form picker at their
-// global route. Everything about the ACCOUNT (workspaces, brand kit,
+// Analytics, Integrations and "Connect your agent" in sight, everything else
+// under More, and the referral entry and Help (`HELP`) at the foot of the rail.
+// Submissions, Analytics and Integrations are per-form surfaces reached through
+// a form picker at their global route. Everything about the ACCOUNT (workspaces, brand kit,
 // notifications, public page) lives behind the profile button at the bottom of
 // the rail, under /admin/account, the same place Dapta's admin panel keeps it,
 // so no rail item is active on those pages.
 //
-// "Connect", a group (see `NavGroup`), is what dForms talks to: Integrations,
-// then "Connect your agent", the guide that connects an AI app to the dForms
-// MCP server (served by the API at `/mcp`) with the person's account. That one
-// is prominent: a green-tinted row whose icon is the rotating Claude, ChatGPT
-// and Cursor logos (`McpLogos`) and that breathes a soft glow until you are on
-// it. Keyed `developers` and under `/admin/developers` because skill zips
-// already handed out those addresses.
+// What dForms talks to is never folded into a group: a person who does not read
+// "Integrations" and "Connect your agent" does not learn that dForms connects
+// to their CRM, to Claude or to ChatGPT.
 //
-// "More", a group too, holds what is not everyday work:
+// "Connect your agent" is the guide that connects an AI app to the dForms MCP
+// server (served by the API at `/mcp`) with the person's account. It is
+// prominent: a green-tinted row whose icon is the rotating Claude and ChatGPT
+// logos (`McpLogos`) and that breathes a soft glow until you are on it. Keyed
+// `developers` and under `/admin/developers` because skill zips already handed
+// out those addresses.
+//
+// "More", a group (see `NavGroup`), holds what is not everyday work:
 //  - "Playbooks": the free guides every person can read (/admin/playbooks). It
 //    carries the "New" badge while the person has playbooks published after
 //    their last visit to the gallery and never opened (`newCount` of
@@ -177,19 +179,13 @@ const NAV: NavEntry[] = [
   { key: 'forms', href: '/admin/forms', icon: 'forms' },
   { key: 'submissions', href: '/admin/submissions', icon: 'submissions' },
   { key: 'analytics', href: '/admin/analytics', icon: 'analytics' },
+  { key: 'integrations', href: '/admin/integrations', icon: 'integrations' },
   {
-    key: 'connect',
-    icon: 'connect',
-    children: [
-      { key: 'integrations', href: '/admin/integrations', icon: 'integrations' },
-      {
-        key: 'developers',
-        href: '/admin/developers/connect',
-        icon: 'mcp',
-        match: ['/admin/developers/connect', '/admin/developers/keys'],
-        prominent: true,
-      },
-    ],
+    key: 'developers',
+    href: '/admin/developers/connect',
+    icon: 'mcp',
+    match: ['/admin/developers/connect', '/admin/developers/keys'],
+    prominent: true,
   },
   {
     key: 'more',
@@ -324,7 +320,6 @@ const PI_BY_NAME: Record<Exclude<IconName, AnimatedIcon | 'dapti' | 'productHunt
   forms: 'pi-file-edit',
   submissions: 'pi-inbox',
   analytics: 'pi-chart-bar',
-  connect: 'pi-plug',
   more: 'pi-ellipsis-h',
   tools: 'pi-sparkles',
   docs: 'pi-book',

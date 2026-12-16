@@ -62,8 +62,8 @@ const AIM = [
 
 test.describe('the form builder: what is under the pointer stays there while the rail widens', () => {
   for (const height of [480, 560, 620, 660, 720, 800, 900]) {
-    for (const groups of [[], ['connect', 'more']]) {
-      test(`1280x${height}${groups.length ? ', with the groups left open' : ''}`, async ({ page }) => {
+    for (const groups of [[], ['more']]) {
+      test(`1280x${height}${groups.length ? ', with More left open' : ''}`, async ({ page }) => {
         await open(page, { width: 1280, height }, { path: EDITOR }, groups);
         const aimed: string[] = [];
         for (const [name, selector] of Object.entries(FOOT)) {
@@ -142,10 +142,10 @@ test.describe('a short window: the folded rail keeps its menu', () => {
 
 test.describe('from a laptop up: the foot is in sight without scrolling', () => {
   for (const collapsed of [false, true]) {
-    test(`${collapsed ? 'folded' : 'open, with both groups open'}`, async ({ page }) => {
+    test(`${collapsed ? 'folded' : 'open, with More open'}`, async ({ page }) => {
       await open(page, { width: 1280, height: 800 }, { path: '/admin', collapsed });
       if (!collapsed) {
-        for (const group of ['connect', 'more']) await page.locator(`${rail} [data-testid="nav-${group}"]`).click();
+        await page.locator(`${rail} [data-testid="nav-more"]`).click();
       }
       const tops: number[] = [];
       for (const [name, selector] of Object.entries(FOOT)) {
@@ -165,7 +165,7 @@ test.describe('from a laptop up: the foot is in sight without scrolling', () => 
 
   test('a link reached with Tab stops above the foot, never under it', async ({ page }) => {
     await open(page, { width: 1280, height: 640 }, { path: '/admin' });
-    for (const group of ['connect', 'more']) await page.locator(`${rail} [data-testid="nav-${group}"]`).click();
+    await page.locator(`${rail} [data-testid="nav-more"]`).click();
     const last = page.locator(`${rail} [data-testid="nav-more-list"] a`).last();
     await page.locator(`${rail} [data-testid="nav-more"]`).focus();
     while (!(await last.evaluate((el) => el === document.activeElement))) await page.keyboard.press('Tab');

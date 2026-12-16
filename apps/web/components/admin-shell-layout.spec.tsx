@@ -148,7 +148,7 @@ function expectPinnedLayout(aside: HTMLElement, { collapsed }: { collapsed: bool
   expect(header.children[0]!.childElementCount).toBeGreaterThan(0);
   expect(header.children[1]!.getAttribute('data-testid')).toBe('workspace-switcher');
   // Folded, a group is its tile; its links are in a flyout.
-  for (const id of ['nav-connect', 'nav-more', ...(collapsed ? [] : ['nav-developers', 'nav-product-hunt'])]) {
+  for (const id of ['nav-integrations', 'nav-developers', 'nav-more', ...(collapsed ? [] : ['nav-product-hunt'])]) {
     expect(navEl.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
   }
   // The foot is the nav's last part: pinned to its bottom on a tall window, and

@@ -69,14 +69,15 @@ describe('AdminShell: Connect your agent', () => {
     expect(html).not.toMatch(/href="\/admin\/developers"/);
   });
 
-  it('sits after Integrations, both under Connect', () => {
-    const html = render({ pathname: '/admin' });
-    const connect = html.indexOf('data-testid="nav-connect"');
-    const integrations = html.indexOf('href="/admin/integrations"');
-    const developers = html.indexOf('data-testid="nav-developers"');
-    expect(connect).toBeGreaterThan(-1);
-    expect(integrations).toBeGreaterThan(connect);
-    expect(developers).toBeGreaterThan(integrations);
+  it('sits right after Integrations, in sight and inside no group', () => {
+    for (const collapsed of [false, true]) {
+      const { desktop } = rails(render({ pathname: '/admin', collapsed }));
+      const integrations = desktop.indexOf('data-testid="nav-integrations"');
+      const developers = desktop.indexOf('data-testid="nav-developers"');
+      expect(integrations).toBeGreaterThan(-1);
+      expect(developers).toBeGreaterThan(integrations);
+      expect(desktop.indexOf('data-testid="nav-more"')).toBeGreaterThan(developers);
+    }
   });
 
   it('is named in both languages, and the logos are hidden from screen readers', () => {
@@ -107,13 +108,13 @@ describe('AdminShell: Connect your agent', () => {
     }
   });
 
-  it('on the collapsed rail, Connect stands for it, with its name for the icon-only tile', () => {
-    const { desktop } = rails(render({ pathname: '/admin/developers/connect', collapsed: true }));
-    expect(links(desktop)).toEqual([]);
-    const tile = desktop.match(/<button [^>]*data-testid="nav-connect".*?<\/button>/)![0];
-    expect(tile).toContain('title="Connect"');
-    expect(tile).toContain('<span class="sr-only">Connect</span>');
-    expect(tile).toContain('pi-plug');
+  it('on the collapsed rail keeps its logos and its green tile, with its name for the tooltip', () => {
+    const { desktop } = rails(render({ pathname: '/admin', collapsed: true }));
+    const [a] = links(desktop);
+    expect(a).toContain('title="Connect your agent"');
+    expect(a).toContain('rail-pulse');
+    expect(linkBody(desktop)).toContain('data-testid="mcp-logos"');
+    expect(linkBody(desktop)).toContain('<span class="sr-only">Connect your agent</span>');
   });
 });
 

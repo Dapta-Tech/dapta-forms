@@ -62,12 +62,6 @@ async function mount(pathname: string, collapsed = false) {
 /** The desktop rail (the drawer is the second aside). */
 const rail = () => host.querySelectorAll('aside')[0]!;
 const trigger = (scope: Element) => scope.querySelector<HTMLAnchorElement>('[data-testid="nav-developers"]')!;
-/** Where the link is: under Connect in the open rail, in Connect's flyout when folded. */
-async function reach(collapsed: boolean): Promise<Element> {
-  if (!collapsed) return rail();
-  await act(async () => rail().querySelector<HTMLElement>('[data-testid="nav-connect"]')!.click());
-  return document.querySelector('[data-testid="nav-connect-flyout"]')!;
-}
 
 beforeEach(() => {
   // No layout here: a menu whose anchor measures 0x0 closes itself (the
@@ -91,7 +85,7 @@ describe('Connect your agent: the icon under the pointer', () => {
     try {
       for (const collapsed of [false, true]) {
         await mount('/admin', collapsed);
-        const at = await reach(collapsed);
+        const at = rail();
         const b = trigger(at);
         expect(activeLogo(at)).toBe('claude');
         await act(async () => void vi.advanceTimersByTime(MCP_ROTATE_MS));

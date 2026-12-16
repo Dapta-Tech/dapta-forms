@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * The short menu: five rows in sight (the home, Forms, Submissions, Analytics
- * and Connect), the rest under More, and Help and the referral entry at the
- * foot. Connect gathers Integrations and "Connect your agent"; More gathers
- * Playbooks, the platform door and the Product Hunt row. Every address the
+ * The short menu: six rows in sight (the home, Forms, Submissions, Analytics,
+ * Integrations and "Connect your agent"), the rest under More, and Help and the
+ * referral entry at the foot. More gathers Playbooks, the platform door and the
+ * Product Hunt row. Every address the
  * longer menu had is still here, one or two clicks away, and the page you are
  * on is marked even when its link is inside a closed group.
  */
@@ -128,7 +128,7 @@ afterEach(async () => {
 });
 
 describe('AdminShell: the short menu', () => {
-  it('shows five rows and More, in both rails, folded or not', () => {
+  it('shows six rows and More, in both rails, folded or not', () => {
     for (const collapsed of [false, true]) {
       for (const rail of rails(parse(renderToStaticMarkup(shell({ collapsed }))))) {
         expect(ids(rows(rail))).toEqual([
@@ -136,21 +136,19 @@ describe('AdminShell: the short menu', () => {
           'nav-forms',
           'nav-submissions',
           'nav-analytics',
-          'nav-connect',
+          'nav-integrations',
+          'nav-developers',
           'nav-more',
         ]);
       }
     }
   });
 
-  it('gathers integrations and agents under Connect, and the rest under More', () => {
+  it('gathers what is not everyday work under More', () => {
     for (const rail of rails(parse(renderToStaticMarkup(shell())))) {
-      expect(ids(childrenOf(rail, 'connect'))).toEqual(['nav-integrations', 'nav-developers']);
       expect(ids(childrenOf(rail, 'more'))).toEqual(['nav-playbooks', 'nav-agents', 'nav-product-hunt']);
-      for (const group of ['connect', 'more']) {
-        expect(at(rail, group).tagName).toBe('BUTTON');
-        expect(at(rail, group).getAttribute('aria-expanded')).toBe('false');
-      }
+      expect(at(rail, 'more').tagName).toBe('BUTTON');
+      expect(at(rail, 'more').getAttribute('aria-expanded')).toBe('false');
     }
   });
 
@@ -160,10 +158,13 @@ describe('AdminShell: the short menu', () => {
   });
 
   it('is named in both languages', () => {
-    const names = { en: ['Connect', 'More', 'Help'], es: ['Conectar', 'Más', 'Ayuda'] } as const;
+    const names = {
+      en: ['Integrations', 'Connect your agent', 'More', 'Help'],
+      es: ['Integraciones', 'Conecta tu agente', 'Más', 'Ayuda'],
+    } as const;
     for (const locale of ['en', 'es'] as const) {
       const [rail] = rails(parse(renderToStaticMarkup(shell({ locale }))));
-      expect([at(rail!, 'connect'), at(rail!, 'more'), at(rail!, 'help')].map((el) => el.textContent)).toEqual([
+      expect(['integrations', 'developers', 'more', 'help'].map((id) => at(rail!, id).textContent)).toEqual([
         ...names[locale],
       ]);
     }
@@ -209,8 +210,8 @@ const REACH: [string, string | null][] = [
   ['forms', null],
   ['submissions', null],
   ['analytics', null],
-  ['integrations', 'connect'],
-  ['developers', 'connect'],
+  ['integrations', null],
+  ['developers', null],
   ['playbooks', 'more'],
   ['agents', 'more'],
   ['product-hunt', 'more'],
@@ -264,8 +265,6 @@ describe('AdminShell: everything is two clicks away at most', () => {
 
 /** A page inside each group. */
 const INSIDE: [string, string, string][] = [
-  ['/admin/integrations', 'connect', 'integrations'],
-  ['/admin/developers/connect', 'connect', 'developers'],
   ['/admin/playbooks', 'more', 'playbooks'],
   ['/admin/playbooks/manual-del-vendedor', 'more', 'playbooks'],
 ];
@@ -280,9 +279,21 @@ describe('AdminShell: the page you are on, inside a group', () => {
       expect(at(rail, group).className).not.toContain(BAR);
       expect(at(rail, child).getAttribute('aria-current')).toBe('page');
       expect(at(rail, child).className).toContain(BAR);
-      const other = group === 'more' ? 'connect' : 'more';
-      expect(at(rail, other).getAttribute('aria-expanded')).toBe('false');
-      expect(at(rail, other).hasAttribute('data-active')).toBe(false);
+    }
+  });
+
+  it.each([
+    ['/admin/integrations', 'integrations'],
+    ['/admin/developers/connect', 'developers'],
+  ])('%s marks its own row and leaves More closed and unmarked', (pathname, id) => {
+    nav.pathname = pathname;
+    for (const collapsed of [false, true]) {
+      for (const rail of rails(parse(renderToStaticMarkup(shell({ collapsed }))))) {
+        expect(at(rail, id).getAttribute('aria-current')).toBe('page');
+        expect(at(rail, id).className).toContain(BAR);
+        expect(at(rail, 'more').getAttribute('aria-expanded')).toBe('false');
+        expect(at(rail, 'more').hasAttribute('data-active')).toBe(false);
+      }
     }
   });
 
@@ -303,19 +314,17 @@ describe('AdminShell: the page you are on, inside a group', () => {
 });
 
 describe('AdminShell: a group is a disclosure the person owns', () => {
-  it('opens and closes on click, in step across both rails, and each is remembered apart', async () => {
+  it('opens and closes on click, in step across both rails, and is remembered', async () => {
     await mount();
     const [desktop, drawer] = rails(host!);
     await click(at(desktop!, 'more'));
     for (const rail of [desktop!, drawer!]) {
       expect(at(rail, 'more').getAttribute('aria-expanded')).toBe('true');
-      expect(at(rail, 'connect').getAttribute('aria-expanded')).toBe('false');
       const list = rail.querySelector<HTMLElement>('[data-testid="nav-more-list"]')!;
       expect(at(rail, 'more').getAttribute('aria-controls')).toBe(list.id);
       expect(list.hidden).toBe(false);
     }
     expect(localStorage.getItem(navGroupStorageKey('more'))).toBe('1');
-    expect(localStorage.getItem(navGroupStorageKey('connect'))).toBeNull();
     await unmount();
     await mount();
     expect(at(rails(host!)[0]!, 'more').getAttribute('aria-expanded')).toBe('true');
@@ -325,18 +334,18 @@ describe('AdminShell: a group is a disclosure the person owns', () => {
   });
 
   it('opens on a page inside it even when it was left closed, without overwriting the choice', async () => {
-    localStorage.setItem(navGroupStorageKey('connect'), '0');
-    await mount({ pathname: '/admin/integrations' });
-    expect(at(rails(host!)[0]!, 'connect').getAttribute('aria-expanded')).toBe('true');
-    expect(localStorage.getItem(navGroupStorageKey('connect'))).toBe('0');
+    localStorage.setItem(navGroupStorageKey('more'), '0');
+    await mount({ pathname: '/admin/playbooks' });
+    expect(at(rails(host!)[0]!, 'more').getAttribute('aria-expanded')).toBe('true');
+    expect(localStorage.getItem(navGroupStorageKey('more'))).toBe('0');
   });
 
   it('opens when the person gets to a page inside it some other way', async () => {
     await mount();
-    expect(at(rails(host!)[0]!, 'connect').getAttribute('aria-expanded')).toBe('false');
-    nav.pathname = '/admin/integrations';
+    expect(at(rails(host!)[0]!, 'more').getAttribute('aria-expanded')).toBe('false');
+    nav.pathname = '/admin/playbooks';
     await act(async () => root!.render(shell()));
-    expect(at(rails(host!)[0]!, 'connect').getAttribute('aria-expanded')).toBe('true');
+    expect(at(rails(host!)[0]!, 'more').getAttribute('aria-expanded')).toBe('true');
   });
 
   it('still works when storage is blocked', async () => {
@@ -368,7 +377,7 @@ describe('AdminShell: "New" on Playbooks, now inside More', () => {
   });
 });
 
-describe('AdminShell: the two rows of logos', () => {
+describe('AdminShell: the two rows of logos, always in sight', () => {
   const showing = (rail: ParentNode, id: string) =>
     at(rail, id).querySelector('[data-active="true"]')!.getAttribute('data-logo');
   const pair = (rail: ParentNode) => [showing(rail, 'integrations'), showing(rail, 'developers')];
@@ -410,27 +419,6 @@ describe('AdminShell: the two rows of logos', () => {
     expect(pair(rail!)).toEqual(['salesforce', 'claude']);
   });
 
-  it.each([
-    ['Escape', (menu: HTMLElement) => key(menu.querySelector('[role="menuitem"]')!, 'Escape')],
-    ['Tab', (menu: HTMLElement) => key(menu.querySelector('[role="menuitem"]')!, 'Tab')],
-    ['its own button', () => click(at(rails(host!)[0]!, 'connect'))],
-  ])('move together again when the folded menu, closed with %s under the pointer, is reopened', async (_, close) => {
-    vi.useFakeTimers();
-    await mount({ collapsed: true });
-    const flyout = () => document.querySelector<HTMLElement>('[data-testid="nav-connect-flyout"]')!;
-    const tile = at(rails(host!)[0]!, 'connect');
-    await click(tile);
-    await act(async () => void at(flyout(), 'integrations').dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
-    await tick(LOGO_ROTATE_MS);
-    expect(pair(flyout())).toEqual(['hubspot', 'openai']);
-    // The link goes with the menu: no pointerleave ever reaches it.
-    await close(flyout());
-    expect(flyout()).toBeNull();
-    await click(tile);
-    await tick(LOGO_ROTATE_MS);
-    expect(pair(flyout())).toEqual(['salesforce', 'openai']);
-  });
-
   it('hold still under prefers-reduced-motion', async () => {
     reduced = true;
     vi.useFakeTimers();
@@ -452,17 +440,15 @@ describe('AdminShell: the menu by keyboard', () => {
       'nav-forms',
       'nav-submissions',
       'nav-analytics',
-      'nav-connect',
+      'nav-integrations',
+      'nav-developers',
       'nav-more',
       'nav-referral',
       'nav-help',
     ]);
   });
 
-  it.each([
-    ['connect', ['nav-integrations', 'nav-developers']],
-    ['more', ['nav-playbooks', 'nav-agents', 'nav-product-hunt']],
-  ])('folded, %s opens a menu the arrows walk and Escape hands back', async (group, items) => {
+  it.each([['more', ['nav-playbooks', 'nav-agents', 'nav-product-hunt']]])('folded, %s opens a menu the arrows walk and Escape hands back', async (group, items) => {
     await mount({ collapsed: true });
     const tile = at(rails(host!)[0]!, group);
     tile.focus();

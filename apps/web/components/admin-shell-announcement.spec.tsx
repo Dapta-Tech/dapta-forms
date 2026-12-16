@@ -143,23 +143,14 @@ describe('AdminShell: the announcement badge in the server markup', () => {
     }
   });
 
-  it('is carried by Connect while its list is closed, so it is seen without opening anything', () => {
-    const doc = new DOMParser().parseFromString(renderToStaticMarkup(shell()), 'text/html');
-    for (const connect of doc.querySelectorAll('[data-testid="nav-connect"]')) {
-      expect(connect.querySelector('[data-testid="nav-badge"]')!.textContent).toBe('New');
-      expect(accessibleName(connect)).toBe('Connect, new');
-    }
-  });
-
-  it('is a dot on Connect in the collapsed rail, still named, still a tooltip', () => {
-    const doc = new DOMParser().parseFromString(renderToStaticMarkup(shell({ collapsed: true })), 'text/html');
-    const [desktop, drawer] = [...doc.querySelectorAll('[data-testid="nav-connect"]')];
-    expect(desktop!.querySelector('[data-testid="nav-badge"]')).toBeNull();
-    expect(desktop!.querySelector('[data-testid="nav-badge-dot"]')).not.toBeNull();
-    expect(accessibleName(desktop!)).toBe('Connect, new');
-    expect(desktop!.getAttribute('title')).toBe('Connect, new');
+  it('is a dot on its tile in the collapsed rail, still named, still a tooltip', () => {
+    const { desktop, drawer } = integrationLinks(renderToStaticMarkup(shell({ collapsed: true })));
+    expect(desktop.querySelector('[data-testid="nav-badge"]')).toBeNull();
+    expect(desktop.querySelector('[data-testid="nav-badge-dot"]')).not.toBeNull();
+    expect(accessibleName(desktop)).toBe('Integrations, new');
+    expect(desktop.getAttribute('title')).toBe('Integrations, new');
     // The drawer is always the open rail.
-    expect(drawer!.querySelector('[data-testid="nav-badge"]')).not.toBeNull();
+    expect(drawer.querySelector('[data-testid="nav-badge"]')).not.toBeNull();
   });
 
   it('speaks Spanish', () => {
