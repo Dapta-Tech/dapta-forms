@@ -16,6 +16,7 @@ import type { DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
 import { daptiContextFor } from '@/lib/dapti/context';
 import { GENERAL_SCRIPT } from '@/lib/dapti/script-general';
 import { advanceScript, readScript, startScript, storeScript, type DaptiScriptData, type DaptiScriptState } from '@/lib/dapti/script';
+import { storeInflight } from '@/lib/dapti/conversation-store';
 import { waitingBlock } from '@/lib/dapti/dcb';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
 
@@ -1071,6 +1072,49 @@ describe('a message typed on every step', () => {
     act(() => void handle.onboardingFor('Publicar'));
     await end({ how: 'finished' });
     expect(q('dapti-script-publish')).not.toBeNull();
+  });
+
+  describe('with no form yet, the shell offers its own way out once a turn failed (`turnFailed`)', () => {
+    const asked = { kind: 'questions' as const, text: es.script.questionsRequest, at: Date.now() };
+    const built = { kind: 'build' as const, text: 'x', at: Date.now() };
+
+    it('not while it is out, nor when it brings the questions', async () => {
+      keep('questions', { questions: undefined }, { turn: asked, askTexts: [asked.text] });
+      storeInflight(WS, { conversationId: null, question: asked.text, sentAt: asked.at });
+      await mount({ arrival: null });
+      expect(script().turnFailed).toBeUndefined();
+      storeInflight(WS, null);
+      await end({ how: 'finished', closing: QUESTIONS_BLOCK });
+      expect(script().data.questions).toHaveLength(2);
+      expect(script().turnFailed).toBeUndefined();
+    });
+
+    it.each([
+      ['the proposal failed', 'questions', asked, { how: 'refused' }],
+      ['the proposal was stopped', 'questions', asked, { how: 'stopped' }],
+      ['there are no free messages left', 'questions', asked, { how: 'finished', gated: true }],
+      ['the build failed', 'build', built, { how: 'refused' }],
+      ['the build was stopped', 'build', built, { how: 'stopped' }],
+      ['what they typed got no answer', 'questions', { kind: 'typed' as const, text: 'hola', at: Date.now() }, { how: 'refused' }],
+    ] as const)('%s', async (_why, step, turn, how) => {
+      keep(step, turn.kind === 'questions' ? { questions: undefined } : {}, { turn });
+      storeInflight(WS, { conversationId: null, question: turn.text, sentAt: turn.at });
+      await mount({ arrival: null });
+      await end(how);
+      expect(script()).toMatchObject({ status: 'running', turnFailed: true });
+      // It stays once offered: trying again does not take it away.
+      act(() => void handle.onboardingFor('otra cosa'));
+      expect(script().turnFailed).toBe(true);
+    });
+
+    it('a build that failed with its form saved does not: the form has its own buttons', async () => {
+      keep('build', { formId: 'f1' }, { turn: built });
+      storeInflight(WS, { conversationId: null, question: built.text, sentAt: built.at });
+      previewFetch.mockResolvedValue(draft({ steps: 1 }));
+      await mount({ arrival: null });
+      await end({ how: 'refused' });
+      expect(script().turnFailed).toBeUndefined();
+    });
   });
 });
 

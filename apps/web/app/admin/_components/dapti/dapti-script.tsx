@@ -37,6 +37,7 @@ import {
   dropForm,
   endScript,
   endTurn,
+  failTurn,
   movedOn,
   nameScriptConversation,
   NO_CONVERSATION,
@@ -447,7 +448,7 @@ export function useDaptiScript({
       const s = stateRef.current;
       if (!s || s.status !== 'running') return;
       if (!formId) {
-        commit(backToStep(endTurn(s), 'questions', patch));
+        commit(backToStep(failTurn(s), 'questions', patch));
         return;
       }
       commit(patchScript(endTurn(s), { ...patch, formId, partial: { publishable: false }, buildFailed: undefined }));
@@ -702,7 +703,7 @@ export function useDaptiScript({
         toNext(formId);
       } else if (turn.kind === 'questions') {
         commit(
-          patchScript(endTurn(s), {
+          patchScript(failTurn(s), {
             askFailed: end.gated ? 'gate' : 'failed',
             ...(end.how === 'stopped' || end.gated ? {} : { failures }),
           }),
@@ -711,7 +712,7 @@ export function useDaptiScript({
         const cardOpen = Boolean(heard && end.closing && !whole);
         // On a form left halfway, what they asked for may have finished it.
         if (s.step === 'build') void toPartial(formId, { cardOpen });
-        else commit(patchScript(endTurn(s), { cardOpen }));
+        else commit(patchScript(heard && !end.gated ? endTurn(s) : failTurn(s), { cardOpen }));
       } else if (end.how === 'lost' || (end.how === 'recovered' && !end.closing)) {
         // Dapti's side keeps going after the page stops listening, and may store only the text written by then.
         if (formId && !s.data.formId) commit(patchScript(s, { formId }));
@@ -972,7 +973,7 @@ export function useDaptiScript({
       commit(patchScript(s, { askFailed: undefined, writing: undefined }));
       if (sendTurn('questions', live.current.m.script.questionsRequest, { byItself })) return;
       const now = on('questions');
-      if (now) commit(patchScript(now, { askFailed: 'failed' }));
+      if (now) commit(patchScript(failTurn(now), { askFailed: 'failed' }));
     },
     [on, commit, sendTurn],
   );

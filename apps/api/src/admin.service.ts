@@ -4,12 +4,14 @@ import {
   cacheEntitlement,
   claimOnboardingComplete,
   createForm,
+  finishGuidedOnboarding,
   getAccountOnboarding,
   getFormTemplate,
   getMe,
   getMemberIdentity,
   isFoundingMember,
   humanHasCompletedOnboarding,
+  readGuidedOnboarding,
   recordOnboardingFormId,
   saveOnboardingProgress,
   setVanitySlug,
@@ -165,12 +167,22 @@ export class AdminService {
     // `first_form`), since it exists before the person has made anything.
     const onboarding = view.onboardingCompletedAt != null ? (await getAccountOnboarding(this.db, p.accountId))?.onboarding : null;
     const onboardingDemoFormId = onboarding?.formIsDemo && onboarding.formId ? onboarding.formId : null;
+    // Whether the chat with Dapti is still leading THIS person through their
+    // first form: the dashboard shows them no menu until it ends. A failed read
+    // answers no, which costs the quiet, never the menu.
+    const guidedOnboarding = await readGuidedOnboarding(this.db, p.accountId, p.memberId, onboarding ?? null).catch(
+      (err: unknown) => {
+        this.log.error(`failed to read the guided onboarding of ${p.accountId}: ${String(err)}`);
+        return null;
+      },
+    );
     // Only while the wizard is owed: it is all this decides (the hub's short one).
     return {
       ...view,
       daptaWorkspaceId: upstreamWorkspaceIdOf(account?.external_id),
       onboardingRequired: required,
       onboardingDemoFormId,
+      guidedOnboarding,
       ...(required ? { foundingMember: await this.founded(p) } : {}),
     };
   }
@@ -280,6 +292,10 @@ export class AdminService {
       // the API has no `IAM_BASE_URL` and giving it one would mean a configmap
       // owned by another team, for a lookup the web already made.
       input.cohort,
+      undefined,
+      // The chat leads this person from here on, unless they are on their way
+      // to another page (`demo: false`).
+      input.start === 'chat' && input.demo !== false ? { guidedBy: p.memberId } : {},
     );
     if (!won) {
       // A loser must not create a second form. It still needs somewhere to send
@@ -358,6 +374,15 @@ export class AdminService {
 
     await recordOnboardingFormId(this.db, p.accountId, created.value.id);
     return { completed: true, formId: created.value.id };
+  }
+
+  /**
+   * "I'll finish later" (`POST /v1/account/onboarding/finish-later`): end the
+   * caller's guided onboarding. Nothing to end (it is over, it never was, it is
+   * someone else's) is not an error: the caller has their menu either way.
+   */
+  async finishOnboardingLater(p: HostPrincipal): Promise<void> {
+    await finishGuidedOnboarding(this.db, p.accountId, p.memberId);
   }
 
   /**

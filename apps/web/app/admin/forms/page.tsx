@@ -97,11 +97,16 @@ export default async function FormsList() {
   ) : null;
   // A new workspace's quiet start shows no announcement, its banner included
   // (`lib/onboarding-quiet.ts`, the same answer the layout gives the shell).
-  const quietStart = onboardingQuiet({
-    completedAt: me.onboardingCompletedAt,
-    hasPublishedForm: hasPublishedForm(forms),
-    now: Date.now(),
-  });
+  // The same while the chat leads the person to their first form (`guided`):
+  // no announcement and no card that leads away from it.
+  const guided = summary && !!me.guidedOnboarding;
+  const quietStart =
+    guided ||
+    onboardingQuiet({
+      completedAt: me.onboardingCompletedAt,
+      hasPublishedForm: hasPublishedForm(forms),
+      now: Date.now(),
+    });
   const bannerCopy =
     !quietStart && announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
   const stats = summary ? (
@@ -117,17 +122,19 @@ export default async function FormsList() {
       {/* The home's two small banners, with the chat's home's close state:
           closed on one page, closed on both. Stacked on a phone (no docked
           composer here), side by side from 36rem. */}
-      <StartBanners
-        accountId={me.accountId}
-        m={h.daptiStart}
-        closed={await getClosedHomeCards(me.accountId)}
-        announcement={
-          announcement?.banner && bannerCopy
-            ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
-            : null
-        }
-        className="mb-6"
-      />
+      {guided ? null : (
+        <StartBanners
+          accountId={me.accountId}
+          m={h.daptiStart}
+          closed={await getClosedHomeCards(me.accountId)}
+          announcement={
+            announcement?.banner && bannerCopy
+              ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
+              : null
+          }
+          className="mb-6"
+        />
+      )}
     </>
   ) : null;
 

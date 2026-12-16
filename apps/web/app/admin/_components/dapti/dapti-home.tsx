@@ -25,7 +25,7 @@ import { keepHomeSnapshot, readHomeSnapshot } from '@/lib/dapti/home-snapshot';
 import { dropLiveTurn, dropOtherLiveTurns, liveTurnFor } from '@/lib/dapti/live-turn';
 import { isDformsWriteResult, replyWroteDforms } from '@/lib/dapti/home-refresh';
 import type { DaptiPreviewForm } from '@/lib/dapti/preview-form';
-import { formReadBy, previewChangeFor, publishedFormIn, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
+import { formReadBy, leavesForm, previewChangeFor, publishedFormIn, toolAnalyticsFor } from '@/lib/dapti/preview-sync';
 import { storedReplyFor, type DaptiRecovered, type DaptiRecoveryTarget } from '@/lib/dapti/recovery';
 import {
   resumedChatMessages,
@@ -621,8 +621,8 @@ export function DaptiHome({
   closedRef.current = closedForms;
   /** The forms the running turn read, one by one (`formReadBy`): exactly one means it was about that form. */
   const readThisTurn = useRef(new Set<string>());
-  /** On a phone, a turn changed or opened the form while the person stayed on Chat: Preview says so. */
-  const [previewFresh, setPreviewFresh] = useState(false);
+  /** On a phone, how many of Dapti's answers changed or opened the form since Preview was last open. */
+  const [previewNews, setPreviewNews] = useState(0);
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState<'chat' | 'preview'>('chat');
   const tabRef = useRef(tab);
@@ -728,7 +728,7 @@ export function DaptiHome({
   // page is not read again.
   const previewEntry = useRef(false);
   const goToPreview = useCallback(() => {
-    setPreviewFresh(false);
+    setPreviewNews(0);
     if (!narrowNow(narrowRef.current)) return;
     setTab('preview');
     if (previewEntry.current) return;
@@ -756,7 +756,7 @@ export function DaptiHome({
       if (onEntry === previewEntry.current) return;
       previewEntry.current = onEntry;
       if (onEntry) {
-        setPreviewFresh(false);
+        setPreviewNews(0);
         setTab('preview');
         return;
       }
@@ -927,9 +927,9 @@ export function DaptiHome({
       }
       setWaiting(turn.waiting);
       if (!narrowNow(narrowRef.current)) return;
-      // A phone stays on the tab it is on. From Chat, Preview shows a dot when
-      // the form changed or opened, and the person goes to it when they want.
-      if (changed && outcome === 'finished' && tabRef.current === 'chat') setPreviewFresh(true);
+      // A phone stays on the tab it is on. From Chat, Preview counts the
+      // answers that changed or opened the form, and the person goes to it when they want.
+      if (changed && outcome === 'finished' && tabRef.current === 'chat') setPreviewNews((n) => n + 1);
     },
     [workspace, router, showForm, reportEmptyTurn],
   );
@@ -939,9 +939,10 @@ export function DaptiHome({
   // (`onRecovery`) or the page's mount did. The forms it created that the page
   // did not report yet are reported, and a phone shows the form it touched.
   // The stored trace keeps no tool output: the form id is the answer's one
-  // form when it has exactly one, and null otherwise.
+  // form when it has exactly one, and null otherwise. `inPreview` is the form
+  // the preview had before the answer (null: none, or it was aside).
   const endRecoveredTurn = useCallback(
-    (reply: DaptiStoredAssistantMessage, reported: number, conversationId: string | null) => {
+    (reply: DaptiStoredAssistantMessage, reported: number, conversationId: string | null, inPreview: string | null) => {
       // A stored answer with no text, no files and no reports: the turn ended empty upstream.
       if (!reply.text.trim()) {
         const lastTool = reply.tools.length ? reply.tools[reply.tools.length - 1]!.name : null;
@@ -962,16 +963,24 @@ export function DaptiHome({
       // The script's turns end here too, found late or on a reload.
       const end = recoveredEnd(reply);
       scriptRef.current?.onTurnEnd(end);
+      const changedLive = changedThisTurn.current;
       changedThisTurn.current = false;
       // What the live stream would have done at its end: the page's figures
       // follow a write, and the open history reads again.
       if (wroteThisTurn.current || replyWroteDforms(reply)) router.refresh();
       wroteThisTurn.current = false;
       setHistoryVersion((n) => n + 1);
+      const wroteForm = reply.tools.some((t) => t.status === 'done' && leavesForm(t.name));
+      // A write that names no form (the brand kit) is about the one in the preview: read again, as live.
+      const refreshed = wroteForm && !reply.formIds.length && inPreview !== null;
+      if (refreshed) setVersion((n) => n + 1);
       // The same rule as a turn that ended live (`onTurnEnd`).
       setWaiting(Boolean(end.closing));
       if (!narrowNow(narrowRef.current)) return;
-      if (tabRef.current === 'chat' && reply.formIds.some((id) => !closedRef.current.includes(id))) setPreviewFresh(true);
+      // An answer that only links to the form already in the preview changed nothing.
+      const open = reply.formIds.filter((id) => !closedRef.current.includes(id));
+      const changed = changedLive || refreshed || (open.length > 0 && (wroteForm || open[open.length - 1] !== inPreview));
+      if (changed && tabRef.current === 'chat') setPreviewNews((n) => n + 1);
     },
     [props, router, reportEmptyTurn],
   );
@@ -986,14 +995,16 @@ export function DaptiHome({
         // Nothing found in time; a write the stream already reported did run.
         if (wroteThisTurn.current) router.refresh();
         wroteThisTurn.current = false;
+        // The turn is over for the script too.
         scriptRef.current?.onTurnEnd({ how: 'lost' });
         return;
       }
       if (found.conversationId !== conversationRef.current) keepConversation(found.conversationId);
+      const inPreview = previewAsideRef.current ? null : activeFormRef.current;
       found.reply.formIds.forEach(showForm);
       // The same rule as the live stream (`onStreamEvent`).
       if (found.reply.previewAside && !found.reply.formIds.length && !lookingAtPreview()) setPreviewAside(true);
-      endRecoveredTurn(found.reply, reported, found.conversationId);
+      endRecoveredTurn(found.reply, reported, found.conversationId, inPreview);
     },
     [workspace, keepConversation, showForm, endRecoveredTurn, router, lookingAtPreview],
   );
@@ -1193,7 +1204,7 @@ export function DaptiHome({
     // A conversation the page read again does not take the person off Preview.
     const aside = Boolean(next?.previewAside) && (byPerson || !lookingAtPreview());
     setPreviewAside(aside || (last !== null && closed.includes(last)));
-    setPreviewFresh(false);
+    setPreviewNews(0);
     setVersion((n) => n + 1);
     if (byPerson) goToChat();
     // A resumed conversation that ended on a question still waits for it.
@@ -1298,7 +1309,11 @@ export function DaptiHome({
       resetRef.current(resumedInFlight(flight, conversation), false);
       // Its answer landed before the page came back: the turn ends here.
       const found = conversation ? storedReplyFor(conversation.messages, flight.question, flight.sentAt) : null;
-      if (found?.kind === 'reply') endRecoveredRef.current(found.reply, flight.created ?? 0, conversation?.conversationId ?? flight.conversationId ?? null);
+      if (!conversation || found?.kind !== 'reply') return;
+      // The reset above already shows the answer's form: the one before it is read from the conversation.
+      const before = conversation.messages.slice(0, conversation.messages.indexOf(found.reply));
+      const inPreview = resumedPreviewAside(before) ? null : (resumedFormIds(before).pop() ?? null);
+      endRecoveredRef.current(found.reply, flight.created ?? 0, conversation.conversationId ?? flight.conversationId ?? null, inPreview);
     })();
     return () => {
       live = false;
@@ -1612,9 +1627,9 @@ export function DaptiHome({
               // In the top bar: a segmented control that fills the room between
               // the menu and the chat's buttons (the wordmark steps aside,
               // admin-shell.tsx). Each tab takes the width its words need and
-              // the rest is shared, so "Vista previa" and its dot fit beside
-              // Chat at every phone width (two equal halves cut it from 360 to
-              // 393 px).
+              // the rest is shared, so "Vista previa" fits beside Chat at every
+              // phone width (two equal halves cut it from 360 to 393 px). Its
+              // count sits on the tab's corner, out of the row.
               data-top-bar-tabs={tabsInBar || undefined}
               className={cn(
                 'rounded-full',
@@ -1634,20 +1649,23 @@ export function DaptiHome({
                   onClick={id === 'preview' ? goToPreview : goToChat}
                   data-testid={`dapti-tab-${id}`}
                   className={cn(
-                    'inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors',
+                    'relative inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors',
                     // 44 px tall in the bar too: a thumb's target, the track's full height.
                     tabsInBar ? 'h-11 flex-auto px-3 max-[359px]:px-2' : 'h-11 md:h-9',
                     tab === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
                   <span className="truncate">{id === 'chat' ? home.tabChat : home.tabPreview}</span>
-                  {id === 'preview' && previewFresh && tab === 'chat' ? (
+                  {/* On the tab's corner, like a notification. */}
+                  {id === 'preview' && previewNews > 0 && tab === 'chat' ? (
                     <span
                       role="img"
-                      aria-label={home.previewUpdated}
+                      aria-label={`${home.previewUpdated}: ${previewNews}`}
                       data-testid="dapti-preview-dot"
-                      className="h-2 w-2 shrink-0 rounded-full bg-signal"
-                    />
+                      className="absolute -right-0.5 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-xs font-bold leading-none text-destructive-foreground ring-2 ring-background"
+                    >
+                      {previewNews > 9 ? '9+' : previewNews}
+                    </span>
                   ) : null}
                   {id === 'chat' && waitingAside ? (
                     <span
@@ -1751,7 +1769,7 @@ export function DaptiHome({
                   setClosedForms(next);
                   storeClosedForms(conversationRef.current, next);
                 }
-                setPreviewFresh(false);
+                setPreviewNews(0);
                 setActiveFormId(id);
                 setVersion((n) => n + 1);
               }}
@@ -1767,7 +1785,7 @@ export function DaptiHome({
                   storeClosedForms(conversationRef.current, next);
                 }
                 setPreviewAside(true);
-                setPreviewFresh(false);
+                setPreviewNews(0);
                 goToChat();
                 // The button went with the panel: focus lands on "Show
                 // preview", which brings it back, not on the page.

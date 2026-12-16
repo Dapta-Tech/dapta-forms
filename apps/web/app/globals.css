@@ -703,6 +703,12 @@ html:has([data-dapti-script-running]) [data-quiet-while-script] {
   display: none;
 }
 
+/* "I'll finish later" (components/onboarding-bar.tsx): the shell's gives its
+   place to the one the onboarding script draws (`data-onboarding-exit`). */
+html:has([data-onboarding-exit]) [data-onboarding-exit-shell] {
+  display: none;
+}
+
 /* The workspace switch (components/workspace-switch.tsx, lib/workspace-switch.ts):
    the page blurred behind, a spinner and "Switching to {name}". Two copies of
    one look. The React overlay uses the classes; the pseudo-elements are the

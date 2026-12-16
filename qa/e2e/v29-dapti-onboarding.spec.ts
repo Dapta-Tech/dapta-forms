@@ -49,9 +49,12 @@ async function arrive(page: Page, { useCase = 'leads', email = `qa-${randomUUID(
   const done = await fetch(`${API}/v1/account/onboarding/complete`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ template: 'blank', useCase, start: 'chat', demo: false, locale: 'es' }),
+    body: JSON.stringify({ template: 'blank', useCase, start: 'chat', locale: 'es' }),
   });
   expect(done.ok, `finish the wizard: ${done.status}`).toBe(true);
+  // No form at all yet: a demo draft, where the wizard still makes one, is nobody's first form.
+  const { demoFormId } = (await done.json()) as { demoFormId?: string | null };
+  if (demoFormId) await fetch(`${API}/v1/forms/${demoFormId}`, { method: 'DELETE', headers: { 'x-quill-email': email } });
   database((db) => {
     const row = db.prepare('SELECT account_id FROM member WHERE email = ?').get(email) as { account_id: string };
     db.prepare("UPDATE account SET external_id = ?, timezone = 'UTC' WHERE id = ?").run(randomUUID(), row.account_id);
@@ -95,6 +98,10 @@ async function publish(page: Page) {
   await at(page, 'publish').click();
   await expect(at(page, 'link')).toContainText('/f/');
 }
+/** The shell without a menu, and the ways out on screen: the script's own takes the place of the shell's. */
+const bar = (page: Page) => page.locator('[data-onboarding-bar]');
+const waysOut = (page: Page) => page.locator('[data-testid="onboarding-finish-later"], [data-testid="dapti-script-later"]').filter({ visible: true });
+
 async function type(page: Page, text: string) {
   await page.getByTestId('dapti-input').fill(text);
   await page.getByTestId('dapti-send').click();
@@ -136,7 +143,12 @@ test('without a website: the business, the brand, the questions approved, the fo
     await expect(frame.getByText('¿Qué estás buscando?')).toBeVisible();
     await expect(frame.getByText('Revisando tus respuestas')).toBeVisible({ timeout: 10_000 });
   }
+  await expect(at(page, 'publish')).toBeVisible({ timeout: 20_000 });
+  await expect(bar(page)).toBeVisible();
+  await expect(waysOut(page)).toHaveCount(1);
   await publish(page);
+  // The first form is live: the menu is back.
+  await expect(bar(page)).toHaveCount(0);
 
   const [ask, build] = await turns();
   expect(ask!.context).toContain('use_case=leads onboarding_step=questions no_website=1');
@@ -346,6 +358,22 @@ test('a build left halfway is finished on the same form', async ({ page }) => {
   await expect(at(page, 'later')).toBeVisible();
   await at(page, 'finish').click();
   await publish(page);
+  expect(await formsOf(headers)).toHaveLength(1);
+});
+
+test('"I\'ll finish later" under the form brings the menu back, and it stays after a reload', async ({ page }) => {
+  const headers = await arrive(page);
+  await noWebsite(page);
+  await at(page, 'brand-confirm').click();
+  await at(page, 'approve').click({ timeout: 20_000 });
+  await expect(at(page, 'later')).toBeVisible({ timeout: 20_000 });
+  await expect(bar(page)).toBeVisible();
+  await expect(waysOut(page)).toHaveCount(1);
+  await at(page, 'later').click();
+  await expect(bar(page)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('dapti-input')).toBeVisible();
+  await expect(bar(page)).toHaveCount(0);
   expect(await formsOf(headers)).toHaveLength(1);
 });
 

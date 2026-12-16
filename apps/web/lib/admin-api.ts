@@ -363,6 +363,13 @@ export interface Me {
    */
   onboardingAbout?: { purpose?: string; industry?: string } | null;
   /**
+   * Set while the chat with Dapti leads THIS person to their workspace's first
+   * form (the dashboard then shows them no menu); null once they published one
+   * or left it for later, and for everyone else. Optional so an older API
+   * reads as none.
+   */
+  guidedOnboarding?: { hasForm: boolean } | null;
+  /**
    * First-touch acquisition tags, so the browser can attach them as analytics
    * GROUP properties. Without them the onboarding funnel cannot be sliced by
    * campaign, which is most of the reason to measure it.
@@ -1092,6 +1099,8 @@ export const adminApi = {
       '/v1/account/onboarding/complete',
       b,
     ),
+  /** "I'll finish later": ends the caller's guided onboarding, for every device. */
+  finishOnboardingLater: () => req<{ ok: boolean }>('POST', '/v1/account/onboarding/finish-later'),
 
   vanityStatus: () =>
     req<{ vanitySlug: string | null; shortCode: string; canClaim: boolean }>('GET', '/v1/vanity'),

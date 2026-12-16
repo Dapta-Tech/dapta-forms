@@ -225,6 +225,14 @@ export interface DaptiScriptState {
   buildTexts?: string[];
   /** When the first turn went out. */
   firstTurnAt?: number;
+  /**
+   * A turn ended without what it was for (Dapti down, a connection lost and
+   * nothing stored, Stop, no free messages left) and there is no form yet. The
+   * script keeps its step and its buttons, but nothing is leading the person
+   * to a form at that moment: the shell offers the way out (`scriptLeads`). It
+   * stays once set: a button that was offered is not taken away by a retry.
+   */
+  turnFailed?: true;
   /** The conversation the first turn started; the script's views show only in it. */
   conversationId?: string | null;
   endedBy?: DaptiScriptEnd;
@@ -300,6 +308,12 @@ export function endTurn(state: DaptiScriptState): DaptiScriptState {
   if (!state.turn) return state;
   const { turn: _over, ...rest } = state;
   return rest;
+}
+
+/** The turn that was out is over, with nothing of what it was for (`turnFailed`). With a form saved, the form has its own buttons. */
+export function failTurn(state: DaptiScriptState): DaptiScriptState {
+  const over = endTurn(state);
+  return over.status === 'running' && !over.data.formId ? { ...over, turnFailed: true } : over;
 }
 
 /** The script's conversation, once Dapti named it. Only the first name counts. */
@@ -429,7 +443,7 @@ export function adoptKept(def: DaptiScriptDefinition, state: DaptiScriptState): 
   if (state.status !== 'running') return state;
   if (!scriptStep(def, state.step)) return endScript(state, 'expired');
   if (state.step === 'build' && !state.turn && !state.data.formId && !state.data.questions?.length) {
-    return backToStep(state, 'questions', { askFailed: 'failed' });
+    return failTurn(backToStep(state, 'questions', { askFailed: 'failed' }));
   }
   return state;
 }
@@ -568,6 +582,15 @@ export function scriptArrival(search: string): boolean {
  */
 export function scriptOnScreen(workspace: string, pathname: string, search: string): boolean {
   return pathname === SCRIPT_HOME_PATH && (scriptArrival(search) || scriptRunning(workspace));
+}
+
+/**
+ * Whether the script on screen is leading the person to a form now: on screen,
+ * and no turn of it failed (`turnFailed`). While it is, and there is no
+ * form yet, the shell keeps "I'll finish later" back.
+ */
+export function scriptLeads(workspace: string, pathname: string, search: string): boolean {
+  return scriptOnScreen(workspace, pathname, search) && !readScript(workspace)?.turnFailed;
 }
 
 const scriptListeners = new Set<() => void>();

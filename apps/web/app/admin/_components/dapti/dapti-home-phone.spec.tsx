@@ -27,6 +27,7 @@ const ARRIVAL: DaptiScriptArrival = { flow: 'general', useCase: 'leads' };
 const form = (id: string, name: string, config: unknown) => ({ id, name, slug: id, config, hasDraft: true, updatedAt: 1 });
 const FORMS: Record<string, unknown> = {
   frm_1: form('frm_1', 'Leads Q1', { version: 1, steps: [{ key: 'a', type: 'text', question: 'Uno' }] }),
+  frm_2: form('frm_2', 'Leads Q2', { version: 1, steps: [{ key: 'a', type: 'text', question: 'Dos' }] }),
 };
 
 let root: Root | undefined;
@@ -50,6 +51,11 @@ const writes = () => sse(turn('dforms_update_form', { input: { form_id: 'frm_1' 
 
 const q = (id: string) => host!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const qa = (id: string) => [...host!.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
+/** The onboarding script kept on its list of questions: one tap from the build. */
+function onTheList() {
+  const kept = startScript(GENERAL_SCRIPT, { start: 'leads', website: null, kit: null, questions: [{ label: '¿Cómo te llamas?' }] });
+  storeScript('acme', { ...kept, step: 'questions', trail: ['website', 'questions'] });
+}
 const tab = () => q('dapti-home')!.getAttribute('data-tab');
 const tap = (id: string) => act(async () => q(id)!.click());
 async function settle() {
@@ -181,8 +187,7 @@ describe('the form is one tap away', () => {
   });
 
   it('the form the onboarding builds has its card under the answer that built it', async () => {
-    const kept = startScript(GENERAL_SCRIPT, { start: 'leads', website: null, kit: null, questions: [{ label: '¿Cómo te llamas?' }] });
-    storeScript('acme', { ...kept, step: 'questions', trail: ['website', 'questions'] });
+    onTheList();
     streams.push(writes());
     await mount();
     await tap('dapti-script-approve');
@@ -291,6 +296,199 @@ describe('the tab only changes on a tap', () => {
     await settle();
     expect(lastBody().question).toBe(messages.home.dapti.script.questionsRequest);
     expect(tab()).toBe('preview');
+  });
+});
+
+describe('the count on the Preview tab', () => {
+  const timing = { ...DAPTI_RECOVERY_TIMING };
+  beforeEach(() => void Object.assign(DAPTI_RECOVERY_TIMING, { pollMs: 10, dropWindowMs: 2_000, reloadWindowMs: 2_000 }));
+  afterEach(() => void Object.assign(DAPTI_RECOVERY_TIMING, timing));
+
+  const count = () => q('dapti-preview-dot')?.textContent ?? null;
+  /** An answer as Dapti keeps it: the forms it showed, or the ones its text links to. */
+  const reply = (over: Record<string, unknown>) => ({
+    role: 'assistant',
+    text: 'Aquí está tu form.',
+    createdAt: Date.now() + 1,
+    tools: [],
+    formIds: ['frm_1'],
+    documents: [],
+    artifacts: [],
+    ...over,
+  });
+  const answered = (text: string) =>
+    vi.waitFor(async () => {
+      await settle();
+      expect(qa('dapti-assistant-message').at(-1)!.textContent).toContain(text);
+    });
+  /** A turn whose stream drops before its answer, found again in the stored conversation. */
+  async function dropAndRecover(question: string, over: Record<string, unknown>, before: SseFrame[] = []) {
+    streams.push(sse([{ data: { type: 'conversation_id', conversation_id: 'conv-1' } }, ...before]));
+    stored = [{ role: 'user', text: question, createdAt: Date.now() }, reply(over)];
+    await ask(question);
+    await answered('Aquí está tu form.');
+  }
+
+  it('says 9+ past nine, and the exact number to a screen reader', async () => {
+    for (let i = 0; i < 10; i++) streams.push(writes());
+    await mount();
+    for (let i = 0; i < 9; i++) await ask(`Cambio ${i}`);
+    expect(count()).toBe('9');
+    await ask('Otro cambio');
+    expect(count()).toBe('9+');
+    expect(q('dapti-preview-dot')!.getAttribute('aria-label')).toBe(`${messages.home.daptiHome.previewUpdated}: 10`);
+  });
+
+  it('adds one for an answer found again that changed the form', async () => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    expect(count()).toBe('1');
+    await dropAndRecover('Cambia el color', { tools: [{ name: 'dforms_update_form', status: 'done' }] });
+    expect(count()).toBe('2');
+  });
+
+  it.each([
+    ['no step at all', []],
+    ['a read', [{ name: 'dforms_get_form', status: 'done' }]],
+    ['its notifications', [{ name: 'dforms_update_form_notification', status: 'done' }]],
+    ['a write that failed', [{ name: 'dforms_update_form', status: 'failed' }]],
+  ])('adds none for an answer found again that only links to the form in the preview (%s)', async (_name, tools) => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    await dropAndRecover('¿Dónde está?', { tools });
+    expect(count()).toBe('1');
+  });
+
+  it('adds one for an answer found again that changed the brand kit, and reads the form in the preview again', async () => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    const reads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/forms/frm_1').length;
+    const before = reads();
+    await dropAndRecover('Cambia mi marca', { formIds: [], tools: [{ name: 'dforms_update_brand_kit', status: 'done' }] });
+    expect(count()).toBe('2');
+    expect(reads()).toBe(before + 1);
+  });
+
+  it.each([
+    ['a write that failed', [{ name: 'dforms_update_brand_kit', status: 'failed' }]],
+    ['the notifications of the workspace', [{ name: 'dforms_update_notification', status: 'done' }]],
+    ['a list of forms', [{ name: 'dforms_list_forms', status: 'done' }]],
+  ])('adds none for an answer found again that names no form and left the preview as it was (%s)', async (_name, tools) => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    await dropAndRecover('Otra cosa', { formIds: [], tools });
+    expect(count()).toBe('1');
+  });
+
+  it('adds none for a brand kit found again with no form in the preview', async () => {
+    await mount();
+    await dropAndRecover('Cambia mi marca', { formIds: [], tools: [{ name: 'dforms_update_brand_kit', status: 'done' }] });
+    streams.push(writes());
+    await ask('Crea el form');
+    expect(count()).toBe('1');
+  });
+
+  it('adds one, not two, for a change the stream told before it dropped', async () => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    const told = turn('dforms_update_form', { input: { form_id: 'frm_1' } }).slice(1, 3);
+    // The stored answer kept no step of it: what the stream said still counts.
+    await dropAndRecover('Cambia el color', { tools: [] }, told);
+    expect(count()).toBe('2');
+    await dropAndRecover('Cambia la letra', { tools: [{ name: 'dforms_update_form', status: 'done' }] }, told);
+    expect(count()).toBe('3');
+  });
+
+  it('adds one for an answer found again that opens another form', async () => {
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    await dropAndRecover('Muéstrame el otro', { formIds: ['frm_2'] });
+    expect(q('dapti-preview')!.getAttribute('data-form-id')).toBe('frm_2');
+    expect(count()).toBe('2');
+  });
+
+  it.each([
+    ['only linked to the form it already had', [], null],
+    ['changed it', [{ name: 'dforms_update_form', status: 'done' }], '1'],
+  ])('after a reload, for an answer that landed meanwhile and %s', async (_name, tools, expected) => {
+    const sentAt = Date.now();
+    sessionStorage.setItem('dapti:conv:acme', 'conv-1');
+    sessionStorage.setItem('dapti:inflight:acme', JSON.stringify({ conversationId: 'conv-1', question: '¿Y mi form?', sentAt }));
+    stored = [
+      { role: 'user', text: 'Crea el form', createdAt: sentAt - 2000 },
+      reply({ text: 'Listo.', createdAt: sentAt - 1000, tools: [{ name: 'dforms_create_form', status: 'done' }] }),
+      { role: 'user', text: '¿Y mi form?', createdAt: sentAt },
+      reply({ tools }),
+    ];
+    await mount();
+    await answered('Aquí está tu form.');
+    expect(q('dapti-preview')!.getAttribute('data-form-id')).toBe('frm_1');
+    expect(count()).toBe(expected);
+  });
+
+  it("marks the onboarding's form with a 1", async () => {
+    onTheList();
+    streams.push(writes());
+    await mount();
+    expect(count()).toBeNull();
+    await tap('dapti-script-approve');
+    await settle();
+    expect(count()).toBe('1');
+  });
+
+  it('starts over when forward opens the preview', async () => {
+    streams.push(writes(), writes());
+    await mount();
+    await ask('Crea el form');
+    await tap('dapti-tab-preview');
+    const entry = window.history.state;
+    const go = (state: unknown) => act(async () => window.dispatchEvent(new PopStateEvent('popstate', { state })));
+    await go(null);
+    await ask('Cambia el color');
+    expect(count()).toBe('1');
+    await go(entry);
+    expect(tab()).toBe('preview');
+    await go(null);
+    expect(tab()).toBe('chat');
+    expect(count()).toBeNull();
+  });
+
+  it('starts over with a conversation opened from the history', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/api/dapti/conversations'
+        ? json({ conversations: [{ conversationId: 'conv-2', title: 'Otra', updatedAt: Date.now() }] })
+        : url === '/api/dapti/conversations/conv-2'
+          ? json({ conversationId: 'conv-2', messages: [{ role: 'user', text: 'Hola', createdAt: 1 }, reply({ createdAt: 2 })] })
+          : base(url),
+    );
+    streams.push(writes());
+    await mount();
+    await ask('Crea el form');
+    expect(count()).toBe('1');
+    await tap('dapti-history-toggle');
+    await settle();
+    await tap('dapti-history-row');
+    await settle();
+    expect(q('dapti-tab-preview')).not.toBeNull();
+    expect(count()).toBeNull();
+  });
+
+  it('starts over with a new conversation', async () => {
+    streams.push(writes(), writes());
+    await mount();
+    await ask('Crea el form');
+    expect(count()).toBe('1');
+    await tap('dapti-new-chat');
+    await settle();
+    await ask('Crea otro form');
+    expect(count()).toBe('1');
   });
 });
 

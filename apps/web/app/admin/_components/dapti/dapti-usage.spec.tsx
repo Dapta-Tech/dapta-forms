@@ -9,6 +9,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MEMORY_NOTICE_MS } from './dapti-usage';
 import { getMessages } from '@quill/shared';
 import {
   CREDITS_EXHAUSTED_PAYWALL,
@@ -444,6 +445,121 @@ describe('the memory note', () => {
     await act(async () => root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} allowance={setup({ showMemoryNotice: true })} />));
     await settle();
     expect(calledPaths()).toEqual(['/api/dapti/memory-notice']);
+  });
+
+  it('leaves by itself after a moment, but not while someone is on its link or a dialog covers it', async () => {
+    fetchMock.mockResolvedValue(json({ ok: true }));
+    vi.useFakeTimers();
+    try {
+      await mount(setup({ showMemoryNotice: true }));
+      const link = q('[data-testid="dapti-memory-notice"] a') as HTMLAnchorElement;
+      await act(async () => link.focus());
+      await act(async () => void vi.advanceTimersByTime(MEMORY_NOTICE_MS * 4));
+      expect(q('[data-testid="dapti-memory-notice"]')).not.toBeNull();
+      await act(async () => link.blur());
+      // Under an announcement nobody reads it.
+      const dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      document.body.append(dialog);
+      await act(async () => void vi.advanceTimersByTime(MEMORY_NOTICE_MS * 3));
+      expect(q('[data-testid="dapti-memory-notice"]')).not.toBeNull();
+      dialog.remove();
+      await act(async () => void vi.advanceTimersByTime(MEMORY_NOTICE_MS - 100));
+      expect(q('[data-testid="dapti-memory-notice"]')).not.toBeNull();
+      await act(async () => void vi.advanceTimersByTime(1000));
+      expect(q('[data-testid="dapti-memory-notice"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(calledPaths()).toEqual(['/api/dapti/memory-notice']);
+  });
+
+  describe('its five seconds of reading', () => {
+    const note = () => q('[data-testid="dapti-memory-notice"]');
+    const pass = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+    /** Seen until `MEMORY_NOTICE_MS` from now, and gone soon after. */
+    const readsInFull = async () => {
+      await pass(MEMORY_NOTICE_MS - 1);
+      expect(note()).not.toBeNull();
+      expect(note()!.className).not.toContain('opacity-0');
+      await pass(1500);
+      expect(note()).toBeNull();
+    };
+    const pointer = (type: 'mouseover' | 'mouseout') =>
+      act(async () => void note()!.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body })));
+
+    beforeEach(async () => {
+      fetchMock.mockResolvedValue(json({ ok: true }));
+      vi.useFakeTimers();
+      await mount(setup({ showMemoryNotice: true }));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      document.querySelectorAll('[data-test-cover]').forEach((el) => el.remove());
+      delete (document as unknown as { hidden?: boolean }).hidden;
+      vi.restoreAllMocks();
+    });
+
+    it.each([0.3, 1.9, 2.55])('start when the dialog over it closes, wherever that falls (%s)', async (at) => {
+      await pass(120);
+      const dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('data-test-cover', '');
+      document.body.append(dialog);
+      await pass(MEMORY_NOTICE_MS * at);
+      expect(note()).not.toBeNull();
+      dialog.remove();
+      await readsInFull();
+    });
+
+    it('start when the browser tab shows again', async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      await pass(MEMORY_NOTICE_MS * 2.3);
+      expect(note()).not.toBeNull();
+      delete (document as unknown as { hidden?: boolean }).hidden;
+      await readsInFull();
+    });
+
+    it('start when the phone menu over it closes (the page under it is inert, with no aria-modal)', async () => {
+      host!.setAttribute('inert', '');
+      await pass(MEMORY_NOTICE_MS * 1.3);
+      expect(note()).not.toBeNull();
+      host!.removeAttribute('inert');
+      await readsInFull();
+    });
+
+    it("start when what is drawn over it goes (the phone's Conversations sheet: a dialog with no aria-modal, and nothing inert)", async () => {
+      vi.spyOn(note()!, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 600, 300, 32));
+      const sheet = document.createElement('div');
+      let top: Element | null = sheet;
+      const at = vi.spyOn(document, 'elementFromPoint').mockImplementation(() => top);
+      await pass(MEMORY_NOTICE_MS * 1.3);
+      expect(note()).not.toBeNull();
+      expect(at).toHaveBeenCalledWith(166, 616);
+      // Its own words are not something over it.
+      top = note()!.querySelector('span');
+      await readsInFull();
+    });
+
+    it('wait for the mouse over it', async () => {
+      await pointer('mouseover');
+      await pass(MEMORY_NOTICE_MS * 2.3);
+      expect(note()).not.toBeNull();
+      await pointer('mouseout');
+      await readsInFull();
+    });
+
+    it('a mouse that leaves does not take it from under the focus on its link', async () => {
+      const link = note()!.querySelector('a')!;
+      await act(async () => link.focus());
+      await pointer('mouseover');
+      await pointer('mouseout');
+      await pass(MEMORY_NOTICE_MS * 2.3);
+      expect(note()).not.toBeNull();
+      expect(document.activeElement).toBe(link);
+      await act(async () => link.blur());
+      await readsInFull();
+    });
   });
 
   it('does not show for someone who already saw it', async () => {

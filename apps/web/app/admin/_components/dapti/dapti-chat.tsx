@@ -1269,7 +1269,9 @@ export function DaptiChat({
   }, [needsGateBalance, needsUsageBalance]);
 
   // The memory note shows once per person: stored as seen as soon as it is on screen.
-  const showMemoryNotice = setup?.showMemoryNotice === true && !memoryShownBefore.current;
+  // It leaves by itself after a moment: the line it takes belongs to the chat.
+  const [memoryNoticeGone, setMemoryNoticeGone] = useState(false);
+  const showMemoryNotice = setup?.showMemoryNotice === true && !memoryShownBefore.current && !memoryNoticeGone;
   useEffect(() => {
     if (!showMemoryNotice || memoryReported.current) return;
     memoryReported.current = true;
@@ -1586,7 +1588,7 @@ export function DaptiChat({
         <div className={cn(bandBg, 'pb-3', side)} data-testid="dapti-footer">
           <div className={cn(DAPTI_COLUMN, 'flex flex-col gap-1.5')}>
             {usage ? <DaptiUsageMeter usage={usage} m={m} locale={setup?.locale} /> : null}
-            {showMemoryNotice ? <DaptiMemoryNotice m={m} href={setup?.links.memory ?? null} /> : null}
+            {showMemoryNotice ? <DaptiMemoryNotice m={m} href={setup?.links.memory ?? null} onGone={() => setMemoryNoticeGone(true)} /> : null}
           </div>
         </div>
       ) : null}
