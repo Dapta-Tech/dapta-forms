@@ -181,6 +181,8 @@ export default async function AdminHome({
             firstForm: hasNoOwnForm(forms, me.onboardingDemoFormId),
             // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
             fromOnboarding,
+            // The deployment's own team, for the onboarding funnel to leave out.
+            staff: me.staff,
           }}
           // What the wizard's person wants the form for: it starts Dapti's
           // onboarding script. Anything not in the enum starts nothing.

@@ -22,6 +22,7 @@ export function ReferralLinkField({
   surface,
   share,
   onShare,
+  onCopied,
 }: {
   link: string;
   label: string;
@@ -34,11 +35,16 @@ export function ReferralLinkField({
   share?: string;
   /** Open the referral dialog. Absent: no Share button. */
   onShare?: () => void;
+  /** The link was copied: the clipboard took it. */
+  onCopied?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const { copied: done, copy: copyLink } = useReferralCopy(link, surface);
   const onCopy = async () => {
-    if (await copyLink()) return;
+    if (await copyLink()) {
+      onCopied?.();
+      return;
+    }
     inputRef.current?.focus();
     inputRef.current?.select();
   };

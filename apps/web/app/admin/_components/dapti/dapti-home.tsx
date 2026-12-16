@@ -325,6 +325,8 @@ export interface DaptiAnalyticsContext {
   firstForm: boolean;
   /** The person came straight from the wizard's "build it with Dapti". */
   fromOnboarding: boolean;
+  /** The person is on the deployment's own team (`/v1/me.staff`): the onboarding funnel can leave them out. */
+  staff?: boolean;
 }
 
 interface Resumed {
@@ -1107,6 +1109,10 @@ export function DaptiHome({
     previewForm: loadedForm,
     previewInSight: narrow || (activeFormId !== null && !previewAside),
     eventProps: props,
+    locale,
+    staff: analytics.staff ?? false,
+    // The form actually in front of the person: beside the chat, or on a phone's Preview tab, once read.
+    formOnScreen: activeFormId !== null && !previewAside && (!narrow || tab === 'preview') && loadedForm?.id === activeFormId ? activeFormId : null,
     onForm: showForm,
     onPublished: onScriptPublished,
     onShowPreview: openForm,
