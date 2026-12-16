@@ -5,10 +5,11 @@ import { captureEvent } from '@/lib/product-analytics';
 
 /**
  * Where a copy or a share started: the left-menu entry, the top banner's call
- * to action (`banner`) or its "?" (`banner_help`), or the locked badge switch
- * (Brand kit and the Design panel).
+ * to action (`banner`) or its "?" (`banner_help`), the locked badge switch
+ * (Brand kit and the Design panel), or the chat's step after the first form
+ * is published (`onboarding`).
  */
-export type ReferralSurface = 'menu' | 'banner' | 'banner_help' | 'badge_switch';
+export type ReferralSurface = 'menu' | 'banner' | 'banner_help' | 'badge_switch' | 'onboarding';
 
 /** How long "Copied" stays before the button reads "Copy link" again. */
 const COPIED_MS = 2000;

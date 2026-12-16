@@ -58,6 +58,7 @@ import { claimEmptyTurn, emptyTurnKey, emptyTurnProperties, NO_TURN_FACTS, type 
 import { isTextEntry, revealField } from '@/lib/keyboard-reveal';
 import { usePhoneKeyboard } from './phone-keyboard';
 import { recoveredEnd, useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle } from './dapti-script';
+import type { ReferralLock } from '@/lib/referral-lock';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 type StartMessages = FormsMessages['admin']['home']['daptiStart'];
@@ -485,6 +486,7 @@ export function DaptiHome({
   startCards,
   onboardingArrival = null,
   hasLiveForm = false,
+  referralLock = null,
 }: {
   m: DaptiMessages;
   home: HomeMessages;
@@ -496,6 +498,8 @@ export function DaptiHome({
   onboardingArrival?: DaptiScriptArrival | null;
   /** The workspace has a published form: a script kept from before its own form does not go on (`withLiveForm`). */
   hasLiveForm?: boolean;
+  /** The referral program, when it can remove this workspace's badge: offered after the first form is published. */
+  referralLock?: ReferralLock | null;
   /**
    * The home that is only the chat: the recent conversations under the empty
    * chat are drawn with this copy. Absent, they are not drawn.
@@ -1075,6 +1079,7 @@ export function DaptiHome({
     m,
     arrival: analytics.fromOnboarding ? onboardingArrival : null,
     hasLiveForm,
+    badgeOffer: referralLock,
     conversationId,
     restoring,
     messageCount,

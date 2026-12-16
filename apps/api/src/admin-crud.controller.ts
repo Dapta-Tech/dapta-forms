@@ -481,6 +481,19 @@ export class AdminCrudController {
   }
 
   /**
+   * The chat's confetti for the workspace's first published form: `celebrate`
+   * is true for the one call that claims it, and false for every later one (a
+   * reload, another tab or device, a publish of changes). Any member may ask;
+   * it reveals nothing beyond "a form of this workspace is live".
+   */
+  @Post('account/onboarding/celebrate')
+  @HttpCode(200)
+  async celebrateOnboarding(@Req() req: ReqLike) {
+    const p = await this.auth.resolveHost(req);
+    return { celebrate: await this.admin.celebrateOnboarding(p) };
+  }
+
+  /**
    * Every workspace this person can enter, for the switcher.
    *
    * Answered from the caller's HOME identity rather than the workspace they are

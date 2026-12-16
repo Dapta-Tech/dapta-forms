@@ -13,6 +13,12 @@
  * first form from the chat never pops anything up at that moment, and the
  * strip never pushes a conversation down in the middle of it.
  *
+ * One exception, on purpose: the chat's own celebration of that first form
+ * (the confetti and its line, `dapti-script-after.tsx`). It is part of the
+ * onboarding script, not something the dashboard shows on its own, and it
+ * shows once per workspace (a server record next to the end of the guided
+ * onboarding). Everything listed above stays quiet for the rest of that load.
+ *
  * A workspace that never ran the wizard (null, the ones made before it, or a
  * value that is not a date) is never quiet: it renders as it always did.
  *

@@ -1137,6 +1137,47 @@ export interface FormsMessages {
           coverWithMessage: string;
           coverWithoutMessage: string;
           /**
+           * The steps after the form is published (ticket 3.1), drawn by the
+           * page with no message to Dapti: the celebration, where to share
+           * it, the badge with the referral program, and the connections.
+           */
+          after: {
+            /** The short line that celebrates the first published form (under the confetti). */
+            celebrate: string;
+            shareAsk: string;
+            tabLink: string;
+            tabEmbed: string;
+            tabQr: string;
+            linkHint: string;
+            embedHint: string;
+            qrHint: string;
+            copyEmbed: string;
+            embedCopied: string;
+            /** The browser refused the copy: the code is selected to copy by hand. */
+            copyFailed: string;
+            qrAlt: string;
+            qrDownloadPng: string;
+            qrDownloadSvg: string;
+            qrPngFailed: string;
+            /** `{goal}` friends remove the badge. */
+            badgeTitle: string; // {goal}
+            badgeBody: string; // {goal}
+            badgeProgress: string; // {count} {goal}
+            badgeLinkLabel: string;
+            badgeCopy: string;
+            badgeCopied: string;
+            connectAsk: string;
+            connectCrm: string;
+            connectCrmHint: string;
+            connectEmail: string;
+            connectEmailHint: string;
+            connectCalendar: string;
+            connectCalendarHint: string;
+            skip: string;
+            next: string;
+            done: string;
+          };
+          /**
            * The resource hub's script (`onboarding_flow=recursos`): a signup on
            * its way to a playbook lands on the home with its guide, guides to
            * recommend, and one offer.
@@ -4968,6 +5009,39 @@ export const en: FormsMessages = {
           backgroundGradientMessage: 'Use a gradient background',
           coverWithMessage: 'Add a cover with a banner',
           coverWithoutMessage: 'Remove the cover',
+          after: {
+            celebrate: 'Your form is live! It can take answers now.',
+            shareAsk: 'Where will you share it?',
+            tabLink: 'Link',
+            tabEmbed: 'Embed',
+            tabQr: 'QR',
+            linkHint: 'For WhatsApp, social media or email.',
+            embedHint: 'Paste this code into your website.',
+            qrHint: 'To print on flyers or show at your place.',
+            copyEmbed: 'Copy code',
+            embedCopied: 'Code copied',
+            copyFailed: 'It could not be copied. Select it and copy it.',
+            qrAlt: 'QR code of your form',
+            qrDownloadPng: 'Download PNG',
+            qrDownloadSvg: 'Download SVG',
+            qrPngFailed: 'The PNG could not be made. Download the SVG.',
+            badgeTitle: 'Remove the badge by inviting {goal} friends',
+            badgeBody: 'When {goal} friends create their account with your link, the "Made with dForms" badge leaves your forms.',
+            badgeProgress: '{count} of {goal} friends',
+            badgeLinkLabel: 'Your invite link',
+            badgeCopy: 'Copy link',
+            badgeCopied: 'Copied',
+            connectAsk: 'Where should your answers go?',
+            connectCrm: 'Your CRM',
+            connectCrmHint: 'HubSpot, Salesforce or GoHighLevel',
+            connectEmail: 'Email',
+            connectEmailHint: 'A message for every answer',
+            connectCalendar: 'Your calendar',
+            connectCalendarHint: 'Book a meeting in the form',
+            skip: 'Skip',
+            next: 'Next',
+            done: 'Done',
+          },
           recursos: {
             greetingNameHandle: 'Hi {name}, I see you came for the guide by @{handle}.',
             greetingName: 'Hi {name}, I see you came for this guide.',
@@ -8650,6 +8724,39 @@ export const es: FormsMessages = {
           backgroundGradientMessage: 'Pon un fondo degradado',
           coverWithMessage: 'Ponle una portada con banner',
           coverWithoutMessage: 'Quítale la portada',
+          after: {
+            celebrate: '¡Tu form ya está publicado! Ya puede recibir respuestas.',
+            shareAsk: '¿Dónde lo vas a poner?',
+            tabLink: 'Link',
+            tabEmbed: 'Embed',
+            tabQr: 'QR',
+            linkHint: 'Para WhatsApp, redes o correo.',
+            embedHint: 'Pega este código en tu página web.',
+            qrHint: 'Para imprimirlo en volantes o mostrarlo en tu local.',
+            copyEmbed: 'Copiar código',
+            embedCopied: 'Código copiado',
+            copyFailed: 'No se pudo copiar. Selecciónalo y cópialo.',
+            qrAlt: 'Código QR de tu form',
+            qrDownloadPng: 'Descargar PNG',
+            qrDownloadSvg: 'Descargar SVG',
+            qrPngFailed: 'No se pudo crear el PNG. Descarga el SVG.',
+            badgeTitle: 'Quita el badge invitando a {goal} amigos',
+            badgeBody: 'Cuando {goal} amigos creen su cuenta con tu link, el badge "Hecho con dForms" sale de tus forms.',
+            badgeProgress: '{count} de {goal} amigos',
+            badgeLinkLabel: 'Tu link de invitación',
+            badgeCopy: 'Copiar link',
+            badgeCopied: 'Copiado',
+            connectAsk: '¿A dónde quieres que lleguen tus respuestas?',
+            connectCrm: 'Tu CRM',
+            connectCrmHint: 'HubSpot, Salesforce o GoHighLevel',
+            connectEmail: 'Correo',
+            connectEmailHint: 'Un aviso por cada respuesta',
+            connectCalendar: 'Tu agenda',
+            connectCalendarHint: 'Agenda una reunión en el form',
+            skip: 'Saltar',
+            next: 'Siguiente',
+            done: 'Listo',
+          },
           recursos: {
             greetingNameHandle: 'Hola {name}, vi que llegaste por la guía de @{handle}.',
             greetingName: 'Hola {name}, vi que llegaste por esta guía.',

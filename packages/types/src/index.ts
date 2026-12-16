@@ -3101,6 +3101,12 @@ export const accountOnboardingSchema = z.object({
    * every device agrees and the menu never goes away again.
    */
   guidedEndedAt: z.number().int().nonnegative().nullable().optional(),
+  /**
+   * Epoch-ms the workspace's first published form was celebrated in the chat
+   * (the confetti). Written once by the call that claims it, never cleared:
+   * a reload, another device or a later publish never celebrates again.
+   */
+  celebratedAt: z.number().int().nonnegative().nullable().optional(),
 });
 export type AccountOnboarding = z.infer<typeof accountOnboardingSchema>;
 

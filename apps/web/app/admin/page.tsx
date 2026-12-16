@@ -27,6 +27,7 @@ import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 import { WorkspaceReady } from '@/components/workspace-switch';
 import { hasPublishedForm, onboardingQuiet } from '@/lib/onboarding-quiet';
+import { referralLockOf } from '@/lib/referral-lock';
 
 export const dynamic = 'force-dynamic';
 
@@ -185,6 +186,10 @@ export default async function AdminHome({
           // onboarding script. Anything not in the enum starts nothing.
           onboardingArrival={arrival}
           hasLiveForm={hasLiveForm}
+          // After the first form is published the script offers to remove its
+          // badge with the referral program, where that can: the badge shows
+          // and the person owns the workspace and has not reached the goal.
+          referralLock={me.attributionBadge?.showing !== false && me.referral?.enabled && !me.referral.unlocked ? referralLockOf(me) : null}
           allowance={daptiAllowance}
         />
         {/* The docked composer's height, kept free at the end of the page so the

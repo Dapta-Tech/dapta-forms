@@ -21,6 +21,7 @@ import {
 } from './connect-emails-actions';
 import type { EditorMessages } from './messages';
 import { callAction } from '@/lib/call-action';
+import { FOCUS_RING } from '@/lib/focus-target';
 
 /** Stable identity so the history's fetch effect does not re-fire each render. */
 const EMAIL_HISTORY_KINDS: DeliveryKind[] = ['email'];
@@ -101,7 +102,9 @@ export function ConnectEmailsSection({
   return (
     <section
       data-testid="connect-emails"
-      className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+      // `focus=emails`: the chat's email button lands here (lib/focus-target.ts).
+      data-focus-target="emails"
+      className={`flex flex-col gap-4 rounded-xl border border-border bg-card p-4 ${FOCUS_RING}`}
     >
       <div className="min-w-0">
         <h3 className="text-sm font-semibold text-foreground">{m.emailsTitle}</h3>
