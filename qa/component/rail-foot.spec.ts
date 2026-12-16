@@ -240,3 +240,22 @@ test.describe('from a laptop up: the foot is in sight without scrolling', () => 
     expect(await controlAt(page, box.x + 20, box.y + box.height - 2)).toBe(own);
   });
 });
+
+test.describe('the foot measure keeps where the list was scrolled', () => {
+  for (const collapsed of [false, true]) {
+    test(`a resize at 1280x600, ${collapsed ? 'folded' : 'open'}, leaves the list where it was`, async ({ page }) => {
+      await open(page, { width: 1280, height: 600 }, { path: '/admin/forms', collapsed });
+      const nav = page.locator(`${rail} [data-testid="sidebar-nav"]`);
+      await expect(page.locator(rail)).toHaveAttribute('data-foot', 'scroll');
+      const end = await nav.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+        return el.scrollTop;
+      });
+      expect(end).toBeGreaterThan(0);
+      await page.setViewportSize({ width: 1280, height: 601 });
+      await expect(page.locator(rail)).toHaveAttribute('data-foot', 'scroll');
+      await page.waitForTimeout(100);
+      expect(Math.abs((await nav.evaluate((el) => el.scrollTop)) - end)).toBeLessThanOrEqual(1);
+    });
+  }
+});

@@ -1356,8 +1356,12 @@ export function AdminShell({
     if (!aside || !nav || footMeasure === null || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       if (!nav.querySelector('[data-testid="sidebar-foot"]')) return aside.removeAttribute('data-foot');
+      // The trial pins the foot for a moment, which shortens the list's scroll
+      // range: the browser clamps its position, so it is put back after.
+      const top = nav.scrollTop;
       aside.setAttribute('data-foot', 'pinned');
       if (nav.scrollHeight > nav.clientHeight + 1) aside.setAttribute('data-foot', 'scroll');
+      nav.scrollTop = top;
     };
     measure();
     const observer = new ResizeObserver(measure);

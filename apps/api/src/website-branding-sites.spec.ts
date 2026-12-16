@@ -405,6 +405,9 @@ describe('a page that is not the business website', () => {
     ['Acme webmail: log in here', 'https://acme.example/'],
     ['Portal de clientes, iniciar sesión', 'https://acme.example/'],
     ['Login | Salesforce', 'https://login.salesforce.example/'],
+    ['Roundcube Webmail :: Welcome to Roundcube Webmail', 'https://correo.acme.example/'],
+    ['Roundcube Webmail :: Welcome to Roundcube Webmail', 'https://acme.example/'],
+    ['Inicio de sesión de cPanel', 'https://acme.example/'],
   ])('refuses a home with a login box titled "%s" at %s', (title, url) => {
     expect(unreadablePage({ ...bare, title, url, hasPasswordField: true, linkCount: 3 })).toMatch(/login page/);
   });

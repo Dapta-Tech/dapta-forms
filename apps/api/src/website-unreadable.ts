@@ -46,8 +46,8 @@ const WALL_MARKUP = /\/cdn-cgi\/challenge-platform\/[^"'\s]{0,80}\/orchestrate\/
 const LOGIN_TITLE =
   /^(?:(?:log ?in|log ?on|sign ?in|iniciar sesi[oó]n|inicia sesi[oó]n|inicio de sesi[oó]n)(?:\s+(?:to|into|with|a|en|con)\b.*)?|(?:ingresar|acceder|entrar)(?:\s+(?:a|al|en|con)\s+(?:(?:tu|su|mi|la|el)\s+)?(?:cuenta|usuario|perfil|panel|portal|plataforma|correo|contrase[nñ]a|google|facebook)\b.*)?)$/i;
 /** Hosts that serve a login (`login.`, `webmail.`, `sso.` …), and the words that say one anywhere in a title. */
-const LOGIN_HOST = /^(?:login|webmail|mail|auth|sso)\./i;
-const LOGIN_WORDS = /\b(?:log ?in|sign ?in|iniciar sesi[oó]n)\b/i;
+const LOGIN_HOST = /^(?:login|webmail|mail|correo|auth|sso)\./i;
+const LOGIN_WORDS = /\b(?:log ?in|sign ?in|webmail|inici(?:ar|o de) sesi[oó]n)\b/i;
 const saysLogin = (title: string | null) => !!title && title.split(/\s*[|\u00b7\u2022\u2039\u203a\u2013\u2014]\s*|\s-\s/).some((part) => LOGIN_TITLE.test(part.trim()));
 const LOGIN_PATH = /\/(?:login|log-in|signin|sign-in|iniciar-sesion|inicio-sesion|wp-login\.php|accounts\/login|users\/sign_in|auth)(?:[/.?]|$)/i;
 
