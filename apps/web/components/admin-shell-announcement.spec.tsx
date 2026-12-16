@@ -342,6 +342,24 @@ describe('AdminShell: the announcement pop-up', () => {
     expect(dialog()).not.toBeNull();
   });
 
+  it('forgets the card a link opened once the person leaves its page', async () => {
+    const elsewhere = { ...DUE, cta: '/admin/playbooks', railBadge: null };
+    nav.pathname = '/admin/integrations';
+    nav.search = 'focus=calendar';
+    await mount(shell({ announcement: elsewhere }));
+    nav.search = '';
+    await act(async () => root!.render(shell({ announcement: elsewhere })));
+    // To the builder, where it never opens, and back by the menu, with no `?focus=`.
+    nav.pathname = '/admin/forms/f1/edit';
+    await act(async () => root!.render(shell({ announcement: elsewhere })));
+    await sleep(450);
+    expect(dialog()).toBeNull();
+    nav.pathname = '/admin/integrations';
+    await act(async () => root!.render(shell({ announcement: elsewhere })));
+    await sleep(1100);
+    expect(dialog()).not.toBeNull();
+  });
+
   it('waits for another open dialog to close before it opens', async () => {
     const other = document.createElement('div');
     other.setAttribute('role', 'dialog');

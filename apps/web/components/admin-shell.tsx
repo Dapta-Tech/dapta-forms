@@ -1439,11 +1439,11 @@ export function AdminShell({
   const quiet = editor || holdInterruptions;
   // A link that opened one card of a page (`?focus=`, `lib/focus-target.ts`):
   // the pop-up never covers it while the person stays on that page, even once
-  // the page took the mark out of its address.
+  // the page took the mark out of its address. Another page forgets it.
   const focusHere = focusTargetOf(search) !== null;
   const [cardPage, setCardPage] = useState<string | null>(() => (focusHere ? pathname : null));
   useEffect(() => {
-    if (focusHere) setCardPage(pathname);
+    setCardPage((page) => (focusHere || page === pathname ? pathname : null));
   }, [focusHere, pathname]);
   const onCard = focusHere || cardPage === pathname;
   const modalDue =
