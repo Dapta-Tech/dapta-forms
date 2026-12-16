@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { getMessages, t, type FormsMessages, type Locale } from '@quill/shared';
 import {
   CANCEL_MESSAGE,
@@ -21,7 +21,8 @@ import { DaptaMark } from '@/components/brand/dapta-logo';
 import { useToast } from '@/components/toast';
 import { isPublishCard, publishCardFormId } from '@/lib/dapti/publish-preview';
 import { MetricsBody, ResponsesBody } from './dapti-data-blocks';
-import { PublishPreview } from './dapti-publish-preview';
+import { useFormOpener } from './dapti-form-opener';
+import { OpenFormButton, PublishPreview } from './dapti-publish-preview';
 import { ChoiceGrid, LogoChoice, MotionChoiceGrid } from './dapti-choice';
 import { DAPTI_ACTIONS, daptiButton } from './dapti-buttons';
 import { DaptiInlineLink, LINK_LEAD, LINK_TRAIL, useDaptiLinks } from './dapti-public-link';
@@ -105,20 +106,35 @@ function Frame({
   className,
   confirmState,
   tone,
+  onOpen = null,
 }: {
   type: string;
   children: ReactNode;
   className?: string;
   confirmState?: DaptiConfirmState;
   tone?: 'danger';
+  /**
+   * What a tap on the card itself does, beside its own buttons and links: they
+   * answer alone, and text being selected is no tap. For a pointer only; the
+   * card holds a button that does the same.
+   */
+  onOpen?: (() => void) | null;
 }) {
   return (
     <div
+      onClick={
+        onOpen
+          ? (e) => {
+              if ((e.target as Element).closest('a, button') || window.getSelection()?.toString()) return;
+              onOpen();
+            }
+          : undefined
+      }
       data-testid="dapti-block"
       data-dcb-type={type}
       data-confirm-state={confirmState}
       data-tone={tone}
-      className={cn('mt-3 rounded-2xl border border-border bg-card p-4 first:mt-0', className)}
+      className={cn('mt-3 rounded-2xl border border-border bg-card p-4 first:mt-0', onOpen && 'cursor-pointer', className)}
     >
       {children}
     </div>
@@ -555,6 +571,16 @@ function ConfirmBlock({
   // Only the last card of a conversation is open, so the conversation's form
   // (the one its last turn edited) is the one a card naming none is about.
   const publishFormId = confirmState === 'open' ? publishCardFormId(block, conversationFormId) : null;
+  // A tap on the open card shows the form, on the screen its pictures are of.
+  // A card that does not say which form (and the conversation touched several)
+  // pictures none, and opens the preview on the one it holds.
+  const opener = useFormOpener();
+  const openAt = useRef<string | null>(null);
+  // A form deleted since (an old conversation) has nothing to open.
+  const [gone, setGone] = useState(false);
+  const markGone = useCallback(() => setGone(true), []);
+  const openId = confirmState === 'open' && opener && isPublishCard(block) && !gone ? (publishFormId ?? opener.activeFormId) : null;
+  const openForm = openId ? () => opener?.open(openId, publishFormId ? openAt.current : null) : null;
   // Answered: the buttons give way to one line that says what became of it.
   const outcome =
     confirmState === 'running' ? (
@@ -607,15 +633,18 @@ function ConfirmBlock({
     </button>
   );
   return (
-    <Frame type={block.type} confirmState={confirmState} tone={danger ? 'danger' : undefined}>
+    <Frame type={block.type} confirmState={confirmState} tone={danger ? 'danger' : undefined} onOpen={openForm}>
       <p className="font-semibold text-foreground [overflow-wrap:anywhere]">{block.title}</p>
       {/* Dapti's words. An open publish card hands them to its pictures, which
           show the design rows in their place when the draft changes the
           color, the font or the logo, and keep them otherwise. */}
       {publishFormId ? (
-        <PublishPreview formId={publishFormId} m={m} description={description} />
+        <PublishPreview formId={publishFormId} m={m} description={description} onOpen={openForm} openAt={openAt} onGone={markGone} />
       ) : (
-        description
+        <>
+          {description}
+          {openForm ? <OpenFormButton label={m.renders.openForm} onClick={openForm} className="mt-3" /> : null}
+        </>
       )}
       {outcome ?? (
         // Open, or stale (both buttons, disabled, neither chosen). A

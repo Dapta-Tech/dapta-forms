@@ -1368,6 +1368,42 @@ export interface FormsMessages {
           thumbnailAlt: string;
           /** The same, when the form has no question yet. // {state} */
           thumbnailAltEmpty: string;
+          /** A picture's accessible name when it is of a change. // {state} {where} {question} */
+          thumbnailAltAt: string;
+          /** Where a pictured change is, after its version ("Draft · Question 5"). // {n} */
+          atQuestion: string;
+          atCover: string;
+          atEnding: string;
+          /** In place of the live picture: the draft adds this screen. */
+          notThereYet: string;
+          /** In place of the draft's picture: the draft takes this screen out. */
+          notThereAnymore: string;
+          /** On a publish card whose form was deleted since. */
+          formGone: string;
+          /** Opens the form in the preview, from the publish card. */
+          openForm: string;
+          /** How many questions the form has. */
+          questionsOne: string;
+          /** // {count} */
+          questionsOther: string;
+          /** What changed in the pictured screen, in one line. // {n}: the question's number */
+          contentChange: {
+            added: string;
+            removed: string;
+            moved: string;
+            answer: string;
+            text: string;
+            options: string;
+            logic: string;
+            settings: string;
+            cover: string;
+            ending: string;
+            form: string;
+          };
+          /** That line when the draft changes one more thing. // {change} */
+          contentMoreOne: string;
+          /** Several more. // {change} {count} */
+          contentMoreOther: string;
           /** The draft changes one design setting. */
           designChangesOne: string;
           /** The draft changes several. // {count} */
@@ -5098,6 +5134,31 @@ export const en: FormsMessages = {
           compareLabel: 'What changes when you publish',
           thumbnailAlt: '{state}: first screen of the form, "{question}"',
           thumbnailAltEmpty: '{state}: first screen of the form',
+          thumbnailAltAt: '{state}: {where}, "{question}"',
+          atQuestion: 'Question {n}',
+          atCover: 'Cover',
+          atEnding: 'Final screen',
+          notThereYet: 'Not there yet',
+          notThereAnymore: 'No longer there',
+          formGone: 'This form no longer exists.',
+          openForm: 'See the form',
+          questionsOne: '1 question',
+          questionsOther: '{count} questions',
+          contentChange: {
+            added: 'Question {n} is new',
+            removed: 'Question {n} is removed',
+            moved: 'The questions are in a new order',
+            answer: 'Question {n}: new answer type',
+            text: 'Question {n}: new text',
+            options: 'Question {n}: new options',
+            logic: 'Question {n}: new logic',
+            settings: 'Question {n}: new settings',
+            cover: 'The cover changes',
+            ending: 'The final screen changes',
+            form: 'The form settings change',
+          },
+          contentMoreOne: '{change}, and 1 more change',
+          contentMoreOther: '{change}, and {count} more changes',
           designChangesOne: '1 design change',
           designChangesOther: '{count} design changes',
           designChangesNone: 'The design stays the same',
@@ -8780,6 +8841,31 @@ export const es: FormsMessages = {
           compareLabel: 'Qué cambia al publicar',
           thumbnailAlt: '{state}: primera pantalla del form, "{question}"',
           thumbnailAltEmpty: '{state}: primera pantalla del form',
+          thumbnailAltAt: '{state}: {where}, "{question}"',
+          atQuestion: 'Pregunta {n}',
+          atCover: 'Portada',
+          atEnding: 'Pantalla final',
+          notThereYet: 'Todavía no está',
+          notThereAnymore: 'Ya no está',
+          formGone: 'Este form ya no existe.',
+          openForm: 'Ver el form',
+          questionsOne: '1 pregunta',
+          questionsOther: '{count} preguntas',
+          contentChange: {
+            added: 'Pregunta {n}: es nueva',
+            removed: 'Pregunta {n}: se quita',
+            moved: 'Cambia el orden de las preguntas',
+            answer: 'Pregunta {n}: cambia el tipo de respuesta',
+            text: 'Pregunta {n}: cambia el texto',
+            options: 'Pregunta {n}: cambian las opciones',
+            logic: 'Pregunta {n}: cambia su lógica',
+            settings: 'Pregunta {n}: cambian sus ajustes',
+            cover: 'Cambia la portada',
+            ending: 'Cambia la pantalla final',
+            form: 'Cambian los ajustes del form',
+          },
+          contentMoreOne: '{change}, y 1 cambio más',
+          contentMoreOther: '{change}, y {count} cambios más',
           designChangesOne: '1 cambio en el diseño',
           designChangesOther: '{count} cambios en el diseño',
           designChangesNone: 'El diseño no cambia',

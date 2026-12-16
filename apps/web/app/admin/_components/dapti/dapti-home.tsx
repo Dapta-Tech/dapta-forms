@@ -44,6 +44,7 @@ import type { EditorMessages } from '../../forms/[id]/edit/_components/messages'
 import { DaptiChat, type DaptiChatCarry, type DaptiChatTurn, type DaptiSend, type DaptiTurnEnd, type DaptiTurnOutcome } from './dapti-chat';
 import type { DaptiMessages } from './dapti-blocks';
 import { DaptiFormCard } from './dapti-form-card';
+import { DaptiFormOpener } from './dapti-form-opener';
 import { DaptiHistory } from './dapti-history';
 import { DaptiInfoButton } from '@/components/announcement/dapti-info';
 import { DaptiPreview, type TouchedForm } from './dapti-preview';
@@ -1018,6 +1019,25 @@ export function DaptiHome({
     if (closedRef.current.includes(next)) setPreviewAside(true);
   }, [activeFormId, touched]);
 
+  // A tap on a publish card: its form in the preview, on the screen the card
+  // pictures. One the person closed comes back, as with "Show preview".
+  const [openAt, setOpenAt] = useState<{ formId: string; key: string | null } | null>(null);
+  const onOpened = useCallback(() => setOpenAt(null), []);
+  const openFromCard = useCallback(
+    (formId: string, key: string | null) => {
+      if (closedRef.current.includes(formId)) {
+        closedRef.current = closedRef.current.filter((f) => f !== formId);
+        setClosedForms(closedRef.current);
+        storeClosedForms(conversationRef.current, closedRef.current);
+      }
+      setOpenAt({ formId, key });
+      showForm(formId);
+      goToPreview();
+    },
+    [showForm, goToPreview],
+  );
+  const formOpener = useMemo(() => ({ open: openFromCard, activeFormId }), [openFromCard, activeFormId]);
+
   // The form the live preview last read, for the choice cards in the chat (the
   // font or color in use, the sample line), and what a hover over one of
   // their options draws on it for now (`dapti-choice.tsx`): nothing is saved.
@@ -1705,6 +1725,7 @@ export function DaptiHome({
           // person can ask for a change while looking at the form.
           className={cn('min-h-0', ((tall && !collapsed) || phoneStart) && 'h-full')}
         >
+          <DaptiFormOpener.Provider value={formOpener}>
           <DaptiChat
             key={chatKey}
             m={m}
@@ -1746,6 +1767,7 @@ export function DaptiHome({
             onboardingFor={script.onboardingFor}
             scriptedAnswer={script.scriptedAnswer}
           />
+          </DaptiFormOpener.Provider>
         </div>
         {hasPreview ? (
           <div
@@ -1775,6 +1797,8 @@ export function DaptiHome({
               }}
               onLoaded={onLoaded}
               onGone={onGone}
+              openAt={openAt}
+              onOpened={onOpened}
               onClose={() => {
                 // Closed by the person: Dapti never opens this form again on
                 // its own in this conversation.
