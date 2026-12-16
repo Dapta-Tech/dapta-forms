@@ -1,9 +1,9 @@
 /**
  * The rail's "Connect your agent" item (keyed `developers`, once "Developers",
- * then the "MCP" group): a prominent link right after Integrations and before
- * Docs, in both rails (the desktop one, open or collapsed, and the mobile
- * drawer), straight to the connector guide. It stays lit on every
- * `/admin/developers` page, the API docs included.
+ * then the "MCP" group): a prominent link right after Integrations, under
+ * Connect, in the open rail and the mobile drawer, straight to the connector
+ * guide. The folded rail shows Connect alone; what its flyout lists, and the
+ * shape of the whole menu, is admin-shell-menu.spec.tsx.
  *
  * Both rails are in the server markup at once (the drawer is translated off
  * screen, not unmounted), so one render covers the desktop rail and the drawer.
@@ -58,7 +58,7 @@ describe('AdminShell: Connect your agent', () => {
       expect(a).toContain('ring-signal/30');
       const icon = linkBody(rail);
       // Claude, ChatGPT and Cursor, stacked; the first one shows on first paint.
-      expect(icon.match(/data-logo="(\w+)"/g)).toEqual(['data-logo="claude"', 'data-logo="openai"', 'data-logo="cursor"', 'data-logo="openclaw"', 'data-logo="hermes"']);
+      expect(icon.match(/data-logo="(\w+)"/g)).toEqual(['data-logo="claude"', 'data-logo="openai"', 'data-logo="cursor"']);
       expect(icon).toMatch(/data-logo="claude" data-active="true"/);
       expect(icon).toMatch(/<svg [^>]*data-logo="claude"[^>]*style="color:#d97757"/);
       // Drawn inline: a session replay cannot fetch a mask file, so nothing here loads one.
@@ -69,14 +69,14 @@ describe('AdminShell: Connect your agent', () => {
     expect(html).not.toMatch(/href="\/admin\/developers"/);
   });
 
-  it('sits after Integrations and before Docs', () => {
+  it('sits after Integrations, both under Connect', () => {
     const html = render({ pathname: '/admin' });
+    const connect = html.indexOf('data-testid="nav-connect"');
     const integrations = html.indexOf('href="/admin/integrations"');
     const developers = html.indexOf('data-testid="nav-developers"');
-    const docs = html.indexOf('data-testid="nav-docs"');
-    expect(integrations).toBeGreaterThan(-1);
+    expect(connect).toBeGreaterThan(-1);
+    expect(integrations).toBeGreaterThan(connect);
     expect(developers).toBeGreaterThan(integrations);
-    expect(docs).toBeGreaterThan(developers);
   });
 
   it('is named in both languages, and the logos are hidden from screen readers', () => {
@@ -107,24 +107,13 @@ describe('AdminShell: Connect your agent', () => {
     }
   });
 
-  it('is followed by Tools, a plain link marked on its own page', () => {
-    const html = render({ pathname: '/admin/developers/tools' });
-    const tools = html.match(/<a [^>]*href="\/admin\/developers\/tools"[^>]*>/g) ?? [];
-    expect(tools).toHaveLength(2);
-    for (const a of tools) expect(a).toContain('aria-current="page"');
-    expect(html.indexOf('href="/admin/developers/tools"')).toBeGreaterThan(html.indexOf('data-testid="nav-developers"'));
-    for (const locale of ['en', 'es'] as const) {
-      expect(render({ pathname: '/admin', locale })).toContain(`>${getMessages(locale).admin.chrome.nav.tools}</span>`);
-    }
-    expect(html).not.toContain('/admin/developers/docs');
-  });
-
-  it('on the collapsed rail, keeps its name for the icon-only tile', () => {
+  it('on the collapsed rail, Connect stands for it, with its name for the icon-only tile', () => {
     const { desktop } = rails(render({ pathname: '/admin/developers/connect', collapsed: true }));
-    const [a] = links(desktop);
-    expect(a).toContain('title="Connect your agent"');
-    expect(linkBody(desktop)).toContain('<span class="sr-only">Connect your agent</span>');
-    expect(linkBody(desktop)).toContain('data-testid="mcp-logos"');
+    expect(links(desktop)).toEqual([]);
+    const tile = desktop.match(/<button [^>]*data-testid="nav-connect".*?<\/button>/)![0];
+    expect(tile).toContain('title="Connect"');
+    expect(tile).toContain('<span class="sr-only">Connect</span>');
+    expect(tile).toContain('pi-plug');
   });
 });
 
@@ -165,14 +154,6 @@ describe('AdminShell: Integrations', () => {
         expect(a).toContain('before:bg-primary-edge');
       }
     }
-  });
-
-  it('on the collapsed rail keeps the label for screen readers and as a tooltip', () => {
-    const { desktop } = rails(render({ pathname: '/admin', collapsed: true }));
-    const label = getMessages('en').admin.chrome.nav.integrations;
-    const [a] = integrationLinks(desktop);
-    expect(a).toContain(`title="${label}"`);
-    expect(integrationBody(desktop)).toContain(`<span class="sr-only">${label}</span>`);
   });
 });
 

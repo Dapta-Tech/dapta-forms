@@ -349,7 +349,7 @@ const reviews = (html: string) =>
   [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll<HTMLAnchorElement>('[data-testid="nav-product-hunt"]')];
 
 describe('AdminShell: the Product Hunt review row', () => {
-  it('on a Dapta build: under the referral entry, in the rail and the drawer, an external link', () => {
+  it('on a Dapta build: under More, in the rail and the drawer, an external link', () => {
     const html = renderToStaticMarkup(shell({ productHunt: true }));
     const rows = reviews(html);
     expect(rows).toHaveLength(2);
@@ -359,12 +359,11 @@ describe('AdminShell: the Product Hunt review row', () => {
       expect(row.getAttribute('target')).toBe('_blank');
       expect(row.getAttribute('rel')).toBe('noopener noreferrer');
       expect(row.getAttribute('title')).toBe('Like dForms? Review us on Product Hunt');
-      expect(accessibleName(row)).toBe('Like dForms? Review on Product Hunt (opens in a new tab)');
+      expect(accessibleName(row)).toBe('Like dForms? Review us on Product Hunt (opens in a new tab)');
       expect(row.querySelector('.pi-external-link')).not.toBeNull();
       // The mark in its own colours.
       expect(row.querySelector('svg circle')!.getAttribute('fill')).toBe('#DA552F');
-      // Right after "Remove badge".
-      expect(row.parentElement!.previousElementSibling!.querySelector('[data-testid="nav-referral"]')).not.toBeNull();
+      expect(row.closest('ul')!.getAttribute('data-testid')).toBe('nav-more-list');
     }
     expect(PRODUCT_HUNT_REVIEW_URL).toBe('https://www.producthunt.com/products/dforms/reviews/new');
   });
@@ -372,7 +371,7 @@ describe('AdminShell: the Product Hunt review row', () => {
   it('in Spanish', () => {
     const [row] = reviews(renderToStaticMarkup(shell({ productHunt: true, locale: 'es' })));
     expect(row!.getAttribute('title')).toBe('¿Te gusta dForms? Déjanos una reseña en Product Hunt');
-    expect(accessibleName(row!)).toBe('¿Te gusta dForms? Reseña en Product Hunt (se abre en una pestaña nueva)');
+    expect(accessibleName(row!)).toBe('¿Te gusta dForms? Déjanos una reseña en Product Hunt (se abre en una pestaña nueva)');
   });
 
   it('five filled orange stars under the label, hidden from assistive tech; the label in semibold', () => {
@@ -386,23 +385,27 @@ describe('AdminShell: the Product Hunt review row', () => {
         for (const p of paths) expect(p.getAttribute('fill')).toBe('#DA552F');
         // Under the label, inside the text column.
         expect(stars.previousElementSibling!.className).toContain('font-semibold');
-        // Taller than its neighbours.
-        expect(row.className).toContain('py-3');
-        expect(row.className).not.toContain('py-2.5');
+        expect(stars.previousElementSibling!.textContent).toBe('Product Hunt');
       }
     }
     // The name stays the words.
     const [row] = reviews(renderToStaticMarkup(shell({ productHunt: true })));
-    expect(accessibleName(row!)).toBe('Like dForms? Review on Product Hunt (opens in a new tab)');
+    expect(accessibleName(row!)).toBe('Like dForms? Review us on Product Hunt (opens in a new tab)');
   });
 
-  it('collapsed to the 64px rail: the mark alone, the full sentence as tooltip and name', () => {
-    const [desktop] = reviews(renderToStaticMarkup(shell({ productHunt: true, collapsed: true })));
-    expect(desktop!.querySelector('.pi-external-link')).toBeNull();
-    expect(desktop!.querySelector('[data-testid="nav-product-hunt-stars"]')).toBeNull();
-    expect(desktop!.querySelector('svg')).not.toBeNull();
-    expect(desktop!.getAttribute('title')).toBe('Like dForms? Review us on Product Hunt');
-    expect(accessibleName(desktop!)).toBe('Like dForms? Review us on Product Hunt (opens in a new tab)');
+  it('collapsed to the 64px rail: in More\'s flyout, the mark and its name, the full sentence as tooltip', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 10, y: 200, width: 44, height: 44 }),
+    );
+    await mount(shell({ productHunt: true, collapsed: true }));
+    expect(document.querySelector('aside [data-testid="nav-more"]')!.getAttribute('aria-haspopup')).toBe('menu');
+    await act(async () => document.querySelector<HTMLElement>('aside [data-testid="nav-more"]')!.click());
+    const row = document.querySelector<HTMLElement>('[role="menu"] [data-testid="nav-product-hunt"]')!;
+    vi.restoreAllMocks();
+    expect(row.querySelector('svg circle')!.getAttribute('fill')).toBe('#DA552F');
+    expect(row.querySelector('[data-testid="nav-product-hunt-stars"]')).toBeNull();
+    expect(row.getAttribute('title')).toBe('Like dForms? Review us on Product Hunt');
+    expect(accessibleName(row)).toBe('Product Hunt (opens in a new tab)');
   });
 
   it('hidden on a fork, which is what a build without the Dapta name is', () => {

@@ -88,12 +88,15 @@ type IconName =
   | 'forms'
   | 'submissions'
   | 'analytics'
+  | 'connect'
   | 'integrations'
   | 'mcp'
   | 'tools'
   | 'docs'
   | 'agents'
   | 'playbooks'
+  | 'productHunt'
+  | 'more'
   | 'help';
 
 interface NavItem {
@@ -136,66 +139,87 @@ type NavEntry = NavItem | NavGroup;
 
 const isNavGroup = (entry: NavEntry): entry is NavGroup => 'children' in entry;
 
-// Forms information architecture: Home, Forms, Submissions, Analytics,
-// Integrations. Submissions/Analytics/Integrations are per-form surfaces
-// reached through a form picker at their global route. Everything about the
-// ACCOUNT (workspaces, brand kit, notifications, public page) lives behind the
-// profile button at the bottom of the rail, under /admin/account, the same
-// place Dapta's admin panel keeps it, so no rail item is active on those pages.
+/** dForms' review page on Product Hunt, the rail's review row's one destination. */
+export const PRODUCT_HUNT_REVIEW_URL = 'https://www.producthunt.com/products/dforms/reviews/new';
+
+// Forms information architecture, kept short: Home, Forms, Submissions,
+// Analytics and Connect in sight, everything else under More, and the referral
+// entry and Help (`HELP`) at the foot of the rail. Submissions, Analytics
+// and Integrations are per-form surfaces reached through a form picker at their
+// global route. Everything about the ACCOUNT (workspaces, brand kit,
+// notifications, public page) lives behind the profile button at the bottom of
+// the rail, under /admin/account, the same place Dapta's admin panel keeps it,
+// so no rail item is active on those pages.
 //
-// "Connect your agent" follows Integrations: the guide that connects an AI app
-// to the dForms MCP server (served by the API at `/mcp`) with the person's
-// account. Its own prominent item rather than a corner of Account settings or
-// a page under an "MCP" group, so it is found without being looked for: a
-// green-tinted row whose icon is the rotating Claude, ChatGPT and Cursor logos
-// (`McpLogos`) and that breathes a soft glow until you are on it. Keyed
-// `developers` and under `/admin/developers` because skill zips already
-// handed out those addresses.
+// "Connect", a group (see `NavGroup`), is what dForms talks to: Integrations,
+// then "Connect your agent", the guide that connects an AI app to the dForms
+// MCP server (served by the API at `/mcp`) with the person's account. That one
+// is prominent: a green-tinted row whose icon is the rotating Claude, ChatGPT
+// and Cursor logos (`McpLogos`) and that breathes a soft glow until you are on
+// it. Keyed `developers` and under `/admin/developers` because skill zips
+// already handed out those addresses.
 //
-// Then "Help", a group (see `NavGroup`) with two children: "Tools", what an
-// agent can do in dForms, in plain words (under `/admin/developers` for the
-// same reason), and "Docs", the product documentation, always present, in the
-// reader's language (the URL lives in the message catalog, see `docsHref`).
-// Docs is external like the platform door below, and tagged the same way.
-//
-// Then "Playbooks": the free guides every person can read (/admin/playbooks).
-// It carries the "New" badge while the person has playbooks published after
-// their last visit to the gallery and never opened (`newCount` of
-// `GET /v1/me/playbooks`, read by the layout), until they open the gallery.
-//
-// Last, and only on a deployment that has a platform: "Sales AI Agents", the door
-// to the wider platform. It sits IN the nav rather than in a separate block so
-// the rail reads as one list, and it takes the external-link affordance so it
-// is never mistaken for a page of this app. Same open-core gate as the
-// app-switcher's first row: with NEXT_PUBLIC_PLATFORM_URL unset a fork's rail
-// carries no dead item. Same helper too, so both doors tag themselves alike
-// (`utm_source=forms`, medium = the piece of chrome clicked).
+// "More", a group too, holds what is not everyday work:
+//  - "Playbooks": the free guides every person can read (/admin/playbooks). It
+//    carries the "New" badge while the person has playbooks published after
+//    their last visit to the gallery and never opened (`newCount` of
+//    `GET /v1/me/playbooks`, read by the layout), until they open the gallery.
+//    More carries it for it while its list is closed.
+//  - "Sales AI Agents", only on a deployment that has a platform: the door to
+//    the wider platform, with the external-link affordance so it is never
+//    mistaken for a page of this app. Same open-core gate as the app-switcher's
+//    first row: with NEXT_PUBLIC_PLATFORM_URL unset a fork's rail carries no
+//    dead item. Same helper too, so both doors tag themselves alike
+//    (`utm_source=forms`, medium = the piece of chrome clicked).
+//  - The Product Hunt review row, on Dapta's own builds (`ProductHuntNavEntry`).
 const NAV: NavEntry[] = [
   { key: 'home', href: '/admin', icon: 'home' },
   { key: 'forms', href: '/admin/forms', icon: 'forms' },
   { key: 'submissions', href: '/admin/submissions', icon: 'submissions' },
   { key: 'analytics', href: '/admin/analytics', icon: 'analytics' },
-  { key: 'integrations', href: '/admin/integrations', icon: 'integrations' },
   {
-    key: 'developers',
-    href: '/admin/developers/connect',
-    icon: 'mcp',
-    match: ['/admin/developers/connect', '/admin/developers/keys'],
-    prominent: true,
-  },
-  {
-    key: 'help',
-    icon: 'help',
+    key: 'connect',
+    icon: 'connect',
     children: [
-      { key: 'tools', href: '/admin/developers/tools', icon: 'tools' },
-      { key: 'docs', href: '', icon: 'docs', external: true, localizedHref: 'docsHref' },
+      { key: 'integrations', href: '/admin/integrations', icon: 'integrations' },
+      {
+        key: 'developers',
+        href: '/admin/developers/connect',
+        icon: 'mcp',
+        match: ['/admin/developers/connect', '/admin/developers/keys'],
+        prominent: true,
+      },
     ],
   },
-  { key: 'playbooks', href: '/admin/playbooks', icon: 'playbooks' },
-  ...(PLATFORM_URL
-    ? [{ key: 'agents', href: suiteHref(PLATFORM_URL, 'sidebar'), icon: 'agents', external: true } as const]
-    : []),
+  {
+    key: 'more',
+    icon: 'more',
+    children: [
+      { key: 'playbooks', href: '/admin/playbooks', icon: 'playbooks' },
+      ...(PLATFORM_URL
+        ? [{ key: 'agents', href: suiteHref(PLATFORM_URL, 'sidebar'), icon: 'agents', external: true } as const]
+        : []),
+      { key: 'productHunt', href: PRODUCT_HUNT_REVIEW_URL, icon: 'productHunt', external: true },
+    ],
+  },
 ];
+
+/**
+ * "Help", at the foot of the rail: an icon that opens a menu at every width,
+ * with "Tools", what an agent can do in dForms, in plain words (under
+ * `/admin/developers` because skill zips already handed out that address), and
+ * "Docs", the product documentation in the reader's language (the URL lives in
+ * the message catalog, see `docsHref`), external and tagged like the platform
+ * door.
+ */
+const HELP: NavGroup = {
+  key: 'help',
+  icon: 'help',
+  children: [
+    { key: 'tools', href: '/admin/developers/tools', icon: 'tools' },
+    { key: 'docs', href: '', icon: 'docs', external: true, localizedHref: 'docsHref' },
+  ],
+};
 
 /**
  * The home's row where the home IS the chat with Dapti (`daptiChatEnabled`,
@@ -208,9 +232,15 @@ const NAV: NavEntry[] = [
  */
 const DAPTI_HOME: NavItem = { key: 'home', labelKey: 'dapti', href: '/admin', icon: 'dapti' };
 
-/** The rail's entries for this deployment: `NAV`, with the home as Dapti's when the chat is on. */
-function navEntries(dapti: boolean): NavEntry[] {
-  return dapti ? NAV.map((entry) => (!isNavGroup(entry) && entry.key === 'home' ? DAPTI_HOME : entry)) : NAV;
+/**
+ * The rail's entries for this deployment: `NAV`, with the home as Dapti's when
+ * the chat is on, and without the Product Hunt row where this build has none.
+ */
+function navEntries(dapti: boolean, productHunt: boolean): NavEntry[] {
+  return NAV.map((entry) => {
+    if (!isNavGroup(entry)) return dapti && entry.key === 'home' ? DAPTI_HOME : entry;
+    return productHunt ? entry : { ...entry, children: entry.children.filter((c) => c.key !== 'productHunt') };
+  });
 }
 
 const NAV_COLLAPSED_KEY = 'forms.nav.collapsed';
@@ -279,21 +309,23 @@ const PEEK_CLOSE_MS = 160;
 // Dapta's icon system is PrimeIcons (pi pi-*) — the same set Calendars + the
 // production admin panel use. Sized at the design-system's 20px sidebar icon.
 // Two exceptions, same 20px: MCP's icon is the rotating AI app logos, and
-// Integrations' is the rotating marks of the services it connects (HubSpot,
-// Salesforce, HighLevel, Google Sheets, Calendly, dCal, Dapta). Integrations
-// keeps a plain row, not the green tint: one invitation in the rail reads as
-// one, and two stacked green rows would read as neither.
+// Integrations' is the rotating marks of three services it connects (HubSpot,
+// Salesforce, HighLevel), both on one clock. Integrations keeps a plain row,
+// not the green tint: one invitation in the rail reads as one, and two stacked
+// green rows would read as neither.
 // One more, same 20px: the home's row, where the home is the chat with Dapti,
 // is drawn with Dapti's own line mark (`DaptiGlyph`), on the rail icons' 24px
 // grid and 2px stroke, in `currentColor` like them.
 type AnimatedIcon = 'mcp' | 'integrations';
 const ANIMATED_ICONS: ReadonlySet<IconName> = new Set<AnimatedIcon>(['mcp', 'integrations']);
 
-const PI_BY_NAME: Record<Exclude<IconName, AnimatedIcon | 'dapti'>, string> = {
+const PI_BY_NAME: Record<Exclude<IconName, AnimatedIcon | 'dapti' | 'productHunt'>, string> = {
   home: 'pi-home',
   forms: 'pi-file-edit',
   submissions: 'pi-inbox',
   analytics: 'pi-chart-bar',
+  connect: 'pi-plug',
+  more: 'pi-ellipsis-h',
   tools: 'pi-sparkles',
   docs: 'pi-book',
   agents: 'pi-bot',
@@ -315,6 +347,7 @@ function Icon({
 }) {
   if (name === 'mcp') return <McpLogos size={size} paused={paused} />;
   if (name === 'integrations') return <IntegrationLogos size={size} paused={paused} />;
+  if (name === 'productHunt') return <ProductHuntMark size={size} />;
   if (name === 'dapti') return <DaptiGlyph size={size} className={`shrink-0${className ? ` ${className}` : ''}`} />;
   return (
     <i
@@ -328,10 +361,10 @@ function Icon({
 /**
  * The look of one rail row: the page you are on, or any other.
  */
-function navRowClass(collapsed: boolean, state: 'active' | 'idle', padY = 'py-2.5') {
+function navRowClass(collapsed: boolean, state: 'active' | 'idle') {
   return [
     'relative flex items-center gap-3 rounded-md text-sm transition-colors active:scale-[0.99]',
-    collapsed ? 'mx-auto h-11 w-11 justify-center gap-0 px-0' : `min-h-[44px] w-full px-3 ${padY} text-left`,
+    collapsed ? 'mx-auto h-11 w-11 justify-center gap-0 px-0' : `min-h-[44px] w-full px-3 py-2.5 text-left`,
     state === 'active'
       ? 'bg-muted font-medium text-foreground'
       : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -490,24 +523,8 @@ function LogosLink({
   );
 }
 
-function NavLinks({
-  collapsed,
-  nav,
-  docsHref,
-  newTab,
-  onNavigate,
-  badgeItem = null,
-  playbooksBadge = false,
-  badge,
-  groupsOpen,
-  onToggleGroup,
-  referral = null,
-  referralM,
-  onReferral,
-  productHunt,
-  dapti = false,
-}: {
-  collapsed: boolean;
+/** What every row of the rail needs, the list's and the foot's alike. */
+interface RailProps {
   nav: ChromeMessages['nav'];
   /** The localized documentation URL, already UTM-tagged by the caller. */
   docsHref: string;
@@ -519,20 +536,15 @@ function NavLinks({
   /** Mark Playbooks "New": the person has playbooks they have not seen. */
   playbooksBadge?: boolean;
   badge: NavBadge;
-  /** Which groups are open in the open rail and the drawer (`useNavGroupsOpen`). */
-  groupsOpen: Record<string, boolean>;
-  onToggleGroup: (key: string) => void;
-  /** The referral program's entry, or null while the program is off. */
-  referral?: ShellReferral | null;
-  referralM: ChromeMessages['referral'];
-  /** Opens the share modal. */
-  onReferral?: () => void;
   /** The Product Hunt review row's copy, or null when this build has none (forks). */
   productHunt: ChromeMessages['productHunt'] | null;
-  /** The home is the chat with Dapti: its row reads "Dapti" with Dapti's mark (`DAPTI_HOME`). */
-  dapti?: boolean;
-}) {
-  const pathname = usePathname();
+}
+
+/** How a rail item resolves on this page: its address, whether you are on it, its "New", its click. */
+function railItems(
+  pathname: string,
+  { nav, docsHref, onNavigate, badgeItem = null, playbooksBadge = false, badge, productHunt }: RailProps,
+) {
   const hrefOf = (item: NavItem) => (item.localizedHref ? docsHref : item.href);
   const announcedKey = (key: NavItem['key']) => badgeItem !== null && key === badgeItem;
   const badgeFor = (key: NavItem['key']): NavBadge | null =>
@@ -549,9 +561,63 @@ function NavLinks({
   // prefix rule could not match anyway, but the intent should not depend
   // on that accident.
   const activeOf = (item: NavItem) => !item.external && isNavItemActive(pathname, hrefOf(item), item.match);
+  /** What a group's row and its flyout say about its children. */
+  const groupOf = (group: NavGroup) => ({
+    group,
+    label: nav[group.key],
+    active: group.children.some(activeOf),
+    // The first child's "New" stands for the group while its links are out of sight.
+    badge: group.children.map((c) => badgeFor(c.key)).find((b) => b !== null) ?? null,
+    flyoutItems: group.children.map((child): FlyoutItem => {
+      const item = {
+        key: child.key,
+        href: hrefOf(child),
+        label: nav[child.key],
+        icon: child.icon,
+        external: child.external === true,
+        active: activeOf(child),
+        badge: badgeFor(child.key),
+        onNavigate: navigateFor(child.key),
+      };
+      if (child.key !== 'productHunt' || !productHunt) return item;
+      return {
+        ...item,
+        testId: 'nav-product-hunt',
+        title: productHunt.title,
+        onNavigate: () => {
+          captureEvent('product_hunt_review_clicked', { collapsed: true });
+          onNavigate?.();
+        },
+      };
+    }),
+  });
+  return { hrefOf, badgeFor, navigateFor, activeOf, groupOf };
+}
+
+function NavLinks({
+  collapsed,
+  groupsOpen,
+  onToggleGroup,
+  dapti = false,
+  ...rail
+}: RailProps & {
+  collapsed: boolean;
+  /** Which groups are open in the open rail and the drawer (`useNavGroupsOpen`). */
+  groupsOpen: Record<string, boolean>;
+  onToggleGroup: (key: string) => void;
+  /** The home is the chat with Dapti: its row reads "Dapti" with Dapti's mark (`DAPTI_HOME`). */
+  dapti?: boolean;
+}) {
+  const { nav, newTab, onNavigate, productHunt } = rail;
+  const { hrefOf, badgeFor, navigateFor, activeOf, groupOf } = railItems(usePathname(), rail);
 
   /** One rail link, as a row of the open or collapsed rail (or of an open group). */
   const renderLink = (item: NavItem, rowCollapsed: boolean) => {
+    if (item.key === 'productHunt') {
+      return productHunt ? (
+        <ProductHuntNavEntry m={productHunt} label={nav.productHunt} newTab={newTab} onNavigate={onNavigate} />
+      ) : null;
+    }
     const href = hrefOf(item);
     const label = nav[item.labelKey ?? item.key];
     const itemBadge = badgeFor(item.key);
@@ -632,29 +698,15 @@ function NavLinks({
 
   return (
     <ul className="flex flex-col gap-1">
-      {navEntries(dapti).map((entry) =>
+      {navEntries(dapti, productHunt !== null).map((entry) =>
         isNavGroup(entry) ? (
           <li key={entry.key}>
             <NavGroupEntry
-              group={entry}
-              label={nav[entry.key]}
+              {...groupOf(entry)}
               collapsed={collapsed}
               open={groupsOpen[entry.key] === true}
               onToggle={() => onToggleGroup(entry.key)}
-              active={entry.children.some(activeOf)}
-              // The first child's "New" stands for the group while its links are out of sight.
-              badge={entry.children.map((c) => badgeFor(c.key)).find((b) => b !== null) ?? null}
               renderChild={(child) => renderLink(child, false)}
-              flyoutItems={entry.children.map((child) => ({
-                key: child.key,
-                href: hrefOf(child),
-                label: nav[child.key],
-                icon: child.icon,
-                external: child.external === true,
-                active: activeOf(child),
-                badge: badgeFor(child.key),
-                onNavigate: navigateFor(child.key),
-              }))}
               newTab={newTab}
             />
           </li>
@@ -662,18 +714,14 @@ function NavLinks({
           <li key={entry.key}>{renderLink(entry, collapsed)}</li>
         ),
       )}
-      {referral ? (
-        <li>
-          <ReferralNavEntry referral={referral} m={referralM} collapsed={collapsed} onOpen={onReferral} />
-        </li>
-      ) : null}
-      {productHunt ? (
-        <li>
-          <ProductHuntNavEntry m={productHunt} newTab={newTab} collapsed={collapsed} onNavigate={onNavigate} />
-        </li>
-      ) : null}
     </ul>
   );
+}
+
+/** Help at the foot of the rail (`HELP`): the icon alone, opening its menu at every width. */
+function HelpMenu(rail: RailProps) {
+  const { groupOf } = railItems(usePathname(), rail);
+  return <NavGroupEntry {...groupOf(HELP)} collapsed iconSize={FOOT_ICON} newTab={rail.newTab} />;
 }
 
 /** One link of a group's flyout on the collapsed rail. */
@@ -686,7 +734,14 @@ interface FlyoutItem {
   active: boolean;
   badge: NavBadge | null;
   onNavigate?: () => void;
+  /** Its tooltip, when it says more than the label. */
+  title?: string;
+  /** When not `nav-{key}`. */
+  testId?: string;
 }
+
+/** The theme toggle's icon size, so the two icons side by side at the foot match. */
+const FOOT_ICON = 16;
 
 /**
  * A rail group (see `NavGroup`), one button in both rail widths so focus
@@ -698,7 +753,8 @@ interface FlyoutItem {
  * button opens a menu beside the icon (`AnchoredMenu`, `side="right"`): focus
  * lands on its first link, the arrows walk it, Escape closes it and hands
  * focus back, and Tab leaves it for the next control in the rail, closing it
- * on the way out, so it is never a trap.
+ * on the way out, so it is never a trap. Help, at the foot, is always drawn
+ * this way (`collapsed`), in the open rail and the drawer too.
  *
  * Marked as the page you are on while one of its children is: the full mark
  * (wash and bar) when that child is out of sight, a quieter one (ink and
@@ -710,7 +766,8 @@ function NavGroupEntry({
   group,
   label,
   collapsed,
-  open,
+  iconSize,
+  open = false,
   onToggle,
   active,
   badge,
@@ -721,11 +778,14 @@ function NavGroupEntry({
   group: NavGroup;
   label: string;
   collapsed: boolean;
-  open: boolean;
-  onToggle: () => void;
+  /** 20px unless set. */
+  iconSize?: number;
+  /** The open rail's disclosure: not needed by a group that is always a flyout. */
+  open?: boolean;
+  onToggle?: () => void;
   active: boolean;
   badge: NavBadge | null;
-  renderChild: (child: NavItem) => ReactNode;
+  renderChild?: (child: NavItem) => ReactNode;
   flyoutItems: FlyoutItem[];
   newTab: string;
 }) {
@@ -735,6 +795,8 @@ function NavGroupEntry({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [flyoutOpen, setFlyoutOpen] = useState(false);
   const closeFlyout = useCallback(() => setFlyoutOpen(false), []);
+  // The flyout's link under the pointer: rotating logos hold still there, as in the open rail.
+  const [hovered, setHovered] = useState<string | null>(null);
   // The editor's peek widens the rail under an open flyout: the list takes over.
   useEffect(() => {
     if (!collapsed) setFlyoutOpen(false);
@@ -792,7 +854,7 @@ function NavGroupEntry({
         className={className}
       >
         <BadgedIcon badge={shownBadge} collapsed={collapsed}>
-          <Icon name={group.icon} />
+          <Icon name={group.icon} size={iconSize} />
         </BadgedIcon>
         <span className={collapsed ? 'sr-only' : ''}>{label}</span>
         {collapsed ? (
@@ -816,8 +878,9 @@ function NavGroupEntry({
           onClose={closeFlyout}
           label={label}
           side="right"
-          width={220}
-          minWidth={220}
+          // Wide enough for the longest label in Spanish on one line.
+          width={248}
+          minWidth={248}
           autoFocus
           onKeyDown={onMenuKeyDown}
           className="flex flex-col overflow-hidden py-1"
@@ -827,14 +890,19 @@ function NavGroupEntry({
             {label}
           </p>
           {flyoutItems.map((item) => {
+            const hover = {
+              onPointerEnter: () => setHovered(item.key),
+              onPointerLeave: () => setHovered(null),
+            };
             const body = (
               <>
-                <Icon name={item.icon} size={14} className="text-muted-foreground" />
+                <Icon name={item.icon} size={14} paused={hovered === item.key} className="text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
               </>
             );
             const done = () => {
               setFlyoutOpen(false);
+              setHovered(null);
               item.onNavigate?.();
             };
             return item.external ? (
@@ -845,7 +913,8 @@ function NavGroupEntry({
                 rel="noopener noreferrer"
                 role="menuitem"
                 onClick={done}
-                data-testid={`nav-${item.key}`}
+                title={item.title}
+                data-testid={item.testId ?? `nav-${item.key}`}
                 className={`${itemClass} text-foreground`}
               >
                 {body}
@@ -855,6 +924,7 @@ function NavGroupEntry({
             ) : (
               <Link
                 key={item.key}
+                {...hover}
                 href={item.href}
                 role="menuitem"
                 onClick={done}
@@ -880,7 +950,7 @@ function NavGroupEntry({
           className="ml-[22px] mt-1 flex flex-col gap-1 border-l border-border pl-2"
         >
           {group.children.map((child) => (
-            <li key={child.key}>{renderChild(child)}</li>
+            <li key={child.key}>{renderChild?.(child)}</li>
           ))}
         </ul>
       )}
@@ -889,9 +959,9 @@ function NavGroupEntry({
 }
 
 /**
- * The referral program's rail row: a button (it opens the share modal, it is
- * not a page) with the person's progress as a pill after the label. Its icon
- * is the banner's checkered race flag, so the menu, the banner and the dialog
+ * The referral program's row, at the foot of the rail: a button (it opens the
+ * share modal, it is not a page) with the person's progress as a pill after the
+ * label. Its icon is the banner's checkered race flag, so the menu, the banner and the dialog
  * share one symbol. The pill is hidden from the accessibility tree and its
  * words are read instead, so the row's name is "Remove badge, 0 of 5
  * referrals". Collapsed to 64px, the flag alone, with the same words as its
@@ -937,13 +1007,10 @@ function ReferralNavEntry({
   );
 }
 
-/** dForms' review page on Product Hunt, the rail's review row's one destination. */
-export const PRODUCT_HUNT_REVIEW_URL = 'https://www.producthunt.com/products/dforms/reviews/new';
-
 /** Product Hunt's mark in its own colours: the orange circle and the white "P". Fixed artwork. */
-function ProductHuntMark() {
+function ProductHuntMark({ size = 20 }: { size?: number }) {
   return (
-    <svg aria-hidden viewBox="0 0 40 40" width="20" height="20" focusable="false" className="shrink-0">
+    <svg aria-hidden viewBox="0 0 40 40" width={size} height={size} focusable="false" className="shrink-0">
       <circle cx="20" cy="20" r="20" fill="#DA552F" />
       <path
         fill="#fff"
@@ -970,26 +1037,25 @@ function ProductHuntStars() {
 }
 
 /**
- * The Product Hunt review row, under the referral entry, on Dapta's own builds
- * only (a fork never links to dForms' page). External like Docs: a new tab,
- * the trailing arrow, "(opens in a new tab)" read after its name. A light
- * Product Hunt orange tint sets it apart the way "Connect your agent" is in
- * green. The open rail reads "Like dForms?" over "Review on Product Hunt" (in
- * semibold), over five orange stars; the stars are hidden from assistive tech,
- * so the visible words are its name; the tooltip is the full sentence. A
- * little taller than its neighbours (py-3). Collapsed to 64px, the mark alone,
- * the full sentence as its tooltip and name.
- * Clicking records `product_hunt_review_clicked`.
+ * The Product Hunt review row, in More's open list, on Dapta's own builds only
+ * (a fork never links to dForms' page). External like Docs: a new tab, the
+ * trailing arrow, "(opens in a new tab)" read after its name. A light Product
+ * Hunt orange tint sets it apart the way "Connect your agent" is in green. It
+ * reads "Like dForms?" over "Product Hunt" (in semibold), over five orange
+ * stars: decoration, because the words that fit there do not say it is a
+ * review, so its name and its tooltip are the full sentence. On the 64px rail
+ * it is a plain link of More's flyout. Clicking records
+ * `product_hunt_review_clicked`.
  */
 function ProductHuntNavEntry({
   m,
+  label,
   newTab,
-  collapsed,
   onNavigate,
 }: {
   m: ChromeMessages['productHunt'];
+  label: string;
   newTab: string;
-  collapsed: boolean;
   onNavigate?: () => void;
 }) {
   return (
@@ -1000,33 +1066,27 @@ function ProductHuntNavEntry({
       title={m.title}
       data-testid="nav-product-hunt"
       onClick={() => {
-        captureEvent('product_hunt_review_clicked', { collapsed });
+        captureEvent('product_hunt_review_clicked', { collapsed: false });
         onNavigate?.();
       }}
       className={[
-        navRowClass(collapsed, 'idle', 'py-3'),
+        navRowClass(false, 'idle'),
         // Product Hunt orange (#da552f), kept light: ink letters stay ink.
         'bg-[#da552f]/[0.07] text-foreground ring-1 ring-inset ring-[#da552f]/30 hover:bg-[#da552f]/[0.13] hover:text-foreground',
       ].join(' ')}
     >
       <ProductHuntMark />
-      {collapsed ? (
-        <span className="sr-only">{m.title}</span>
-      ) : (
-        // Three lines, so the label gets the row's whole width: the lead and
-        // the external arrow on top, the label under them on one line (it fits
-        // the 240px rail and the 280px drawer in both languages), the stars
-        // at the foot.
-        <span className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="flex items-center gap-2 text-2xs font-medium text-muted-foreground">
-            <span>{m.lead} </span>
-            <i aria-hidden className="pi pi-external-link ml-auto shrink-0" style={{ fontSize: 11 }} />
-          </span>
-          <span className="truncate whitespace-nowrap text-[13px] font-semibold">{m.label}</span>
-          <ProductHuntStars />
+      <span aria-hidden className="flex min-w-0 flex-1 flex-col leading-tight">
+        <span className="flex items-center gap-2 text-2xs font-medium text-muted-foreground">
+          <span className="truncate">{m.lead}</span>
+          <i className="pi pi-external-link ml-auto shrink-0" style={{ fontSize: 11 }} />
         </span>
-      )}
-      <span className="sr-only"> {newTab}</span>
+        <span className="truncate text-[13px] font-semibold">{label}</span>
+        <ProductHuntStars />
+      </span>
+      <span className="sr-only">
+        {m.title} {newTab}
+      </span>
     </a>
   );
 }
@@ -1571,6 +1631,9 @@ export function AdminShell({
       // is portalled to <body>, so it is found by `aria-modal`, not by being
       // inside the drawer (which is `role="dialog"` itself, open or not).
       if (document.querySelector('[aria-modal="true"]')) return;
+      // Nor does it close with a menu opened from it (Help, the switchers),
+      // which took this Escape for itself and gives the focus back to its button.
+      if (e.defaultPrevented) return;
       setDrawerOpen(false);
     };
     window.addEventListener('keydown', onKey);
@@ -1623,7 +1686,8 @@ export function AdminShell({
     </div>
   );
 
-  // The footer is two rows: the theme toggle above, the profile button last.
+  // The footer: the referral entry (while the program is on), a row of icons
+  // (the theme toggle and Help), and the profile button last.
   // The profile button is the door to Account settings and Log out (see
   // profile-menu.tsx) — the loose "view public page" and "sign out" icons that
   // used to sit beside the toggle are gone, so the identity row no longer has
@@ -1641,10 +1705,9 @@ export function AdminShell({
   // (wordmark, workspace switcher) and the footer keep their height, and the
   // nav between them takes the rest and is the ONLY thing that scrolls. Before,
   // the whole <aside> was the scroll container, so on a window shorter than the
-  // menu (now longer, with "Remove badge" and the taller Product Hunt row) the
-  // wheel over the rail slid the wordmark off the top and the footer up with
-  // it, and a page scrolled with the pointer over the rail left the logo row
-  // clipped at the top edge.
+  // menu the wheel over the rail slid the wordmark off the top and the footer
+  // up with it, and a page scrolled with the pointer over the rail left the
+  // logo row clipped at the top edge.
   //
   // The nav is a scroll box, and a scroll box clips on both axes. The negative
   // margin and the matching padding hand it the sidebar's own padding as room,
@@ -1657,6 +1720,16 @@ export function AdminShell({
       navCollapsed ? '-mx-2 px-2' : '-mx-4 px-4'
     }`;
 
+  const rail: RailProps = {
+    nav: messages.nav,
+    docsHref,
+    newTab: messages.switcher.opensNewTab,
+    badgeItem,
+    playbooksBadge,
+    badge: messages.newBadge,
+    productHunt: productHunt ? messages.productHunt : null,
+  };
+
   const renderFooter = (footerCollapsed: boolean, onNavigate?: () => void) => (
     <div
       data-testid="sidebar-footer"
@@ -1664,9 +1737,15 @@ export function AdminShell({
         footerCollapsed ? 'items-center gap-1' : 'gap-1'
       }`}
     >
+      {referral ? (
+        <ReferralNavEntry referral={referral} m={messages.referral} collapsed={footerCollapsed} onOpen={openReferral} />
+      ) : null}
       {/* Icon actions stay reachable in the collapsed rail too. */}
-      <span className="flex items-center">
+      <span className={cn('flex items-center', footerCollapsed && 'flex-col gap-1')}>
         <ThemeToggle pref={themePref} m={messages.theme} />
+        <span>
+          <HelpMenu {...rail} onNavigate={onNavigate} />
+        </span>
       </span>
       <ProfileMenu
         user={user}
@@ -1880,18 +1959,9 @@ export function AdminShell({
         <nav aria-label="Primary" data-testid="sidebar-nav" className={navScrollClass(railCollapsed)}>
           <NavLinks
             collapsed={railCollapsed}
-            nav={messages.nav}
-            docsHref={docsHref}
-            newTab={messages.switcher.opensNewTab}
-            badgeItem={badgeItem}
-            playbooksBadge={playbooksBadge}
-            badge={messages.newBadge}
+            {...rail}
             groupsOpen={navGroups.open}
             onToggleGroup={navGroups.toggle}
-            referral={referral}
-            referralM={messages.referral}
-            onReferral={openReferral}
-            productHunt={productHunt ? messages.productHunt : null}
             dapti={dapti}
           />
         </nav>
@@ -1949,19 +2019,10 @@ export function AdminShell({
         <nav data-testid="sidebar-nav" className={navScrollClass(false)}>
           <NavLinks
             collapsed={false}
-            nav={messages.nav}
-            docsHref={docsHref}
-            newTab={messages.switcher.opensNewTab}
+            {...rail}
             onNavigate={() => setDrawerOpen(false)}
-            badgeItem={badgeItem}
-            playbooksBadge={playbooksBadge}
-            badge={messages.newBadge}
             groupsOpen={navGroups.open}
             onToggleGroup={navGroups.toggle}
-            referral={referral}
-            referralM={messages.referral}
-            onReferral={openReferral}
-            productHunt={productHunt ? messages.productHunt : null}
             dapti={dapti}
           />
         </nav>

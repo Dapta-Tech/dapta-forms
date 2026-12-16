@@ -62,6 +62,12 @@ async function mount(pathname: string, collapsed = false) {
 /** The desktop rail (the drawer is the second aside). */
 const rail = () => host.querySelectorAll('aside')[0]!;
 const trigger = (scope: Element) => scope.querySelector<HTMLAnchorElement>('[data-testid="nav-developers"]')!;
+/** Where the link is: under Connect in the open rail, in Connect's flyout when folded. */
+async function reach(collapsed: boolean): Promise<Element> {
+  if (!collapsed) return rail();
+  await act(async () => rail().querySelector<HTMLElement>('[data-testid="nav-connect"]')!.click());
+  return document.querySelector('[data-testid="nav-connect-flyout"]')!;
+}
 
 beforeEach(() => {
   // No layout here: a menu whose anchor measures 0x0 closes itself (the
@@ -85,18 +91,19 @@ describe('Connect your agent: the icon under the pointer', () => {
     try {
       for (const collapsed of [false, true]) {
         await mount('/admin', collapsed);
-        const b = trigger(rail());
-        expect(activeLogo(rail())).toBe('claude');
+        const at = await reach(collapsed);
+        const b = trigger(at);
+        expect(activeLogo(at)).toBe('claude');
         await act(async () => void vi.advanceTimersByTime(MCP_ROTATE_MS));
-        expect(activeLogo(rail())).toBe('openai');
+        expect(activeLogo(at)).toBe('openai');
 
         await act(async () => void b.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
         await act(async () => void vi.advanceTimersByTime(MCP_ROTATE_MS * 3));
-        expect(activeLogo(rail())).toBe('openai');
+        expect(activeLogo(at)).toBe('openai');
 
         await act(async () => void b.dispatchEvent(new PointerEvent('pointerout', { bubbles: true })));
         await act(async () => void vi.advanceTimersByTime(MCP_ROTATE_MS));
-        expect(activeLogo(rail())).toBe('cursor');
+        expect(activeLogo(at)).toBe('cursor');
         await act(async () => root.unmount());
         host.remove();
       }

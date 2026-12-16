@@ -48,12 +48,12 @@ const active = () => host.querySelector('[data-active="true"]')?.getAttribute('d
 const tick = (ms = MCP_ROTATE_MS) => act(async () => void vi.advanceTimersByTime(ms));
 
 describe('McpLogos', () => {
-  it('draws the five logos as inline SVG, hidden from screen readers', async () => {
+  it('draws the three logos as inline SVG, hidden from screen readers', async () => {
     await mount();
     const stack = host.querySelector<HTMLElement>('[data-testid="mcp-logos"]')!;
     expect(stack.getAttribute('aria-hidden')).toBe('true');
     const logos = [...stack.querySelectorAll<HTMLElement>('.mcp-logos__logo')];
-    expect(logos.map((l) => l.dataset.logo)).toEqual(['claude', 'openai', 'cursor', 'openclaw', 'hermes']);
+    expect(logos.map((l) => l.dataset.logo)).toEqual(['claude', 'openai', 'cursor']);
     for (const logo of logos) {
       const svg = logo.tagName.toLowerCase() === 'svg' ? logo : logo.querySelector('svg')!;
       expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
@@ -84,7 +84,7 @@ describe('McpLogos', () => {
     expect(color('cursor')).toBe('');
   });
 
-  it('takes turns every 2.6s, Claude, ChatGPT, Cursor, and round again', async () => {
+  it('takes turns every 3.6 s, Claude, ChatGPT, Cursor, and round again', async () => {
     await mount();
     expect(active()).toBe('claude');
     await tick(MCP_ROTATE_MS - 1);
@@ -93,10 +93,6 @@ describe('McpLogos', () => {
     expect(active()).toBe('openai');
     await tick();
     expect(active()).toBe('cursor');
-    await tick();
-    expect(active()).toBe('openclaw');
-    await tick();
-    expect(active()).toBe('hermes');
     await tick();
     expect(active()).toBe('claude');
   });

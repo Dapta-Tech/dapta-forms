@@ -1,13 +1,32 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 /**
  * How long each logo of a rail carousel stays before the next one fades in:
  * the same for every logo, on one steady interval (the crossfade is symmetric
  * and short, so no logo reads as staying longer than the others).
  */
-export const LOGO_ROTATE_MS = 1600;
+export const LOGO_ROTATE_MS = 3600;
+
+/**
+ * One clock for every carousel on the page, so the rows stacked in the rail
+ * change on the same instant (one timer callback, one render) however far
+ * apart they were mounted or hovered. It runs only while a carousel is moving.
+ */
+const riders = new Set<() => void>();
+let clock: ReturnType<typeof setInterval> | undefined;
+
+function onBeat(change: () => void): () => void {
+  riders.add(change);
+  clock ??= setInterval(() => riders.forEach((r) => r()), LOGO_ROTATE_MS);
+  return () => {
+    riders.delete(change);
+    if (riders.size > 0) return;
+    clearInterval(clock);
+    clock = undefined;
+  };
+}
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
@@ -27,22 +46,14 @@ function prefersReducedMotion(): boolean {
  *  - starts on the first logo on the server and on the client alike, so
  *    hydration agrees;
  *  - stops while `paused` (the pointer is on the row: nobody should have to
- *    chase the target they are reading);
+ *    chase the target they are reading), then goes on with the next beat;
  *  - never starts under `prefers-reduced-motion`, read after mount (the server
  *    cannot know it) and followed if it changes while the page is open. The
  *    first logo is then the static icon.
- *
- * `delayMs` shifts the very first change only, so two carousels stacked in
- * the rail take turns instead of swapping on the same frame. Resuming after a
- * hover waits one plain interval: the offset is not paid again.
  */
-export function useLogoRotation(
-  count: number,
-  { paused = false, delayMs = 0 }: { paused?: boolean; delayMs?: number } = {},
-): number {
+export function useLogoRotation(count: number, { paused = false }: { paused?: boolean } = {}): number {
   const [index, setIndex] = useState(0);
   const [still, setStill] = useState(true);
-  const offset = useRef(delayMs);
 
   useEffect(() => {
     setStill(prefersReducedMotion());
@@ -60,17 +71,7 @@ export function useLogoRotation(
 
   useEffect(() => {
     if (still || paused || count < 2) return;
-    const next = () => setIndex((i) => (i + 1) % count);
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const first = setTimeout(() => {
-      offset.current = 0;
-      next();
-      timer = setInterval(next, LOGO_ROTATE_MS);
-    }, LOGO_ROTATE_MS + offset.current);
-    return () => {
-      clearTimeout(first);
-      if (timer) clearInterval(timer);
-    };
+    return onBeat(() => setIndex((i) => (i + 1) % count));
   }, [still, paused, count]);
 
   return index;

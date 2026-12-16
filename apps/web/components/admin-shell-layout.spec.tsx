@@ -106,7 +106,8 @@ const scrolls = (el: Element) => classes(el).some((c) => SCROLLS.test(c));
 /**
  * The structure every sidebar shares: header, nav, footer, in that order and
  * nothing else; only the nav scrolls; the rows of the menu are all inside it,
- * and the switcher, toggle and profile row are not.
+ * and the switcher, the referral entry, the toggle, Help and the profile row
+ * are not.
  */
 function expectPinnedLayout(aside: HTMLElement, { collapsed }: { collapsed: boolean }) {
   const parts = [...aside.children].map((el) => el.getAttribute('data-testid') ?? el.tagName.toLowerCase());
@@ -146,8 +147,13 @@ function expectPinnedLayout(aside: HTMLElement, { collapsed }: { collapsed: bool
   expect(header.children).toHaveLength(2);
   expect(header.children[0]!.childElementCount).toBeGreaterThan(0);
   expect(header.children[1]!.getAttribute('data-testid')).toBe('workspace-switcher');
-  for (const id of ['nav-developers', 'nav-help', 'nav-referral', 'nav-product-hunt']) {
+  // Folded, a group is its tile; its links are in a flyout.
+  for (const id of ['nav-connect', 'nav-more', ...(collapsed ? [] : ['nav-developers', 'nav-product-hunt'])]) {
     expect(navEl.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
+  }
+  for (const id of ['nav-referral', 'nav-help']) {
+    expect(footer.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
+    expect(navEl.querySelector(`[data-testid="${id}"]`)).toBeNull();
   }
   expect(navEl.querySelector('a[href="/admin"]')).not.toBeNull();
   expect(footer.querySelector('[data-testid="profile-menu-trigger"]')).not.toBeNull();
