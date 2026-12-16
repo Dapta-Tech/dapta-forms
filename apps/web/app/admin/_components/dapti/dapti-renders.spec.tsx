@@ -337,6 +337,16 @@ describe('publish card pictures', () => {
     expect(qa('[data-dcb-type="dcb-confirm"] button')).toHaveLength(2);
   });
 
+  it('a deleted form leaves nothing to publish or discard: both buttons are off', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    const { onSend } = await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(q('[data-testid="dapti-publish-gone"]')).not.toBeNull();
+    const buttons = qa('[data-dcb-type="dcb-confirm"] button') as HTMLButtonElement[];
+    expect(buttons.map((b) => b.disabled)).toEqual([true, true]);
+    await act(async () => buttons[0]!.click());
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it('reads nothing for an answered card, a card that is not a publish, or with no form', async () => {
     await render(block(PUBLISH), { conversationFormId: 'frm_1', confirmState: 'confirmed', disabled: true });
     await act(async () => root?.unmount());
@@ -447,6 +457,15 @@ describe('publish card, the change and the way to the form', () => {
     fetchMock.mockResolvedValue(formResponse({ hasDraft: true, config: draft, liveConfig: { version: 1, steps: [] } }));
     await render(block(PUBLISH), { conversationFormId: 'frm_1' });
     expect(q('[data-testid="dapti-publish-count"]')!.textContent).toBe('3 preguntas');
+  });
+
+  it('a message screen that changes is named a screen, never "Pregunta n"', async () => {
+    fetchMock.mockResolvedValue(
+      formResponse({ hasDraft: true, config: twelve({ type: 'message', question: 'Ya casi terminas' }), liveConfig: twelve({ type: 'message', question: 'Ya casi' }) }),
+    );
+    await render(block(PUBLISH), { conversationFormId: 'frm_1' });
+    expect(captions()).toEqual(['Publicado · Pantalla 5', 'Borrador · Pantalla 5']);
+    expect(q('[data-testid="dapti-publish-content"]')!.textContent).toBe('Pantalla 5: cambia el texto');
   });
 
   it('a change in the message of a result shows that final screen, before and after', async () => {

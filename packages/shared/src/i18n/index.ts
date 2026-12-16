@@ -1415,6 +1415,8 @@ export interface FormsMessages {
           thumbnailAltAt: string;
           /** Where a pictured change is, after its version ("Draft · Question 5"). // {n} */
           atQuestion: string;
+          /** The same for a screen that asks nothing (a message, a result reveal). // {n} */
+          atScreen: string;
           atCover: string;
           atEnding: string;
           /** In place of the live picture: the draft adds this screen. */
@@ -1442,6 +1444,14 @@ export interface FormsMessages {
             cover: string;
             ending: string;
             form: string;
+          };
+          /** The same lines for a screen that asks nothing (a message, a result reveal). // {n} */
+          contentChangeScreen: {
+            added: string;
+            removed: string;
+            text: string;
+            logic: string;
+            settings: string;
           };
           /** That line when the draft changes one more thing. // {change} */
           contentMoreOne: string;
@@ -5213,6 +5223,7 @@ export const en: FormsMessages = {
           thumbnailAltEmpty: '{state}: first screen of the form',
           thumbnailAltAt: '{state}: {where}, "{question}"',
           atQuestion: 'Question {n}',
+          atScreen: 'Screen {n}',
           atCover: 'Cover',
           atEnding: 'Final screen',
           notThereYet: 'Not there yet',
@@ -5233,6 +5244,13 @@ export const en: FormsMessages = {
             cover: 'The cover changes',
             ending: 'The final screen changes',
             form: 'The form settings change',
+          },
+          contentChangeScreen: {
+            added: 'Screen {n} is new',
+            removed: 'Screen {n} is removed',
+            text: 'Screen {n}: new text',
+            logic: 'Screen {n}: new logic',
+            settings: 'Screen {n}: new settings',
           },
           contentMoreOne: '{change}, and 1 more change',
           contentMoreOther: '{change}, and {count} more changes',
@@ -8954,6 +8972,7 @@ export const es: FormsMessages = {
           thumbnailAltEmpty: '{state}: primera pantalla del form',
           thumbnailAltAt: '{state}: {where}, "{question}"',
           atQuestion: 'Pregunta {n}',
+          atScreen: 'Pantalla {n}',
           atCover: 'Portada',
           atEnding: 'Pantalla final',
           notThereYet: 'Todavía no está',
@@ -8974,6 +8993,13 @@ export const es: FormsMessages = {
             cover: 'Cambia la portada',
             ending: 'Cambia la pantalla final',
             form: 'Cambian los ajustes del form',
+          },
+          contentChangeScreen: {
+            added: 'Pantalla {n}: es nueva',
+            removed: 'Pantalla {n}: se quita',
+            text: 'Pantalla {n}: cambia el texto',
+            logic: 'Pantalla {n}: cambia su lógica',
+            settings: 'Pantalla {n}: cambian sus ajustes',
           },
           contentMoreOne: '{change}, y 1 cambio más',
           contentMoreOther: '{change}, y {count} cambios más',

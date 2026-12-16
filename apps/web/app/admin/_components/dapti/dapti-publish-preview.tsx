@@ -10,7 +10,7 @@ import { formDesignProps } from '@/lib/form-design';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { FONT_DISPLAY_NAMES } from '@/lib/dapti/choice-preview';
 import { colorNameKey } from '@/lib/dapti/color-name';
-import { askedCount, contentChanges, firstPicture, openableKey, type ContentChange, type PictureScreen } from '@/lib/dapti/form-change';
+import { askedCount, asksNothing, contentChanges, firstPicture, openableKey, type ContentChange, type PictureScreen } from '@/lib/dapti/form-change';
 import { contentChanged, designDiff, wasPublished, type DesignDiff, type DiffFont } from '@/lib/dapti/publish-preview';
 import { formFontStack } from '@/lib/font-stacks';
 import type { DaptiMessages } from './dapti-blocks';
@@ -207,7 +207,8 @@ export const questionCount = (count: number, m: DaptiMessages) =>
 
 /** What changed in the pictured screen, and how many other changes the draft has. */
 function changeLine(change: ContentChange, more: number, r: DaptiMessages['renders']): string {
-  const line = t(r.contentChange[change.kind], { n: change.n ?? 0 });
+  const screenLine = change.screen && change.kind in r.contentChangeScreen ? r.contentChangeScreen[change.kind as keyof typeof r.contentChangeScreen] : null;
+  const line = t(screenLine ?? r.contentChange[change.kind], { n: change.n ?? 0 });
   if (more <= 0) return line;
   return more === 1 ? t(r.contentMoreOne, { change: line }) : t(r.contentMoreOther, { change: line, count: more });
 }
@@ -447,5 +448,7 @@ export function FormThumbnail({
 function placeOf(config: FormConfig, screen: PictureScreen, r: DaptiMessages['renders']): string {
   if (screen.kind === 'cover') return r.atCover;
   if (screen.kind === 'ending') return r.atEnding;
-  return t(r.atQuestion, { n: config.steps.findIndex((s) => s.key === screen.key) + 1 });
+  const i = config.steps.findIndex((s) => s.key === screen.key);
+  const step = config.steps[i];
+  return t(step && asksNothing(step) ? r.atScreen : r.atQuestion, { n: i + 1 });
 }
