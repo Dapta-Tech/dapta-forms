@@ -3997,6 +3997,20 @@ export interface FormsMessages {
       error: { headline: string; body: string; retry: string };
       /** Announced to assistive tech as the wizard advances. */
       progress: string; // {current} {total}
+      /**
+       * Someone on their way to a guide of the resource hub (the `hub` flow):
+       * the wizard talks about the guide, never about a first form. Its third
+       * stage, the eyebrow of its questions, its last screen and its wait.
+       */
+      hub: {
+        stage: string;
+        progress: string; // {current} {total}
+        question: string;
+        helper: string;
+        cta: string;
+        creating: string;
+        creatingSubtitle: string;
+      };
       role: {
         question: string;
         helper: string;
@@ -7683,6 +7697,15 @@ export const en: FormsMessages = {
         retry: 'Try again',
       },
       progress: 'Question {current} of {total}',
+      hub: {
+        stage: 'Your guide',
+        progress: 'Question {current} of {total}. Two questions and we open your guide.',
+        question: 'Your guide is ready',
+        helper: 'We open it for you right now.',
+        cta: 'Open my guide',
+        creating: 'Opening your guide…',
+        creatingSubtitle: 'One moment and it is yours.',
+      },
       role: {
         question: 'What best describes your role?',
         helper: 'Pick the closest one. It changes what we put in front of you first.',
@@ -11377,6 +11400,15 @@ export const es: FormsMessages = {
         retry: 'Reintentar',
       },
       progress: 'Pregunta {current} de {total}',
+      hub: {
+        stage: 'Tu guía',
+        progress: 'Pregunta {current} de {total}. Dos preguntas y te abrimos tu guía.',
+        question: 'Tu guía está lista',
+        helper: 'Te la abrimos ahora mismo.',
+        cta: 'Abrir mi guía',
+        creating: 'Abriendo tu guía…',
+        creatingSubtitle: 'Un momento y es tuya.',
+      },
       role: {
         question: '¿Cuál es tu rol?',
         helper: 'Elige el más cercano. Cambia lo que te mostramos primero.',

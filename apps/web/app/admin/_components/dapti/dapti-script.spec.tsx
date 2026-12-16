@@ -1452,6 +1452,45 @@ describe('the resource hub script (recursos)', () => {
     expect(readScript(WS)).toBeNull();
   });
 
+  it('a form taken opens the website step with what is known already: the company domain comes written', async () => {
+    await mount({ arrival: { ...recursos(), domain: 'acme.co' } });
+    await click('dapti-recursos-recs-no');
+    await click('dapti-recursos-accept');
+    expect(script().step).toBe('website');
+    expect((q('dapti-script-website') as HTMLInputElement).value).toBe('acme.co');
+    expect(brandAction).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('"No, thanks" gives the whole menu back: the guided onboarding ends, and the offer never comes again', async () => {
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-no');
+    await click('dapti-recursos-decline');
+    await flush();
+    expect(q('dapti-recursos-declined')).not.toBeNull();
+    expect(laterAction).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(ofKind('onb_recursos_offer_declined')).toHaveLength(1);
+    expect(script()).toMatchObject({ status: 'done', endedBy: 'finished' });
+    // A reload, or the same arrival again, draws no offer to answer.
+    await mount({ arrival: null });
+    expect(q('dapti-recursos-accept')).toBeNull();
+    await mount({ arrival: recursos() });
+    expect(q('dapti-recursos-accept')).toBeNull();
+    expect(q('dapti-recursos-decline')).toBeNull();
+    expect(laterAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('"No, thanks" that could not end the guided onboarding still says goodbye, and leaves the shell its own way out', async () => {
+    laterAction.mockResolvedValue({ ok: false });
+    await mount({ arrival: recursos() });
+    await click('dapti-recursos-recs-no');
+    await click('dapti-recursos-decline');
+    await flush();
+    expect(q('dapti-recursos-declined')).not.toBeNull();
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
   it('the offer has two buttons: "Yes, build it" and "No, thanks"', async () => {
     await mount({ arrival: recursos() });
     await click('dapti-recursos-recs-no');

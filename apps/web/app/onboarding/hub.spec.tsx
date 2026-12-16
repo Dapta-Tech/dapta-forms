@@ -93,7 +93,9 @@ describe('the wizard', () => {
       <OnboardingWizard messages={messages} locale="en" cohort="cold" chat hub={{ playbook: 'hook-de-dolor', playbookLocale: null }} />,
     );
     expect(html).not.toContain('Question 1 of');
-    expect(html).toContain(messages.creating);
+    // The wait opens the guide (#280): never "saving your answers", none were asked.
+    expect(html).toContain(messages.hub.creating);
+    expect(html).not.toContain(messages.creatingSubtitle);
   });
 
   it('opens on the first of two questions for a hub signup', () => {

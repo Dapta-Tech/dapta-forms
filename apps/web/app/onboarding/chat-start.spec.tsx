@@ -339,4 +339,36 @@ describe('a signup from the resource hub', () => {
     expect(completeOnboardingAction).not.toHaveBeenCalled();
     expect(host!.querySelector(CREATE)).not.toBeNull();
   });
+
+  it('where the home leads with Dapti, the wait talks about the guide, never about answers or a form', async () => {
+    completeOnboardingAction.mockImplementationOnce(() => new Promise(() => {}));
+    await mount(true, hub);
+    const text = host!.textContent ?? '';
+    expect(text).toContain(m.hub.creating);
+    expect(text).toContain(m.hub.creatingSubtitle);
+    expect(text).not.toContain(m.creatingSubtitle);
+    expect(host!.querySelector('[role="progressbar"]')!.getAttribute('aria-label')).toBe(m.hub.creating);
+  });
+
+  it('without the chat, the two questions and the last screen talk about the guide, never about a first form', async () => {
+    await mount(false, hub);
+    const stages = () => [...host!.querySelectorAll('.ob__stage-label')].map((s) => s.textContent);
+    expect(stages()).toEqual([m.stages.account, m.stages.profile, m.hub.stage]);
+    expect(host!.querySelector('.ob__eyebrow')!.textContent).toBe(m.hub.progress.replace('{current}', '1').replace('{total}', '2'));
+    await answerBoth();
+    expect(host!.querySelector('.pf__question')!.textContent).toBe(m.hub.question);
+    expect(host!.querySelector('.pf__helper')!.textContent).toBe(m.hub.helper);
+    expect(host!.querySelector(CREATE)!.textContent).toBe(m.hub.cta);
+    const text = host!.textContent ?? '';
+    for (const promise of [m.templates.question, m.templates.cta, m.stages.firstForm]) expect(text).not.toContain(promise);
+  });
+
+  it('everyone else keeps the first form copy', async () => {
+    await mount(false, null);
+    expect(host!.querySelector('.ob__eyebrow')!.textContent).toBe(m.progress.replace('{current}', '1').replace('{total}', '2'));
+    expect([...host!.querySelectorAll('.ob__stage-label')].map((s) => s.textContent)).toContain(m.stages.firstForm);
+    await reachLastScreen();
+    expect(host!.querySelector('.pf__question')!.textContent).toBe(m.templates.question);
+    expect(host!.querySelector(CREATE)!.textContent).toBe(m.templates.cta);
+  });
 });
