@@ -23,6 +23,17 @@ export function pushStep(index: number): void {
 }
 
 /**
+ * Put the address of the screen the person still sees back on the entry
+ * `rewindSteps` left, when the completion failed: the next history event a
+ * tag hears would otherwise count a view of the first step. The entry and its
+ * state stay, so a retry has nothing more to take out.
+ */
+export function restoreStep(index: number): void {
+  const state: unknown = window.history.state;
+  window.history.replaceState(state && typeof state === 'object' ? state : null, '', stepParam(index));
+}
+
+/**
  * Keep the move of `rewindSteps` from everyone else: no one went back, and the
  * page's tags would count one more view of the first step.
  *
