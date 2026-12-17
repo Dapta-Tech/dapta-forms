@@ -30,10 +30,21 @@ describe('onboardingArrival', () => {
     expect(onboardingArrival({ me, useCase: null, recursos: guide, hasLiveForm: false })).toMatchObject({ recursos: { noOffer: false } });
   });
 
-  it('a guide reopened after its guided onboarding ended (a "No, thanks", on any device) comes without the offer', () => {
-    const ended = { ...me, guidedOnboardingEnded: true };
-    expect(onboardingArrival({ me: ended, useCase: null, recursos: guide, hasLiveForm: false })).toMatchObject({ flow: 'recursos', recursos: { noOffer: true } });
-    expect(onboardingArrival({ me: { ...me, guidedOnboardingEnded: false }, useCase: null, recursos: guide, hasLiveForm: false })).toMatchObject({ recursos: { noOffer: false } });
+  it('a guide reopened after its guided onboarding was left for later still comes with the offer', () => {
+    const later = { ...me, guidedOnboardingEnded: true, guideOfferDeclined: false };
+    expect(onboardingArrival({ me: later, useCase: null, recursos: guide, hasLiveForm: false })).toMatchObject({ flow: 'recursos', recursos: { noOffer: false } });
+    // An older API, without the field: not declined.
+    expect(onboardingArrival({ me: { ...me, guidedOnboardingEnded: true }, useCase: null, recursos: guide, hasLiveForm: false })).toMatchObject({ recursos: { noOffer: false } });
+  });
+
+  it('a guide reopened after a "No, thanks" to its offer (on any device) comes without the offer', () => {
+    const declined = { ...me, guidedOnboardingEnded: true, guideOfferDeclined: true };
+    expect(onboardingArrival({ me: declined, useCase: null, recursos: guide, hasLiveForm: false })).toMatchObject({ flow: 'recursos', recursos: { noOffer: true } });
+  });
+
+  it('with a form live a guide makes no offer, whatever came before', () => {
+    const later = { ...me, guidedOnboardingEnded: true, guideOfferDeclined: false };
+    expect(onboardingArrival({ me: later, useCase: null, recursos: guide, hasLiveForm: true })).toMatchObject({ flow: 'recursos', recursos: { noOffer: true } });
   });
 
   it('no script without a use case', () => {

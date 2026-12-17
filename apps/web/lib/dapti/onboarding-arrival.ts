@@ -10,7 +10,8 @@ import type { RecursosArrival } from './script-recursos';
  * the wizard (read here, never from the address). Someone with a form live
  * needs no help with their first one: no general script, and a guide's comes
  * without the offer to build a form. Nor does a guide reopened once this
- * person's guided onboarding ended (a "No, thanks", on any device).
+ * person said "No, thanks" to that offer (on any device). A guided onboarding
+ * left with "Lo termino después" keeps the offer: Dapti offers after the guide.
  */
 export function onboardingArrival({
   me,
@@ -18,12 +19,12 @@ export function onboardingArrival({
   recursos,
   hasLiveForm,
 }: {
-  me: Pick<Me, 'email' | 'onboardingAbout' | 'guidedOnboardingEnded'>;
+  me: Pick<Me, 'email' | 'onboardingAbout' | 'guidedOnboardingEnded' | 'guideOfferDeclined'>;
   useCase: OnboardingUseCase | null;
   recursos: RecursosArrival | null;
   hasLiveForm: boolean;
 }) {
   const known = { domain: companyDomain(me.email), about: me.onboardingAbout ?? null };
-  if (recursos) return { flow: 'recursos' as const, useCase: recursos.useCase, recursos: { ...recursos, noOffer: hasLiveForm || !!me.guidedOnboardingEnded }, ...known };
+  if (recursos) return { flow: 'recursos' as const, useCase: recursos.useCase, recursos: { ...recursos, noOffer: hasLiveForm || !!me.guideOfferDeclined }, ...known };
   return useCase && !hasLiveForm ? { flow: 'general' as const, useCase, ...known } : null;
 }

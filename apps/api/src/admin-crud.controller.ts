@@ -471,12 +471,17 @@ export class AdminCrudController {
    * Not admin-gated like the wizard's writes, on purpose. It only ever ends the
    * CALLER's own onboarding (the member id is in the write's guard), and a role
    * check here would keep without a menu a person whose role changed meanwhile.
+   *
+   * An optional body `{ declinedOffer: true }` says it was "No, thanks" to the
+   * offer of a guide (`guideOfferDeclined` on /v1/me). No body, or any other,
+   * is the plain "later" older clients send.
    */
   @Post('account/onboarding/finish-later')
   @HttpCode(200)
-  async finishOnboardingLater(@Req() req: ReqLike) {
+  async finishOnboardingLater(@Req() req: ReqLike, @Body() body?: unknown) {
     const p = await this.auth.resolveHost(req);
-    await this.admin.finishOnboardingLater(p);
+    const declinedOffer = (body as { declinedOffer?: unknown } | null | undefined)?.declinedOffer === true;
+    await this.admin.finishOnboardingLater(p, { declinedOffer });
     return { ok: true };
   }
 

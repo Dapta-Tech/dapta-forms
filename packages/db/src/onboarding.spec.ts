@@ -16,6 +16,7 @@ import {
   finishGuidedOnboarding,
   readGuidedOnboarding,
   claimOnboardingCelebration,
+  declineGuideOffer,
 } from './onboarding';
 
 let db: Db;
@@ -491,6 +492,36 @@ describe('the guided onboarding (the part after the wizard, in the chat)', () =>
     expect((await blob())?.guidedEndedAt).toBe(9000);
     await db.run(sql`DELETE FROM form WHERE account_id = ${ACCOUNT}`);
     expect(await read()).toBeNull();
+  });
+});
+
+describe('"No, thanks" to the offer of a guide (kept apart from the end of the guided onboarding)', () => {
+  const ME = 'mem_guided';
+  const guided = () => claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000, { guidedBy: ME });
+  const blob = async () => (await getAccountOnboarding(db, ACCOUNT))!.onboarding;
+
+  it('is recorded once for the guided person, and the first date stays', async () => {
+    await guided();
+    expect(await declineGuideOffer(db, ACCOUNT, ME, 8000)).toBe(true);
+    expect(await blob()).toMatchObject({ guidedBy: ME, guideOfferDeclinedAt: 8000 });
+    expect(await declineGuideOffer(db, ACCOUNT, ME, 9999)).toBe(false);
+    expect((await blob())?.guideOfferDeclinedAt).toBe(8000);
+  });
+
+  it('is recorded after the guided onboarding was left for later, and leaving it records none', async () => {
+    await guided();
+    await finishGuidedOnboarding(db, ACCOUNT, ME, 8000);
+    expect((await blob())?.guideOfferDeclinedAt).toBeUndefined();
+    expect(await declineGuideOffer(db, ACCOUNT, ME, 9000)).toBe(true);
+    expect(await blob()).toMatchObject({ guidedEndedAt: 8000, guideOfferDeclinedAt: 9000 });
+  });
+
+  it('nobody else records it, and a workspace without a guided onboarding is not touched', async () => {
+    await guided();
+    expect(await declineGuideOffer(db, ACCOUNT, 'mem_invited', 8000)).toBe(false);
+    expect((await blob())?.guideOfferDeclinedAt).toBeUndefined();
+    expect(await declineGuideOffer(db, OTHER_ACCOUNT, ME, 8000)).toBe(false);
+    expect(await getAccountOnboarding(db, OTHER_ACCOUNT)).toEqual({ onboarding: null, completedAt: null });
   });
 });
 

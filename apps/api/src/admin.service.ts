@@ -6,6 +6,7 @@ import {
   createForm,
   claimOnboardingCelebration,
   finishGuidedOnboarding,
+  declineGuideOffer,
   getAccountOnboarding,
   getFormTemplate,
   getMe,
@@ -182,8 +183,10 @@ export class AdminService {
       // Only for whoever can answer the wizard: it is what the home hands Dapti.
       onboardingAbout: isAdmin(p.role) && !view.accessGrant ? onboardingAbout(onboarding, view.locale) : null,
       guidedOnboarding,
-      // Ended for this person, for good: a guide they reopen makes no offer.
+      // Ended for this person, for good ("later", "No, thanks" or a publish).
       guidedOnboardingEnded: onboarding?.guidedBy === p.memberId && onboarding.guidedEndedAt != null,
+      // This person said "No, thanks" to a guide's offer: no guide offers it again.
+      guideOfferDeclined: onboarding?.guidedBy === p.memberId && onboarding.guideOfferDeclinedAt != null,
       ...(required ? { foundingMember: await this.founded(p) } : {}),
     };
   }
@@ -364,8 +367,13 @@ export class AdminService {
    * "I'll finish later" (`POST /v1/account/onboarding/finish-later`): end the
    * caller's guided onboarding. Nothing to end (it is over, it never was, it is
    * someone else's) is not an error: the caller has their menu either way.
+   *
+   * `declinedOffer`: it comes from "No, thanks" to the offer of a guide, which
+   * is recorded apart (first), so no guide offers it again; a plain "later"
+   * leaves that offer for the next guide.
    */
-  async finishOnboardingLater(p: HostPrincipal): Promise<void> {
+  async finishOnboardingLater(p: HostPrincipal, opts: { declinedOffer?: boolean } = {}): Promise<void> {
+    if (opts.declinedOffer) await declineGuideOffer(this.db, p.accountId, p.memberId);
     await finishGuidedOnboarding(this.db, p.accountId, p.memberId);
   }
 

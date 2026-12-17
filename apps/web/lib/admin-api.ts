@@ -376,6 +376,12 @@ export interface Me {
    */
   guidedOnboardingEnded?: boolean;
   /**
+   * True once THIS person answered "No, thanks" to the offer of a guide to
+   * build their form: a guide reopened after that makes no offer. "Lo termino
+   * después" does not set it. Optional so an older API reads as not declined.
+   */
+  guideOfferDeclined?: boolean;
+  /**
    * First-touch acquisition tags, so the browser can attach them as analytics
    * GROUP properties. Without them the onboarding funnel cannot be sliced by
    * campaign, which is most of the reason to measure it.
@@ -1114,7 +1120,7 @@ export const adminApi = {
       b,
     ),
   /** "I'll finish later": ends the caller's guided onboarding, for every device. */
-  finishOnboardingLater: () => req<{ ok: boolean }>('POST', '/v1/account/onboarding/finish-later'),
+  finishOnboardingLater: (body?: { declinedOffer: true }) => req<{ ok: boolean }>('POST', '/v1/account/onboarding/finish-later', body),
   /** Claim the workspace's one celebration of its first published form: `celebrate` true only for the call that claims it. */
   celebrateOnboarding: () => req<{ celebrate: boolean }>('POST', '/v1/account/onboarding/celebrate'),
 
