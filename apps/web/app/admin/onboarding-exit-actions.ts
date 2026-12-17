@@ -17,10 +17,13 @@ import { adminApi } from '@/lib/admin-api';
  * A button of another part of the page that calls this carries
  * `data-onboarding-exit`: while one is on the page, the shell's own button is
  * not drawn (globals.css), so there is never a double one.
+ *
+ * `declinedOffer`: the chat's "No, thanks" to the offer of a guide, stored as
+ * such so no guide offers it again (a plain "later" keeps that offer).
  */
-export async function finishOnboardingLaterAction(): Promise<{ ok: boolean }> {
+export async function finishOnboardingLaterAction(opts?: { declinedOffer: true }): Promise<{ ok: boolean }> {
   try {
-    await adminApi.finishOnboardingLater();
+    await adminApi.finishOnboardingLater(opts);
     return { ok: true };
   } catch (e) {
     unstable_rethrow(e);

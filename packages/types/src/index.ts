@@ -3107,6 +3107,13 @@ export const accountOnboardingSchema = z.object({
    * a reload, another device or a later publish never celebrates again.
    */
   celebratedAt: z.number().int().nonnegative().nullable().optional(),
+  /**
+   * Epoch-ms the guided person answered "No, thanks" to the offer of a guide
+   * to build their form. Apart from `guidedEndedAt`, which "I'll finish later"
+   * also writes: only this one keeps a guide from making the offer again.
+   * Written once, never cleared.
+   */
+  guideOfferDeclinedAt: z.number().int().nonnegative().nullable().optional(),
 });
 export type AccountOnboarding = z.infer<typeof accountOnboardingSchema>;
 

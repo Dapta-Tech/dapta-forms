@@ -607,6 +607,32 @@ describe('the guided onboarding: /v1/me and POST /v1/account/onboarding/finish-l
     expect((await c.me(asMember()))?.guidedOnboardingEnded).toBe(false);
   });
 
+  it('"No, thanks" to a guide\'s offer is told apart from leaving for later, and only for that person', async () => {
+    const c = await finishInChat();
+    expect((await c.me(asOwner()))?.guideOfferDeclined).toBe(false);
+    // "I'll finish later" ends it, and is no "No, thanks": a guide still offers.
+    await c.finishOnboardingLater(asOwner());
+    expect(await c.me(asOwner())).toMatchObject({ guidedOnboardingEnded: true, guideOfferDeclined: false });
+    // The "No, thanks" after that is recorded, for every later request.
+    expect(await c.finishOnboardingLater(asOwner(), { declinedOffer: true })).toEqual({ ok: true });
+    expect(await c.me(asOwner())).toMatchObject({ guidedOnboarding: null, guidedOnboardingEnded: true, guideOfferDeclined: true });
+    // Another member was never guided: their own "No, thanks" records nothing, and they see none.
+    await c.finishOnboardingLater(asMember(), { declinedOffer: true });
+    expect((await c.me(asMember()))?.guideOfferDeclined).toBe(false);
+  });
+
+  it('"No, thanks" during the guided onboarding ends it too', async () => {
+    const c = await finishInChat();
+    await c.finishOnboardingLater(asOwner(), { declinedOffer: true });
+    expect(await c.me(asOwner())).toMatchObject({ guidedOnboarding: null, guidedOnboardingEnded: true, guideOfferDeclined: true });
+  });
+
+  it('a member\'s "No, thanks" records nothing for the guided person', async () => {
+    const c = await finishInChat();
+    await c.finishOnboardingLater(asMember(), { declinedOffer: true });
+    expect(await c.me(asOwner())).toMatchObject({ guidedOnboarding: { hasForm: false }, guideOfferDeclined: false });
+  });
+
   it('a member calling it ends nobody else\'s onboarding', async () => {
     const c = await finishInChat();
     expect(await c.finishOnboardingLater(asMember())).toEqual({ ok: true });

@@ -429,6 +429,38 @@ export async function finishGuidedOnboarding(
 }
 
 /**
+ * Record that `memberId`, the guided person, answered "No, thanks" to the
+ * offer of a guide to build their form, so no guide offers it again, on any
+ * device. True on the call that recorded it; false when it was recorded
+ * before or the guided onboarding is someone else's (or there is none).
+ *
+ * Its own key and not `guidedEndedAt`: "I'll finish later" ends the guided
+ * onboarding too, and a guide opened after that still offers. Not guarded on
+ * the guided onboarding being on, since the offer comes after it ended as
+ * well. One guarded statement that sets one key, as above.
+ */
+export async function declineGuideOffer(
+  db: Db,
+  accountId: string,
+  memberId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const at = String(Math.trunc(now));
+  const written = await db.get<{ id: string }>(
+    db.dialect === 'postgres'
+      ? sql`UPDATE account SET onboarding = jsonb_set(onboarding, '{guideOfferDeclinedAt}', CAST(${at} AS jsonb))
+            WHERE id = ${accountId} AND onboarding->>'guidedBy' = ${memberId}
+              AND onboarding->>'guideOfferDeclinedAt' IS NULL
+            RETURNING id`
+      : sql`UPDATE account SET onboarding = json_set(onboarding, '$.guideOfferDeclinedAt', json(${at}))
+            WHERE id = ${accountId} AND json_extract(onboarding, '$.guidedBy') = ${memberId}
+              AND json_extract(onboarding, '$.guideOfferDeclinedAt') IS NULL
+            RETURNING id`,
+  );
+  return Boolean(written);
+}
+
+/**
  * End the workspace's guided onboarding, whoever it guides, when it has a
  * published form. For a form about to be deleted: it may have been published
  * since the last `readGuidedOnboarding` (by an agent, by a colleague), and once

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const finishOnboardingLater = vi.fn();
 vi.mock('@/lib/admin-api', () => ({
-  adminApi: { finishOnboardingLater: () => finishOnboardingLater() },
+  adminApi: { finishOnboardingLater: (body?: unknown) => finishOnboardingLater(body) },
 }));
 const rethrow = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ unstable_rethrow: rethrow }));
@@ -19,6 +19,13 @@ describe('finishOnboardingLaterAction', () => {
     finishOnboardingLater.mockResolvedValue({ ok: true });
     expect(await finishOnboardingLaterAction()).toEqual({ ok: true });
     expect(finishOnboardingLater).toHaveBeenCalledTimes(1);
+    expect(finishOnboardingLater).toHaveBeenCalledWith(undefined);
+  });
+
+  it('stores a "No, thanks" to the offer of a guide as such', async () => {
+    finishOnboardingLater.mockResolvedValue({ ok: true });
+    expect(await finishOnboardingLaterAction({ declinedOffer: true })).toEqual({ ok: true });
+    expect(finishOnboardingLater).toHaveBeenCalledWith({ declinedOffer: true });
   });
 
   it('says so when it could not be stored, instead of throwing into the chat', async () => {

@@ -683,6 +683,7 @@ describe('the questions step', () => {
     await click('dapti-script-later');
     await flush();
     expect(laterAction).toHaveBeenCalledTimes(1);
+    expect(laterAction).not.toHaveBeenCalledWith({ declinedOffer: true });
     expect(onExit).toHaveBeenCalledTimes(1);
     expect(script()).toMatchObject({ status: 'done', endedBy: 'later' });
   });
@@ -1704,6 +1705,8 @@ describe('the resource hub script (recursos)', () => {
     await flush();
     expect(q('dapti-recursos-declined')).not.toBeNull();
     expect(laterAction).toHaveBeenCalledTimes(1);
+    // Stored as a "No, thanks", not only as the end: "Lo termino después" keeps the offer of a guide.
+    expect(laterAction).toHaveBeenCalledWith({ declinedOffer: true });
     expect(onExit).toHaveBeenCalledTimes(1);
     expect(ofKind('onb_recursos_offer_declined')).toHaveLength(1);
     expect(script()).toMatchObject({ status: 'done', endedBy: 'finished' });
