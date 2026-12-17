@@ -138,7 +138,8 @@ export function OnboardingAccountMenu({
         aria-expanded={open}
         aria-label={m.account}
         title={m.account}
-        className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] md:h-9"
+        // Narrower beside the chat's tabs on a small phone (still 44 px wide): their labels need the room.
+        className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-muted-foreground group-has-[[data-top-bar-tabs]]/topbar:max-[399px]:px-0.5 transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] md:h-9"
       >
         <span
           aria-hidden

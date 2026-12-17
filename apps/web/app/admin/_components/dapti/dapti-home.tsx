@@ -1572,7 +1572,8 @@ export function DaptiHome({
       <div
         className={cn(
           'flex items-center justify-end',
-          actionsSlot ? 'gap-1' : narrow ? 'gap-2' : 'hidden gap-2 md:flex',
+          // Flush on a phone up to 400 px: the 44 px buttons keep their size, the tabs get the room.
+          actionsSlot ? 'gap-1 max-[399px]:gap-0' : narrow ? 'gap-2' : 'hidden gap-2 md:flex',
           // In a conversation the row is the chat's own bar, pinned at the
           // top of the screen: edge to edge of the page, on the rail's surface
           // and closed by a line, so it reads apart from the messages under it.
@@ -1695,7 +1696,9 @@ export function DaptiHome({
                     // 44 px tall in the bar too: a thumb's target, the track's full height.
                     // Tighter on a phone up to 400 px: beside the info, history and
                     // new chat buttons, "Vista previa" lost its end at 393 px.
-                    tabsInBar ? 'h-11 flex-auto px-3 max-[399px]:px-2' : 'h-11 md:h-9',
+                    // Tighter still up to 380 px (375 included): at 320 px the two tabs
+                    // have little more room than their words.
+                    tabsInBar ? 'h-11 flex-auto px-3 max-[399px]:px-2 max-[379px]:gap-1 max-[379px]:px-1' : 'h-11 md:h-9',
                     tab === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -1716,7 +1719,12 @@ export function DaptiHome({
                       role="img"
                       aria-label={home.waiting.dot}
                       data-testid="dapti-waiting-dot"
-                      className="h-2 w-2 shrink-0 rounded-full bg-signal"
+                      // Up to 380 px on the tab's corner, out of the row, as the
+                      // preview's count is: beside "Chat" it cut a label at 320 px.
+                      className={cn(
+                        'h-2 w-2 shrink-0 rounded-full bg-signal',
+                        tabsInBar && 'max-[379px]:absolute max-[379px]:right-1 max-[379px]:top-1',
+                      )}
                     />
                   ) : null}
                 </button>
