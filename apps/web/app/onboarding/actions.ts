@@ -6,7 +6,7 @@ import { cookies } from 'next/headers';
 import { adminApi, type OnboardingComplete, type OnboardingProgress } from '@/lib/admin-api';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from '@/lib/locale';
 import { NEXT_COOKIE, safeNextPath } from '@/lib/return-path';
-import { hubEntry, recursosHomePath } from '@/lib/hub-entry';
+import { chatHomePath, hubEntry, recursosHomePath } from '@/lib/hub-entry';
 
 /**
  * Persist one screen's worth of answers.
@@ -71,13 +71,6 @@ export interface CompleteOnboardingFailure {
  * that beat it), so the gate lets them through to an empty dashboard where "New
  * form" is the obvious next click.
  */
-/** The Dapti home the chat path lands on. What they wrote stays out of the address: the home reads it from the API. */
-function chatHomePath(useCase: string | null | undefined): string {
-  const params = ['start=chat'];
-  if (useCase) params.push(`use_case=${encodeURIComponent(useCase)}`);
-  return `/admin?${params.join('&')}`;
-}
-
 export async function completeOnboardingAction(
   input: OnboardingComplete,
 ): Promise<CompleteOnboardingFailure> {

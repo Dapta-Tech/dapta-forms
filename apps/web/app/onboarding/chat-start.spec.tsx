@@ -16,18 +16,24 @@ vi.mock('./actions', () => ({
   saveOnboardingStepAction: vi.fn(async () => undefined),
   completeOnboardingAction: (input: Record<string, unknown>) => completeOnboardingAction(input),
 }));
+/** A return path parked by the login (`quill_next`), or none. */
+let parked: string | undefined;
 vi.mock('next/headers', () => ({
-  cookies: vi.fn(async () => ({ get: () => undefined })),
+  cookies: vi.fn(async () => ({ get: (name: string) => (name === 'quill_next' && parked ? { name, value: parked } : undefined) })),
   headers: vi.fn(async () => new Headers({ 'cf-ipcountry': 'EC', 'accept-language': 'es-CO' })),
 }));
-vi.mock('next/navigation', () => ({
+vi.mock('next/navigation', async (original) => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
   },
+  // Next's own: what tells the wizard a completion that redirected from one that failed.
+  unstable_rethrow: (await original<typeof import('next/navigation')>()).unstable_rethrow,
 }));
 let daptaWorkspaceId: string | null = 'ws-iam-1';
+/** What `/v1/me` says on top of a person who still owes the wizard. */
+let meOver: Record<string, unknown> = {};
 vi.mock('@/lib/admin-api', () => ({
-  adminApi: { me: async () => ({ onboardingRequired: true, foundingMember: true, daptaWorkspaceId }) },
+  adminApi: { me: async () => ({ onboardingRequired: true, foundingMember: true, daptaWorkspaceId, ...meOver }) },
   ApiError: class extends Error {},
 }));
 vi.mock('@/lib/locale', () => ({ preferredLocale: async () => 'es' }));
@@ -140,6 +146,8 @@ beforeEach(() => {
   completeOnboardingAction.mockClear();
   stubHistory();
   daptaWorkspaceId = 'ws-iam-1';
+  meOver = {};
+  parked = undefined;
   vi.stubEnv('DAPTI_CHAT_ENABLED', 'true');
   vi.stubEnv('DAPTI_API_URL', 'https://dapti.example.com');
   vi.stubEnv('DFORMS_SURFACE_KEY', 'k');
@@ -219,6 +227,22 @@ describe("the browser's back after the wizard", () => {
     expect(vi.mocked(window.history.replaceState).mock.calls.length + vi.mocked(window.history.pushState).mock.calls.length).toBe(written);
   });
 
+  it('a completion that rejects with anything but a redirect is a failure, with its retry: never the landing', async () => {
+    await mount(true);
+    await reachLastScreen();
+    // A lost connection, and an error that only says NEXT_REDIRECT with nothing of Next's behind it.
+    for (const lost of [new TypeError('Failed to fetch'), Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT' })]) {
+      completeOnboardingAction.mockRejectedValueOnce(lost);
+      // The last screen's button, then the failure's retry.
+      const button = (host!.querySelector(CREATE) ?? host!.querySelector('[role="alert"] button')) as HTMLButtonElement;
+      await act(async () => button.click());
+      await settle();
+      expect(host!.querySelector('[role="alert"]')).not.toBeNull();
+      expect(host!.querySelector('[role="progressbar"]')).toBeNull();
+    }
+    expect(completeOnboardingAction).toHaveBeenCalledTimes(2);
+  });
+
   it('a completion that times out touches no history until it settles: its redirect may still come', async () => {
     vi.useFakeTimers();
     try {
@@ -271,6 +295,48 @@ describe("the browser's back after the wizard", () => {
     await settle();
     expect(at).toBe(0);
     expect(completeOnboardingAction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the wizard loaded again once it is done', () => {
+  /** Where the page sends them: it only redirects. */
+  async function landing(): Promise<string> {
+    const thrown = await OnboardingPage({ searchParams: Promise.resolve({ step: '5' }) }).then(
+      () => null,
+      (e: Error) => e.message,
+    );
+    return thrown!.replace(/^NEXT_REDIRECT:/, '');
+  }
+  const done = (over: Record<string, unknown>) => (meOver = { onboardingRequired: false, onboardingCompletedAt: 1, ...over });
+
+  it('a reload while the completion was on its way, Dapti leading and no form yet: the chat starts, not the bare home', async () => {
+    done({ guidedOnboarding: { hasForm: false } });
+    expect(await landing()).toBe('/admin?start=chat&use_case=other');
+  });
+
+  it('on their way to a guide, its script: the guide is still parked when the completion never answered', async () => {
+    done({ guidedOnboarding: { hasForm: false } });
+    parked = '/admin/playbooks/hook-de-dolor?pdf=1';
+    expect(await landing()).toBe('/admin?start=chat&flow=recursos&guide=hook-de-dolor&pdf=1');
+  });
+
+  it.each([
+    ['Dapti leads no one', {}],
+    ['the guided onboarding ended', { guidedOnboarding: null }],
+    ['there is a form already', { guidedOnboarding: { hasForm: true } }],
+  ])('%s: the home', async (_name, over) => {
+    done(over);
+    parked = '/admin/playbooks/hook-de-dolor';
+    expect(await landing()).toBe('/admin');
+  });
+
+  it('without the chat (switched off, or a workspace that cannot reach Dapti): the home', async () => {
+    done({ guidedOnboarding: { hasForm: false } });
+    vi.stubEnv('DAPTI_CHAT_ENABLED', 'false');
+    expect(await landing()).toBe('/admin');
+    vi.stubEnv('DAPTI_CHAT_ENABLED', 'true');
+    daptaWorkspaceId = null;
+    expect(await landing()).toBe('/admin');
   });
 });
 

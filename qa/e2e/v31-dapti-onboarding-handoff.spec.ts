@@ -150,50 +150,114 @@ for (const locale of ['es-CO', 'en-US']) {
   });
 }
 
+/** Signed up with Dapti's stand-in ready to build, through the wizard and the script to the approved questions: the build is out. */
+async function buildForm(page: Page, stageMs: number) {
+  const email = await signUp(page);
+  // The stand-in of Dapti's dForms skill builds this person's form through the API.
+  await fetch(`${MOCK}/__onboarding`, {
+    method: 'POST',
+    body: JSON.stringify({ api: API, headers: { 'x-quill-email': email }, faults: [], stageMs }),
+  });
+  await reachLastScreen(page);
+  await page.getByTestId('onboarding-create').click();
+  const at = (id: string) => page.getByTestId(`dapti-script-${id}`);
+  await at('no-website').click();
+  await at('business').fill('Autos Ejemplo');
+  await at('sells').fill('carros usados');
+  await at('customers').fill('familias de la ciudad');
+  await at('business-submit').click();
+  await at('logo-skip').click();
+  await at('brand-confirm').click();
+  await at('approve').click({ timeout: 20_000 });
+}
+
+/** The phone widths the top bar is checked at. */
+const PHONE_WIDTHS = [320, 360, 375, 393, 400, 430];
+
+for (const locale of ['es-CO', 'en-US']) {
+  test.describe(`the top bar at its fullest (${locale})`, () => {
+    test.use({ locale });
+
+    test(`Chat and Preview are whole beside the info, history and new chat buttons, with the waiting dot, at ${PHONE_WIDTHS.join(', ')} px`, async ({ page }) => {
+      test.skip((page.viewportSize()?.width ?? 1280) >= 768, 'phone layout');
+      test.setTimeout(90_000);
+      await buildForm(page, 300);
+      const tab = page.getByTestId('dapti-tab-preview');
+      await expect(tab).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByTestId('dapti-script-publish')).toBeAttached({ timeout: 20_000 });
+      // Looking at the form while Dapti waits for an answer: the chat's tab
+      // wears its waiting dot.
+      await tab.click();
+      await expect(page.getByTestId('dapti-waiting-dot')).toBeVisible();
+      for (const width of PHONE_WIDTHS) {
+        await page.setViewportSize({ width, height: 800 });
+        // At its widest: the info button a Dapta deployment adds (a 44 px
+        // stand-in where this one has none, as its own button is).
+        await page.evaluate(() => {
+          const history = document.querySelector('[data-testid="dapti-history-anchor"]');
+          if (!document.querySelector('[data-testid="dapti-info"], [data-qa-info]') && history) {
+            const info = document.createElement('span');
+            info.dataset.qaInfo = '';
+            info.style.cssText = 'display:inline-block;width:44px;height:44px;flex:none';
+            history.before(info);
+          }
+        });
+        await page.waitForTimeout(100);
+        for (const id of ['dapti-tab-chat', 'dapti-tab-preview']) {
+          const cut = await page.getByTestId(id).locator('.truncate').evaluate((el) => el.scrollWidth > el.clientWidth);
+          expect(cut, `${id} whole at ${width} px`).toBe(false);
+        }
+        // Nothing is pushed out of the bar to make room.
+        const box = await page.getByTestId('dapti-new-chat').boundingBox();
+        expect(box!.x + box!.width, `new chat inside the screen at ${width} px`).toBeLessThanOrEqual(width);
+        const overflow = await page.getByTestId('mobile-top-bar').evaluate((el) => el.scrollWidth > el.clientWidth);
+        expect(overflow, `top bar fits at ${width} px`).toBe(false);
+      }
+    });
+  });
+}
+
 test.describe('in Spanish', () => {
   test.use({ locale: 'es-CO' });
 
-  test('on a 393 px phone, "Vista previa" is whole beside the bar buttons once the form is built', async ({ page }) => {
+  test('on a phone, the preview stays where the person moved it after the build: it does not go back to the cover by itself', async ({ page }) => {
     test.skip((page.viewportSize()?.width ?? 1280) >= 768, 'phone layout');
-    await page.setViewportSize({ width: 393, height: 852 });
-    const email = await signUp(page);
-    // The stand-in of Dapti's dForms skill builds this person's form through the API.
-    await fetch(`${MOCK}/__onboarding`, {
-      method: 'POST',
-      body: JSON.stringify({ api: API, headers: { 'x-quill-email': email }, faults: [], stageMs: 300 }),
-    });
-    await reachLastScreen(page);
-    await page.getByTestId('onboarding-create').click();
-    const at = (id: string) => page.getByTestId(`dapti-script-${id}`);
-    await at('no-website').click();
-    await at('business').fill('Autos Ejemplo');
-    await at('sells').fill('carros usados');
-    await at('customers').fill('familias de la ciudad');
-    await at('business-submit').click();
-    await at('logo-skip').click();
-    await at('brand-confirm').click();
-    await at('approve').click({ timeout: 20_000 });
+    await buildForm(page, 1_200);
     const tab = page.getByTestId('dapti-tab-preview');
     await expect(tab).toBeVisible({ timeout: 20_000 });
-    // At its widest: the info button a Dapta deployment adds (a stand-in where
-    // this one has none) and the chat's waiting dot.
-    await page.evaluate(() => {
-      const history = document.querySelector('[data-testid="dapti-history-anchor"]');
-      if (!document.querySelector('[data-testid="dapti-info"]') && history) {
-        const info = document.createElement('span');
-        info.style.cssText = 'display:inline-block;width:44px;height:44px;flex:none';
-        history.before(info);
+    await tab.click();
+    // The build shows its last screen, the end of the form.
+    const position = page.getByTestId('preview-position');
+    await expect(position).toHaveText(/^(\d+)\/\1$/, { timeout: 20_000 });
+    const total = Number((await position.textContent())!.split('/')[1]);
+    await page.getByTestId('preview-prev').click();
+    await expect(position).toHaveText(`${total - 1}/${total}`);
+    await expect(page.getByTestId('dapti-script-publish')).toBeAttached({ timeout: 20_000 });
+    // Well past the pause after which an untouched preview goes back to the cover.
+    await page.waitForTimeout(3_000);
+    await expect(position).toHaveText(`${total - 1}/${total}`);
+  });
+
+  test('a reload while the completion is on its way lands on the chat start, not on the bare home', async ({ page }) => {
+    const email = await signUp(page);
+    await reachLastScreen(page);
+    // The completion reaches the API, and its answer never reaches the page.
+    await page.route('**/onboarding*', async (route) => {
+      if (route.request().method() === 'POST' && route.request().headers()['next-action']) {
+        await route.fetch().catch(() => null);
+        await new Promise(() => {});
       }
-      const chat = document.querySelector('[data-testid="dapti-tab-chat"]');
-      if (chat && !document.querySelector('[data-testid="dapti-waiting-dot"]')) {
-        const dot = document.createElement('span');
-        dot.className = 'h-2 w-2 shrink-0 rounded-full bg-signal';
-        chat.append(dot);
-      }
+      await route.continue();
     });
-    for (const id of ['dapti-tab-chat', 'dapti-tab-preview']) {
-      const cut = await page.getByTestId(id).locator('.truncate').evaluate((el) => el.scrollWidth > el.clientWidth);
-      expect(cut, `${id} whole at 393 px`).toBe(false);
-    }
+    await page.getByTestId('onboarding-create').click();
+    await expect
+      .poll(async () => ((await fetch(`${API}/v1/me`, { headers: { 'x-quill-email': email } }).then((r) => r.json())) as { onboardingRequired: boolean }).onboardingRequired, {
+        timeout: 20_000,
+      })
+      .toBe(false);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    const seen = addresses(page);
+    await page.reload();
+    await landsOn(page, seen, GENERAL, page.getByTestId('dapti-script-website'));
   });
 });

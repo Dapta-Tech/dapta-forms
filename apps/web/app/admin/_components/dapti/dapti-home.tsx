@@ -1038,6 +1038,8 @@ export function DaptiHome({
   const onOpened = useCallback(() => setOpenAt(null), []);
   const openFromCard = useCallback(
     (formId: string, key: string | null) => {
+      // The screen the card asked for stays: the build's return to the cover does not undo it.
+      scriptRef.current?.holdPreview();
       if (closedRef.current.includes(formId)) {
         closedRef.current = closedRef.current.filter((f) => f !== formId);
         setClosedForms(closedRef.current);
@@ -1164,6 +1166,8 @@ export function DaptiHome({
       const onInput = () => {
         if (!previewBoxRef.current?.contains(el)) return;
         inputAt = Date.now();
+        // The form is theirs now: the build's return to the cover leaves it be.
+        scriptRef.current?.holdPreview();
       };
       for (const type of INPUTS) doc.addEventListener(type, onInput, { capture: true, passive: true });
       hooked.set(doc, () => {
@@ -1572,7 +1576,8 @@ export function DaptiHome({
       <div
         className={cn(
           'flex items-center justify-end',
-          actionsSlot ? 'gap-1' : narrow ? 'gap-2' : 'hidden gap-2 md:flex',
+          // Flush on a phone up to 400 px: the 44 px buttons keep their size, the tabs get the room.
+          actionsSlot ? 'gap-1 max-[399px]:gap-0' : narrow ? 'gap-2' : 'hidden gap-2 md:flex',
           // In a conversation the row is the chat's own bar, pinned at the
           // top of the screen: edge to edge of the page, on the rail's surface
           // and closed by a line, so it reads apart from the messages under it.
@@ -1695,7 +1700,9 @@ export function DaptiHome({
                     // 44 px tall in the bar too: a thumb's target, the track's full height.
                     // Tighter on a phone up to 400 px: beside the info, history and
                     // new chat buttons, "Vista previa" lost its end at 393 px.
-                    tabsInBar ? 'h-11 flex-auto px-3 max-[399px]:px-2' : 'h-11 md:h-9',
+                    // Tighter still up to 380 px (375 included): at 320 px the two tabs
+                    // have little more room than their words.
+                    tabsInBar ? 'h-11 flex-auto px-3 max-[399px]:px-2 max-[379px]:gap-1 max-[379px]:px-1' : 'h-11 md:h-9',
                     tab === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -1716,7 +1723,12 @@ export function DaptiHome({
                       role="img"
                       aria-label={home.waiting.dot}
                       data-testid="dapti-waiting-dot"
-                      className="h-2 w-2 shrink-0 rounded-full bg-signal"
+                      // Up to 380 px on the tab's corner, out of the row, as the
+                      // preview's count is, with its ring: beside "Chat" it cut a label at 320 px.
+                      className={cn(
+                        'h-2 w-2 shrink-0 rounded-full bg-signal',
+                        tabsInBar && 'max-[379px]:absolute max-[379px]:right-1 max-[379px]:top-1 max-[379px]:ring-2 max-[379px]:ring-background',
+                      )}
                     />
                   ) : null}
                 </button>
@@ -1802,7 +1814,15 @@ export function DaptiHome({
             className={cn('flex h-full min-h-0 flex-col gap-2', showTabs && tab !== 'preview' && 'hidden')}
           >
             {keyboard ? null : waitingAside ? waitingBar : null}
-            <div ref={previewBoxRef} className="min-h-0 flex-1">
+            {/* A tap or a key on the preview's controls (the pager, its bar)
+                makes it the person's: after a build it stays where they took
+                it. In the form's own frame, the listeners above do the same. */}
+            <div
+              ref={previewBoxRef}
+              className="min-h-0 flex-1"
+              onPointerDownCapture={script.holdPreview}
+              onKeyDownCapture={script.holdPreview}
+            >
               <DaptiPreview
               formId={activeFormId}
               version={version}
@@ -1810,6 +1830,7 @@ export function DaptiHome({
               editedFormId={editedFormId}
               touched={touched}
               onSelect={(id) => {
+                script.holdPreview();
                 // Picked by the person: no longer closed.
                 if (closedRef.current.includes(id)) {
                   const next = closedRef.current.filter((f) => f !== id);

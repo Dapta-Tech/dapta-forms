@@ -4,7 +4,7 @@ import { getMessages } from '@quill/shared';
 import { adminApi, ApiError } from '@/lib/admin-api';
 import { PH_ID_COOKIE, sanitizeLandingDistinctId } from '@/lib/attribution';
 import { preferredLocale } from '@/lib/locale';
-import { hubEntry } from '@/lib/hub-entry';
+import { chatHomePath, hubEntry, recursosHomePath } from '@/lib/hub-entry';
 import { NEXT_COOKIE } from '@/lib/return-path';
 import { currentOnboardingCohort } from '@/lib/dapta-onboarding';
 import { visitorCountry } from '@/lib/visitor-country';
@@ -15,6 +15,24 @@ import { PlatformGtm, resolvePlatformGtmId } from '@/components/analytics/platfo
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { OnboardingWizard } from './wizard';
 import { WizardRestart } from './wizard-restart';
+
+/**
+ * Where someone the wizard is done with goes from here: the home. Unless the
+ * chat with Dapti leads them and there is no form yet, which is a reload while
+ * the completion was on its way (the API took it, the page never got its
+ * redirect): the chat's start, as that redirect would have been.
+ *
+ * `/v1/me` does not carry the wizard's use case, so the general script starts
+ * on "other": exact when they wrote what the form is for, its neutral start
+ * otherwise. A guide still parked (the completion spends it) is the resource
+ * hub's script for it.
+ */
+async function onboardedHome(me: Awaited<ReturnType<typeof adminApi.me>>): Promise<string> {
+  if (!daptiChatEnabled() || !me.daptaWorkspaceId || !me.guidedOnboarding || me.guidedOnboarding.hasForm) return '/admin';
+  const hub = hubEntry((await cookies()).get(NEXT_COOKIE)?.value);
+  if (hub) return recursosHomePath(hub.playbook, null, { pdf: hub.pdf });
+  return chatHomePath('other');
+}
 
 /**
  * The first-run wizard.
@@ -44,7 +62,7 @@ export default async function OnboardingPage({
     throw e;
   }
 
-  if (!me.onboardingRequired) redirect('/admin');
+  if (!me.onboardingRequired) redirect(await onboardedHome(me));
 
   // The wizard mirrors its screen into `?step=N` as it moves, but the answers
   // live only in client state — a reload or deep link restarts at question one

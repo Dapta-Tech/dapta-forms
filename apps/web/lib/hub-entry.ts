@@ -47,6 +47,13 @@ export function hubEntry(next: string | null | undefined, now: number = Date.now
   };
 }
 
+/** The Dapti home the wizard's chat path lands on. What they wrote stays out of the address: the home reads it from the API. */
+export function chatHomePath(useCase: string | null | undefined): string {
+  const params = ['start=chat'];
+  if (useCase) params.push(`use_case=${encodeURIComponent(useCase)}`);
+  return `/admin?${params.join('&')}`;
+}
+
 /**
  * Where a signup from the resource hub that chose Dapti lands: the Dapti home
  * with the resource hub's onboarding script (`lib/dapti/script-recursos.ts`)

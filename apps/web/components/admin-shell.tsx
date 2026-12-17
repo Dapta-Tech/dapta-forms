@@ -1897,7 +1897,7 @@ export function AdminShell({
         data-testid="mobile-top-bar"
         data-onboarding-bar={menuHeld || undefined}
         className={cn(
-          'group/topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 has-[[data-top-bar-tabs]]:gap-1 max-[359px]:has-[[data-top-bar-tabs]]:px-2',
+          'group/topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 has-[[data-top-bar-tabs]]:gap-1 max-[399px]:has-[[data-top-bar-tabs]]:gap-0 max-[399px]:has-[[data-top-bar-tabs]]:px-1',
           menuHeld ? 'shrink-0 flex-wrap md:h-[52px] md:flex-nowrap md:px-4 md:py-0' : 'md:hidden',
         )}
       >

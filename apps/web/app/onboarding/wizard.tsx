@@ -40,7 +40,7 @@
  * measuring.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type CSSProperties } from 'react';
-import { isRedirectError } from 'next/dist/client/components/redirect-error';
+import { unstable_rethrow } from 'next/navigation';
 import { withNewFormBranding } from '@quill/engine';
 import { COUNTRIES, formThemeVars, parsePhoneEntry, type FormsMessages, type Locale } from '@quill/shared';
 import { StepInput } from '@/components/public/step-input';
@@ -484,9 +484,15 @@ export function OnboardingWizard({
               }
             : {}),
         }).catch((e: unknown) => {
-          if (!isRedirectError(e)) throw e;
-          redirected = true;
-          return null;
+          // Next's public way to tell its own control flow (the redirect)
+          // from a failure: it rethrows the first and lets the second through.
+          try {
+            unstable_rethrow(e);
+          } catch {
+            redirected = true;
+            return null;
+          }
+          throw e;
         });
         const result = await callAction(() => completion, { timeoutMs: 30_000 });
         // Only a FAILURE returns: every path where the API answered ends in a
