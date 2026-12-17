@@ -40,6 +40,7 @@
  * measuring.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type CSSProperties } from 'react';
+import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import { withNewFormBranding } from '@quill/engine';
 import { COUNTRIES, formThemeVars, parsePhoneEntry, type FormsMessages, type Locale } from '@quill/shared';
 import { StepInput } from '@/components/public/step-input';
@@ -162,6 +163,13 @@ export function OnboardingWizard({
   const [failed, setFailed] = useState(false);
   /** The failed completion was the chat path, so its retry is the chat path too. */
   const [chatPicked, setChatPicked] = useState(false);
+  /**
+   * The completion answered with where they land, and Next's router is taking
+   * them there. Nothing in this page may move from here on: see `finish`.
+   */
+  const [landing, setLanding] = useState(false);
+  /** A completion in flight: a second click (a double click lands twice) waits for it. */
+  const completing = useRef(false);
   /**
    * The phone field as it is being typed.
    *
@@ -411,6 +419,7 @@ export function OnboardingWizard({
 
   const finish = useCallback(
     (id: string, start: 'template' | 'chat' = 'template', given?: Record<string, string>) => {
+      if (completing.current) return;
       // The answer that finishes the wizard is not in `answers` yet (its
       // state update lands after this call): the caller hands them all.
       const picked = given ?? answers;
@@ -423,6 +432,7 @@ export function OnboardingWizard({
         cohort,
         ...flowProps,
       });
+      completing.current = true;
       setFailed(false);
       // `async` so the scope returns a PROMISE. A non-thenable body ends the
       // transition in the same tick: `submitting` would flip straight back to
@@ -441,47 +451,68 @@ export function OnboardingWizard({
         // Transport-safe (30s: this one call creates the account's first form):
         // a rejected invocation lands on the Failed screen with a retry, not on
         // an unhandled rejection that silently drops them back into the wizard.
-        const result = await callAction(
-          () =>
-            completeOnboardingAction({
-              template: id,
-              role: picked.role ?? null,
-              industry: picked.industry ?? null,
-              industryText: picked.industryText ?? null,
-              useCase: picked.useCase ?? null,
-              purpose: picked.purpose ?? null,
-              crm: picked.crm ?? null,
-              leadVolume: picked.leadVolume ?? null,
-              leadSource: picked.leadSource ?? null,
-              phone: picked.phone ?? null,
-              // The cohort travels too, so the server can record WHY the questions
-              // this person never saw are empty. Without it a Dapta account's null
-              // industry is indistinguishable from a gap in our own data.
-              cohort,
-              locale,
-              ...(start === 'chat' ? { start } : {}),
-              ...(hub
-                ? {
-                    flow: 'hub' as const,
-                    playbook: hub.playbook,
-                    ...(hub.playbookLocale ? { playbookLocale: hub.playbookLocale } : {}),
-                  }
-                : {}),
-            }),
-          { timeoutMs: 30_000 },
-        );
+        // Every completion the API answers ends in a redirect, which reaches
+        // here as a REJECTION while Next's router is still on its way to the
+        // address. It is the success, not a failure: and while that navigation
+        // is pending, any history write of this page (the failure path's
+        // `restoreStep`) makes the router drop it and refresh the wizard's
+        // address instead, which the person, onboarded by then, leaves for the
+        // bare /admin. That is how the script's address got lost.
+        let redirected = false;
+        const completion = completeOnboardingAction({
+          template: id,
+          role: picked.role ?? null,
+          industry: picked.industry ?? null,
+          industryText: picked.industryText ?? null,
+          useCase: picked.useCase ?? null,
+          purpose: picked.purpose ?? null,
+          crm: picked.crm ?? null,
+          leadVolume: picked.leadVolume ?? null,
+          leadSource: picked.leadSource ?? null,
+          phone: picked.phone ?? null,
+          // The cohort travels too, so the server can record WHY the questions
+          // this person never saw are empty. Without it a Dapta account's null
+          // industry is indistinguishable from a gap in our own data.
+          cohort,
+          locale,
+          ...(start === 'chat' ? { start } : {}),
+          ...(hub
+            ? {
+                flow: 'hub' as const,
+                playbook: hub.playbook,
+                ...(hub.playbookLocale ? { playbookLocale: hub.playbookLocale } : {}),
+              }
+            : {}),
+        }).catch((e: unknown) => {
+          if (!isRedirectError(e)) throw e;
+          redirected = true;
+          return null;
+        });
+        const result = await callAction(() => completion, { timeoutMs: 30_000 });
         // Only a FAILURE returns: every path where the API answered ends in a
         // redirect, which throws. `/admin` is not a fallback while the claim is
         // unwritten — the first-run gate reads the same column this request
         // failed to set and would bounce them back into a wizard remounted at
         // question one, with their answers gone. Say so, and offer a retry.
+        if (redirected) {
+          setLanding(true);
+          return;
+        }
         if (result && !result.ok) {
-          // The address is the first step's since the rewind: back to the
-          // screen they are on, or the tags count a view of step one.
-          restoreStep(index);
           setChatPicked(start === 'chat');
           setFailed(true);
+          // The address is the first step's since the rewind: back to the
+          // screen they are on, or the tags count a view of step one. Only
+          // once the completion settled: one that timed out here may still
+          // answer, and its redirect must find the history as it left it.
+          void completion.then(
+            () => {
+              if (!redirected) restoreStep(index);
+            },
+            () => restoreStep(index),
+          );
         }
+        completing.current = false;
       });
     },
     [answers, cohort, locale, recommended, hub, flowProps, index],
@@ -505,7 +536,7 @@ export function OnboardingWizard({
   // disabled copy of itself — a frozen page with a greyed-out button reads as a
   // hang, and this is the last thing before a screen they have never seen.
   // No question on the hub's door to Dapti: the wizard is only its creating screen.
-  if (submitting || (hubToChat && !failed)) return <CreatingScreen m={m} guide={Boolean(hub)} />;
+  if (submitting || landing || (hubToChat && !failed)) return <CreatingScreen m={m} guide={Boolean(hub)} />;
   // The completion did not go through. The answers are still in state, so
   // retrying is one button and nothing has to be re-answered.
   if (failed) {

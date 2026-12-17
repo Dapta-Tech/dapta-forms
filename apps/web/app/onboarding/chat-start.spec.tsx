@@ -202,6 +202,66 @@ describe("the browser's back after the wizard", () => {
     expect(completeOnboardingAction).toHaveBeenCalledTimes(2);
   });
 
+  it('a completion that redirects is the success: no failure, and no history write while the router takes them there', async () => {
+    await mount(true);
+    await reachLastScreen();
+    // What Next hands the caller of an action that redirected, while its router navigates.
+    completeOnboardingAction.mockRejectedValueOnce(
+      Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;replace;/admin?start=chat&use_case=leads;307;' }),
+    );
+    await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+    await settle();
+    const written = vi.mocked(window.history.replaceState).mock.calls.length + vi.mocked(window.history.pushState).mock.calls.length;
+    await settle();
+    expect(host!.querySelector('[role="alert"]')).toBeNull();
+    expect(host!.querySelector('.ob--creating')).not.toBeNull();
+    expect(urls[at]).toBe('?step=1');
+    expect(vi.mocked(window.history.replaceState).mock.calls.length + vi.mocked(window.history.pushState).mock.calls.length).toBe(written);
+  });
+
+  it('a completion that times out touches no history until it settles: its redirect may still come', async () => {
+    vi.useFakeTimers();
+    try {
+      await mount(true);
+      await reachLastScreen();
+      const last = urls[at];
+      let answer!: (e: unknown) => void;
+      completeOnboardingAction.mockImplementationOnce(() => new Promise((_, reject) => (answer = reject)));
+      await act(async () => (host!.querySelector(CREATE) as HTMLButtonElement).click());
+      await act(async () => vi.advanceTimersByTimeAsync(31_000));
+      // The failure is said, the address stays the one the redirect will replace.
+      expect(host!.querySelector('[role="alert"]')).not.toBeNull();
+      expect(urls[at]).toBe('?step=1');
+      const written = vi.mocked(window.history.replaceState).mock.calls.length;
+      await act(async () => {
+        answer(Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;replace;/admin?start=chat;307;' }));
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(vi.mocked(window.history.replaceState).mock.calls.length).toBe(written);
+      expect(urls[at]).not.toBe(last);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a double click completes once and rewinds once', async () => {
+    await mount(true);
+    await reachLastScreen();
+    let answer!: (r: { ok: false }) => void;
+    completeOnboardingAction.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const create = host!.querySelector(CREATE) as HTMLButtonElement;
+    await act(async () => {
+      create.click();
+      create.click();
+    });
+    await settle();
+    expect(completeOnboardingAction).toHaveBeenCalledTimes(1);
+    expect(window.history.go).toHaveBeenCalledTimes(1);
+    // Settled, so React's transitions of the next tests are not held behind it.
+    await act(async () => answer({ ok: false }));
+    await settle();
+  });
+
   it('counts the entries, not the steps: going back inside the wizard adds one too', async () => {
     await mount(true);
     await reachLastScreen();

@@ -8,7 +8,7 @@ import { captureEvent } from '@/lib/product-analytics';
 import { prefersReducedMotion } from '@/lib/reduced-motion';
 import type { DaptiChatMessage } from '@/lib/dapti/chat-state';
 import { waitingBlock, type DaptiBlock } from '@/lib/dapti/dcb';
-import { buildScreen, isBuilt } from '@/lib/dapti/build-stages';
+import { BUILT_PAUSE_MS, BUILT_SCREEN, buildScreen, isBuilt } from '@/lib/dapti/build-stages';
 import { onboardingStartFor, type DaptiOnboardingAbout, type DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
 import { normalizeOnboardingWebsite } from '@/lib/dapti/onboarding-website';
 import { ONB_FUNNEL_EVENTS, claimOnbFunnelEvent, onbFunnelProperties, type OnbFunnelEvent } from '@/lib/dapti/onboarding-funnel';
@@ -1139,6 +1139,8 @@ export function useDaptiScript({
   const building = state?.turn?.kind === 'build';
   const formId = data?.formId ?? null;
   const follows = useRef(false);
+  /** The build moved the preview: once it is over, the preview goes back to the start. */
+  const rewinds = useRef(false);
   const drawn = useRef(previewForm);
   const tick = useRef(0);
   const [buildFocus, setBuildFocus] = useState<{ key: string; tick: number } | null>(null);
@@ -1149,7 +1151,18 @@ export function useDaptiScript({
     if (!follows.current || !previewForm || previewForm.id !== formId) return;
     if (!building) follows.current = false;
     const key = buildScreen(previewForm.config);
-    if (key) setBuildFocus({ key, tick: (tick.current += 1) });
+    if (!key) return;
+    setBuildFocus({ key, tick: (tick.current += 1) });
+    rewinds.current = true;
+  }, [previewForm, formId, building]);
+  // The build over and the form whole: back to where the form starts.
+  useEffect(() => {
+    if (building || !rewinds.current || !previewForm || previewForm.id !== formId || !isBuilt(previewForm.config)) return;
+    const timer = window.setTimeout(() => {
+      rewinds.current = false;
+      setBuildFocus({ key: BUILT_SCREEN, tick: (tick.current += 1) });
+    }, BUILT_PAUSE_MS);
+    return () => window.clearTimeout(timer);
   }, [previewForm, formId, building]);
 
   // --- The resource hub's steps (`script-recursos.ts`) ---

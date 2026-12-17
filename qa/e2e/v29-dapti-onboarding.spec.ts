@@ -142,6 +142,10 @@ test('without a website: the business, the brand, the questions approved, the fo
     await expect(frame.getByText('Hecho para ti')).toBeVisible();
     await expect(frame.getByText('¿Qué estás buscando?')).toBeVisible();
     await expect(frame.getByText('Revisando tus respuestas')).toBeVisible({ timeout: 10_000 });
+    // Built, the preview goes back to where the form starts, never staying on its end.
+    await expect(at(page, 'publish')).toBeVisible({ timeout: 20_000 });
+    await expect(frame.getByRole('heading', { name: 'Cuéntanos qué buscas' })).toBeVisible({ timeout: 10_000 });
+    await expect(frame.getByText('Revisando tus respuestas')).toHaveCount(0);
   }
   await expect(at(page, 'publish')).toBeVisible({ timeout: 20_000 });
   await expect(bar(page)).toBeVisible();

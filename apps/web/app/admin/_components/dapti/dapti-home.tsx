@@ -1693,7 +1693,9 @@ export function DaptiHome({
                   className={cn(
                     'relative inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors',
                     // 44 px tall in the bar too: a thumb's target, the track's full height.
-                    tabsInBar ? 'h-11 flex-auto px-3 max-[359px]:px-2' : 'h-11 md:h-9',
+                    // Tighter on a phone up to 400 px: beside the info, history and
+                    // new chat buttons, "Vista previa" lost its end at 393 px.
+                    tabsInBar ? 'h-11 flex-auto px-3 max-[399px]:px-2' : 'h-11 md:h-9',
                     tab === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
