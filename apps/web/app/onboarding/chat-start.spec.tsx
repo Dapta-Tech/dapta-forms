@@ -20,10 +20,12 @@ vi.mock('next/headers', () => ({
   cookies: vi.fn(async () => ({ get: () => undefined })),
   headers: vi.fn(async () => new Headers({ 'cf-ipcountry': 'EC', 'accept-language': 'es-CO' })),
 }));
-vi.mock('next/navigation', () => ({
+vi.mock('next/navigation', async (original) => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
   },
+  // Next's own: what tells the wizard a completion that redirected from one that failed.
+  unstable_rethrow: (await original<typeof import('next/navigation')>()).unstable_rethrow,
 }));
 let daptaWorkspaceId: string | null = 'ws-iam-1';
 vi.mock('@/lib/admin-api', () => ({
@@ -217,6 +219,22 @@ describe("the browser's back after the wizard", () => {
     expect(host!.querySelector('.ob--creating')).not.toBeNull();
     expect(urls[at]).toBe('?step=1');
     expect(vi.mocked(window.history.replaceState).mock.calls.length + vi.mocked(window.history.pushState).mock.calls.length).toBe(written);
+  });
+
+  it('a completion that rejects with anything but a redirect is a failure, with its retry: never the landing', async () => {
+    await mount(true);
+    await reachLastScreen();
+    // A lost connection, and an error that only says NEXT_REDIRECT with nothing of Next's behind it.
+    for (const lost of [new TypeError('Failed to fetch'), Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT' })]) {
+      completeOnboardingAction.mockRejectedValueOnce(lost);
+      // The last screen's button, then the failure's retry.
+      const button = (host!.querySelector(CREATE) ?? host!.querySelector('[role="alert"] button')) as HTMLButtonElement;
+      await act(async () => button.click());
+      await settle();
+      expect(host!.querySelector('[role="alert"]')).not.toBeNull();
+      expect(host!.querySelector('[role="progressbar"]')).toBeNull();
+    }
+    expect(completeOnboardingAction).toHaveBeenCalledTimes(2);
   });
 
   it('a completion that times out touches no history until it settles: its redirect may still come', async () => {
