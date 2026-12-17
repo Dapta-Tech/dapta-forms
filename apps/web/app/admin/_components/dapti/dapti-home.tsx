@@ -1724,10 +1724,10 @@ export function DaptiHome({
                       aria-label={home.waiting.dot}
                       data-testid="dapti-waiting-dot"
                       // Up to 380 px on the tab's corner, out of the row, as the
-                      // preview's count is: beside "Chat" it cut a label at 320 px.
+                      // preview's count is, with its ring: beside "Chat" it cut a label at 320 px.
                       className={cn(
                         'h-2 w-2 shrink-0 rounded-full bg-signal',
-                        tabsInBar && 'max-[379px]:absolute max-[379px]:right-1 max-[379px]:top-1',
+                        tabsInBar && 'max-[379px]:absolute max-[379px]:right-1 max-[379px]:top-1 max-[379px]:ring-2 max-[379px]:ring-background',
                       )}
                     />
                   ) : null}
