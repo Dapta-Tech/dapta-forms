@@ -548,6 +548,20 @@ export interface BuilderMessages {
     firstMatchWins: string;
     /** "jump to {target}" */
     jumpToTarget: string;
+    /**
+     * Under each rule row, the rule read back in words (#232), so the author
+     * sees what it does without opening the public form. `{answer}` is the
+     * option label(s), each wrapped by `readQuoted`; `{target}` is the
+     * question the rule jumps to.
+     */
+    readJump: string;
+    readEnd: string;
+    /** Wraps one answer or question label in the sentence. */
+    readQuoted: string;
+    /** Joins the answers of a rule that matches more than one. */
+    readOr: string;
+    /** Under a rule with no answer chosen yet: the config cannot save without one. */
+    readUnchosen: string;
   };
   gallery: {
     title: string;
@@ -1073,6 +1087,11 @@ const en: BuilderMessages = {
     remove: 'Remove rule',
     firstMatchWins: 'Rules run top to bottom; the first match wins. Anyone who doesn’t match continues in order.',
     jumpToTarget: 'jump to {target}',
+    readJump: 'If the answer is {answer}, jump to {target}.',
+    readEnd: 'If the answer is {answer}, end the form.',
+    readQuoted: '“{text}”',
+    readOr: 'or',
+    readUnchosen: 'Choose an answer for this rule. Your changes are not saved until it has one.',
   },
   gallery: {
     title: 'Add a question',
@@ -1590,6 +1609,11 @@ const es: BuilderMessages = {
     remove: 'Quitar regla',
     firstMatchWins: 'Las reglas se evalúan de arriba hacia abajo; gana la primera coincidencia. Quien no coincida continúa en orden.',
     jumpToTarget: 'saltar a {target}',
+    readJump: 'Si la respuesta es {answer}, salta a {target}.',
+    readEnd: 'Si la respuesta es {answer}, termina el formulario.',
+    readQuoted: '«{text}»',
+    readOr: 'o',
+    readUnchosen: 'Elige una respuesta para esta regla. Tus cambios no se guardan hasta que la tenga.',
   },
   gallery: {
     title: 'Añadir una pregunta',
