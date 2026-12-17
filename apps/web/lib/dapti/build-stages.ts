@@ -38,6 +38,15 @@ export function builtAtOnce(config: FormConfig | null, writes: number): boolean 
   return writes === 1 && !!config && config.steps.length > 0;
 }
 
+/**
+ * Once the build is over, the preview goes back to where the form starts (the
+ * cover, or the first question without one): the screen anyone who opens the
+ * link meets first, never the last one the build showed. After this long, so
+ * the ending was on screen first.
+ */
+export const BUILT_SCREEN = PREVIEW_COVER_KEY;
+export const BUILT_PAUSE_MS = 1500;
+
 /** The screen the preview opens on what was just saved: the cover, the first question, then the reveal. */
 export function buildScreen(config: FormConfig): string | null {
   if (!config.steps.length) return PREVIEW_COVER_KEY;
