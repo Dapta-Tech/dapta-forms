@@ -4968,7 +4968,7 @@ export const en: FormsMessages = {
           multiConfirmCount: 'Confirm ({count})',
         },
         script: {
-          websiteAsk: 'Let us build your first form with your brand. What is your website? I will read your logo, colors and font.',
+          websiteAsk: 'Let us build your first form with your brand. What is your website? I will read your logo and colors, and your font when dForms has it.',
           websiteLabel: 'Your website',
           websitePlaceholder: 'yourbusiness.com',
           websiteSubmit: 'Continue',
@@ -7986,7 +7986,7 @@ export const en: FormsMessages = {
         },
       },
       useCase: {
-        question: 'What do you want to use Forms for?',
+        question: 'What do you want to use dForms for?',
         helper: 'We will set your first form up for exactly that.',
         ownLabel: 'Tell us what for',
         ownPlaceholder: 'Example: book visits to a property',
@@ -8727,7 +8727,7 @@ export const es: FormsMessages = {
           multiConfirmCount: 'Confirmar ({count})',
         },
         script: {
-          websiteAsk: 'Armemos tu primer form con tu marca. ¿Cuál es tu web? Leo tu logo, tus colores y tu fuente.',
+          websiteAsk: 'Armemos tu primer form con tu marca. ¿Cuál es tu web? Leo tu logo y tus colores, y tu fuente si dForms la tiene.',
           websiteLabel: 'Tu web',
           websitePlaceholder: 'tunegocio.com',
           websiteSubmit: 'Seguir',
@@ -11757,7 +11757,7 @@ export const es: FormsMessages = {
         },
       },
       useCase: {
-        question: '¿Para qué quieres usar Forms?',
+        question: '¿Para qué quieres usar dForms?',
         helper: 'Dejamos tu primer formulario listo para eso.',
         ownLabel: 'Cuéntanos para qué',
         ownPlaceholder: 'Ejemplo: agendar visitas a un inmueble',
