@@ -237,4 +237,27 @@ test.describe('in Spanish', () => {
     await page.waitForTimeout(3_000);
     await expect(position).toHaveText(`${total - 1}/${total}`);
   });
+
+  test('a reload while the completion is on its way lands on the chat start, not on the bare home', async ({ page }) => {
+    const email = await signUp(page);
+    await reachLastScreen(page);
+    // The completion reaches the API, and its answer never reaches the page.
+    await page.route('**/onboarding*', async (route) => {
+      if (route.request().method() === 'POST' && route.request().headers()['next-action']) {
+        await route.fetch().catch(() => null);
+        await new Promise(() => {});
+      }
+      await route.continue();
+    });
+    await page.getByTestId('onboarding-create').click();
+    await expect
+      .poll(async () => ((await fetch(`${API}/v1/me`, { headers: { 'x-quill-email': email } }).then((r) => r.json())) as { onboardingRequired: boolean }).onboardingRequired, {
+        timeout: 20_000,
+      })
+      .toBe(false);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    const seen = addresses(page);
+    await page.reload();
+    await landsOn(page, seen, GENERAL, page.getByTestId('dapti-script-website'));
+  });
 });
