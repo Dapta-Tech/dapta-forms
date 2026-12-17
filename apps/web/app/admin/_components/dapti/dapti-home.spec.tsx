@@ -2455,6 +2455,18 @@ describe('DaptiHome, arriving from the onboarding', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('frm_demo'))).toBe(false);
   });
 
+  it('tells the onboarding funnel whether the person is on the team, from what /v1/me said', async () => {
+    const asked = () => capture.mock.calls.filter(([event]) => event === 'forms_onb_website_asked').map(([, props]) => props);
+    await arrive({ analytics: { ...analytics, fromOnboarding: true, staff: true } });
+    expect(asked().at(-1)).toMatchObject({ is_staff: true });
+    await act(async () => root!.unmount());
+    host?.remove();
+    localStorage.removeItem(scriptKey('acme'));
+    capture.mockClear();
+    await arrive();
+    expect(asked().at(-1)).toMatchObject({ is_staff: false });
+  });
+
   it('with a form published since, a script kept before its own form gives way to the start page', async () => {
     await arrive();
     expect(readScript('acme')).toMatchObject({ status: 'running', step: 'website' });

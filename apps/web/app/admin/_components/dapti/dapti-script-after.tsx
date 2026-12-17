@@ -260,7 +260,18 @@ function QrPanel({ m, url, onSaved }: { m: ScriptMessages; url: string; onSaved:
  * referral program as it is (its link, its progress and its goal), with the
  * link ready to copy on the card's own ground under the green band.
  */
-export function BadgeBlock({ m, lock, onSkip }: { m: ScriptMessages; lock: ReferralLock; onSkip: () => void }) {
+export function BadgeBlock({
+  m,
+  lock,
+  onCopied,
+  onSkip,
+}: {
+  m: ScriptMessages;
+  lock: ReferralLock;
+  /** The link was copied (the clipboard took it). */
+  onCopied?: () => void;
+  onSkip: () => void;
+}) {
   const a = m.after;
   const [used, setUsed] = useState(false);
   const shown = Math.min(lock.count, lock.goal);
@@ -297,6 +308,7 @@ export function BadgeBlock({ m, lock, onSkip }: { m: ScriptMessages; lock: Refer
           copied={a.badgeCopied}
           inputId="dapti-after-referral-link"
           surface="onboarding"
+          onCopied={onCopied}
         />
         <div className={DAPTI_ACTIONS}>
           <AfterSkip m={m} used={used} onSkip={onSkip} />

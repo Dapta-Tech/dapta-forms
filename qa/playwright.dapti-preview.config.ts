@@ -7,7 +7,7 @@ const configDir = path.dirname(fileURLToPath(import.meta.url));
 /**
  * The live preview, tabs and history around the Dapti chat, its font,
  * color and logo choice cards (v25), the one look of every card (v26) and the
- * scripted onboarding (v29), end to end, on a
+ * scripted onboarding (v29) with its funnel events (v30), end to end, on a
  * desktop and on a phone. Its own
  * instance (web :3420, api :4420) with the chat switched on and a local
  * stand-in for Dapti on :4498 (qa/dapti-preview-mock.mjs), booted by qa/dev-dapti-preview.sh.
@@ -22,7 +22,7 @@ const channel = process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {
 const webPort = process.env.QA_DAPTI_PREVIEW_WEB_PORT ?? '3420';
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /v2(3-dapti-preview|5-dapti-(choice-preview|renders)|6-dapti-card-polish|8-page-translation|9-dapti-onboarding)\.spec\.ts/,
+  testMatch: /v(2(3-dapti-preview|5-dapti-(choice-preview|renders)|6-dapti-card-polish|8-page-translation|9-dapti-onboarding)|30-dapti-onboarding-funnel)\.spec\.ts/,
   timeout: 45_000,
   retries: 0,
   workers: 1,

@@ -11,6 +11,7 @@ import { waitingBlock, type DaptiBlock } from '@/lib/dapti/dcb';
 import { buildScreen, isBuilt } from '@/lib/dapti/build-stages';
 import { onboardingStartFor, type DaptiOnboardingAbout, type DaptiOnboardingTurn } from '@/lib/dapti/onboarding-context';
 import { normalizeOnboardingWebsite } from '@/lib/dapti/onboarding-website';
+import { ONB_FUNNEL_EVENTS, claimOnbFunnelEvent, onbFunnelProperties, type OnbFunnelEvent } from '@/lib/dapti/onboarding-funnel';
 import {
   MAX_QUESTION_LENGTH,
   MAX_QUESTIONS,
@@ -262,6 +263,8 @@ function brandStart(d: DaptiScriptData): DaptiScriptBrandChoice {
   };
 }
 
+const BRAND_KEYS = ['logo', 'primaryColor', 'background', 'fontFamily'] as const;
+
 function hasKit(d: DaptiScriptData): boolean {
   return Boolean(d.kit && hasBrand(d.kit as DaptiScriptBrandChoice));
 }
@@ -291,6 +294,9 @@ export function useDaptiScript({
   previewForm,
   previewInSight,
   eventProps,
+  locale = null,
+  staff = false,
+  formOnScreen = null,
   onForm,
   onPublished,
   onShowPreview,
@@ -327,6 +333,12 @@ export function useDaptiScript({
   /** The preview can be looked at without a tap here (a phone has its own card to it). */
   previewInSight: boolean;
   eventProps: EventProps;
+  /** The page's language, for the funnel's events (`onboarding-funnel.ts`). */
+  locale?: string | null;
+  /** The person is on the deployment's own team (`/v1/me.staff`): the funnel can leave them out. */
+  staff?: boolean;
+  /** The form the person has in front of them now (the preview beside the chat, or a phone's Preview tab), once it is drawn. */
+  formOnScreen?: string | null;
   /** The script found its form (or a new draft of it) without a stream: the preview shows it. */
   onForm: (formId: string) => void;
   /** A form was published from the script: the preview and the page's figures read again. */
@@ -344,8 +356,8 @@ export function useDaptiScript({
   // here with no new drawing (`keepDraft`), so a drawing never writes it back.
   const stateRef = useRef(state);
   // What the callbacks read of this render, whatever moment they run at.
-  const live = useRef({ m, messageCount, eventProps, previewForm, onForm, onPublished, onExit, onMovedOn });
-  live.current = { m, messageCount, eventProps, previewForm, onForm, onPublished, onExit, onMovedOn };
+  const live = useRef({ m, messageCount, eventProps, locale, staff, previewForm, onForm, onPublished, onExit, onMovedOn });
+  live.current = { m, messageCount, eventProps, locale, staff, previewForm, onForm, onPublished, onExit, onMovedOn };
   // The kept script names its flow: a reload draws the resource hub's steps with no arrival.
   const flow = state?.flow ?? arrival?.flow ?? 'general';
   const def = DAPTI_SCRIPTS[flow];
@@ -354,6 +366,26 @@ export function useDaptiScript({
     [flow],
   );
   const here = useCallback(() => live.current.messageCount(), []);
+  /**
+   * A step of the onboarding funnel (`onboarding-funnel.ts`): once per
+   * journey (this script), a reload included, with closed properties only.
+   */
+  const funnel = useCallback(
+    (event: OnbFunnelEvent, extra: Record<string, unknown> = {}) => {
+      const s = stateRef.current;
+      if (!s || !claimOnbFunnelEvent(workspace, s.startedAt, event)) return;
+      const { device } = live.current.eventProps();
+      const base = {
+        device: typeof device === 'string' ? device : undefined,
+        locale: live.current.locale ?? undefined,
+        path: s.flow === 'recursos' ? 'guide' : 'general',
+        useCase: s.data.start,
+        staff: live.current.staff,
+      };
+      captureEvent(event, onbFunnelProperties(event, base, extra));
+    },
+    [workspace],
+  );
 
   /** The home's mount effect ran (and it has not left): until then the state is the first render's. */
   const mounted = useRef(false);
@@ -386,6 +418,7 @@ export function useDaptiScript({
       const shown = prev && prev.startedAt === next.startedAt ? prev.trail.length : 0;
       for (const step of next.trail.slice(shown)) {
         capture('onboarding_script_step_shown', { step });
+        if (step === 'website') funnel(ONB_FUNNEL_EVENTS.websiteAsked);
         const recursos = next.flow === 'recursos' ? RECURSOS_STEP_EVENTS[step] : undefined;
         if (recursos) {
           const ctx = next.data.recursos;
@@ -399,7 +432,7 @@ export function useDaptiScript({
       }
       if (prev?.status === 'running' && next.status === 'done') capture('onboarding_script_ended', { step: next.step, ended_by: next.endedBy });
     },
-    [workspace, capture, overtaken],
+    [workspace, capture, funnel, overtaken],
   );
 
   /** The script on this step now, waiting for the person; null otherwise. */
@@ -463,8 +496,9 @@ export function useDaptiScript({
       const { partial: _partial, buildFailed: _failed, askFailed: _ask, writing: _writing, ...data } = s.data;
       const trail = [...s.trail, 'build', 'next'].filter((id, i, all) => all.indexOf(id) === i);
       commit({ ...endTurn(s), step: 'next', trail, anchors: { ...s.anchors, [s.step]: here() }, data: { ...data, formId, ready: true } });
+      funnel(ONB_FUNNEL_EVENTS.formReady);
     },
-    [commit, here],
+    [commit, here, funnel],
   );
   /** The build stopped halfway: what is saved stays, with the way to finish it. With no form, back to the list. */
   const toPartial = useCallback(
@@ -579,12 +613,13 @@ export function useDaptiScript({
         if (!form || form === 'gone' || (form.hasDraft && !form.liveConfig?.steps.length)) return;
         if (now?.status !== 'running' || now.data.formId !== formId || now.data.published) return;
         capture('onboarding_script_published', { form_id: formId, by });
+        funnel(ONB_FUNNEL_EVENTS.published, { by });
         const url = `${window.location.origin}${publicFormPath(accountCode, form.slug)}`;
         commit(patchScript(now, { published: { formId, url } }));
         if (now.step === 'build' && !now.turn) toNext(formId);
       });
     },
-    [current, capture, accountCode, commit, toNext],
+    [current, capture, funnel, accountCode, commit, toNext],
   );
   const onFormPublished = useCallback((formId: string) => formPublished(formId, 'dapti'), [formPublished]);
 
@@ -869,28 +904,36 @@ export function useDaptiScript({
       const site = normalizeOnboardingWebsite(text);
       if (site.kind === 'website') {
         capture('onboarding_script_website_given');
+        funnel(ONB_FUNNEL_EVENTS.websiteAnswered, { answer: 'valid' });
         answer('website', { website: site.url });
         return true;
       }
       // A profile says who they are, but there is nothing to read in it.
       if (site.kind === 'none' && site.reason === 'social') {
         capture('onboarding_script_website_skipped', { reason: 'social' });
+        funnel(ONB_FUNNEL_EVENTS.websiteAnswered, { answer: 'social' });
         answer('website', { website: null, noWebsite: 'social', social: text.trim() });
         return true;
       }
       capture('onboarding_script_website_invalid');
       return false;
     },
-    [on, answer, capture],
+    [on, answer, capture, funnel],
   );
   const noWebsite = useCallback(() => {
-    if (on('website')) capture('onboarding_script_website_skipped', { reason: 'skipped' });
+    if (on('website')) {
+      capture('onboarding_script_website_skipped', { reason: 'skipped' });
+      funnel(ONB_FUNNEL_EVENTS.websiteAnswered, { answer: 'none' });
+    }
     answer('website', { website: null, noWebsite: 'skipped' });
-  }, [on, answer, capture]);
+  }, [on, answer, capture, funnel]);
   const ownQuestions = useCallback(() => {
-    if (on('website')) capture('onboarding_script_own_questions');
+    if (on('website')) {
+      capture('onboarding_script_own_questions');
+      funnel(ONB_FUNNEL_EVENTS.websiteAnswered, { answer: 'own' });
+    }
     answer('website', { own: true });
-  }, [on, answer, capture]);
+  }, [on, answer, capture, funnel]);
 
   /** The pasted list, taken or with what is wrong with it. */
   const submitPaste = useCallback(
@@ -925,9 +968,10 @@ export function useDaptiScript({
       if (!s) return;
       const given = Object.fromEntries(Object.entries(value ?? {}).flatMap(([k, v]) => (v?.trim() ? [[k, v.trim()]] : [])));
       capture('onboarding_script_business_given', { given: Object.keys(given).length });
+      funnel(ONB_FUNNEL_EVENTS.businessAnswered, { skipped: Object.keys(given).length === 0 });
       answer('business', { about: { ...s.data.about, ...given }, businessGiven: Object.keys(given).length > 0 });
     },
-    [on, answer, capture],
+    [on, answer, capture, funnel],
   );
   const submitLogo = useCallback(
     (text: string | null): boolean => {
@@ -980,7 +1024,7 @@ export function useDaptiScript({
       const s = on('brand');
       if (!s || savingBrand) return;
       const kit = s.data.kit as DaptiScriptBrandChoice | null | undefined;
-      const same = hasKit(s.data) && (['logo', 'primaryColor', 'background', 'fontFamily'] as const).every((k) => (kit?.[k] ?? undefined) === (choice[k] ?? undefined));
+      const same = hasKit(s.data) && BRAND_KEYS.every((k) => (kit?.[k] ?? undefined) === (choice[k] ?? undefined));
       let applied = same;
       let failed = false;
       if (!same && (hasBrand(choice) || hasKit(s.data))) {
@@ -991,9 +1035,13 @@ export function useDaptiScript({
         failed = !applied;
       }
       capture('onboarding_script_brand_confirmed', { applied, changed: !same });
+      // Changed: what they confirm is not the look the step opened on (what was being edited aside).
+      const opened = brandStart({ ...s.data, drafts: { ...s.data.drafts, brand: undefined } });
+      const changed = BRAND_KEYS.some((k) => (opened[k] ?? undefined) !== (choice[k] ?? undefined));
+      funnel(ONB_FUNNEL_EVENTS.brandConfirmed, { choice: changed ? 'changed' : 'confirmed', applied });
       answer('brand', { brandChoice: choice, brandApplied: applied, ...(failed ? { brandFailed: true } : {}) });
     },
-    [on, savingBrand, workspace, capture, answer],
+    [on, savingBrand, workspace, capture, funnel, answer],
   );
 
   // --- The questions and the build ---
@@ -1045,20 +1093,23 @@ export function useDaptiScript({
     const s = on('questions');
     // A second tap finds the script on the build already.
     if (!s || s.turn || !s.data.questions?.length) return;
-    capture('onboarding_script_questions_approved', { count: s.data.questions.length, own: s.data.questions.filter((q) => q.own).length });
+    const counts = { count: s.data.questions.length, own: s.data.questions.filter((q) => q.own).length };
+    capture('onboarding_script_questions_approved', counts);
+    funnel(ONB_FUNNEL_EVENTS.questionsApproved, counts);
     answer('questions', { buildFailed: undefined, questionsKept: undefined, drafts: { ...s.data.drafts, add: undefined } });
     void build();
-  }, [on, capture, answer, build]);
+  }, [on, capture, funnel, answer, build]);
   const addOne = useCallback(
     (text: string): boolean => {
       const s = on('questions');
       const questions = s ? addQuestion(s.data.questions ?? [], text) : null;
       if (!s || !questions) return false;
       capture('onboarding_script_question_added', { count: questions.length });
+      funnel(ONB_FUNNEL_EVENTS.questionAdded, { count: questions.length });
       commit(patchScript(s, { questions, questionsKept: undefined }));
       return true;
     },
-    [on, commit, capture],
+    [on, commit, capture, funnel],
   );
   const writeOwn = useCallback(() => {
     const s = on('questions');
@@ -1221,11 +1272,12 @@ export function useDaptiScript({
     const copied = url ? await copy(url) : false;
     setNext({ publishing: false, failed: false, copyFailed: !copied });
     capture('onboarding_script_published', { form_id: id, copied, by: 'script' });
+    funnel(ONB_FUNNEL_EVENTS.published, { by: 'script' });
     const now = stateRef.current;
     if (now && url) commit(patchScript(now, { published: { formId: id, url } }));
     if (on('build')) toNext(id);
     live.current.onPublished(id);
-  }, [publicUrl, copy, commit, capture, on, toNext]);
+  }, [publicUrl, copy, commit, capture, funnel, on, toNext]);
   const finishLater = useCallback(async () => {
     setLater({ saving: true, failed: false });
     const res = await callAction(() => finishOnboardingLaterAction());
@@ -1234,9 +1286,10 @@ export function useDaptiScript({
     const s = stateRef.current;
     if (!ok || !s) return;
     capture('onboarding_script_later', { step: s.step, form_id: s.data.formId ?? null });
+    funnel(ONB_FUNNEL_EVENTS.later, { step: s.step });
     commit(endScript(s, 'later'));
     live.current.onExit();
-  }, [capture, commit]);
+  }, [capture, funnel, commit]);
   /** A change they asked for with a button: their message, and the card waits under the answer. */
   const request = useCallback(
     (message: string) => {
@@ -1338,8 +1391,28 @@ export function useDaptiScript({
     const s = badgeGone ? on('badge') : null;
     if (s) commit(advanceScript(def, s, 'badge', {}, here()));
   }, [badgeGone, on, commit, def, here]);
-  const shared = useCallback((via: ShareVia) => capture('onboarding_script_shared', { via }), [capture]);
-  const connectOpened = useCallback((kind: DaptiConnectKind) => capture('onboarding_script_connect_opened', { kind }), [capture]);
+  const shared = useCallback(
+    (via: ShareVia) => {
+      capture('onboarding_script_shared', { via });
+      funnel(ONB_FUNNEL_EVENTS.placeChosen, { place: via === 'qr_png' || via === 'qr_svg' ? 'qr' : via });
+    },
+    [capture, funnel],
+  );
+  const inviteCopied = useCallback(() => funnel(ONB_FUNNEL_EVENTS.inviteCopied), [funnel]);
+  const connectOpened = useCallback(
+    (kind: DaptiConnectKind) => {
+      capture('onboarding_script_connect_opened', { kind });
+      funnel(ONB_FUNNEL_EVENTS.connectionOpened, { kind });
+    },
+    [capture, funnel],
+  );
+
+  // The form is in front of the person (the preview beside the chat, or a
+  // phone's Preview tab) once it is built: seen.
+  const seen = Boolean(data?.ready && formId && formOnScreen === formId);
+  useEffect(() => {
+    if (seen) funnel(ONB_FUNNEL_EVENTS.formSeen);
+  }, [seen, funnel]);
 
   // --- What is drawn ---
 
@@ -1564,7 +1637,7 @@ export function useDaptiScript({
       case 'badge':
         return badgeOffer ? (
           <ScriptMessage step="badge">
-            <BadgeBlock m={words} lock={badgeOffer} onSkip={() => afterDone('badge')} />
+            <BadgeBlock m={words} lock={badgeOffer} onCopied={inviteCopied} onSkip={() => afterDone('badge')} />
           </ScriptMessage>
         ) : null;
       case 'connect':

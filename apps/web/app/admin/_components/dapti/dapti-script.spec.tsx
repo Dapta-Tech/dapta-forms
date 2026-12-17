@@ -98,6 +98,10 @@ function Harness({
   badgeOffer = null,
   chatRecovering = false,
   childMount,
+  device,
+  staff = false,
+  locale = 'es',
+  formOnScreen = null,
 }: {
   arrival: OnboardingUseCase | DaptiScriptArrival | null;
   conversationId?: string | null;
@@ -106,6 +110,10 @@ function Harness({
   badgeOffer?: { link: string; count: number; goal: number } | null;
   chatRecovering?: boolean;
   childMount?: (h: DaptiScriptHandle) => void;
+  device?: 'mobile' | 'desktop';
+  staff?: boolean;
+  locale?: string;
+  formOnScreen?: string | null;
 }) {
   const sendRef = useRef<DaptiSend | null>(null);
   const h = useDaptiScript({
@@ -122,7 +130,10 @@ function Harness({
     chatRecovering,
     previewForm: null,
     previewInSight: true,
-    eventProps: () => ({ surface: 'home' }),
+    eventProps: () => ({ surface: 'home', ...(device ? { device } : {}) }),
+    locale,
+    staff,
+    formOnScreen,
     onForm,
     onPublished,
     onShowPreview: () => {},
@@ -278,7 +289,7 @@ describe('starting', () => {
     expect(q('dapti-script-website')).not.toBeNull();
     expect(host!.textContent).toContain(w.websiteAsk);
     expect(script()).toMatchObject({ status: 'running', step: 'website', data: { start: 'leads' } });
-    expect(events()).toEqual(['onboarding_script_step_shown']);
+    expect(events()).toEqual(['onboarding_script_step_shown', 'onb_website_asked']);
     expect(captured[0]!.props).toMatchObject({ step: 'website', flow: 'general', surface: 'home' });
     expect(handle.active).toBe(true);
   });
@@ -1323,6 +1334,7 @@ describe('after publishing: confetti, where to share it, the badge and the conne
     expect(script().data.published).toMatchObject({ formId: 'f1', url: URL_ });
     expect(script().step).toBe('share');
     expect(captured.find((c) => c.event === 'onboarding_script_published')!.props).toMatchObject({ by: 'builder' });
+    expect(captured.find((c) => c.event === 'onb_published')!.props).toMatchObject({ by: 'builder' });
     expect(celebrateAction).toHaveBeenCalledTimes(1);
   });
 
@@ -1851,5 +1863,180 @@ describe("the resource hub script's messages, one after another", () => {
     expect(q('dapti-recursos-greeting')).not.toBeNull();
     expect(q('dapti-recursos-recs-ask')).not.toBeNull();
     expect(q('dapti-script-typing')).toBeNull();
+  });
+});
+
+describe('the onboarding funnel: one event per step, once per journey', () => {
+  const funnel = () => captured.filter((c) => c.event.startsWith('onb_') && !c.event.startsWith('onb_recursos_'));
+  const count = (event: string) => captured.filter((c) => c.event === event).length;
+  const TYPED = ['acme.co', 'acme', '¿Cuándo puedes venir?', 'Autos Ejemplo', 'carros usados', 'familias', 'https://forms.example.com/r/abc', 'autos-ejemplo'];
+  /** No property of a funnel event can be words, a link or an email: only closed tokens, booleans and counts. */
+  const assertPrivate = () => {
+    for (const { event, props } of funnel()) {
+      for (const [key, value] of Object.entries(props)) {
+        expect(['string', 'number', 'boolean'], `${event}.${key}`).toContain(typeof value);
+        if (typeof value !== 'string') continue;
+        expect(value, `${event}.${key}`).not.toMatch(/https?:\/\/|www\.|\.[a-z]{2,}(\/|$)|@|\s/i);
+        for (const text of TYPED) expect(value.toLowerCase(), `${event}.${key}`).not.toContain(text.toLowerCase());
+      }
+      expect(Object.keys(props).sort(), event).toEqual(expect.arrayContaining(['device', 'is_staff', 'locale', 'path', 'use_case']));
+    }
+  };
+  const copied: string[] = [];
+  const noNavigation = (e: Event) => e.preventDefault();
+  beforeEach(() => {
+    copied.length = 0;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => void copied.push(t) } });
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    window.matchMedia = globalThis.matchMedia;
+    document.addEventListener('click', noNavigation, true);
+  });
+  afterEach(() => document.removeEventListener('click', noNavigation, true));
+
+  it('a whole journey on the general path, a reload included, sends each step once with closed properties only', async () => {
+    const badgeOffer = { link: 'https://forms.example.com/r/abc', count: 0, goal: 5 };
+    const props = { arrival: 'leads' as const, device: 'mobile' as const, badgeOffer, conversationId: null };
+    brandAction.mockResolvedValue({ ok: true, brand: { siteName: 'Acme', logo: 'https://acme.co/logo.png', primaryColor: '#0B7285' }, kit: null, pageLive: false });
+    await mount(props);
+    expect(funnel().map((c) => c.event)).toEqual(['onb_website_asked']);
+    expect(funnel()[0]!.props).toEqual({ device: 'mobile', locale: 'es', path: 'general', use_case: 'leads', is_staff: false });
+
+    await type('dapti-script-website', 'no es una web');
+    await submit('dapti-script-website');
+    expect(count('onb_website_answered')).toBe(0);
+    await typeWebsite('acme.co');
+    await flush();
+    await click('dapti-script-brand-confirm');
+    await flush();
+    await end({ how: 'finished', closing: QUESTIONS_BLOCK });
+    await click('dapti-script-add-question');
+    await type('dapti-script-question-new', '¿Cuándo puedes venir?');
+    await submit('dapti-script-question-new');
+    await click('dapti-script-approve');
+    act(() => handle.onFormCreated('f1'));
+    await end({ how: 'finished', closing: READY_BLOCK });
+    expect(count('onb_form_seen')).toBe(0);
+    await rerender({ ...props, formOnScreen: 'f1' });
+    previewFetch.mockResolvedValue(draft({ steps: 2, ending: true, live: true }));
+    publishAction.mockResolvedValue({ ok: true, live: true });
+    await click('dapti-script-publish');
+    await flush();
+    expect(script().step).toBe('share');
+    await click('dapti-script-copy');
+    await flush();
+    await click('dapti-after-skip');
+    await click('referral-copy');
+    await flush();
+    await click('dapti-after-skip');
+    await click('dapti-after-connect-crm');
+
+    // The page loaded again: the same steps, the same taps, nothing sent twice.
+    await mount({ ...props, arrival: null, formOnScreen: 'f1' });
+    await flush();
+    await click('dapti-after-connect-email');
+    await mount({ ...props, formOnScreen: 'f1' });
+
+    expect(funnel().map((c) => c.event)).toEqual([
+      'onb_website_asked',
+      'onb_website_answered',
+      'onb_brand_confirmed',
+      'onb_question_added',
+      'onb_questions_approved',
+      'onb_form_ready',
+      'onb_form_seen',
+      'onb_published',
+      'onb_place_chosen',
+      'onb_invite_copied',
+      'onb_connection_opened',
+    ]);
+    const of = (event: string) => funnel().find((c) => c.event === event)!.props;
+    expect(of('onb_website_answered')).toMatchObject({ answer: 'valid' });
+    expect(of('onb_brand_confirmed')).toMatchObject({ choice: 'confirmed', applied: true });
+    expect(of('onb_question_added')).toMatchObject({ count: 3 });
+    expect(of('onb_questions_approved')).toMatchObject({ count: 3, own: 1 });
+    expect(of('onb_published')).toMatchObject({ by: 'script' });
+    expect(of('onb_place_chosen')).toMatchObject({ place: 'link' });
+    expect(of('onb_connection_opened')).toMatchObject({ kind: 'crm' });
+    assertPrivate();
+  });
+
+  it('no website, the business and "Lo termino después", on a desktop in English, for the team', async () => {
+    const props = { arrival: 'feedback' as const, device: 'desktop' as const, locale: 'en', staff: true };
+    await mount(props);
+    await click('dapti-script-no-website');
+    await type('dapti-script-business', 'Autos Ejemplo');
+    await type('dapti-script-sells', 'carros usados');
+    await type('dapti-script-customers', 'familias');
+    await submit('dapti-script-customers');
+    await click('dapti-script-logo-skip');
+    await flush();
+    const brand = funnel().map((c) => c.event);
+    expect(brand).toEqual(['onb_website_asked', 'onb_website_answered', 'onb_business_answered']);
+    expect(funnel()[1]!.props).toMatchObject({ answer: 'none' });
+    expect(funnel()[2]!.props).toEqual({ device: 'desktop', locale: 'en', path: 'general', use_case: 'feedback', is_staff: true, skipped: false });
+
+    captured.length = 0;
+    keep('next', { formId: 'f1', ready: true });
+    await mount({ ...props, arrival: null });
+    await click('dapti-script-later');
+    await flush();
+    expect(funnel().map((c) => c.event)).toEqual(['onb_later']);
+    expect(funnel()[0]!.props).toMatchObject({ step: 'next' });
+    assertPrivate();
+  });
+
+  it('a social profile and their own questions are answers of their own kind', async () => {
+    await mount({ arrival: 'leads', device: 'mobile' });
+    await typeWebsite('instagram.com/acme');
+    expect(funnel().find((c) => c.event === 'onb_website_answered')!.props).toMatchObject({ answer: 'social' });
+    window.localStorage.clear();
+    captured.length = 0;
+    await mount({ arrival: 'leads', device: 'mobile' });
+    await click('dapti-script-own-questions');
+    expect(funnel().find((c) => c.event === 'onb_website_answered')!.props).toMatchObject({ answer: 'own' });
+    assertPrivate();
+  });
+
+  it('a brand they change says so', async () => {
+    brandAction.mockResolvedValue({ ok: true, brand: { primaryColor: '#0B7285' }, kit: null, pageLive: false });
+    await mount({ arrival: 'leads', device: 'desktop' });
+    await typeWebsite('acme.co');
+    await flush();
+    await type('dapti-script-brand-color', '#ff0000');
+    await click('dapti-script-brand-confirm');
+    await flush();
+    expect(funnel().find((c) => c.event === 'onb_brand_confirmed')!.props).toMatchObject({ choice: 'changed' });
+  });
+
+  it('the guide path: the website is asked once the offer is taken, marked as the guide path', async () => {
+    const arrival: DaptiScriptArrival = {
+      flow: 'recursos',
+      useCase: 'leads',
+      recursos: {
+        guide: 'hook-de-dolor',
+        useCase: 'leads',
+        pdf: false,
+        context: { guide: { slug: 'hook-de-dolor', title: 'T', summary: 'S', category: 'ads', locale: 'es' }, recs: [], handle: null, name: null, offer: 'leads' },
+      },
+    };
+    await mount({ arrival, device: 'mobile' });
+    expect(funnel()).toHaveLength(0);
+    await click('dapti-recursos-accept');
+    expect(funnel().map((c) => c.event)).toEqual(['onb_website_asked']);
+    expect(funnel()[0]!.props).toEqual({ device: 'mobile', locale: 'es', path: 'guide', use_case: 'leads', is_staff: false });
+    await mount({ arrival, device: 'mobile' });
+    expect(count('onb_website_asked')).toBe(1);
+  });
+
+  it('Dapti publishing it, or the builder, counts as published once', async () => {
+    keep('next', { formId: 'f1', ready: true }, { conversationId: 'c1' });
+    previewFetch.mockResolvedValue(draft({ steps: 2, ending: true, live: true }));
+    await mount({ arrival: null, conversationId: 'c1' });
+    act(() => handle.onFormPublished('f1'));
+    await flush();
+    await mount({ arrival: null, conversationId: 'c1', hasLiveForm: true });
+    await flush();
+    expect(count('onb_published')).toBe(1);
+    expect(funnel().find((c) => c.event === 'onb_published')!.props).toMatchObject({ by: 'dapti' });
   });
 });
