@@ -1038,6 +1038,8 @@ export function DaptiHome({
   const onOpened = useCallback(() => setOpenAt(null), []);
   const openFromCard = useCallback(
     (formId: string, key: string | null) => {
+      // The screen the card asked for stays: the build's return to the cover does not undo it.
+      scriptRef.current?.holdPreview();
       if (closedRef.current.includes(formId)) {
         closedRef.current = closedRef.current.filter((f) => f !== formId);
         setClosedForms(closedRef.current);
@@ -1164,6 +1166,8 @@ export function DaptiHome({
       const onInput = () => {
         if (!previewBoxRef.current?.contains(el)) return;
         inputAt = Date.now();
+        // The form is theirs now: the build's return to the cover leaves it be.
+        scriptRef.current?.holdPreview();
       };
       for (const type of INPUTS) doc.addEventListener(type, onInput, { capture: true, passive: true });
       hooked.set(doc, () => {
@@ -1810,7 +1814,15 @@ export function DaptiHome({
             className={cn('flex h-full min-h-0 flex-col gap-2', showTabs && tab !== 'preview' && 'hidden')}
           >
             {keyboard ? null : waitingAside ? waitingBar : null}
-            <div ref={previewBoxRef} className="min-h-0 flex-1">
+            {/* A tap or a key on the preview's controls (the pager, its bar)
+                makes it the person's: after a build it stays where they took
+                it. In the form's own frame, the listeners above do the same. */}
+            <div
+              ref={previewBoxRef}
+              className="min-h-0 flex-1"
+              onPointerDownCapture={script.holdPreview}
+              onKeyDownCapture={script.holdPreview}
+            >
               <DaptiPreview
               formId={activeFormId}
               version={version}
@@ -1818,6 +1830,7 @@ export function DaptiHome({
               editedFormId={editedFormId}
               touched={touched}
               onSelect={(id) => {
+                script.holdPreview();
                 // Picked by the person: no longer closed.
                 if (closedRef.current.includes(id)) {
                   const next = closedRef.current.filter((f) => f !== id);

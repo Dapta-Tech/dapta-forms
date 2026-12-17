@@ -216,3 +216,25 @@ for (const locale of ['es-CO', 'en-US']) {
     });
   });
 }
+
+test.describe('in Spanish', () => {
+  test.use({ locale: 'es-CO' });
+
+  test('on a phone, the preview stays where the person moved it after the build: it does not go back to the cover by itself', async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? 1280) >= 768, 'phone layout');
+    await buildForm(page, 1_200);
+    const tab = page.getByTestId('dapti-tab-preview');
+    await expect(tab).toBeVisible({ timeout: 20_000 });
+    await tab.click();
+    // The build shows its last screen, the end of the form.
+    const position = page.getByTestId('preview-position');
+    await expect(position).toHaveText(/^(\d+)\/\1$/, { timeout: 20_000 });
+    const total = Number((await position.textContent())!.split('/')[1]);
+    await page.getByTestId('preview-prev').click();
+    await expect(position).toHaveText(`${total - 1}/${total}`);
+    await expect(page.getByTestId('dapti-script-publish')).toBeAttached({ timeout: 20_000 });
+    // Well past the pause after which an untouched preview goes back to the cover.
+    await page.waitForTimeout(3_000);
+    await expect(position).toHaveText(`${total - 1}/${total}`);
+  });
+});

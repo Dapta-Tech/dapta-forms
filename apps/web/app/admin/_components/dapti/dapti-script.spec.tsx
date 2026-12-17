@@ -62,6 +62,7 @@ vi.mock('@/lib/product-analytics', () => ({
   captureEvent: (event: string, props: Record<string, unknown>) => captured.push({ event, props }),
 }));
 
+import { BUILT_PAUSE_MS, BUILT_SCREEN } from '@/lib/dapti/build-stages';
 import { LOST_BUILD_TIMING, STOPPED_BUILD_TIMING, useDaptiScript, type DaptiScriptArrival, type DaptiScriptHandle, type DaptiScriptTurnEnd } from './dapti-script';
 import type { DaptiSend } from './dapti-chat';
 import { RECURSOS_SCRIPT, recursosData, startRecursosScript, type RecursosArrival, type RecursosContext } from '@/lib/dapti/script-recursos';
@@ -102,6 +103,7 @@ function Harness({
   staff = false,
   locale = 'es',
   formOnScreen = null,
+  previewForm = null,
 }: {
   arrival: OnboardingUseCase | DaptiScriptArrival | null;
   conversationId?: string | null;
@@ -114,6 +116,8 @@ function Harness({
   staff?: boolean;
   locale?: string;
   formOnScreen?: string | null;
+  /** The form the preview last read. */
+  previewForm?: Parameters<typeof useDaptiScript>[0]['previewForm'];
 }) {
   const sendRef = useRef<DaptiSend | null>(null);
   const h = useDaptiScript({
@@ -128,7 +132,7 @@ function Harness({
     messageCount: () => sent.length * 2,
     sendRef,
     chatRecovering,
-    previewForm: null,
+    previewForm,
     previewInSight: true,
     eventProps: () => ({ surface: 'home', ...(device ? { device } : {}) }),
     locale,
@@ -921,6 +925,80 @@ describe('the build', () => {
     expect(script().data.formId).toBeUndefined();
     expect(all('dapti-script-question')).toHaveLength(2);
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe('the preview once the build is over', () => {
+  /** A read of the form, as the preview hands it over: a new object each time. */
+  const read = (over: { id?: string; steps?: number; ending?: boolean; updatedAt?: number } = {}) =>
+    ({ ...draft({ steps: 2, ending: true, ...over }), id: over.id ?? 'f1' }) as never;
+  const wait = async (ms: number) => void (await act(async () => void (await vi.advanceTimersByTimeAsync(ms))));
+  const shows = () => handle.buildFocus?.key;
+  /** The build drew a stage, ended, and its last draft (the whole form) was read after it: the preview on its last screen. */
+  async function builtAndOver() {
+    await building();
+    act(() => handle.onFormCreated('f1'));
+    await rerender({ arrival: null, previewForm: read({ steps: 1, ending: false }) });
+    await end({ how: 'finished', closing: READY_BLOCK });
+    vi.useFakeTimers();
+    await rerender({ arrival: null, previewForm: read() });
+    expect(shows()).toBe('q0');
+  }
+
+  it('untouched, it goes back to the start after the pause, once: later reads of the form never send it back again', async () => {
+    await builtAndOver();
+    await wait(BUILT_PAUSE_MS - 1);
+    expect(shows()).toBe('q0');
+    await wait(1);
+    expect(shows()).toBe(BUILT_SCREEN);
+    const { tick } = handle.buildFocus!;
+    // Dapti edits the form later: the preview is the person's.
+    await rerender({ arrival: null, previewForm: read({ steps: 3, updatedAt: 2 }) });
+    await wait(BUILT_PAUSE_MS * 3);
+    expect(handle.buildFocus!.tick).toBe(tick);
+  });
+
+  it('another read of the form during the pause does not put it off', async () => {
+    await builtAndOver();
+    await wait(BUILT_PAUSE_MS - 500);
+    await rerender({ arrival: null, previewForm: read({ updatedAt: 2 }) });
+    await wait(500);
+    expect(shows()).toBe(BUILT_SCREEN);
+  });
+
+  it('the person took the preview during the pause (moved in it, a card opened a question): it stays, also after a later edit', async () => {
+    await builtAndOver();
+    await wait(BUILT_PAUSE_MS - 500);
+    act(() => handle.holdPreview());
+    await wait(BUILT_PAUSE_MS * 3);
+    expect(shows()).toBe('q0');
+    await rerender({ arrival: null, previewForm: read({ steps: 3, updatedAt: 2 }) });
+    await wait(BUILT_PAUSE_MS * 3);
+    expect(shows()).toBe('q0');
+  });
+
+  it('the person took the preview while it was being built: its stages still show, and it does not go back to the start', async () => {
+    await building();
+    act(() => handle.onFormCreated('f1'));
+    await rerender({ arrival: null, previewForm: read({ steps: 1, ending: false }) });
+    act(() => handle.holdPreview());
+    await end({ how: 'finished', closing: READY_BLOCK });
+    vi.useFakeTimers();
+    await rerender({ arrival: null, previewForm: read() });
+    expect(shows()).toBe('q0');
+    await wait(BUILT_PAUSE_MS * 3);
+    expect(shows()).toBe('q0');
+  });
+
+  it('another form in front ends it for good: back on the built one, a later edit does not send it to the start', async () => {
+    await builtAndOver();
+    await wait(BUILT_PAUSE_MS - 500);
+    await rerender({ arrival: null, previewForm: read({ id: 'f2' }) });
+    await wait(BUILT_PAUSE_MS * 3);
+    expect(shows()).toBe('q0');
+    await rerender({ arrival: null, previewForm: read({ steps: 3, updatedAt: 2 }) });
+    await wait(BUILT_PAUSE_MS * 3);
+    expect(shows()).toBe('q0');
   });
 });
 

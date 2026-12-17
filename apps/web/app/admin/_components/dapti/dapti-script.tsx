@@ -162,6 +162,12 @@ export interface DaptiScriptHandle {
   building: boolean;
   /** The screen the preview opens on what the build just saved, a new `tick` per stage. */
   buildFocus: { key: string; tick: number } | null;
+  /**
+   * The person took the preview (moved in it, a card opened one of its
+   * questions, another form): the build no longer moves it once it is over,
+   * and it does not go back to the start by itself.
+   */
+  holdPreview: () => void;
   /** A form the preview found deleted: when it is the script's, the script goes back to the questions. */
   onFormGone: (formId: string) => void;
 }
@@ -1139,12 +1145,33 @@ export function useDaptiScript({
   const building = state?.turn?.kind === 'build';
   const formId = data?.formId ?? null;
   const follows = useRef(false);
-  /** The build moved the preview: once it is over, the preview goes back to the start. */
+  /** The build moved the preview: once it is over, the preview goes back to the start, once. */
   const rewinds = useRef(false);
+  /** The pause before that, running: one per build, never put off by another read of the form. */
+  const rewindTimer = useRef<number | null>(null);
+  /** The person took the preview since this build started: it is theirs (`holdPreview`). */
+  const previewHeld = useRef(false);
+  const wasBuilding = useRef(building);
   const drawn = useRef(previewForm);
   const tick = useRef(0);
   const [buildFocus, setBuildFocus] = useState<{ key: string; tick: number } | null>(null);
+  // A new build starts with the preview nobody's.
+  if (building && !wasBuilding.current) previewHeld.current = false;
+  wasBuilding.current = building;
   if (building) follows.current = true;
+  const stopRewind = useCallback(() => {
+    rewinds.current = false;
+    if (rewindTimer.current !== null) window.clearTimeout(rewindTimer.current);
+    rewindTimer.current = null;
+  }, []);
+  const holdPreview = useCallback(() => {
+    previewHeld.current = true;
+    // Over: what the build reads last no longer moves it. While it runs, its
+    // next stages still show, as they are saved.
+    follows.current = false;
+    stopRewind();
+  }, [stopRewind]);
+  useEffect(() => stopRewind, [stopRewind]);
   useEffect(() => {
     if (drawn.current === previewForm) return;
     drawn.current = previewForm;
@@ -1153,17 +1180,27 @@ export function useDaptiScript({
     const key = buildScreen(previewForm.config);
     if (!key) return;
     setBuildFocus({ key, tick: (tick.current += 1) });
-    rewinds.current = true;
+    if (!previewHeld.current) rewinds.current = true;
   }, [previewForm, formId, building]);
-  // The build over and the form whole: back to where the form starts.
+  // The build over and the form whole: back to where the form starts, once,
+  // after a pause, unless the person took the preview meanwhile. Another form
+  // in front ends it for good: a later edit of this one never sends it back.
   useEffect(() => {
-    if (building || !rewinds.current || !previewForm || previewForm.id !== formId || !isBuilt(previewForm.config)) return;
-    const timer = window.setTimeout(() => {
+    if (!rewinds.current) return;
+    if (previewForm && previewForm.id !== formId) return stopRewind();
+    if (building) {
+      if (rewindTimer.current !== null) window.clearTimeout(rewindTimer.current);
+      rewindTimer.current = null;
+      return;
+    }
+    if (rewindTimer.current !== null || !previewForm || !isBuilt(previewForm.config)) return;
+    rewindTimer.current = window.setTimeout(() => {
+      rewindTimer.current = null;
+      if (!rewinds.current || previewHeld.current) return;
       rewinds.current = false;
       setBuildFocus({ key: BUILT_SCREEN, tick: (tick.current += 1) });
     }, BUILT_PAUSE_MS);
-    return () => window.clearTimeout(timer);
-  }, [previewForm, formId, building]);
+  }, [previewForm, formId, building, stopRewind]);
 
   // --- The resource hub's steps (`script-recursos.ts`) ---
 
@@ -1757,6 +1794,7 @@ export function useDaptiScript({
     sendingAlone: () => alone.current,
     building,
     buildFocus,
+    holdPreview,
     onFormGone,
   };
 }
