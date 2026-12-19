@@ -273,3 +273,21 @@ function isInsertion(before: string, after: string): boolean {
   }
   return head + tail === before.length;
 }
+
+/**
+ * The country (ISO alpha-2) of an E.164 number, or null when it has no known
+ * dial code. A dial code several countries share names the main one (`+1` is
+ * US, `+7` the first listed): a guess for a default, nothing more.
+ */
+export function countryOfPhone(phone: string | null | undefined): string | null {
+  const dial = longestDialPrefix(phone?.trim() ?? '');
+  if (!dial) return null;
+  return countryOfDial(dial)?.code ?? null;
+}
+
+/** The country a dial code names: `current` while it has that code, else US for `+1`, else the first listed. */
+export function countryOfDial(dial: string, current?: Country): Country | undefined {
+  if (current?.dial === dial) return current;
+  const sharing = COUNTRIES.filter((c) => c.dial === dial);
+  return sharing.find((c) => c.code === 'US') ?? sharing[0];
+}

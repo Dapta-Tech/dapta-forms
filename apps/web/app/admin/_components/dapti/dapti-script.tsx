@@ -49,8 +49,10 @@ import {
   scriptOwns,
   scriptTurn,
   startScript,
+  readsTypedWebsite,
   startTurn,
   storeScript,
+  takeTypedWebsite,
   withLiveForm,
   type DaptiScriptBrandChoice,
   type DaptiScriptData,
@@ -224,6 +226,9 @@ export type DaptiScriptArrival = {
   domain?: string | null;
   /** What they wrote in the wizard (`purpose`, `industry`). Absent when it asked nothing. */
   about?: DaptiOnboardingAbout | null;
+  /** The CRM they use and the country of their phone (`onboardingArrival`). */
+  crm?: string;
+  phoneCountry?: string;
 } & ({ flow: 'general' } | { flow: 'recursos'; recursos: RecursosArrival });
 
 /** The script an arrival starts. */
@@ -231,6 +236,8 @@ export function arrivalScript(arrival: DaptiScriptArrival, now: number = Date.no
   const start = onboardingStartFor(arrival.useCase);
   const known: Partial<DaptiScriptData> = {
     ...(arrival.about && Object.values(arrival.about).some(Boolean) ? { about: arrival.about } : {}),
+    ...(arrival.crm ? { crm: arrival.crm } : {}),
+    ...(arrival.phoneCountry ? { phoneCountry: arrival.phoneCountry } : {}),
     ...(arrival.domain ? { drafts: { website: arrival.domain } } : {}),
   };
   if (arrival.flow === 'recursos') return startRecursosScript({ ...recursosData(start, arrival.recursos), ...known }, now);
@@ -698,7 +705,7 @@ export function useDaptiScript({
       settling.current?.abort();
       settling.current = null;
       setChecking(false);
-      const next = startTurn(at, kind, question);
+      const next = startTurn(kind === 'typed' ? takeTypedWebsite(at, question) : at, kind, question);
       commit(next);
       // After the build the context is in the conversation already.
       return kind === 'typed' && !beforeBuild(at) ? null : scriptTurn(next, kind);
@@ -782,6 +789,8 @@ export function useDaptiScript({
         const cardOpen = Boolean(heard && end.closing && !whole);
         // On a form left halfway, what they asked for may have finished it.
         if (s.step === 'build') void toPartial(formId, { cardOpen });
+        // The website they corrected in words: read now, whatever became of the answer.
+        else if (readsTypedWebsite(s)) commit(backToStep(endTurn(s), 'reading', { brand: undefined }));
         else commit(patchScript(heard && !end.gated ? endTurn(s) : failTurn(s), { cardOpen }));
       } else if (end.how === 'lost' || (end.how === 'recovered' && !end.closing)) {
         // Dapti's side keeps going after the page stops listening, and may store only the text written by then.
@@ -1532,10 +1541,14 @@ export function useDaptiScript({
     </ScriptMessage>
   );
 
+  /** Dapti asked something after the form went live: its card is the one that waits. */
+  const askedAfter = (s: DaptiScriptState) => Boolean(s.data.cardOpen) && (s.step === 'share' || s.step === 'badge' || s.step === 'connect');
+
   const onScreen = (s: DaptiScriptState): ReactNode => {
     // What is being typed is ahead of the last drawing (`keepDraft`).
     const drafts = stateRef.current?.data.drafts ?? {};
     const d = { ...s.data, drafts };
+    if (askedAfter(s)) return s.step === 'share' && d.published ? celebrated(d.published.url) : null;
     switch (s.step) {
       case 'guide':
         return <RecursosGuideView m={words.recursos} data={d} part="question" current onRecs={answerRecs} onPdf={pdfDownloaded} shown={lineShown} />;
@@ -1764,6 +1777,7 @@ export function useDaptiScript({
     // A running script with a pasted list asked Dapti for nothing, and still draws the only list.
     if (!state || !owns || (!running && !state.askTexts && !state.buildTexts)) return null;
     const asked = (question: string) => Boolean(state.askTexts?.includes(question));
+    const typed = (question: string) => running && Boolean(state.typedTexts?.includes(question));
     const built = (question: string) => Boolean(state.buildTexts?.includes(question));
     const form = previewForm && previewForm.id === state.data.formId ? previewForm : null;
     return {
@@ -1772,6 +1786,8 @@ export function useDaptiScript({
         if (select?.id === ONBOARDING_CLOSING_ID) return true;
         // A script left before the build has no card of its own for the list any more.
         if (select?.id === ONBOARDING_QUESTIONS_ID) return running || Boolean(state.buildTexts);
+        // Words answer what they typed: the step they are on keeps the only card.
+        if (typed(question)) return true;
         return !select?.id && ((asked(question) && running) || built(question));
       },
     };

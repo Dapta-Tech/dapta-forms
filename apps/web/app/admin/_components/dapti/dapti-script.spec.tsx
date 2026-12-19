@@ -1221,6 +1221,57 @@ describe('a message typed on every step', () => {
     expect(q('dapti-script-publish')).not.toBeNull();
   });
 
+  it.each(['share', 'badge', 'connect'] as const)('%s: words already typed before the build get the card Dapti answers with', async (step) => {
+    const words = '¿Qué fuentes hay?';
+    keep(step, { formId: 'f1', ready: true });
+    storeScript(WS, { ...script(), typedTexts: [words, 'otra'] });
+    await mount({ arrival: null });
+    act(() => void handle.onboardingFor(words));
+    const choice = waitingBlock('```dcb-select\nid: fonts\nquestion: "q"\noptions:\n  - label: Inter\n  - label: Poppins\n```');
+    await end({ how: 'finished', closing: choice });
+    expect(script().data.cardOpen).toBe(true);
+    expect(handle.scriptedAnswer!.replaces(choice as never, words)).toBe(false);
+    expect(script().typedTexts).toEqual(['otra']);
+  });
+
+  it('before the build, a choice of Dapti under what they typed is left out: the step keeps the only card', async () => {
+    keep('business', { website: 'https://acme.co', unread: true, brand: null });
+    await mount({ arrival: null });
+    act(() => void handle.onboardingFor('¿Qué fuentes hay?'));
+    const choice = waitingBlock('```dcb-select\nid: fonts\nquestion: "q"\noptions:\n  - label: Inter\n  - label: Poppins\n```');
+    expect(handle.scriptedAnswer!.replaces(choice as never, '¿Qué fuentes hay?')).toBe(true);
+    expect(handle.scriptedAnswer!.replaces(null, '¿Qué fuentes hay?')).toBe(true);
+    await end({ how: 'finished', closing: choice });
+    expect(q('dapti-script-sells')).not.toBeNull();
+  });
+
+  it('a website corrected in the chat is read, instead of the card of the one that could not be', async () => {
+    keep('business', { website: 'https://acme.comacme.co', unread: true, brand: null });
+    await mount({ arrival: null });
+    let turn: DaptiOnboardingTurn | null = null;
+    act(() => void (turn = handle.onboardingFor('Mi web es acme.co')));
+    expect(turn).toMatchObject({ website: 'https://acme.co' });
+    brandAction.mockReset();
+    brandAction.mockResolvedValue({ ok: true, brand: { primaryColor: '#112233' }, kit: null, pageLive: false });
+    await end({ how: 'finished' });
+    await flush();
+    expect(brandAction).toHaveBeenCalledWith('https://acme.co', WS);
+    expect(script()).toMatchObject({ step: 'brand', data: { website: 'https://acme.co' } });
+    expect(host!.textContent).not.toContain('acme.comacme.co');
+  });
+
+  it('after publishing, a card of Dapti that waits takes the place of the script\'s, which comes back once answered', async () => {
+    keep('connect', { formId: 'f1', ready: true, published: { formId: 'f1', url: 'https://x.co/f' } });
+    await mount({ arrival: null });
+    expect(host!.textContent).toContain(w.after.connectAsk);
+    act(() => void handle.onboardingFor('¿A dónde llegan las respuestas?'));
+    await end({ how: 'finished', closing: waitingBlock('```dcb-select\nquestion: "¿A dónde?"\noptions:\n  - label: HubSpot\n  - label: Correo\n```') });
+    expect(host!.textContent).not.toContain(w.after.connectAsk);
+    act(() => void handle.onboardingFor('Correo'));
+    await end({ how: 'finished' });
+    expect(host!.textContent).toContain(w.after.connectAsk);
+  });
+
   describe('with no form yet, the shell offers its own way out once a turn failed (`turnFailed`)', () => {
     const asked = { kind: 'questions' as const, text: es.script.questionsRequest, at: Date.now() };
     const built = { kind: 'build' as const, text: 'x', at: Date.now() };

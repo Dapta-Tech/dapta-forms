@@ -5,6 +5,7 @@ import {
   countryName,
   formatPhoneDigits,
   isPhoneValueTooShort,
+  countryOfPhone,
   longestDialPrefix,
   parsePhoneEntry,
   PHONE_NSN_MAX,
@@ -123,5 +124,14 @@ describe('parsePhoneEntry', () => {
 describe('PHONE_NSN_MAX', () => {
   it('is the longest national number any country issues', () => {
     expect(PHONE_NSN_MAX).toBe(Math.max(...COUNTRIES.map((c) => phoneNsnRange(c.code, c.dial)[1])));
+  });
+});
+
+describe('countryOfPhone', () => {
+  it('reads the country of the dial code, and nothing without one', () => {
+    expect(countryOfPhone('+573005550142')).toBe('CO');
+    expect(countryOfPhone('+15106005675')).toBe('US');
+    expect(countryOfPhone('3005550142')).toBeNull();
+    expect(countryOfPhone(null)).toBeNull();
   });
 });

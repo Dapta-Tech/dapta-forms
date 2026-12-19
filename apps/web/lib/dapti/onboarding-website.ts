@@ -181,6 +181,35 @@ export function normalizeOnboardingWebsite(input: unknown): OnboardingWebsite {
   return { kind: 'website', url: `https://${url.hostname.toLowerCase()}${path}` };
 }
 
+/** The endings a bare address in a sentence may have: `carros.Vendemos` is two sentences, not a site. */
+const SENTENCE_TLD = /\.(?:com|net|org|info|biz|app|dev|shop|store|online|site|tech|agency|[a-z]{2})(?:\/|$)/i;
+
+/** Words right before an address that reject it: "not acme.com", "no es acme.com", "instead of acme.com". */
+const REJECTED_BEFORE =
+  /(?:^|[^\p{L}])(?:not|no|never|nunca|isn['’]t|wasn['’]t|don['’]t|instead of|rather than|en vez de|en lugar de)(?:\s+(?:es|era|is|was|it['’]s|use|uses|usar|the|el|la|my|mi))*\s+["'(<]*$/iu;
+/** Words right after an address that reject it: "acme.com is not my site", "acme.com ya no es". */
+const REJECTED_AFTER = /^["')>]*\s+(?:is not|isn['’]t|is no longer|was not|wasn['’]t|no es|no era|ya no)(?=[^\p{L}]|$)/iu;
+
+/**
+ * The website named in a message ("my site is acme.co, not acme.com"), or
+ * null. An address the person rejects is left out, and with two left nobody
+ * can tell which one is theirs: null, so the website already stored stays. An
+ * email is no website.
+ */
+export function websiteInText(text: string): string | null {
+  const found = new Set<string>();
+  for (const match of text.matchAll(/[^\s,;()<>"']+/g)) {
+    const word = match[0].replace(/[.:!?¡¿]+$/, '');
+    if (!/^(?:https?:\/\/|www\.)/i.test(word) && !SENTENCE_TLD.test(word)) continue;
+    const site = normalizeOnboardingWebsite(word);
+    if (site.kind !== 'website') continue;
+    const after = match[0] === word ? text.slice(match.index + word.length) : '';
+    if (REJECTED_BEFORE.test(text.slice(0, match.index)) || REJECTED_AFTER.test(after)) continue;
+    found.add(site.url);
+  }
+  return found.size === 1 ? [...found][0]! : null;
+}
+
 /**
  * The logo of a website read, as the brand kit keeps it and every form page
  * draws it: an https image, or the `data:image/` URL the reader makes of an

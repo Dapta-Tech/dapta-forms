@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { brandLogoUrl, normalizeOnboardingWebsite } from './onboarding-website';
+import { brandLogoUrl, normalizeOnboardingWebsite, websiteInText } from './onboarding-website';
 
 // Userinfo URL built from parts so the publish gate's URI detector does not read it as a credential.
 describe('normalizeOnboardingWebsite', () => {
@@ -57,5 +57,25 @@ describe('brandLogoUrl', () => {
     expect(brandLogoUrl(`data:image/svg+xml,${'a'.repeat(2048)}`)).toBeUndefined();
     expect(brandLogoUrl(undefined)).toBeUndefined();
     expect(brandLogoUrl('not a url')).toBeUndefined();
+  });
+});
+
+describe('websiteInText', () => {
+  it.each([
+    ['my site is acme.co', 'https://acme.co'],
+    ['No es acme.com, es https://www.acme.co/tienda.', 'https://www.acme.co/tienda'],
+    ['escríbeme a ana@acme.co', null],
+    ['Vendo carros.Vendemos motos también', null],
+    ['mi perfil es instagram.com/acme', null],
+    ['¿Esto cuánto cuesta?', null],
+    ['my site is acme.co, not acme.com', 'https://acme.co'],
+    ['acme.com is not my site, use acme.co', 'https://acme.co'],
+    ['es acme.co en vez de acme.com', 'https://acme.co'],
+    ['No, es acme.co', 'https://acme.co'],
+    ["it isn't acme.com", null],
+    ['acme.com or acme.co', null],
+    ['My site is ACME.CO', 'https://acme.co'],
+  ])('%s', (text, url) => {
+    expect(websiteInText(text)).toBe(url);
   });
 });
