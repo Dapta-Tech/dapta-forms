@@ -108,6 +108,14 @@ describe('PreviewFrame fit', () => {
     expect(q('[data-testid="preview-viewport"]')).toBeNull();
   });
 
+  it('panel: gives up the height floor on a phone, where the keyboard leaves less than it', async () => {
+    const stage = () => q('[data-testid="preview-iframe"]')!.closest('.flex-1.overflow-hidden')!;
+    await render({ fit: 'panel', deviceSwitch: false });
+    expect(stage().classList.contains('max-md:min-h-0')).toBe(true);
+    await render({ fit: 'device' });
+    expect(stage().classList.contains('max-md:min-h-0')).toBe(false);
+  });
+
   it('panel: reads the position as n/total, with the long form for assistive tech', async () => {
     await render({ fit: 'panel', deviceSwitch: false });
     const position = q('[data-testid="preview-position"]')!;
@@ -192,28 +200,5 @@ describe('PreviewFrame with a host bar', () => {
     await render({ fit: 'panel', layout: 'slides', config: configOf(['a']), bar: (p) => <div>{p.pager}</div> });
     expect((q('[data-testid="preview-prev"]') as HTMLButtonElement).disabled).toBe(true);
     expect((q('[data-testid="preview-next"]') as HTMLButtonElement).disabled).toBe(true);
-  });
-});
-
-describe('PreviewFrame hidePosition', () => {
-  // The onboarding demo's bar over the preview counts its own stops ("2 of
-  // 5"); the pager under it counted screens ("Step 1 of 6"). While the host
-  // shows its position, the pager's is out of sight, its room kept.
-  for (const fit of ['device', 'panel'] as const) {
-    it(`${fit}: keeps the arrows and the room, hides the position, and brings it back`, async () => {
-      await render({ fit, hidePosition: true });
-      const position = q('[data-testid="preview-position"]')!;
-      expect(position.className).toContain('invisible');
-      expect(position.getAttribute('aria-hidden')).toBe('true');
-      expect(q('[data-testid="preview-next"]')).not.toBeNull();
-      await render({ fit, hidePosition: false });
-      expect(q('[data-testid="preview-position"]')!.className).not.toContain('invisible');
-      expect(q('[data-testid="preview-position"]')!.hasAttribute('aria-hidden')).toBe(false);
-    });
-  }
-
-  it('in a host bar too', async () => {
-    await render({ fit: 'panel', hidePosition: true, bar: (p) => <div data-testid="host-bar">{p.pager}</div> });
-    expect(q('[data-testid="host-bar"] [data-testid="preview-position"]')!.className).toContain('invisible');
   });
 });

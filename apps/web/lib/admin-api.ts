@@ -357,6 +357,31 @@ export interface Me {
    */
   onboardingDemoFormId?: string | null;
   /**
+   * What the person wrote in the wizard in their own words: what they want the
+   * form for (under "Something else") and their industry. Sent to Dapti with
+   * the script's turns. Absent where the wizard or the API do not keep it.
+   */
+  onboardingAbout?: { purpose?: string; industry?: string } | null;
+  /**
+   * Set while the chat with Dapti leads THIS person to their workspace's first
+   * form (the dashboard then shows them no menu); null once they published one
+   * or left it for later, and for everyone else. Optional so an older API
+   * reads as none.
+   */
+  guidedOnboarding?: { hasForm: boolean } | null;
+  /**
+   * True once THIS person's guided onboarding ended (they left it for later,
+   * or the workspace published). A guide reopened after that makes no offer
+   * to build a form. Optional so an older API reads as not ended.
+   */
+  guidedOnboardingEnded?: boolean;
+  /**
+   * True once THIS person answered "No, thanks" to the offer of a guide to
+   * build their form: a guide reopened after that makes no offer. "Lo termino
+   * después" does not set it. Optional so an older API reads as not declined.
+   */
+  guideOfferDeclined?: boolean;
+  /**
    * First-touch acquisition tags, so the browser can attach them as analytics
    * GROUP properties. Without them the onboarding funnel cannot be sliced by
    * campaign, which is most of the reason to measure it.
@@ -411,7 +436,11 @@ export interface Me {
 export interface OnboardingProgress {
   role?: string | null;
   industry?: string | null;
+  /** Their industry in their own words, beside `industry: 'other'`; '' clears it. */
+  industryText?: string | null;
   useCase?: string | null;
+  /** What they want the form for in their own words, beside `useCase: 'other'`. */
+  purpose?: string | null;
   crm?: string | null;
   leadVolume?: string | null;
   leadSource?: string | null;
@@ -431,7 +460,11 @@ export interface OnboardingComplete {
   template: string;
   role?: string | null;
   industry?: string | null;
+  /** Their industry in their own words, beside `industry: 'other'`; '' clears it. */
+  industryText?: string | null;
   useCase?: string | null;
+  /** What they want the form for in their own words, beside `useCase: 'other'`. */
+  purpose?: string | null;
   crm?: string | null;
   leadVolume?: string | null;
   leadSource?: string | null;
@@ -450,7 +483,7 @@ export interface OnboardingComplete {
   playbookLocale?: 'es' | 'en';
   /** `chat`: the first form is born in the chat with Dapti, so the completion creates none. */
   start?: 'template' | 'chat';
-  /** `false` when the signup goes to a `next` destination: the chat path builds no demo. */
+  /** `false` when the signup goes to a `next` destination: the chat does not lead it. */
   demo?: boolean;
 }
 
@@ -520,7 +553,10 @@ export type { BrandKit };
 export interface WebsiteBrandingView {
   url: string;
   siteName: string | null;
-  fonts: { detected: string[]; fontFamily: string | null };
+  /** The logo candidates, the likeliest first. `tone`: whether the logo itself is light or dark, null when it could not be told. */
+  logos?: Array<{ url: string; tone?: 'light' | 'dark' | null }>;
+  /** `original` and `closest`: the site's typeface when dForms has no match, and the fontFamily that looks most like it. */
+  fonts: { detected: string[]; fontFamily: string | null; original?: string | null; closest?: string | null };
   suggested: {
     logo?: string;
     primaryColor?: string;
@@ -1077,25 +1113,22 @@ export const adminApi = {
       b,
     ),
   completeOnboarding: (b: OnboardingComplete) =>
-    // `demoFormId`: on the chat path, the demo draft the home opens on.
-    req<{ completed: boolean; formId: string | null; demoFormId?: string | null }>(
+    // `formId` null on the chat path: the first form is made there, with Dapti.
+    req<{ completed: boolean; formId: string | null }>(
       'POST',
       '/v1/account/onboarding/complete',
       b,
     ),
-  /**
-   * The workspace's onboarding demo draft (`POST /v1/account/onboarding/demo`),
-   * for the resource hub's script when the person takes its offer. Idempotent:
-   * the one it already has, else a new one; null once it was deleted.
-   */
-  onboardingDemo: (b: { useCase: 'leads' | 'feedback'; locale?: 'es' | 'en' }, opts?: ReqOptions) =>
-    req<{ formId: string | null }>('POST', '/v1/account/onboarding/demo', b, opts),
+  /** "I'll finish later": ends the caller's guided onboarding, for every device. */
+  finishOnboardingLater: (body?: { declinedOffer: true }) => req<{ ok: boolean }>('POST', '/v1/account/onboarding/finish-later', body),
+  /** Claim the workspace's one celebration of its first published form: `celebrate` true only for the call that claims it. */
+  celebrateOnboarding: () => req<{ celebrate: boolean }>('POST', '/v1/account/onboarding/celebrate'),
 
   vanityStatus: () =>
     req<{ vanitySlug: string | null; shortCode: string; canClaim: boolean }>('GET', '/v1/vanity'),
 
   // Forms
-  listForms: () => req<FormSummary[]>('GET', '/v1/forms'),
+  listForms: (opts?: ReqOptions) => req<FormSummary[]>('GET', '/v1/forms', undefined, opts),
   getForm: (id: string) => req<FormDetail>('GET', `/v1/forms/${id}`),
   /**
    * One uploaded file: how to download it, and whether it can be shown in
@@ -1228,7 +1261,7 @@ export const adminApi = {
   /** Every webhook across this account's forms, read-only (secrets never selected). */
   listAccountWebhooks: () => req<AccountWebhooksResponse>('GET', '/v1/integrations/webhooks'),
   /** The workspace link page, with the forms and brand kit its editor previews with. */
-  linkPage: () => req<LinkPageEditorView>('GET', '/v1/link-page'),
+  linkPage: (opts?: ReqOptions) => req<LinkPageEditorView>('GET', '/v1/link-page', undefined, opts),
   /** Replace the workspace link page; null removes it. Any member may. */
   saveLinkPage: (page: unknown | null) =>
     req<{ ok: boolean; page: LinkPage | null }>('PUT', '/v1/link-page', { page }),

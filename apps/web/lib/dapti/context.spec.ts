@@ -111,4 +111,23 @@ describe('daptiContextFor', () => {
     const text = daptiContextFor({ kind: 'form', id: 'f1', name: 'A', status: 'draft' }, [], 'America/Guatemala');
     expect(text).not.toMatch(/\u2014|\u2013/);
   });
+
+  it('on a phone, says the form is behind a tap and never beside the chat', () => {
+    const lines = daptiContextFor({ kind: 'home' }, [], null, null, null, 'phone').split('\n');
+    const line = lines.find((l) => l.startsWith('- Screen: phone.'))!;
+    expect(line).toContain('"Ver mi form"');
+    expect(line).toContain('"View my form"');
+    expect(line).toContain('Never say the form is to the right');
+    expect(lines.at(-1)).toBe('The user is on the dForms home (forms list).');
+  });
+
+  it('on a desktop, says the preview is beside the chat', () => {
+    const text = daptiContextFor({ kind: 'home' }, [], null, null, null, 'desktop');
+    expect(text).toContain('- Screen: desktop.');
+    expect(text).not.toContain('- Screen: phone.');
+  });
+
+  it('says nothing of the screen when it is not known', () => {
+    expect(daptiContextFor({ kind: 'home' })).not.toContain('- Screen:');
+  });
 });

@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,6 +34,7 @@ import {
   type AnnouncementRailItem,
   type AnnouncementVideo,
   type FormsMessages,
+  type Locale,
 } from '@quill/shared';
 import { AppSwitcher } from '@/components/app-switcher';
 import { BrandMark, BrandWordmark } from '@/components/brand/brand';
@@ -42,6 +44,7 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
 import { McpLogos } from '@/components/mcp-logos';
 import { MOBILE_TOP_BAR_ACTIONS_ID, MOBILE_TOP_BAR_TABS_ID } from '@/components/mobile-top-bar';
+import { OnboardingAccountMenu, OnboardingBack, OnboardingExit } from '@/components/onboarding-bar';
 import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { IntegrationLogos } from '@/components/integration-logos';
 import {
@@ -65,8 +68,10 @@ import { ReferralMoments } from '@/components/referral/referral-moments';
 import type { ReferralSurface } from '@/components/referral/use-referral-copy';
 import type { Workspace } from '@/lib/admin-api';
 import { captureEvent } from '@/lib/product-analytics';
-import { markQuiet, SCRIPT_HOME_PATH, scriptArrival, scriptOnScreen, subscribeScripts } from '@/lib/dapti/script';
+import { markQuiet, SCRIPT_HOME_PATH, scriptArrival, scriptLeads, scriptOnScreen, subscribeScripts } from '@/lib/dapti/script';
 import { daptiTurnHolds } from '@/lib/dapti/turn-activity';
+import { focusTargetOf } from '@/lib/focus-target';
+import type { OnboardingMenuHold } from '@/lib/onboarding-quiet';
 import { IS_DAPTA_BRAND } from '@/lib/product-name';
 import { PLATFORM_URL, suiteHref } from '@/lib/suite';
 import type { ThemePref } from '@/lib/theme';
@@ -91,6 +96,8 @@ type IconName =
   | 'docs'
   | 'agents'
   | 'playbooks'
+  | 'productHunt'
+  | 'more'
   | 'help';
 
 interface NavItem {
@@ -133,40 +140,42 @@ type NavEntry = NavItem | NavGroup;
 
 const isNavGroup = (entry: NavEntry): entry is NavGroup => 'children' in entry;
 
-// Forms information architecture: Home, Forms, Submissions, Analytics,
-// Integrations. Submissions/Analytics/Integrations are per-form surfaces
-// reached through a form picker at their global route. Everything about the
-// ACCOUNT (workspaces, brand kit, notifications, public page) lives behind the
-// profile button at the bottom of the rail, under /admin/account, the same
-// place Dapta's admin panel keeps it, so no rail item is active on those pages.
+/** dForms' review page on Product Hunt, the rail's review row's one destination. */
+export const PRODUCT_HUNT_REVIEW_URL = 'https://www.producthunt.com/products/dforms/reviews/new';
+
+// Forms information architecture, kept short: Home, Forms, Submissions,
+// Analytics, Integrations and "Connect your agent" in sight, everything else
+// under More, and the referral entry and Help (`HELP`) at the foot of the rail.
+// Submissions, Analytics and Integrations are per-form surfaces reached through
+// a form picker at their global route. Everything about the ACCOUNT (workspaces, brand kit,
+// notifications, public page) lives behind the profile button at the bottom of
+// the rail, under /admin/account, the same place Dapta's admin panel keeps it,
+// so no rail item is active on those pages.
 //
-// "Connect your agent" follows Integrations: the guide that connects an AI app
-// to the dForms MCP server (served by the API at `/mcp`) with the person's
-// account. Its own prominent item rather than a corner of Account settings or
-// a page under an "MCP" group, so it is found without being looked for: a
-// green-tinted row whose icon is the rotating Claude, ChatGPT and Cursor logos
-// (`McpLogos`) and that breathes a soft glow until you are on it. Keyed
-// `developers` and under `/admin/developers` because skill zips already
-// handed out those addresses.
+// What dForms talks to is never folded into a group: a person who does not read
+// "Integrations" and "Connect your agent" does not learn that dForms connects
+// to their CRM, to Claude or to ChatGPT.
 //
-// Then "Help", a group (see `NavGroup`) with two children: "Tools", what an
-// agent can do in dForms, in plain words (under `/admin/developers` for the
-// same reason), and "Docs", the product documentation, always present, in the
-// reader's language (the URL lives in the message catalog, see `docsHref`).
-// Docs is external like the platform door below, and tagged the same way.
+// "Connect your agent" is the guide that connects an AI app to the dForms MCP
+// server (served by the API at `/mcp`) with the person's account. It is
+// prominent: a green-tinted row whose icon is the rotating Claude and ChatGPT
+// logos (`McpLogos`) and that breathes a soft glow until you are on it. Keyed
+// `developers` and under `/admin/developers` because skill zips already handed
+// out those addresses.
 //
-// Then "Playbooks": the free guides every person can read (/admin/playbooks).
-// It carries the "New" badge while the person has playbooks published after
-// their last visit to the gallery and never opened (`newCount` of
-// `GET /v1/me/playbooks`, read by the layout), until they open the gallery.
-//
-// Last, and only on a deployment that has a platform: "Sales AI Agents", the door
-// to the wider platform. It sits IN the nav rather than in a separate block so
-// the rail reads as one list, and it takes the external-link affordance so it
-// is never mistaken for a page of this app. Same open-core gate as the
-// app-switcher's first row: with NEXT_PUBLIC_PLATFORM_URL unset a fork's rail
-// carries no dead item. Same helper too, so both doors tag themselves alike
-// (`utm_source=forms`, medium = the piece of chrome clicked).
+// "More", a group (see `NavGroup`), holds what is not everyday work:
+//  - "Playbooks": the free guides every person can read (/admin/playbooks). It
+//    carries the "New" badge while the person has playbooks published after
+//    their last visit to the gallery and never opened (`newCount` of
+//    `GET /v1/me/playbooks`, read by the layout), until they open the gallery.
+//    More carries it for it while its list is closed.
+//  - "Sales AI Agents", only on a deployment that has a platform: the door to
+//    the wider platform, with the external-link affordance so it is never
+//    mistaken for a page of this app. Same open-core gate as the app-switcher's
+//    first row: with NEXT_PUBLIC_PLATFORM_URL unset a fork's rail carries no
+//    dead item. Same helper too, so both doors tag themselves alike
+//    (`utm_source=forms`, medium = the piece of chrome clicked).
+//  - The Product Hunt review row, on Dapta's own builds (`ProductHuntNavEntry`).
 const NAV: NavEntry[] = [
   { key: 'home', href: '/admin', icon: 'home' },
   { key: 'forms', href: '/admin/forms', icon: 'forms' },
@@ -181,18 +190,34 @@ const NAV: NavEntry[] = [
     prominent: true,
   },
   {
-    key: 'help',
-    icon: 'help',
+    key: 'more',
+    icon: 'more',
     children: [
-      { key: 'tools', href: '/admin/developers/tools', icon: 'tools' },
-      { key: 'docs', href: '', icon: 'docs', external: true, localizedHref: 'docsHref' },
+      { key: 'playbooks', href: '/admin/playbooks', icon: 'playbooks' },
+      ...(PLATFORM_URL
+        ? [{ key: 'agents', href: suiteHref(PLATFORM_URL, 'sidebar'), icon: 'agents', external: true } as const]
+        : []),
+      { key: 'productHunt', href: PRODUCT_HUNT_REVIEW_URL, icon: 'productHunt', external: true },
     ],
   },
-  { key: 'playbooks', href: '/admin/playbooks', icon: 'playbooks' },
-  ...(PLATFORM_URL
-    ? [{ key: 'agents', href: suiteHref(PLATFORM_URL, 'sidebar'), icon: 'agents', external: true } as const]
-    : []),
 ];
+
+/**
+ * "Help", at the foot of the rail: an icon that opens a menu at every width,
+ * with "Tools", what an agent can do in dForms, in plain words (under
+ * `/admin/developers` because skill zips already handed out that address), and
+ * "Docs", the product documentation in the reader's language (the URL lives in
+ * the message catalog, see `docsHref`), external and tagged like the platform
+ * door.
+ */
+const HELP: NavGroup = {
+  key: 'help',
+  icon: 'help',
+  children: [
+    { key: 'tools', href: '/admin/developers/tools', icon: 'tools' },
+    { key: 'docs', href: '', icon: 'docs', external: true, localizedHref: 'docsHref' },
+  ],
+};
 
 /**
  * The home's row where the home IS the chat with Dapti (`daptiChatEnabled`,
@@ -205,9 +230,15 @@ const NAV: NavEntry[] = [
  */
 const DAPTI_HOME: NavItem = { key: 'home', labelKey: 'dapti', href: '/admin', icon: 'dapti' };
 
-/** The rail's entries for this deployment: `NAV`, with the home as Dapti's when the chat is on. */
-function navEntries(dapti: boolean): NavEntry[] {
-  return dapti ? NAV.map((entry) => (!isNavGroup(entry) && entry.key === 'home' ? DAPTI_HOME : entry)) : NAV;
+/**
+ * The rail's entries for this deployment: `NAV`, with the home as Dapti's when
+ * the chat is on, and without the Product Hunt row where this build has none.
+ */
+function navEntries(dapti: boolean, productHunt: boolean): NavEntry[] {
+  return NAV.map((entry) => {
+    if (!isNavGroup(entry)) return dapti && entry.key === 'home' ? DAPTI_HOME : entry;
+    return productHunt ? entry : { ...entry, children: entry.children.filter((c) => c.key !== 'productHunt') };
+  });
 }
 
 const NAV_COLLAPSED_KEY = 'forms.nav.collapsed';
@@ -276,21 +307,22 @@ const PEEK_CLOSE_MS = 160;
 // Dapta's icon system is PrimeIcons (pi pi-*) — the same set Calendars + the
 // production admin panel use. Sized at the design-system's 20px sidebar icon.
 // Two exceptions, same 20px: MCP's icon is the rotating AI app logos, and
-// Integrations' is the rotating marks of the services it connects (HubSpot,
-// Salesforce, HighLevel, Google Sheets, Calendly, dCal, Dapta). Integrations
-// keeps a plain row, not the green tint: one invitation in the rail reads as
-// one, and two stacked green rows would read as neither.
+// Integrations' is the rotating marks of three services it connects (HubSpot,
+// Salesforce, HighLevel), both on one clock. Integrations keeps a plain row,
+// not the green tint: one invitation in the rail reads as one, and two stacked
+// green rows would read as neither.
 // One more, same 20px: the home's row, where the home is the chat with Dapti,
 // is drawn with Dapti's own line mark (`DaptiGlyph`), on the rail icons' 24px
 // grid and 2px stroke, in `currentColor` like them.
 type AnimatedIcon = 'mcp' | 'integrations';
 const ANIMATED_ICONS: ReadonlySet<IconName> = new Set<AnimatedIcon>(['mcp', 'integrations']);
 
-const PI_BY_NAME: Record<Exclude<IconName, AnimatedIcon | 'dapti'>, string> = {
+const PI_BY_NAME: Record<Exclude<IconName, AnimatedIcon | 'dapti' | 'productHunt'>, string> = {
   home: 'pi-home',
   forms: 'pi-file-edit',
   submissions: 'pi-inbox',
   analytics: 'pi-chart-bar',
+  more: 'pi-ellipsis-h',
   tools: 'pi-sparkles',
   docs: 'pi-book',
   agents: 'pi-bot',
@@ -312,6 +344,7 @@ function Icon({
 }) {
   if (name === 'mcp') return <McpLogos size={size} paused={paused} />;
   if (name === 'integrations') return <IntegrationLogos size={size} paused={paused} />;
+  if (name === 'productHunt') return <ProductHuntMark size={size} />;
   if (name === 'dapti') return <DaptiGlyph size={size} className={`shrink-0${className ? ` ${className}` : ''}`} />;
   return (
     <i
@@ -325,10 +358,10 @@ function Icon({
 /**
  * The look of one rail row: the page you are on, or any other.
  */
-function navRowClass(collapsed: boolean, state: 'active' | 'idle', padY = 'py-2.5') {
+function navRowClass(collapsed: boolean, state: 'active' | 'idle') {
   return [
     'relative flex items-center gap-3 rounded-md text-sm transition-colors active:scale-[0.99]',
-    collapsed ? 'mx-auto h-11 w-11 justify-center gap-0 px-0' : `min-h-[44px] w-full px-3 ${padY} text-left`,
+    collapsed ? 'mx-auto h-11 w-11 justify-center gap-0 px-0' : `min-h-[44px] w-full px-3 py-2.5 text-left`,
     state === 'active'
       ? 'bg-muted font-medium text-foreground'
       : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -343,6 +376,17 @@ function navRowClass(collapsed: boolean, state: 'active' | 'idle', padY = 'py-2.
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+/** Whether the clock reached `at` (epoch ms) while this is mounted; null never does. */
+function useReached(at: number | null): boolean {
+  const [reached, setReached] = useState<number | null>(null);
+  useEffect(() => {
+    if (at === null) return;
+    const timer = setTimeout(() => setReached(at), Math.max(0, at - Date.now()));
+    return () => clearTimeout(timer);
+  }, [at]);
+  return at !== null && reached === at;
 }
 
 /** Whether the viewport is at least `px` wide, read after mount (false on the server). */
@@ -476,24 +520,8 @@ function LogosLink({
   );
 }
 
-function NavLinks({
-  collapsed,
-  nav,
-  docsHref,
-  newTab,
-  onNavigate,
-  badgeItem = null,
-  playbooksBadge = false,
-  badge,
-  groupsOpen,
-  onToggleGroup,
-  referral = null,
-  referralM,
-  onReferral,
-  productHunt,
-  dapti = false,
-}: {
-  collapsed: boolean;
+/** What every row of the rail needs, the list's and the foot's alike. */
+interface RailProps {
   nav: ChromeMessages['nav'];
   /** The localized documentation URL, already UTM-tagged by the caller. */
   docsHref: string;
@@ -505,20 +533,15 @@ function NavLinks({
   /** Mark Playbooks "New": the person has playbooks they have not seen. */
   playbooksBadge?: boolean;
   badge: NavBadge;
-  /** Which groups are open in the open rail and the drawer (`useNavGroupsOpen`). */
-  groupsOpen: Record<string, boolean>;
-  onToggleGroup: (key: string) => void;
-  /** The referral program's entry, or null while the program is off. */
-  referral?: ShellReferral | null;
-  referralM: ChromeMessages['referral'];
-  /** Opens the share modal. */
-  onReferral?: () => void;
   /** The Product Hunt review row's copy, or null when this build has none (forks). */
   productHunt: ChromeMessages['productHunt'] | null;
-  /** The home is the chat with Dapti: its row reads "Dapti" with Dapti's mark (`DAPTI_HOME`). */
-  dapti?: boolean;
-}) {
-  const pathname = usePathname();
+}
+
+/** How a rail item resolves on this page: its address, whether you are on it, its "New", its click. */
+function railItems(
+  pathname: string,
+  { nav, docsHref, onNavigate, badgeItem = null, playbooksBadge = false, badge, productHunt }: RailProps,
+) {
   const hrefOf = (item: NavItem) => (item.localizedHref ? docsHref : item.href);
   const announcedKey = (key: NavItem['key']) => badgeItem !== null && key === badgeItem;
   const badgeFor = (key: NavItem['key']): NavBadge | null =>
@@ -535,9 +558,63 @@ function NavLinks({
   // prefix rule could not match anyway, but the intent should not depend
   // on that accident.
   const activeOf = (item: NavItem) => !item.external && isNavItemActive(pathname, hrefOf(item), item.match);
+  /** What a group's row and its flyout say about its children. */
+  const groupOf = (group: NavGroup) => ({
+    group,
+    label: nav[group.key],
+    active: group.children.some(activeOf),
+    // The first child's "New" stands for the group while its links are out of sight.
+    badge: group.children.map((c) => badgeFor(c.key)).find((b) => b !== null) ?? null,
+    flyoutItems: group.children.map((child): FlyoutItem => {
+      const item = {
+        key: child.key,
+        href: hrefOf(child),
+        label: nav[child.key],
+        icon: child.icon,
+        external: child.external === true,
+        active: activeOf(child),
+        badge: badgeFor(child.key),
+        onNavigate: navigateFor(child.key),
+      };
+      if (child.key !== 'productHunt' || !productHunt) return item;
+      return {
+        ...item,
+        testId: 'nav-product-hunt',
+        title: productHunt.title,
+        onNavigate: () => {
+          captureEvent('product_hunt_review_clicked', { collapsed: true });
+          onNavigate?.();
+        },
+      };
+    }),
+  });
+  return { hrefOf, badgeFor, navigateFor, activeOf, groupOf };
+}
+
+function NavLinks({
+  collapsed,
+  groupsOpen,
+  onToggleGroup,
+  dapti = false,
+  ...rail
+}: RailProps & {
+  collapsed: boolean;
+  /** Which groups are open in the open rail and the drawer (`useNavGroupsOpen`). */
+  groupsOpen: Record<string, boolean>;
+  onToggleGroup: (key: string) => void;
+  /** The home is the chat with Dapti: its row reads "Dapti" with Dapti's mark (`DAPTI_HOME`). */
+  dapti?: boolean;
+}) {
+  const { nav, newTab, onNavigate, productHunt } = rail;
+  const { hrefOf, badgeFor, navigateFor, activeOf, groupOf } = railItems(usePathname(), rail);
 
   /** One rail link, as a row of the open or collapsed rail (or of an open group). */
   const renderLink = (item: NavItem, rowCollapsed: boolean) => {
+    if (item.key === 'productHunt') {
+      return productHunt ? (
+        <ProductHuntNavEntry m={productHunt} label={nav.productHunt} newTab={newTab} onNavigate={onNavigate} />
+      ) : null;
+    }
     const href = hrefOf(item);
     const label = nav[item.labelKey ?? item.key];
     const itemBadge = badgeFor(item.key);
@@ -617,30 +694,16 @@ function NavLinks({
   };
 
   return (
-    <ul className="flex flex-col gap-1">
-      {navEntries(dapti).map((entry) =>
+    <ul className="flex shrink-0 flex-col gap-1">
+      {navEntries(dapti, productHunt !== null).map((entry) =>
         isNavGroup(entry) ? (
           <li key={entry.key}>
             <NavGroupEntry
-              group={entry}
-              label={nav[entry.key]}
+              {...groupOf(entry)}
               collapsed={collapsed}
               open={groupsOpen[entry.key] === true}
               onToggle={() => onToggleGroup(entry.key)}
-              active={entry.children.some(activeOf)}
-              // The first child's "New" stands for the group while its links are out of sight.
-              badge={entry.children.map((c) => badgeFor(c.key)).find((b) => b !== null) ?? null}
               renderChild={(child) => renderLink(child, false)}
-              flyoutItems={entry.children.map((child) => ({
-                key: child.key,
-                href: hrefOf(child),
-                label: nav[child.key],
-                icon: child.icon,
-                external: child.external === true,
-                active: activeOf(child),
-                badge: badgeFor(child.key),
-                onNavigate: navigateFor(child.key),
-              }))}
               newTab={newTab}
             />
           </li>
@@ -648,18 +711,14 @@ function NavLinks({
           <li key={entry.key}>{renderLink(entry, collapsed)}</li>
         ),
       )}
-      {referral ? (
-        <li>
-          <ReferralNavEntry referral={referral} m={referralM} collapsed={collapsed} onOpen={onReferral} />
-        </li>
-      ) : null}
-      {productHunt ? (
-        <li>
-          <ProductHuntNavEntry m={productHunt} newTab={newTab} collapsed={collapsed} onNavigate={onNavigate} />
-        </li>
-      ) : null}
     </ul>
   );
+}
+
+/** Help at the foot of the rail (`HELP`): the icon alone, opening its menu at every width. */
+function HelpMenu(rail: RailProps) {
+  const { groupOf } = railItems(usePathname(), rail);
+  return <NavGroupEntry {...groupOf(HELP)} collapsed iconSize={FOOT_ICON} newTab={rail.newTab} />;
 }
 
 /** One link of a group's flyout on the collapsed rail. */
@@ -672,7 +731,14 @@ interface FlyoutItem {
   active: boolean;
   badge: NavBadge | null;
   onNavigate?: () => void;
+  /** Its tooltip, when it says more than the label. */
+  title?: string;
+  /** When not `nav-{key}`. */
+  testId?: string;
 }
+
+/** The theme toggle's icon size, so the two icons side by side at the foot match. */
+const FOOT_ICON = 16;
 
 /**
  * A rail group (see `NavGroup`), one button in both rail widths so focus
@@ -684,7 +750,8 @@ interface FlyoutItem {
  * button opens a menu beside the icon (`AnchoredMenu`, `side="right"`): focus
  * lands on its first link, the arrows walk it, Escape closes it and hands
  * focus back, and Tab leaves it for the next control in the rail, closing it
- * on the way out, so it is never a trap.
+ * on the way out, so it is never a trap. Help, at the foot, is always drawn
+ * this way (`collapsed`), in the open rail and the drawer too.
  *
  * Marked as the page you are on while one of its children is: the full mark
  * (wash and bar) when that child is out of sight, a quieter one (ink and
@@ -696,7 +763,8 @@ function NavGroupEntry({
   group,
   label,
   collapsed,
-  open,
+  iconSize,
+  open = false,
   onToggle,
   active,
   badge,
@@ -707,11 +775,14 @@ function NavGroupEntry({
   group: NavGroup;
   label: string;
   collapsed: boolean;
-  open: boolean;
-  onToggle: () => void;
+  /** 20px unless set. */
+  iconSize?: number;
+  /** The open rail's disclosure: not needed by a group that is always a flyout. */
+  open?: boolean;
+  onToggle?: () => void;
   active: boolean;
   badge: NavBadge | null;
-  renderChild: (child: NavItem) => ReactNode;
+  renderChild?: (child: NavItem) => ReactNode;
   flyoutItems: FlyoutItem[];
   newTab: string;
 }) {
@@ -721,6 +792,13 @@ function NavGroupEntry({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [flyoutOpen, setFlyoutOpen] = useState(false);
   const closeFlyout = useCallback(() => setFlyoutOpen(false), []);
+  // The flyout's link under the pointer: rotating logos hold still there, as in the open rail.
+  const [hovered, setHovered] = useState<string | null>(null);
+  // However it closes: a link taken away under the pointer never gets its
+  // pointerleave, and its logo would still be held the next time it opens.
+  useEffect(() => {
+    if (!flyoutOpen) setHovered(null);
+  }, [flyoutOpen]);
   // The editor's peek widens the rail under an open flyout: the list takes over.
   useEffect(() => {
     if (!collapsed) setFlyoutOpen(false);
@@ -778,7 +856,7 @@ function NavGroupEntry({
         className={className}
       >
         <BadgedIcon badge={shownBadge} collapsed={collapsed}>
-          <Icon name={group.icon} />
+          <Icon name={group.icon} size={iconSize} />
         </BadgedIcon>
         <span className={collapsed ? 'sr-only' : ''}>{label}</span>
         {collapsed ? (
@@ -802,8 +880,9 @@ function NavGroupEntry({
           onClose={closeFlyout}
           label={label}
           side="right"
-          width={220}
-          minWidth={220}
+          // Wide enough for the longest label in Spanish on one line.
+          width={248}
+          minWidth={248}
           autoFocus
           onKeyDown={onMenuKeyDown}
           className="flex flex-col overflow-hidden py-1"
@@ -813,9 +892,13 @@ function NavGroupEntry({
             {label}
           </p>
           {flyoutItems.map((item) => {
+            const hover = {
+              onPointerEnter: () => setHovered(item.key),
+              onPointerLeave: () => setHovered(null),
+            };
             const body = (
               <>
-                <Icon name={item.icon} size={14} className="text-muted-foreground" />
+                <Icon name={item.icon} size={14} paused={hovered === item.key} className="text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
               </>
             );
@@ -831,7 +914,8 @@ function NavGroupEntry({
                 rel="noopener noreferrer"
                 role="menuitem"
                 onClick={done}
-                data-testid={`nav-${item.key}`}
+                title={item.title}
+                data-testid={item.testId ?? `nav-${item.key}`}
                 className={`${itemClass} text-foreground`}
               >
                 {body}
@@ -841,6 +925,7 @@ function NavGroupEntry({
             ) : (
               <Link
                 key={item.key}
+                {...hover}
                 href={item.href}
                 role="menuitem"
                 onClick={done}
@@ -866,7 +951,7 @@ function NavGroupEntry({
           className="ml-[22px] mt-1 flex flex-col gap-1 border-l border-border pl-2"
         >
           {group.children.map((child) => (
-            <li key={child.key}>{renderChild(child)}</li>
+            <li key={child.key}>{renderChild?.(child)}</li>
           ))}
         </ul>
       )}
@@ -875,9 +960,9 @@ function NavGroupEntry({
 }
 
 /**
- * The referral program's rail row: a button (it opens the share modal, it is
- * not a page) with the person's progress as a pill after the label. Its icon
- * is the banner's checkered race flag, so the menu, the banner and the dialog
+ * The referral program's row, at the foot of the rail: a button (it opens the
+ * share modal, it is not a page) with the person's progress as a pill after the
+ * label. Its icon is the banner's checkered race flag, so the menu, the banner and the dialog
  * share one symbol. The pill is hidden from the accessibility tree and its
  * words are read instead, so the row's name is "Remove badge, 0 of 5
  * referrals". Collapsed to 64px, the flag alone, with the same words as its
@@ -923,13 +1008,10 @@ function ReferralNavEntry({
   );
 }
 
-/** dForms' review page on Product Hunt, the rail's review row's one destination. */
-export const PRODUCT_HUNT_REVIEW_URL = 'https://www.producthunt.com/products/dforms/reviews/new';
-
 /** Product Hunt's mark in its own colours: the orange circle and the white "P". Fixed artwork. */
-function ProductHuntMark() {
+function ProductHuntMark({ size = 20 }: { size?: number }) {
   return (
-    <svg aria-hidden viewBox="0 0 40 40" width="20" height="20" focusable="false" className="shrink-0">
+    <svg aria-hidden viewBox="0 0 40 40" width={size} height={size} focusable="false" className="shrink-0">
       <circle cx="20" cy="20" r="20" fill="#DA552F" />
       <path
         fill="#fff"
@@ -956,26 +1038,25 @@ function ProductHuntStars() {
 }
 
 /**
- * The Product Hunt review row, under the referral entry, on Dapta's own builds
- * only (a fork never links to dForms' page). External like Docs: a new tab,
- * the trailing arrow, "(opens in a new tab)" read after its name. A light
- * Product Hunt orange tint sets it apart the way "Connect your agent" is in
- * green. The open rail reads "Like dForms?" over "Review on Product Hunt" (in
- * semibold), over five orange stars; the stars are hidden from assistive tech,
- * so the visible words are its name; the tooltip is the full sentence. A
- * little taller than its neighbours (py-3). Collapsed to 64px, the mark alone,
- * the full sentence as its tooltip and name.
- * Clicking records `product_hunt_review_clicked`.
+ * The Product Hunt review row, in More's open list, on Dapta's own builds only
+ * (a fork never links to dForms' page). External like Docs: a new tab, the
+ * trailing arrow, "(opens in a new tab)" read after its name. A light Product
+ * Hunt orange tint sets it apart the way "Connect your agent" is in green. It
+ * reads "Like dForms?" over "Product Hunt" (in semibold), over five orange
+ * stars: decoration, because the words that fit there do not say it is a
+ * review, so its name and its tooltip are the full sentence. On the 64px rail
+ * it is a plain link of More's flyout. Clicking records
+ * `product_hunt_review_clicked`.
  */
 function ProductHuntNavEntry({
   m,
+  label,
   newTab,
-  collapsed,
   onNavigate,
 }: {
   m: ChromeMessages['productHunt'];
+  label: string;
   newTab: string;
-  collapsed: boolean;
   onNavigate?: () => void;
 }) {
   return (
@@ -986,33 +1067,27 @@ function ProductHuntNavEntry({
       title={m.title}
       data-testid="nav-product-hunt"
       onClick={() => {
-        captureEvent('product_hunt_review_clicked', { collapsed });
+        captureEvent('product_hunt_review_clicked', { collapsed: false });
         onNavigate?.();
       }}
       className={[
-        navRowClass(collapsed, 'idle', 'py-3'),
+        navRowClass(false, 'idle'),
         // Product Hunt orange (#da552f), kept light: ink letters stay ink.
         'bg-[#da552f]/[0.07] text-foreground ring-1 ring-inset ring-[#da552f]/30 hover:bg-[#da552f]/[0.13] hover:text-foreground',
       ].join(' ')}
     >
       <ProductHuntMark />
-      {collapsed ? (
-        <span className="sr-only">{m.title}</span>
-      ) : (
-        // Three lines, so the label gets the row's whole width: the lead and
-        // the external arrow on top, the label under them on one line (it fits
-        // the 240px rail and the 280px drawer in both languages), the stars
-        // at the foot.
-        <span className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="flex items-center gap-2 text-2xs font-medium text-muted-foreground">
-            <span>{m.lead} </span>
-            <i aria-hidden className="pi pi-external-link ml-auto shrink-0" style={{ fontSize: 11 }} />
-          </span>
-          <span className="truncate whitespace-nowrap text-[13px] font-semibold">{m.label}</span>
-          <ProductHuntStars />
+      <span aria-hidden className="flex min-w-0 flex-1 flex-col leading-tight">
+        <span className="flex items-center gap-2 text-2xs font-medium text-muted-foreground">
+          <span className="truncate">{m.lead}</span>
+          <i className="pi pi-external-link ml-auto shrink-0" style={{ fontSize: 11 }} />
         </span>
-      )}
-      <span className="sr-only"> {newTab}</span>
+        <span className="truncate text-[13px] font-semibold">{label}</span>
+        <ProductHuntStars />
+      </span>
+      <span className="sr-only">
+        {m.title} {newTab}
+      </span>
     </a>
   );
 }
@@ -1107,6 +1182,8 @@ export function AdminShell({
   productHunt = IS_DAPTA_BRAND,
   dapti = false,
   onboardingQuiet = false,
+  onboardingMenu = null,
+  locale = 'en',
   children,
 }: {
   user: ShellUser | null;
@@ -1163,6 +1240,16 @@ export function AdminShell({
    * toast or celebration. Absent or false, as before.
    */
   onboardingQuiet?: boolean;
+  /**
+   * The chat with Dapti is leading this person to their first form
+   * (`onboardingMenuHold` in `lib/onboarding-quiet.ts`, read by the layout):
+   * no rail, no phone menu and no drawer, on any page, and none of what
+   * `onboardingQuiet` holds back. A slim bar stays (components/onboarding-bar.tsx).
+   * Null or absent: the menu, as before.
+   */
+  onboardingMenu?: OnboardingMenuHold | null;
+  /** The active language, for the bar's language choice. */
+  locale?: Locale;
   children: ReactNode;
 }) {
   // Tagged once for both rails (desktop and drawer), like the other suite doors.
@@ -1179,14 +1266,23 @@ export function AdminShell({
     setDrawerAccount(currentAccountId);
     setDrawerOpen(false);
   }
+  // No menu while the onboarding holds it. It comes back with the server's
+  // next answer (the first form published), or at once when the person leaves:
+  // `leftAccount` is this load's own memory of that click, until the refresh
+  // it asks for lands.
+  const [leftAccount, setLeftAccount] = useState<string | null>(null);
+  const menuHold = onboardingMenu && leftAccount !== (currentAccountId ?? '') ? onboardingMenu : null;
+  const menuHeld = menuHold !== null;
+  const exitOverdue = useReached(menuHold && !menuHold.exitDue ? menuHold.exitDueAt : null);
+  const loadQuiet = onboardingQuiet || onboardingMenu !== null;
   // The quiet start, as this load first saw it for this workspace. A later
   // server render of the same workspace (a refresh after the first form is
   // published from the chat) does not end it: what it lets through waits for
   // the next load, so nothing pops up or pushes the page down at that moment.
   // Another workspace (a switch) is read again from its own answer.
-  const [quietStart, setQuietStart] = useState({ account: currentAccountId, quiet: onboardingQuiet });
-  if (quietStart.account !== currentAccountId) setQuietStart({ account: currentAccountId, quiet: onboardingQuiet });
-  const newAccountQuiet = quietStart.account === currentAccountId ? quietStart.quiet : onboardingQuiet;
+  const [quietStart, setQuietStart] = useState({ account: currentAccountId, quiet: loadQuiet });
+  if (quietStart.account !== currentAccountId) setQuietStart({ account: currentAccountId, quiet: loadQuiet });
+  const newAccountQuiet = quietStart.account === currentAccountId ? quietStart.quiet : loadQuiet;
   const navGroups = useNavGroupsOpen(pathname);
   const listedWorkspace = currentAccountId ? workspaces.find((w) => w.accountId === currentAccountId) : undefined;
   // From the list, or from the session when the list failed to load: staff in
@@ -1244,6 +1340,35 @@ export function AdminShell({
     arrivalRests ? () => true : railAutoCollapsedOnServer,
   );
   const railCollapsed = studio ? !peeking : collapsed || autoCollapsed;
+
+  // The rail's foot is pinned only where the whole menu fits above it, as
+  // drawn: the rows this workspace has, the groups left open, the font. Tried
+  // pinned, it stays so unless the nav then overflows (the foot would cover
+  // the end of the list, "More" first). Before this runs, and in the drawer,
+  // `foot-pinned` falls back to a window height (globals.css). In the builder
+  // the folded rail decides for both widths, so the foot never moves while it
+  // widens under the pointer.
+  const footMeasure = studio && peeking ? null : `${studio}:${railCollapsed}`;
+  const hasReferral = referral !== null;
+  useLayoutEffect(() => {
+    const aside = railRef.current;
+    const nav = aside?.querySelector<HTMLElement>('[data-testid="sidebar-nav"]');
+    if (!aside || !nav || footMeasure === null || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      if (!nav.querySelector('[data-testid="sidebar-foot"]')) return aside.removeAttribute('data-foot');
+      // The trial pins the foot for a moment, which shortens the list's scroll
+      // range: the browser clamps its position, so it is put back after.
+      const top = nav.scrollTop;
+      aside.setAttribute('data-foot', 'pinned');
+      if (nav.scrollHeight > nav.clientHeight + 1) aside.setAttribute('data-foot', 'scroll');
+      nav.scrollTop = top;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(aside);
+    for (const child of nav.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [footMeasure, menuHeld, hasReferral]);
 
   // ── In-app announcement ──────────────────────────────────────────────────
   // The layout is not re-rendered on client navigation, so what it read at load
@@ -1317,6 +1442,12 @@ export function AdminShell({
     () => dapti && !!currentAccountId && scriptOnScreen(currentAccountId, pathname, search),
     () => dapti && pathname === SCRIPT_HOME_PATH && scriptArrival(search),
   );
+  // The script is leading the person to a form: on screen, and no turn of it failed.
+  const onboardingScriptLeads = useSyncExternalStore(
+    subscribeScripts,
+    () => dapti && !!currentAccountId && scriptLeads(currentAccountId, pathname, search),
+    () => dapti && pathname === SCRIPT_HOME_PATH && scriptArrival(search),
+  );
   // The class on <html> (`SCRIPT_QUIET_CLASS`) follows: on for the arrival,
   // off for another page, another workspace or a script that ended (here or
   // in another tab). Read from the store, not from the render: the
@@ -1336,8 +1467,17 @@ export function AdminShell({
   // while the script is on the home (`onboardingQuiet`).
   const holdInterruptions = onboardingScript || newAccountQuiet;
   const quiet = editor || holdInterruptions;
+  // A link that opened one card of a page (`?focus=`, `lib/focus-target.ts`):
+  // the pop-up never covers it while the person stays on that page, even once
+  // the page took the mark out of its address. Another page forgets it.
+  const focusHere = focusTargetOf(search) !== null;
+  const [cardPage, setCardPage] = useState<string | null>(() => (focusHere ? pathname : null));
+  useEffect(() => {
+    setCardPage((page) => (focusHere || page === pathname ? pathname : null));
+  }, [focusHere, pathname]);
+  const onCard = focusHere || cardPage === pathname;
   const modalDue =
-    !!announcement?.modal && !!announcement.copy && !quiet && !onAnnouncementRoute && !followed && !drawerOpen;
+    !!announcement?.modal && !!announcement.copy && !quiet && !onCard && !onAnnouncementRoute && !followed && !drawerOpen;
   // Back or a swipe can take the page somewhere it must not be shown while it
   // is up (portalled, it would stay): it leaves with the page, unreported, and
   // does not come back on this load.
@@ -1530,6 +1670,9 @@ export function AdminShell({
       // is portalled to <body>, so it is found by `aria-modal`, not by being
       // inside the drawer (which is `role="dialog"` itself, open or not).
       if (document.querySelector('[aria-modal="true"]')) return;
+      // Nor does it close with a menu opened from it (Help, the switchers),
+      // which took this Escape for itself and gives the focus back to its button.
+      if (e.defaultPrevented) return;
       setDrawerOpen(false);
     };
     window.addEventListener('keydown', onKey);
@@ -1582,7 +1725,9 @@ export function AdminShell({
     </div>
   );
 
-  // The footer is two rows: the theme toggle above, the profile button last.
+  // The footer: the theme toggle (with Help beside it while the rail is open)
+  // and the profile button last. The referral entry, and Help in the folded
+  // rail, come right above it (`renderFoot`).
   // The profile button is the door to Account settings and Log out (see
   // profile-menu.tsx) — the loose "view public page" and "sign out" icons that
   // used to sit beside the toggle are gone, so the identity row no longer has
@@ -1600,10 +1745,9 @@ export function AdminShell({
   // (wordmark, workspace switcher) and the footer keep their height, and the
   // nav between them takes the rest and is the ONLY thing that scrolls. Before,
   // the whole <aside> was the scroll container, so on a window shorter than the
-  // menu (now longer, with "Remove badge" and the taller Product Hunt row) the
-  // wheel over the rail slid the wordmark off the top and the footer up with
-  // it, and a page scrolled with the pointer over the rail left the logo row
-  // clipped at the top edge.
+  // menu the wheel over the rail slid the wordmark off the top and the footer
+  // up with it, and a page scrolled with the pointer over the rail left the
+  // logo row clipped at the top edge.
   //
   // The nav is a scroll box, and a scroll box clips on both axes. The negative
   // margin and the matching padding hand it the sidebar's own padding as room,
@@ -1611,31 +1755,107 @@ export function AdminShell({
   // agent" paint inside it as they did when the <aside> was the scroller,
   // while the rows sit exactly where they did: nothing moves when everything
   // fits. The vertical 12px is taken from the 24px gaps around the nav.
-  const navScrollClass = (navCollapsed: boolean) =>
-    `min-h-0 flex-1 overflow-y-auto no-scrollbar -my-3 py-3 ${
-      navCollapsed ? '-mx-2 px-2' : '-mx-4 px-4'
-    }`;
+  //
+  // Its last part is the foot's own (`renderFoot`), so the footer is two rows
+  // tall whatever the rail shows: see `foot-pinned` in globals.css. Pinned, the
+  // foot covers the end of the list, so the scroll padding is its height and a
+  // link reached with Tab stops above it, not under it.
+  const navScrollClass = (navCollapsed: boolean, ownHelpRow: boolean) =>
+    cn(
+      'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto no-scrollbar -my-3 py-3',
+      navCollapsed ? '-mx-2 px-2' : '-mx-4 px-4',
+      (referral || ownHelpRow) && 'foot-pinned:-mb-6 foot-pinned:pb-0 foot-pinned:scroll-pb-16',
+      referral && ownHelpRow && 'foot-pinned:scroll-pb-28',
+    );
 
-  const renderFooter = (footerCollapsed: boolean, onNavigate?: () => void) => (
+  const rail: RailProps = {
+    nav: messages.nav,
+    docsHref,
+    newTab: messages.switcher.opensNewTab,
+    badgeItem,
+    playbooksBadge,
+    badge: messages.newBadge,
+    productHunt: productHunt ? messages.productHunt : null,
+  };
+
+  // The rows above the footer, at the end of the nav: the referral entry
+  // (while the program is on), then Help when it has a row of its own. While
+  // the window is tall enough for the whole menu they are pinned to the bottom
+  // of it and read as one foot with the footer. On a shorter one they scroll
+  // with the list, so what gives way is the foot and not the menu.
+  //
+  // Help has its own row in the folded rail, and in the builder at both
+  // widths: there the rail widens under the pointer, and a button that moved
+  // from its column to the theme toggle's side would hand the click aimed at
+  // it to a neighbour. For the same reason the builder's folded rail leaves the
+  // foot out while it would scroll: the wide rail, one hover away, has it. A
+  // touch screen has no hover, so there it scrolls like anywhere else.
+  const helpRow = (footCollapsed: boolean) => footCollapsed || studio;
+  const renderFoot = (footCollapsed: boolean, ownHelpRow: boolean, onNavigate?: () => void) =>
+    referral || ownHelpRow ? (
+      <div
+        data-testid="sidebar-foot"
+        className={cn(
+          'mt-auto shrink-0 bg-sidebar foot-pinned:sticky foot-pinned:bottom-0 foot-pinned:pb-1',
+          // As wide as the nav's scroll box, so a row scrolling under it is
+          // covered to the edge, glow included.
+          footCollapsed ? '-mx-2 px-2' : '-mx-4 px-4',
+          footCollapsed && studio && '[@media(hover:hover)]:hidden foot-pinned:block',
+        )}
+      >
+        <div className={cn('flex flex-col gap-1 border-t border-border pt-3', footCollapsed && 'items-center')}>
+          {referral ? (
+            <ReferralNavEntry referral={referral} m={messages.referral} collapsed={footCollapsed} onOpen={openReferral} />
+          ) : null}
+          {ownHelpRow ? (
+            // Alone in its row, an icon still: in its column, not centred, when the rail is wide.
+            <span className={cn('flex', !footCollapsed && 'self-start')}>
+              <HelpMenu {...rail} onNavigate={onNavigate} />
+            </span>
+          ) : null}
+        </div>
+      </div>
+    ) : null;
+
+  const renderFooter = (footerCollapsed: boolean, ownHelpRow: boolean, onNavigate?: () => void) => (
     <div
       data-testid="sidebar-footer"
-      className={`mt-auto flex shrink-0 flex-col border-t border-border pt-3 ${
-        footerCollapsed ? 'items-center gap-1' : 'gap-1'
-      }`}
+      className={cn(
+        'mt-auto flex shrink-0 flex-col gap-1 border-t border-border pt-3',
+        (referral || ownHelpRow) && 'foot-pinned:border-t-0 foot-pinned:pt-0',
+        footerCollapsed && 'items-center',
+      )}
     >
       {/* Icon actions stay reachable in the collapsed rail too. */}
       <span className="flex items-center">
         <ThemeToggle pref={themePref} m={messages.theme} />
+        {ownHelpRow ? null : (
+          <span>
+            <HelpMenu {...rail} onNavigate={onNavigate} />
+          </span>
+        )}
       </span>
-      <ProfileMenu
-        user={user}
-        collapsed={footerCollapsed}
-        m={messages.profileMenu}
-        nav={accountNav}
-        onNavigate={onNavigate}
-      />
+      {/* In the builder the avatar alone takes the two-line row's height, so
+          widening the rail lifts nothing above it. */}
+      <span className={studio ? 'flex min-h-12 w-full items-center justify-center' : 'contents'}>
+        <ProfileMenu
+          user={user}
+          collapsed={footerCollapsed}
+          m={messages.profileMenu}
+          nav={accountNav}
+          onNavigate={onNavigate}
+        />
+      </span>
     </div>
   );
+
+  // "I'll finish later" waits only on the home while the script is on its way
+  // to a form. On any other page, with no script in this browser, or once the
+  // script had a turn that failed, nothing leads the person, so it shows at once.
+  // CSS keeps it off only until the script is read (`untilScriptRead`): read
+  // and still shown, a turn of it failed.
+  const exitWaits = menuHeld && !menuHold.exitDue && !exitOverdue;
+  const exitShown = menuHeld && !(exitWaits && onboardingScriptLeads);
 
   return (
     // In the builder the shell is exactly one screen tall and never scrolls as
@@ -1655,29 +1875,43 @@ export function AdminShell({
     // conversation) escapes the clip and the document grows. Read from the
     // page's markup, so the server's first paint already has it, and the
     // home without the chat (and a phone, which locks itself) is untouched.
+    //
+    // While the onboarding holds the menu there is no rail: the bar is on top
+    // at every width, so the shell stays a column.
     <div
-      className={
+      className={cn(
         studio
-          ? 'flex h-dvh flex-col overflow-hidden md:flex-row'
-          : 'flex min-h-dvh flex-col md:flex-row md:has-[[data-dapti-home]]:relative md:has-[[data-dapti-home]]:h-dvh md:has-[[data-dapti-home]]:overflow-clip'
-      }
+          ? 'flex h-dvh flex-col overflow-hidden'
+          : 'flex min-h-dvh flex-col md:has-[[data-dapti-home]]:relative md:has-[[data-dapti-home]]:h-dvh md:has-[[data-dapti-home]]:overflow-clip',
+        !menuHeld && 'md:flex-row',
+      )}
     >
       {/* Mobile top bar (<768px). Inert while the drawer is open so focus can't
-          escape the modal (WCAG 2.4.3 / APG modal-dialog). */}
+          escape the modal (WCAG 2.4.3 / APG modal-dialog).
+          While the onboarding holds the menu it is the shell's only chrome, at
+          every width: the same element (the chat's tabs and buttons live in
+          its slots, and must not move when the menu comes back) with the menu
+          button and the workspace chip out and the onboarding's parts in. */}
       <header
-        inert={drawerOpen || undefined}
+        inert={(drawerOpen && !menuHeld) || undefined}
         data-testid="mobile-top-bar"
-        className="group/topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 has-[[data-top-bar-tabs]]:gap-1 max-[359px]:has-[[data-top-bar-tabs]]:px-2 md:hidden"
+        data-onboarding-bar={menuHeld || undefined}
+        className={cn(
+          'group/topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-sidebar px-3 py-2 has-[[data-top-bar-tabs]]:gap-1 max-[399px]:has-[[data-top-bar-tabs]]:gap-0 max-[399px]:has-[[data-top-bar-tabs]]:px-1',
+          menuHeld ? 'shrink-0 flex-wrap md:h-[52px] md:flex-nowrap md:px-4 md:py-0' : 'md:hidden',
+        )}
       >
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(true)}
-          aria-label={messages.openNav}
-          aria-expanded={drawerOpen}
-          className="flex h-11 w-11 items-center justify-center rounded-md text-foreground hover:bg-muted active:scale-[0.98]"
-        >
-          <i aria-hidden className="pi pi-bars" style={{ fontSize: 20 }} />
-        </button>
+        {menuHeld ? null : (
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label={messages.openNav}
+            aria-expanded={drawerOpen}
+            className="flex h-11 w-11 items-center justify-center rounded-md text-foreground hover:bg-muted active:scale-[0.98]"
+          >
+            <i aria-hidden className="pi pi-bars" style={{ fontSize: 20 }} />
+          </button>
+        )}
         {/* A page's segmented control (the home's Chat and Preview tabs), right
             after the menu. Empty on every other page, and then it takes no room. */}
         <div id={MOBILE_TOP_BAR_TABS_ID} className="flex min-w-0 flex-1 empty:hidden" />
@@ -1701,7 +1935,11 @@ export function AdminShell({
         {/* Which workspace this is, on a phone too (the switcher lives in the
             drawer): with several workspaces, and always for staff, with the
             Staff mark when it is entered by the staff grant. Opens the drawer. */}
-        {mobileWorkspace ? (
+        {menuHeld ? (
+          pathname !== SCRIPT_HOME_PATH ? (
+            <OnboardingBack m={messages.onboardingBar} />
+          ) : null
+        ) : mobileWorkspace ? (
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -1733,7 +1971,18 @@ export function AdminShell({
         {/* A page's own actions on a phone, beside the title instead of on a
             row of their own (the home's chat portals Conversations and New
             conversation here). Empty on every other page. */}
-        <div id={MOBILE_TOP_BAR_ACTIONS_ID} className="ml-auto flex items-center gap-1 empty:hidden" />
+        {/* Empty, it still pushes the onboarding's own parts to the end. */}
+        <div id={MOBILE_TOP_BAR_ACTIONS_ID} className={cn('ml-auto flex items-center gap-1', !menuHeld && 'empty:hidden')} />
+        {menuHeld && exitShown ? (
+          <OnboardingExit
+            m={messages.onboardingBar}
+            untilScriptRead={exitWaits && !onboardingScript}
+            onLeft={() => setLeftAccount(currentAccountId ?? '')}
+          />
+        ) : null}
+        {menuHeld ? (
+          <OnboardingAccountMenu user={user} locale={locale} m={messages.onboardingBar} logOut={messages.profileMenu.logOut} />
+        ) : null}
       </header>
 
       {/* Desktop sidebar — flush, bordered, collapsible rail.
@@ -1750,7 +1999,8 @@ export function AdminShell({
           widens OVER the canvas rather than pushing it. Reflowing a
           one-screen, `overflow-hidden` three-column builder every time the
           pointer passes the left edge is not something anyone could work in. */}
-      {studio ? <div aria-hidden className="hidden w-[64px] shrink-0 md:block" /> : null}
+      {studio && !menuHeld ? <div aria-hidden className="hidden w-[64px] shrink-0 md:block" /> : null}
+      {menuHeld ? null : (
       <aside
         ref={railRef}
         onPointerEnter={studio ? onRailPointerEnter : undefined}
@@ -1760,6 +2010,11 @@ export function AdminShell({
         onFocus={studio ? onRailFocus : undefined}
         onBlur={studio ? closePeek : undefined}
         onTransitionEnd={studio ? onRailTransitionEnd : undefined}
+        // Folded, the whole menu needs a taller window before its foot can be
+        // pinned. The builder's rail rests folded and widens under the
+        // pointer, and its foot is pinned at both widths or at neither: the
+        // folded rail's height decides for both, or the foot covers More.
+        data-foot-late={railCollapsed || studio || undefined}
         // `md:z-30` is load-bearing, not decoration. The rail is a stacking
         // context at `z-auto` sitting BEFORE <main> in the DOM, so overlaying
         // the canvas at auto would let every `relative` question card paint
@@ -1772,11 +2027,12 @@ export function AdminShell({
         // already zeroes every transition under prefers-reduced-motion.
         //
         // No overflow of its own: the nav inside scrolls (`navScrollClass`).
-        className={`hidden shrink-0 flex-col gap-6 border-r border-border bg-sidebar py-4 transition-[width] md:flex md:h-dvh ${
+        // Under 480px tall (a phone on its side) the gaps halve: the rows need it.
+        className={`hidden shrink-0 flex-col gap-6 border-r border-border bg-sidebar py-4 transition-[width] md:flex md:h-dvh [@media(max-height:480px)]:gap-3 ${
           studio ? 'md:fixed md:left-0 md:top-0 md:z-30' : 'md:sticky md:top-0'
         } ${railCollapsed ? 'w-[64px] px-2' : 'w-60 px-4'}`}
       >
-        <div data-testid="sidebar-header" className="flex shrink-0 flex-col gap-6">
+        <div data-testid="sidebar-header" className="flex shrink-0 flex-col gap-6 [@media(max-height:480px)]:gap-3">
           {brand}
           {/* Directly under the wordmark and above the nav: which tenant every
               link below belongs to, and where a new one is made. Always
@@ -1798,29 +2054,22 @@ export function AdminShell({
             the rail and took 11px of a 64px column, shoving every icon left.
             Wheel, touch and a Tab into an off-screen link still scroll it.
             See `.no-scrollbar`. */}
-        <nav aria-label="Primary" data-testid="sidebar-nav" className={navScrollClass(railCollapsed)}>
+        <nav aria-label="Primary" data-testid="sidebar-nav" className={navScrollClass(railCollapsed, helpRow(railCollapsed))}>
           <NavLinks
             collapsed={railCollapsed}
-            nav={messages.nav}
-            docsHref={docsHref}
-            newTab={messages.switcher.opensNewTab}
-            badgeItem={badgeItem}
-            playbooksBadge={playbooksBadge}
-            badge={messages.newBadge}
+            {...rail}
             groupsOpen={navGroups.open}
             onToggleGroup={navGroups.toggle}
-            referral={referral}
-            referralM={messages.referral}
-            onReferral={openReferral}
-            productHunt={productHunt ? messages.productHunt : null}
             dapti={dapti}
           />
+          {renderFoot(railCollapsed, helpRow(railCollapsed))}
         </nav>
-        {renderFooter(railCollapsed)}
+        {renderFooter(railCollapsed, helpRow(railCollapsed))}
       </aside>
+      )}
 
       {/* Mobile drawer + backdrop */}
-      {drawerOpen ? (
+      {drawerOpen && !menuHeld ? (
         <button
           type="button"
           aria-hidden
@@ -1829,6 +2078,7 @@ export function AdminShell({
           className="fixed inset-0 z-40 bg-background/80 md:hidden"
         />
       ) : null}
+      {menuHeld ? null : (
       <aside
         ref={drawerRef}
         // Built like the desktop rail: header and footer fixed, the nav between
@@ -1865,30 +2115,23 @@ export function AdminShell({
             />
           ) : null}
         </div>
-        <nav data-testid="sidebar-nav" className={navScrollClass(false)}>
+        <nav data-testid="sidebar-nav" className={navScrollClass(false, false)}>
           <NavLinks
             collapsed={false}
-            nav={messages.nav}
-            docsHref={docsHref}
-            newTab={messages.switcher.opensNewTab}
+            {...rail}
             onNavigate={() => setDrawerOpen(false)}
-            badgeItem={badgeItem}
-            playbooksBadge={playbooksBadge}
-            badge={messages.newBadge}
             groupsOpen={navGroups.open}
             onToggleGroup={navGroups.toggle}
-            referral={referral}
-            referralM={messages.referral}
-            onReferral={openReferral}
-            productHunt={productHunt ? messages.productHunt : null}
             dapti={dapti}
           />
+          {renderFoot(false, false, () => setDrawerOpen(false))}
         </nav>
-        {renderFooter(false, () => setDrawerOpen(false))}
+        {renderFooter(false, false, () => setDrawerOpen(false))}
       </aside>
+      )}
 
       <main
-        inert={drawerOpen || undefined}
+        inert={(drawerOpen && !menuHeld) || undefined}
         className={
           studio
             ? 'flex min-h-0 min-w-0 flex-1 flex-col bg-background'

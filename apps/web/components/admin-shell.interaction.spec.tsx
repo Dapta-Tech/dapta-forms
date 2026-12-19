@@ -85,18 +85,20 @@ describe('Connect your agent: the icon under the pointer', () => {
     try {
       for (const collapsed of [false, true]) {
         await mount('/admin', collapsed);
-        const b = trigger(rail());
-        expect(activeLogo(rail())).toBe('claude');
+        const at = rail();
+        const b = trigger(at);
+        expect(activeLogo(at)).toBe('claude');
         await act(async () => void vi.advanceTimersByTime(MCP_ROTATE_MS));
-        expect(activeLogo(rail())).toBe('openai');
+        expect(activeLogo(at)).toBe('openai');
 
         await act(async () => void b.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
+        // Not a multiple of the two logos: a full turn would look like holding still.
         await act(async () => void vi.advanceTimersByTime(MCP_ROTATE_MS * 3));
-        expect(activeLogo(rail())).toBe('openai');
+        expect(activeLogo(at)).toBe('openai');
 
         await act(async () => void b.dispatchEvent(new PointerEvent('pointerout', { bubbles: true })));
         await act(async () => void vi.advanceTimersByTime(MCP_ROTATE_MS));
-        expect(activeLogo(rail())).toBe('cursor');
+        expect(activeLogo(at)).toBe('claude');
         await act(async () => root.unmount());
         host.remove();
       }

@@ -35,6 +35,7 @@ export function Modal({
   open,
   onClose,
   title,
+  titleClassName,
   labelId,
   size = 'md',
   portal = false,
@@ -47,6 +48,8 @@ export function Modal({
   open: boolean;
   onClose: () => void;
   title: string;
+  /** Extra classes for the heading, such as the `PRIVATE` mark when it names something private. */
+  titleClassName?: string;
   labelId: string;
   /** Panel width. Defaults to the original `md` so callers are unaffected. */
   size?: keyof typeof SIZES;
@@ -113,7 +116,7 @@ export function Modal({
         className={`relative w-full ${panelClassName ?? `${SIZES[size]} rounded-xl border border-border bg-popover p-6 shadow-lg`}`}
       >
         {bare ? null : (
-          <h2 id={labelId} className="mb-4 text-lg font-semibold">
+          <h2 id={labelId} className={`${titleClassName ? `${titleClassName} ` : ''}mb-4 text-lg font-semibold`}>
             {title}
           </h2>
         )}

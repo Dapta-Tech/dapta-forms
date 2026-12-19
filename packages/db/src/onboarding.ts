@@ -20,7 +20,7 @@
  */
 import { sql } from 'drizzle-orm';
 import type { Db } from './client';
-import { jsonParam, parseJsonColumn } from './forms';
+import { jsonParam, liveStepCountSql, parseJsonColumn } from './forms';
 import {
   accountOnboardingSchema,
   ONBOARDING_COHORTS,
@@ -98,9 +98,13 @@ function furthestStep(
  * pass an `undefined` check and blank an answer already given. Nothing in the
  * product ever needs to un-answer a question — the wizard has no clear button —
  * so "absent" and "explicitly null" mean the same thing here: do not write.
+ *
+ * The two texts a person writes (`purpose`, `industryText`) are the exception,
+ * and only because each belongs to ONE answer, `other`: they go when the
+ * question is answered with something else, or when the text comes empty.
  */
 function mergeAnswers(base: AccountOnboarding, patch: OnboardingProgressInput): AccountOnboarding {
-  return {
+  const { purpose, industryText, ...merged }: AccountOnboarding = {
     ...base,
     ...(patch.role != null ? { role: patch.role } : {}),
     ...(patch.industry != null ? { industry: patch.industry } : {}),
@@ -111,6 +115,13 @@ function mergeAnswers(base: AccountOnboarding, patch: OnboardingProgressInput): 
     ...(patch.phone ? { phone: patch.phone } : {}),
     ...(patch.template != null ? { template: patch.template } : {}),
     ...(patch.flow != null ? { flow: patch.flow } : {}),
+    ...(patch.purpose != null ? { purpose: patch.purpose } : {}),
+    ...(patch.industryText != null ? { industryText: patch.industryText } : {}),
+  };
+  return {
+    ...merged,
+    ...(merged.useCase === 'other' && purpose ? { purpose } : {}),
+    ...(merged.industry === 'other' && industryText ? { industryText } : {}),
   };
 }
 
@@ -196,10 +207,16 @@ export async function getAccountOnboarding(
  * Read-modify-write rather than a SQL-side merge, because there is no jsonb
  * concatenation SQLite also understands and the dual-dialect rule is not
  * negotiable. What makes that safe is that the merge is MONOTONIC in every
- * field: an answer is never blanked (see `mergeAnswers`), `lastStep` only ever
- * advances (see `furthestStep`), `stepsSeen` only grows, and `startedAt` keeps
- * the earliest. Two writes can therefore arrive in either order and settle on
- * the same result, so the ordering the network happens to pick stops mattering.
+ * field but two: an answer is never blanked (see `mergeAnswers`), `lastStep`
+ * only ever advances (see `furthestStep`), `stepsSeen` only grows, and
+ * `startedAt` keeps the earliest. Two writes can therefore arrive in either
+ * order and settle on the same result, so the ordering the network happens to
+ * pick stops mattering.
+ *
+ * The two are `purpose` and `industryText`, which go when their question is
+ * answered with something else or when they come empty: for them the last write
+ * wins. What keeps that safe is the wizard sending its own patches one at a
+ * time, so the last to arrive is the last one the person gave.
  *
  * The callers close the rest: the wizard sends its FULL accumulated answers on
  * every advance rather than a one-field delta — so a patch that never landed is
@@ -259,9 +276,12 @@ export async function claimOnboardingComplete(
   db: Db,
   accountId: string,
   template: FormTemplateId,
-  answers: OnboardingProgressInput = {},
+  /** The wizard's answers, and the language they were read and given in. */
+  answers: OnboardingProgressInput & Pick<AccountOnboarding, 'locale'> = {},
   cohort?: OnboardingCohort,
   now: number = Date.now(),
+  /** `guidedBy`: the member the chat with Dapti takes over from here (see `readGuidedOnboarding`). */
+  opts: { guidedBy?: string } = {},
 ): Promise<boolean> {
   const current = await getAccountOnboarding(db, accountId);
   if (!current) return false;
@@ -272,6 +292,7 @@ export async function claimOnboardingComplete(
   const merged: AccountOnboarding = {
     ...mergeAnswers(base, answers),
     flow: answers.flow ?? undefined,
+    ...(answers.locale ? { locale: answers.locale } : {}),
   };
   const next: AccountOnboarding = {
     ...merged,
@@ -283,6 +304,7 @@ export async function claimOnboardingComplete(
     ...(cohort && ONBOARDING_COHORTS[cohort]
       ? { cohort, sources: answerSources(merged, cohort) ?? undefined }
       : {}),
+    ...(opts.guidedBy ? { guidedBy: opts.guidedBy } : {}),
   };
 
   // The guard, not the read above, is what makes this single-winner: a caller
@@ -309,13 +331,12 @@ export async function claimOnboardingComplete(
  *
  * Guarded on the field still being empty so a retry cannot repoint a workspace's
  * recorded first form at something built later. The guard is IN the statement,
- * not only in the read before it: the resource hub's demo
- * (`POST /v1/account/onboarding/demo`) can be asked for by two tabs at once,
- * and both may read an empty field. Only one write matches; the other learns
- * it lost and must not keep the form it built.
+ * not only in the read before it: two writes at once may both read an empty
+ * field, and only one of them may match.
  *
- * `demo` marks the form as the onboarding demo draft (`formIsDemo`), which
- * analytics keep out of "the workspace's first form".
+ * Only this key is set, inside the record as it is now and not as it was read:
+ * the person may leave the guided onboarding in between
+ * (`finishGuidedOnboarding`), and writing the read copy back would undo that.
  *
  * True when this call recorded `formId`; false when the field was already set
  * (by an earlier call or a concurrent one) or the account has no blob.
@@ -324,19 +345,176 @@ export async function recordOnboardingFormId(
   db: Db,
   accountId: string,
   formId: string,
-  opts: { demo?: boolean } = {},
 ): Promise<boolean> {
   const current = await getAccountOnboarding(db, accountId);
   if (!current?.onboarding || current.onboarding.formId) return false;
-  const next: AccountOnboarding = { ...current.onboarding, formId, ...(opts.demo ? { formIsDemo: true } : {}) };
-  const unset =
-    db.dialect === 'postgres'
-      ? sql`onboarding->>'formId' IS NULL`
-      : sql`json_extract(onboarding, '$.formId') IS NULL`;
+  const postgres = db.dialect === 'postgres';
+  const next = postgres
+    ? sql`jsonb_set(onboarding, '{formId}', CAST(${jsonParam(formId)} AS jsonb))`
+    : sql`json_set(onboarding, '$.formId', json(${jsonParam(formId)}))`;
+  const unset = postgres
+    ? sql`onboarding->>'formId' IS NULL`
+    : sql`json_extract(onboarding, '$.formId') IS NULL`;
   const written = await db.get<{ id: string }>(
-    sql`UPDATE account SET onboarding = ${jsonParam(next)}
+    sql`UPDATE account SET onboarding = ${next}
         WHERE id = ${accountId} AND ${unset}
         RETURNING id`,
+  );
+  return Boolean(written);
+}
+
+/** The guided onboarding as the dashboard reads it; `hasForm` is any form, published or not. */
+export interface GuidedOnboarding {
+  hasForm: boolean;
+}
+
+/**
+ * The guided onboarding of `memberId` in this workspace, or null when it is
+ * not on: it is another member's, it ended, or there never was one (every
+ * account from before it).
+ *
+ * A published form ends it, and that is recorded here, on the read that finds
+ * it, rather than in each of the ways a form goes live (the dashboard, the
+ * chat, an agent over MCP, a form created live). Recorded and not only
+ * answered: the form may be deleted later, and the menu must not go away again
+ * because of it. A form deleted before this read ever saw it live is recorded
+ * by the delete itself (`endGuidedOnboardingIfPublished`).
+ */
+export async function readGuidedOnboarding(
+  db: Db,
+  accountId: string,
+  memberId: string,
+  onboarding: AccountOnboarding | null,
+  now: number = Date.now(),
+): Promise<GuidedOnboarding | null> {
+  if (!onboarding?.guidedBy || onboarding.guidedBy !== memberId || onboarding.guidedEndedAt != null) return null;
+  const row = await db.get<{ forms: number | string; live: number | string | null }>(
+    sql`SELECT COUNT(*) AS forms, SUM(CASE WHEN ${liveStepCountSql(db)} > 0 THEN 1 ELSE 0 END) AS live
+        FROM form WHERE account_id = ${accountId}`,
+  );
+  if (Number(row?.live ?? 0) > 0) {
+    await finishGuidedOnboarding(db, accountId, memberId, now);
+    return null;
+  }
+  return { hasForm: Number(row?.forms ?? 0) > 0 };
+}
+
+/**
+ * End the guided onboarding of `memberId`, for good. True on the call that
+ * ended it; false when there was none of theirs to end.
+ *
+ * One guarded statement that sets one key, not a read-modify-write of the
+ * blob: two tabs (or a click and a publish) can end it at once, and the first
+ * date wins.
+ */
+export async function finishGuidedOnboarding(
+  db: Db,
+  accountId: string,
+  memberId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const at = String(Math.trunc(now));
+  const written = await db.get<{ id: string }>(
+    db.dialect === 'postgres'
+      ? sql`UPDATE account SET onboarding = jsonb_set(onboarding, '{guidedEndedAt}', CAST(${at} AS jsonb))
+            WHERE id = ${accountId} AND onboarding->>'guidedBy' = ${memberId}
+              AND onboarding->>'guidedEndedAt' IS NULL
+            RETURNING id`
+      : sql`UPDATE account SET onboarding = json_set(onboarding, '$.guidedEndedAt', json(${at}))
+            WHERE id = ${accountId} AND json_extract(onboarding, '$.guidedBy') = ${memberId}
+              AND json_extract(onboarding, '$.guidedEndedAt') IS NULL
+            RETURNING id`,
+  );
+  return Boolean(written);
+}
+
+/**
+ * Record that `memberId`, the guided person, answered "No, thanks" to the
+ * offer of a guide to build their form, so no guide offers it again, on any
+ * device. True on the call that recorded it; false when it was recorded
+ * before or the guided onboarding is someone else's (or there is none).
+ *
+ * Its own key and not `guidedEndedAt`: "I'll finish later" ends the guided
+ * onboarding too, and a guide opened after that still offers. Not guarded on
+ * the guided onboarding being on, since the offer comes after it ended as
+ * well. One guarded statement that sets one key, as above.
+ */
+export async function declineGuideOffer(
+  db: Db,
+  accountId: string,
+  memberId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const at = String(Math.trunc(now));
+  const written = await db.get<{ id: string }>(
+    db.dialect === 'postgres'
+      ? sql`UPDATE account SET onboarding = jsonb_set(onboarding, '{guideOfferDeclinedAt}', CAST(${at} AS jsonb))
+            WHERE id = ${accountId} AND onboarding->>'guidedBy' = ${memberId}
+              AND onboarding->>'guideOfferDeclinedAt' IS NULL
+            RETURNING id`
+      : sql`UPDATE account SET onboarding = json_set(onboarding, '$.guideOfferDeclinedAt', json(${at}))
+            WHERE id = ${accountId} AND json_extract(onboarding, '$.guidedBy') = ${memberId}
+              AND json_extract(onboarding, '$.guideOfferDeclinedAt') IS NULL
+            RETURNING id`,
+  );
+  return Boolean(written);
+}
+
+/**
+ * End the workspace's guided onboarding, whoever it guides, when it has a
+ * published form. For a form about to be deleted: it may have been published
+ * since the last `readGuidedOnboarding` (by an agent, by a colleague), and once
+ * it is gone nothing else says the workspace ever published. One guarded
+ * statement, as above. True on the call that ended it.
+ */
+export async function endGuidedOnboardingIfPublished(
+  db: Db,
+  accountId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const at = String(Math.trunc(now));
+  const published = sql`EXISTS (SELECT 1 FROM form WHERE account_id = ${accountId} AND ${liveStepCountSql(db)} > 0)`;
+  const written = await db.get<{ id: string }>(
+    db.dialect === 'postgres'
+      ? sql`UPDATE account SET onboarding = jsonb_set(onboarding, '{guidedEndedAt}', CAST(${at} AS jsonb))
+            WHERE id = ${accountId} AND onboarding->>'guidedBy' IS NOT NULL
+              AND onboarding->>'guidedEndedAt' IS NULL AND ${published}
+            RETURNING id`
+      : sql`UPDATE account SET onboarding = json_set(onboarding, '$.guidedEndedAt', json(${at}))
+            WHERE id = ${accountId} AND json_extract(onboarding, '$.guidedBy') IS NOT NULL
+              AND json_extract(onboarding, '$.guidedEndedAt') IS NULL AND ${published}
+            RETURNING id`,
+  );
+  return Boolean(written);
+}
+
+/**
+ * Claim the celebration of the workspace's first published form (the
+ * confetti in the chat), once per workspace. True on the one call that
+ * claimed it; false when it was claimed before, nothing of the workspace is
+ * live yet, or the workspace never ran the wizard.
+ *
+ * Kept next to the end of the guided onboarding (`guidedEndedAt`) and written
+ * the same way: one guarded statement that sets one key, so two tabs (or a
+ * reload in the middle) can never both win.
+ */
+export async function claimOnboardingCelebration(
+  db: Db,
+  accountId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const at = String(Math.trunc(now));
+  const published = sql`EXISTS (SELECT 1 FROM form WHERE account_id = ${accountId} AND ${liveStepCountSql(db)} > 0)`;
+  const written = await db.get<{ id: string }>(
+    db.dialect === 'postgres'
+      ? sql`UPDATE account SET onboarding = jsonb_set(onboarding, '{celebratedAt}', CAST(${at} AS jsonb))
+            WHERE id = ${accountId} AND onboarding IS NOT NULL
+              AND onboarding->>'celebratedAt' IS NULL AND ${published}
+            RETURNING id`
+      : sql`UPDATE account SET onboarding = json_set(onboarding, '$.celebratedAt', json(${at}))
+            WHERE id = ${accountId} AND onboarding IS NOT NULL
+              AND json_extract(onboarding, '$.celebratedAt') IS NULL AND ${published}
+            RETURNING id`,
   );
   return Boolean(written);
 }

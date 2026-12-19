@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn';
 import { callAction, isTransportError } from '@/lib/call-action';
 import { renameFormSlugAction } from '@/app/admin/actions';
 import { QrModal } from './qr-modal';
+import { embedSnippet } from '@/lib/embed-snippet';
 
 /**
  * The topbar's sharing controls: Copy link, Edit link, Embed, QR code and Open
@@ -160,19 +161,11 @@ export function LinkActions({
   };
 
   /**
-   * The paste-into-your-site snippet: the form at `?embed=1` (content-height
-   * mode) inside a `data-dapta-forms` iframe, plus `embed.js`, which listens
-   * for the page's height reports and sizes the iframe to match. Built lazily
-   * so it always carries the CURRENT origin (localhost in dev, the real host
-   * in production).
+   * The paste-into-your-site snippet (`embedSnippet`, shared with the chat's
+   * share step). Built lazily so it always carries the CURRENT origin
+   * (localhost in dev, the real host in production).
    */
-  const buildSnippet = () =>
-    [
-      `<iframe data-dapta-forms src="${window.location.origin}${publicPath}?embed=1"`,
-      `        title="${formName.replace(/"/g, '&quot;')}" loading="lazy"`,
-      `        style="width:100%;border:0;min-height:480px;"></iframe>`,
-      `<script src="${window.location.origin}/embed.js" async></script>`,
-    ].join('\n');
+  const buildSnippet = () => embedSnippet({ url: `${window.location.origin}${publicPath}`, title: formName });
 
   const copySnippet = async () => {
     try {

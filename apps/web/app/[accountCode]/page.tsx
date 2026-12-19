@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { getMessages, t } from '@quill/shared';
 import { getPublicLinkPage } from '@/lib/api';
 import { publicLocale } from '@/lib/locale';
+import { DocumentLang } from '@/components/document-lang';
 import { linkPageOgPath, plausibleAccountCode } from '@/lib/public-page';
 import { LinkPageView } from '@/components/link-page/link-page-view';
 import { LinkPageTracker } from '@/components/link-page/link-page-tracker';
@@ -57,6 +58,7 @@ export default async function WorkspaceLinkPage({ params, searchParams }: Params
   const locale = await publicLocale((await searchParams).lang);
   return (
     <>
+      <DocumentLang locale={locale} />
       <LinkPageView page={page} locale={locale} />
       <LinkPageTracker accountCode={page.accountCode} />
     </>

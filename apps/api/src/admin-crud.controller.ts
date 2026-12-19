@@ -29,6 +29,7 @@ import {
   deleteNotificationSetting,
   discardDraft,
   duplicateForm,
+  endGuidedOnboardingIfPublished,
   getAccountMember,
   getAccountPublicCode,
   getFormById,
@@ -50,7 +51,6 @@ import {
   upsertNotificationSetting,
   withoutOwnedMirrorState,
   unpublishedShell,
-  ONBOARDING_DEMO_VERSION,
   type CrudResult,
   getMemberProfileRaw,
   setMemberLocale,
@@ -94,7 +94,7 @@ import {
   workspaceTimezoneSchema,
   type FormConfig,
 } from '@quill/types';
-import { AdminService, onboardingDemoInputSchema } from './admin.service';
+import { AdminService } from './admin.service';
 import { SubmissionService } from './submission.service';
 import { AnalyticsService } from './analytics.service';
 import { AuthService, type ReqLike } from './auth.service';
@@ -435,8 +435,6 @@ export class AdminCrudController {
         ...(input.flow ? { flow: input.flow } : {}),
         // Only when the first form is left to the chat with Dapti.
         ...(input.start === 'chat' ? { start: 'chat' } : {}),
-        // Only when the chat path made its demo draft.
-        ...(result.demoFormId ? { demo_form_id: result.demoFormId } : {}),
       });
       // The wizard is the THIRD way a form is born, alongside `createForm` and
       // `duplicateForm`, and it has to announce itself the same way they do.
@@ -452,7 +450,8 @@ export class AdminCrudController {
       //
       // Guarded on `formId` because a failed create still leaves the completion
       // claimed (see `completeOnboarding`), and announcing a form that does not
-      // exist would put a phantom into the funnel.
+      // exist would put a phantom into the funnel. On the chat path there is
+      // none yet: Dapti's own create announces it.
       if (result.formId) {
         await this.productAnalytics.captureForMember('form_created', p, {
           form_id: result.formId,
@@ -461,57 +460,42 @@ export class AdminCrudController {
           via: createdVia(p),
         });
       }
-      // The chat path's demo draft is a form born too, for the same reason: a
-      // person who publishes it as it is must still reach the funnel's later
-      // stages. `demo` tells it apart from a form the person asked for.
-      if (result.demoFormId) {
-        await this.productAnalytics.captureForMember('form_created', p, {
-          form_id: result.demoFormId,
-          from_onboarding: true,
-          demo: true,
-          demo_version: ONBOARDING_DEMO_VERSION,
-          use_case: input.useCase ?? null,
-          via: createdVia(p),
-        });
-      }
     }
     return result;
   }
 
   /**
-   * The onboarding demo draft for the resource hub's script: a person who
-   * signed up on their way to a playbook and takes the form its offer proposes
-   * (`leads` or `feedback`) gets the same demo the wizard's chat path builds
-   * (`onboarding-demo.ts`), once per workspace. Only for a workspace whose
-   * wizard is done on the hub's flow: every other one already had its chance at
-   * a demo (or a template form) when it finished, and the record it keeps must
-   * never be handed back here as if it were a demo.
+   * "I'll finish later": the person leaves the guided onboarding, and their
+   * dashboard's menu is back on every device (`guidedOnboarding` on /v1/me).
    *
-   * `{ formId: null }` when there is none to give (not that flow, or deleted):
-   * the script then goes on as it did before demos.
+   * Not admin-gated like the wizard's writes, on purpose. It only ever ends the
+   * CALLER's own onboarding (the member id is in the write's guard), and a role
+   * check here would keep without a menu a person whose role changed meanwhile.
+   *
+   * An optional body `{ declinedOffer: true }` says it was "No, thanks" to the
+   * offer of a guide (`guideOfferDeclined` on /v1/me). No body, or any other,
+   * is the plain "later" older clients send.
    */
-  @Post('account/onboarding/demo')
-  async onboardingDemo(@Req() req: ReqLike, @Body() body: unknown) {
+  @Post('account/onboarding/finish-later')
+  @HttpCode(200)
+  async finishOnboardingLater(@Req() req: ReqLike, @Body() body?: unknown) {
     const p = await this.auth.resolveHost(req);
-    assertAdmin(p);
-    const parsed = onboardingDemoInputSchema.safeParse(body ?? {});
-    if (!parsed.success) {
-      throw new BadRequestException({ error: 'INVALID_USE_CASE', message: 'Unknown use case.' });
-    }
-    const result = await this.admin.hubOnboardingDemo(p, parsed.data);
-    if (result.created && result.formId && this.productAnalytics?.enabled) {
-      // A form born, like the chat path's demo (see `completeOnboarding`).
-      await this.productAnalytics.captureForMember('form_created', p, {
-        form_id: result.formId,
-        from_onboarding: true,
-        demo: true,
-        demo_version: ONBOARDING_DEMO_VERSION,
-        use_case: parsed.data.useCase,
-        flow: 'hub',
-        via: createdVia(p),
-      });
-    }
-    return { formId: result.formId };
+    const declinedOffer = (body as { declinedOffer?: unknown } | null | undefined)?.declinedOffer === true;
+    await this.admin.finishOnboardingLater(p, { declinedOffer });
+    return { ok: true };
+  }
+
+  /**
+   * The chat's confetti for the workspace's first published form: `celebrate`
+   * is true for the one call that claims it, and false for every later one (a
+   * reload, another tab or device, a publish of changes). Any member may ask;
+   * it reveals nothing beyond "a form of this workspace is live".
+   */
+  @Post('account/onboarding/celebrate')
+  @HttpCode(200)
+  async celebrateOnboarding(@Req() req: ReqLike) {
+    const p = await this.auth.resolveHost(req);
+    return { celebrate: await this.admin.celebrateOnboarding(p) };
   }
 
   /**
@@ -1031,6 +1015,11 @@ export class AdminCrudController {
     const p = await this.auth.resolveHost(req);
     const existing = await getFormById(this.db, p.accountId, id);
     if (!existing) return; // idempotent — already gone (204)
+    // A form that was published ends the guided onboarding even if nobody
+    // loaded the dashboard in between. Never a reason to keep the form.
+    await endGuidedOnboardingIfPublished(this.db, p.accountId).catch((err: unknown) =>
+      this.log.warn(`failed to end the guided onboarding of ${p.accountId}: ${String(err)}`),
+    );
     await deleteForm(this.db, p.accountId, id);
   }
 

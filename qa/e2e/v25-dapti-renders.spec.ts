@@ -10,6 +10,9 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
  *  - the publish card after a draft pictures the live form and the draft side
  *    by side, each in its own colours, read from the form the conversation is
  *    about; at 1440 with the preview open and put aside, at 768 and at 375;
+ *  - that card pictures the question the draft changes, draws every question
+ *    type with the form's own field, and a tap or a key on it opens the form in
+ *    the preview without answering the card;
  *  - `dcb-metrics` draws figures and a ranking, and its buttons send their
  *    prompt as the person's next message;
  *  - `dcb-responses` draws rows that open, the first one open, linking to
@@ -103,12 +106,15 @@ async function capture(page: Page, name: string, testId: string) {
 async function publishInSight(page: Page, card: Locator) {
   const accept = card.getByTestId('dapti-confirm-accept');
   await expect(accept).toBeVisible();
-  const [button, list] = await Promise.all([
-    accept.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect),
-    page.getByTestId('dapti-log').evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect),
-  ]);
-  expect(button.top).toBeGreaterThanOrEqual(list.top - 1);
-  expect(button.bottom).toBeLessThanOrEqual(list.bottom + 1);
+  // Once the scroll its pictures started has settled.
+  await expect(async () => {
+    const [button, list] = await Promise.all([
+      accept.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+      page.getByTestId('dapti-log').evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+    ]);
+    expect(button.top).toBeGreaterThanOrEqual(list.top - 1);
+    expect(button.bottom).toBeLessThanOrEqual(list.bottom + 1);
+  }).toPass({ timeout: 5_000 });
   const hit = await accept.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const top = document.elementFromPoint(r.left + r.width / 2, r.bottom - 2);
@@ -179,7 +185,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(card.getByText('#ef4444', { exact: false })).toHaveCount(0);
     // Each picture wears its own primary color on its button.
     const fills = await thumbs.evaluateAll((els) =>
-      els.map((el) => getComputedStyle(el.querySelector('[role="img"] > div > span:last-child')!).backgroundColor),
+      els.map((el) => getComputedStyle(el.querySelector('.pf-pic .pf__btn')!).backgroundColor),
     );
     expect(fills).toEqual(['rgb(239, 68, 68)', 'rgb(124, 58, 237)']);
     // Side by side, never wider than the card.
@@ -215,7 +221,7 @@ for (const theme of ['light', 'dark'] as const) {
       expect(bottom!.top).toBeGreaterThanOrEqual(top!.bottom - 1);
       const clipped = await thumbs.evaluateAll((els) =>
         els.map((el) => {
-          const screen = el.querySelector('[role="img"] > div')!;
+          const screen = el.querySelector('.pf-pic .pf__main')!;
           return screen.scrollHeight > screen.clientHeight + 1;
         }),
       );
@@ -272,6 +278,107 @@ test('a form never published pictures only its draft', async ({ page, context })
   await expect(thumbs.locator('figcaption')).toHaveText('Borrador');
   await noSideScroll(page);
 });
+
+/** A form of twelve questions whose fifth one is `fifth`, with a cover. */
+function twelve(fifth: Record<string, unknown>) {
+  return {
+    version: 1,
+    branding: { primaryColor: '#0b7285', fontFamily: 'poppins', background: '#ffffff', foreground: '#111827' },
+    cover: { enabled: true, headline: 'Agenda tu cita', subheadline: 'Te escribimos hoy.', ctaText: 'Empezar' },
+    steps: Array.from({ length: 12 }, (_, i) => ({ key: `q${i + 1}`, type: 'text', question: `Pregunta ${i + 1}`, ...(i === 4 ? fifth : {}) })),
+  };
+}
+
+/** A form live as `live` with `draft` over it, and a turn that ends asking to publish it. */
+async function changedForm(name: string, live: unknown, draft: unknown) {
+  const headers = { 'content-type': 'application/json' };
+  const created = await fetch(`${API}/v1/forms`, { method: 'POST', headers, body: JSON.stringify({ name, config: live }) });
+  expect(created.ok, `create form: ${created.status}`).toBe(true);
+  const { id } = (await created.json()) as { id: string };
+  const saved = await fetch(`${API}/v1/forms/${id}`, { method: 'PUT', headers, body: JSON.stringify({ config: draft }) });
+  expect(saved.ok, `save draft: ${saved.status}`).toBe(true);
+  await setTurns([{ tool: 'dforms_update_form', input: { form_id: id }, answer: publishCard() }]);
+}
+
+for (const by of ['a tap', 'the keyboard'] as const) {
+  test(`a change in question 5 is pictured on question 5, and ${by} opens the form there`, async ({ page, context }, info) => {
+    await context.addCookies([{ name: 'quill_locale', value: 'es', domain: 'localhost', path: '/' }]);
+    await changedForm(`Doce ${by} ${info.project.name}`, twelve({}), twelve({ type: 'slider', min: 1, max: 100, question: '¿Cuántas personas son?' }));
+    const asked: string[] = [];
+    page.on('request', (r) => r.url().endsWith('/api/dapti/stream') && asked.push(r.url()));
+    await openHome(page);
+    await send(page, 'Cambia la pregunta 5');
+
+    const card = page.locator('[data-dcb-type="dcb-confirm"]').last();
+    const thumbs = card.getByTestId('dapti-publish-thumb');
+    await expect(thumbs.locator('figcaption')).toHaveText(['Publicado · Pregunta 5', 'Borrador · Pregunta 5']);
+    await expect(thumbs.locator('.pf__question')).toHaveText(['Pregunta 5', '¿Cuántas personas son?']);
+    await expect(card.getByTestId('dapti-publish-content')).toHaveText('Pregunta 5: cambia el tipo de respuesta');
+    await expect(card.getByTestId('dapti-publish-count')).toHaveText('12 preguntas');
+    await noSideScroll(page);
+
+    const preview = page.getByTestId('dapti-preview');
+    if (!isPhone(page)) {
+      // Put aside: the card brings it back.
+      await page.getByTestId('dapti-preview-close').click();
+      await expect(preview).toHaveCount(0);
+      // Closing it hands the focus to "Show preview" a frame later.
+      await expect(page.getByTestId('dapti-preview-show')).toBeFocused();
+    }
+    // On the picture itself: the button that reaches over it takes the tap.
+    if (by === 'a tap') await thumbs.last().locator('[role="img"]').click({ force: true });
+    else {
+      await card.getByTestId('dapti-publish-open').focus();
+      await page.keyboard.press('Enter');
+    }
+    await expect(preview).toBeVisible();
+    await expect(preview).toBeFocused();
+    await expect(preview.getByTestId('preview-position')).toHaveText(/(Paso 5 de 12|5\/12)/);
+    if (isPhone(page)) await expect(card).not.toBeInViewport();
+    // The form opened and nothing was answered: the card still asks.
+    expect(asked).toHaveLength(1);
+    await expect(card).toHaveAttribute('data-confirm-state', 'open');
+  });
+}
+
+const OPTIONS = ['Uno', 'Dos', 'Tres'].map((label, i) => ({ label, value: `v${i}` }));
+/** Every question type (a few with a second layout) and what it is told by. */
+const TYPES: Record<string, { step: Record<string, unknown>; mark: string }> = {
+  text: { step: { type: 'text', placeholder: 'Escribe el nombre' }, mark: 'input[type="text"]' },
+  name: { step: { type: 'name' }, mark: '.pf-name-fields' },
+  email: { step: { type: 'email', placeholder: 'nombre@example.com' }, mark: 'input[type="email"]' },
+  phone: { step: { type: 'phone' }, mark: 'input[type="tel"]' },
+  url: { step: { type: 'url', placeholder: 'https://' }, mark: 'input[type="url"]' },
+  dropdown: { step: { type: 'dropdown', options: OPTIONS }, mark: '.pf-dropdown' },
+  'choice-one': { step: { type: 'multiple_choice', options: OPTIONS }, mark: '.pf-choice-list >> nth=2' },
+  'choice-several': { step: { type: 'multiple_choice', selectionMode: 'multiple', options: OPTIONS }, mark: '.pf-choice-list >> nth=2' },
+  'choice-cards': {
+    step: { type: 'multiple_choice', optionLayout: 'cards', options: OPTIONS.map((o, i) => ({ ...o, icon: ['🚗', '🚙', '🛻'][i] })) },
+    mark: '.pf-choice-icon >> nth=2',
+  },
+  slider: { step: { type: 'slider', min: 1, max: 100, default: 20 }, mark: '.pf-slider input[type="range"]' },
+  textarea: { step: { type: 'textarea', placeholder: 'Escribe aquí' }, mark: 'textarea' },
+  message: { step: { type: 'message', helper: 'Esto toma dos minutos.' }, mark: '.pf-message__body' },
+  reveal: { step: { type: 'reveal', reveal: { enabled: true, headline: 'Preparamos tu resultado' } }, mark: '.pf-reveal__headline' },
+  scheduler: { step: { type: 'scheduler', scheduler: { provider: 'calendly', url: 'https://calendly.com/example/cita' } }, mark: '.pf-pic__calendar' },
+  file: { step: { type: 'file', allowedTypes: ['pdf'] }, mark: '.pf-upload' },
+  checkbox: { step: { type: 'checkbox', question: 'Acepto la política de datos', required: true }, mark: 'input[type="checkbox"]' },
+};
+
+for (const [type, { step, mark }] of Object.entries(TYPES)) {
+  test(`the card draws a question of type ${type} as the form does`, async ({ page, context }, info) => {
+    await context.addCookies([{ name: 'quill_locale', value: 'es', domain: 'localhost', path: '/' }]);
+    await changedForm(`Tipo ${type} ${info.project.name}`, twelve({ question: 'Antes' }), twelve({ question: `La de ${type}`, ...step }));
+    await openHome(page);
+    await send(page, 'Cambia la pregunta 5');
+    const draft = page.locator('[data-dcb-type="dcb-confirm"]').last().locator('[data-testid="dapti-publish-thumb"][data-state="draft"]');
+    await expect(draft.locator(mark)).toBeVisible();
+    // Whole: nothing of it is cut by the picture's edge.
+    const cut = await draft.locator('.pf__main').evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(cut).toBeLessThanOrEqual(1);
+    await capture(page, `type-${type}-${isPhone(page) ? 'phone' : 'desktop'}`, 'dapti-publish-preview');
+  });
+}
 
 const METRICS = [
   'Esta semana en tus forms:',

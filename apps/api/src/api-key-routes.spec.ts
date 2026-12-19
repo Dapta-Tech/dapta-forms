@@ -70,9 +70,10 @@ const DENIED = new Set([
   'GET /v1/account/attribution-badge',
   'PUT /v1/account/attribution-badge',
   'PATCH /v1/account/onboarding',
+  'POST /v1/account/onboarding/celebrate',
   'POST /v1/account/onboarding/complete',
-  // The resource hub's demo form: a person's onboarding step, never a key's.
-  'POST /v1/account/onboarding/demo',
+  // Leaving the onboarding is the person's own click.
+  'POST /v1/account/onboarding/finish-later',
   // Writing the profile, the language and the public page.
   'PUT /v1/me/profile',
   'PUT /v1/me/locale',

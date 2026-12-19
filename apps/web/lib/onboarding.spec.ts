@@ -9,7 +9,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { getMessages } from '@quill/shared';
-import { ONBOARDING_CRMS, ONBOARDING_INDUSTRIES, ONBOARDING_STEPS } from '@quill/types';
+import { readFileSync } from 'node:fs';
+import { ONBOARDING_CRMS, ONBOARDING_INDUSTRIES, ONBOARDING_STEPS, ONBOARDING_USE_CASES } from '@quill/types';
 import {
   LEAD_VOLUME_SLIDER,
   leadVolumeBucket,
@@ -43,6 +44,18 @@ describe('wizardQuestions — who is asked what', () => {
     // equivalent anywhere in the IAM, and `use_case` is what preselects a
     // template on the next screen.
     expect(keys('dapta')).toEqual(['lead_source', 'use_case']);
+  });
+
+  it('on the way to a guide, no question promises a first form, in either language', () => {
+    for (const locale of ['es', 'en'] as const) {
+      const lm = getMessages(locale).admin.onboarding;
+      const questions = wizardQuestions(lm, 'cold', 'hub');
+      expect(questions.map((q) => q.key), locale).toEqual(['lead_source', 'use_case']);
+      expect(questions.find((q) => q.key === 'use_case')!.step.helper, locale).toBe(lm.hub.useCaseHelper);
+      for (const q of questions) expect(q.step.helper, locale).not.toBe(lm.useCase.helper);
+    }
+    // Everyone else keeps the first form promise: it is what the next screen delivers.
+    expect(wizardQuestions(m, 'dapta').find((q) => q.key === 'use_case')!.step.helper).toBe(m.useCase.helper);
   });
 
   it('never asks for a role — the field lives on only so old blobs still parse', () => {
@@ -125,9 +138,27 @@ describe('wizardQuestions — who is asked what', () => {
       const q = wizardQuestions(m, 'cold').find((x) => x.key === key);
       expect(q?.step.optionLayout, key).toBe('cards');
       for (const opt of q?.step.options ?? []) {
-        expect(opt.icon, `${key}:${opt.value}`).toBeTruthy();
+        expect(opt.icon ?? q?.optionIcons?.[opt.value], `${key}:${opt.value}`).toBeTruthy();
       }
     }
+  });
+
+  it("draws the use cases with the app's own icons, never an emoji", () => {
+    const q = wizardQuestions(m, 'cold').find((x) => x.key === 'use_case')!;
+    const sheet = readFileSync(new URL('../app/icons.css', import.meta.url), 'utf8');
+    const names = (q.step.options ?? []).map((opt) => {
+      expect(opt.icon, opt.value).toBeUndefined();
+      return q.optionIcons![opt.value]!;
+    });
+    expect(new Set(names).size).toBe(ONBOARDING_USE_CASES.length);
+    for (const name of names) expect(sheet, name).toContain(`.${name}{`);
+  });
+
+  it('asks for their own words under the last answer of the use case and the industry', () => {
+    const own = Object.fromEntries(wizardQuestions(m, 'cold').filter((q) => q.own).map((q) => [q.key, q.own]));
+    expect(Object.keys(own).sort()).toEqual(['industry', 'use_case']);
+    expect(own.use_case).toMatchObject({ value: 'other', field: 'purpose', label: 'Tell us what for', required: true });
+    expect(own.industry).toMatchObject({ value: 'other', field: 'industryText', required: false });
   });
 });
 

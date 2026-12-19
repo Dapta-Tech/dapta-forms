@@ -104,6 +104,8 @@ export interface FormsMessages {
     /** Scheduler step (V6): copy for an unconfigured embed + the optional skip. */
     schedulerUnconfigured: string;
     schedulerSkip: string;
+    /** Where a slider shows its number, until the person touches it. */
+    sliderPrompt: string;
     /** Inline scheduling screen shown when an outcome has a booking config. */
     booking: {
       title: string;
@@ -131,6 +133,8 @@ export interface FormsMessages {
       file: string;
       /** A required checkbox left unchecked. */
       consent: string;
+      /** A required slider nobody touched. */
+      slider: string;
       submit: string;
       /**
        * The final submit's human check did not pass (spam protection), or the
@@ -393,6 +397,8 @@ export interface FormsMessages {
       nextMonth: string;
       clear: string;
     };
+    /** A screen that broke (the dashboard and the wizard): what to do next. */
+    crash: { title: string; body: string; reload: string; home: string };
     /** App shell chrome shared across every admin page (sidebar/header/footer). */
     chrome: {
       collapse: string;
@@ -400,6 +406,20 @@ export interface FormsMessages {
       openNav: string;
       /** Toast when the first admin's browser seeds the workspace zone. // {zone} */
       timezoneAutoSet: string;
+      /**
+       * The bar that takes the menu's place while the chat with Dapti leads a
+       * new workspace's first form.
+       */
+      onboardingBar: {
+        /** The account button's name: its menu has the language and log out. */
+        account: string;
+        language: string;
+        /** Ends the onboarding and brings the menu back. */
+        finishLater: string;
+        /** The exit or the language could not be stored. */
+        saveError: string;
+        backToDapti: string;
+      };
       /** The colour-scheme toggle. `next` names what one more click will do, so an
        *  icon-only control still announces its effect rather than only its state. */
       theme: {
@@ -425,14 +445,12 @@ export interface FormsMessages {
         sr: string;
       };
       /**
-       * The Product Hunt review row under the referral entry, on Dapta's own
-       * builds only. The open rail shows it on two lines, `lead` (small) over
-       * `label`, which together are its name; `title` is the full sentence, the
-       * tooltip, and the name of the collapsed rail's mark.
+       * The Product Hunt review row under "More", on Dapta's own builds only.
+       * The open rail shows `lead` (small) over `nav.productHunt`; `title` is
+       * the full sentence, its name and its tooltip.
        */
       productHunt: {
         lead: string;
-        label: string;
         title: string;
       };
       /**
@@ -558,33 +576,34 @@ export interface FormsMessages {
         analytics: string;
         integrations: string;
         /**
-         * "Connect your agent" (/admin/developers/connect), between
-         * Integrations and Docs, set apart with the AI apps' logos. The key
-         * keeps its old name; the addresses do too, because skill zips already
-         * handed out links there.
+         * "Connect your agent" (/admin/developers/connect), after
+         * Integrations, set apart with the AI apps' logos. The key keeps its
+         * old name; the addresses do too, because skill zips already handed out
+         * links there.
          */
         developers: string;
-        /**
-         * "Help": the rail group that opens onto Tools and Docs. It has no page
-         * of its own; it is marked while one of its children is.
-         */
+        /** "More": the rail group with Playbooks, the platform door and Product Hunt. */
+        more: string;
+        /** "Help": the icon at the foot of the rail, a menu with Tools and Docs. */
         help: string;
         /** The Tools page (/admin/developers/tools): what an agent can do with dForms. Under Help. */
         tools: string;
         /**
-         * The playbooks gallery (/admin/playbooks), right after the Help
-         * group. Carries the "New" badge while the person has playbooks they
-         * have not seen (see `newBadge`).
+         * The playbooks gallery (/admin/playbooks), under More. Carries the
+         * "New" badge while the person has playbooks they have not seen (see
+         * `newBadge`), and so does More while its list is closed.
          */
         playbooks: string;
         /** The product documentation, an EXTERNAL link (see `docsHref`). Under Help. */
         docs: string;
         /**
-         * The door to the wider platform (agents), an EXTERNAL link. Rendered
-         * only when the deployment configures a platform URL, so a fork's rail
-         * never carries a dead item.
+         * The door to the wider platform (agents), an EXTERNAL link, under
+         * More. Rendered only when the deployment configures a platform URL, so
+         * a fork's rail never carries a dead item.
          */
         agents: string;
+        /** The review page on Product Hunt, a proper noun, under More (see `productHunt`). */
+        productHunt: string;
       };
       /** The bottom-left profile button (avatar + name) and its menu. */
       profileMenu: {
@@ -720,6 +739,8 @@ export interface FormsMessages {
         tabsLabel: string;
         tabChat: string;
         tabPreview: string;
+        /** The button of the card that opens the form from the chat on a phone. */
+        viewForm: string;
         /** Accessible name of the preview panel. */
         previewLabel: string;
         previewEmpty: string;
@@ -737,7 +758,7 @@ export interface FormsMessages {
         notPublished: string;
         /** The preview's close button. */
         closePreview: string;
-        /** The dot on a phone's Preview tab when a turn changed or opened the form. */
+        /** Says what the count on a phone's Preview tab is: answers that changed or opened the form. */
         previewUpdated: string;
         /**
          * The phone preview's overflow button (restart, the note that nothing
@@ -988,30 +1009,100 @@ export interface FormsMessages {
           websiteLabel: string;
           websitePlaceholder: string;
           websiteSubmit: string;
-          /** The way out of the web step; also what the person's bubble says. */
+          /** The ways on without a website; also what the person's bubble says. */
           websiteNone: string;
-          /** Something that is not a web address at all. */
+          websiteOwn: string;
+          /** Anything that is not a real web address ("I have none" typed in the box too). */
           websiteInvalid: string;
+          /** The person's own questions, pasted: before the script, or in place of Dapti's. */
+          pasteAsk: string;
+          pasteLabel: string;
+          pastePlaceholder: string;
+          pasteSubmit: string;
+          pasteBack: string;
+          pasteEmpty: string;
+          pasteMany: string; // {limit}
+          /** `{n}`: which question is too long. */
+          pasteLong: string; // {n} {limit}
           /** While the brand is read: `{site}` is the web's host. */
           brandReading: string; // {site}
-          /** The brand read, saved as the workspace brand kit. */
-          brandApplied: string;
-          /** The brand read, not saved (the workspace already has a kit, or the person cannot change it). */
-          brandFound: string;
+          /** The business step, by why it is asked: no website, a social profile, a site that could not be read, questions of their own. */
+          businessAskNone: string;
+          businessAskSocial: string;
+          businessAskUnread: string; // {site}
+          businessAskOwn: string;
+          businessName: string;
+          businessNamePlaceholder: string;
+          businessSells: string;
+          businessSellsPlaceholder: string;
+          businessCustomers: string;
+          businessCustomersPlaceholder: string;
+          businessSubmit: string;
+          /** The way on without answering; also what the person's bubble says. */
+          skip: string;
+          logoAsk: string;
+          logoLabel: string;
+          logoPlaceholder: string;
+          logoInvalid: string;
+          /** The brand step: what was read of the site, the workspace's own kit, or nothing to start from. */
+          brandAsk: string;
+          brandAskKit: string;
+          brandAskNone: string;
           brandLogo: string;
           brandColor: string;
           brandFont: string;
-          /** Above the steps of the first turn while Dapti builds the form. */
+          brandBackground: string;
+          /** No background of its own: dForms picks it. */
+          brandBackgroundAuto: string;
+          brandFontAuto: string;
+          brandLogoAdd: string;
+          brandLogoChange: string;
+          brandLogoRemove: string;
+          /** A light logo: a dark background was proposed for it. */
+          brandDarkNote: string;
+          /** The workspace's public page is live and wears the same kit. */
+          brandPageNote: string;
+          brandConfirm: string;
+          brandConfirmNone: string;
+          brandSaving: string;
+          /** The kit could not be saved: the form starts without it. */
+          brandFailed: string;
+          /** The message that asks Dapti for the questions, as the person. */
+          questionsRequest: string;
+          questionsTitle: string;
+          /** Under the title, after a message to Dapti asked to change a list they pasted. */
+          questionsKept: string;
+          questionsApprove: string;
+          questionsAdd: string;
+          questionsAddLabel: string;
+          questionsAddSubmit: string;
+          questionsRemove: string; // {question}
+          questionsFailed: string;
+          /** The free messages ran out before the questions came. */
+          questionsGate: string;
+          questionsRetry: string;
+          questionsWrite: string;
+          /** The message that asks Dapti to build: the list follows it. */
+          buildRequest: string;
+          /** Above the stages of the build while Dapti builds the form. */
           buildTitle: string;
           buildDone: string;
           buildStarting: string;
-          /** The first turn could not go out on its own: the person sends it. */
-          buildSend: string;
-          /**
-           * The first turn's visible message, by `onboarding_start`: short, the
-           * recipe lives in Dapti's skill.
-           */
-          firstTurn: { leads: string; feedback: string; event: string; applications: string; other: string };
+          buildStages: { cover: string; brand: string; questions: string; ending: string };
+          /** The build left no form: the list is still there. */
+          buildFailed: string;
+          /** The build's end was lost: the page looks at what was saved. */
+          buildChecking: string;
+          /** The chat still looks for Dapti's last answer: the step's buttons wait for it. */
+          waitingReply: string;
+          /** A form left half built. */
+          partialTitle: string;
+          partialBody: string;
+          partialFinish: string;
+          /** The way out of the guided onboarding. */
+          later: string;
+          laterFailed: string;
+          viewForm: string;
           nextTitle: string;
           publish: string;
           publishing: string;
@@ -1048,69 +1139,51 @@ export interface FormsMessages {
           coverWithMessage: string;
           coverWithoutMessage: string;
           /**
+           * The steps after the form is published (ticket 3.1), drawn by the
+           * page with no message to Dapti: the celebration, where to share
+           * it, the badge with the referral program, and the connections.
+           */
+          after: {
+            /** The short line that celebrates the first published form (under the confetti). */
+            celebrate: string;
+            shareAsk: string;
+            tabLink: string;
+            tabEmbed: string;
+            tabQr: string;
+            linkHint: string;
+            embedHint: string;
+            qrHint: string;
+            copyEmbed: string;
+            embedCopied: string;
+            /** The browser refused the copy: the person is asked to select the text and copy it by hand. */
+            copyFailed: string;
+            qrAlt: string;
+            qrDownloadPng: string;
+            qrDownloadSvg: string;
+            qrPngFailed: string;
+            /** `{goal}` friends remove the badge. */
+            badgeTitle: string; // {goal}
+            badgeBody: string; // {goal}
+            badgeProgress: string; // {count} {goal}
+            badgeLinkLabel: string;
+            badgeCopy: string;
+            badgeCopied: string;
+            connectAsk: string;
+            connectCrm: string;
+            connectCrmHint: string;
+            connectEmail: string;
+            connectEmailHint: string;
+            connectCalendar: string;
+            connectCalendarHint: string;
+            skip: string;
+            next: string;
+            done: string;
+          };
+          /**
            * The resource hub's script (`onboarding_flow=recursos`): a signup on
            * its way to a playbook lands on the home with its guide, guides to
            * recommend, and one offer.
            */
-          /**
-           * The script that opens on a demo form (`lib/dapti/script-demo.ts`):
-           * Dapti "building" it, a walk through it in the preview, and the
-           * engine's three buttons. `adapt`, `change` and `publish` are the
-           * exact words Dapti's skill reads: never reword them alone.
-           */
-          demo: {
-            /** Over the list of what the demo has, while it comes in. */
-            buildTitle: string;
-            buildDone: string;
-            /** What the demo has, by `DemoCapability`: also the walk's label of each screen. */
-            capabilities: {
-              cover: string;
-              logo: string;
-              background: string;
-              emoji_options: string;
-              image_options: string;
-              slider: string;
-              dropdown: string;
-              long_text: string;
-              file: string;
-              contact: string;
-              reveal: string;
-              scoring: string;
-            };
-            shown: string;
-            /** Under `shown` while the walk plays by itself. */
-            touring: string;
-            /** The walk's bar over the preview: `{n}` of `{total}` screens. */
-            tourLabel: string;
-            tourPosition: string; // {n} {total}
-            tourPause: string;
-            tourPlay: string;
-            tourReplay: string;
-            tourClose: string;
-            /** A phone (or no preview in sight): the walk waits for this chip. */
-            tourOpen: string;
-            /** The buttons: the engine's own labels. Each is also the message it sends. */
-            adapt: string;
-            change: string;
-            publish: string;
-            /**
-             * "Adapt it to my business" after "I don't have a website": the
-             * same request (it starts with `adapt`), and that there is no
-             * website, so Dapti adapts it without asking for one.
-             */
-            adaptNoWebsite: string;
-            /** The website step after "Adapt it to my business". */
-            websiteAsk: string;
-            /** Over the steps of the turn that adapts the demo. */
-            adaptTitle: string;
-            adaptDone: string;
-            /** The resource hub's offer while its demo is made. */
-            preparing: string;
-            /** The preview while Dapti has built nothing of the demo yet. */
-            previewBuilding: string;
-            /** The preview's row while the demo is being built: what is being built now. */
-            buildingLabel: string;
-          };
           recursos: {
             /** The greeting, by what is known: `{name}` the first name, `{handle}` the guide's account without `@`. */
             greetingNameHandle: string; // {name} {handle}
@@ -1338,6 +1411,52 @@ export interface FormsMessages {
           thumbnailAlt: string;
           /** The same, when the form has no question yet. // {state} */
           thumbnailAltEmpty: string;
+          /** A picture's accessible name when it is of a change. // {state} {where} {question} */
+          thumbnailAltAt: string;
+          /** Where a pictured change is, after its version ("Draft · Question 5"). // {n} */
+          atQuestion: string;
+          /** The same for a screen that asks nothing (a message, a result reveal). // {n} */
+          atScreen: string;
+          atCover: string;
+          atEnding: string;
+          /** In place of the live picture: the draft adds this screen. */
+          notThereYet: string;
+          /** In place of the draft's picture: the draft takes this screen out. */
+          notThereAnymore: string;
+          /** On a publish card whose form was deleted since. */
+          formGone: string;
+          /** Opens the form in the preview, from the publish card. */
+          openForm: string;
+          /** How many questions the form has. */
+          questionsOne: string;
+          /** // {count} */
+          questionsOther: string;
+          /** What changed in the pictured screen, in one line. // {n}: the question's number */
+          contentChange: {
+            added: string;
+            removed: string;
+            moved: string;
+            answer: string;
+            text: string;
+            options: string;
+            logic: string;
+            settings: string;
+            cover: string;
+            ending: string;
+            form: string;
+          };
+          /** The same lines for a screen that asks nothing (a message, a result reveal). // {n} */
+          contentChangeScreen: {
+            added: string;
+            removed: string;
+            text: string;
+            logic: string;
+            settings: string;
+          };
+          /** That line when the draft changes one more thing. // {change} */
+          contentMoreOne: string;
+          /** Several more. // {change} {count} */
+          contentMoreOther: string;
           /** The draft changes one design setting. */
           designChangesOne: string;
           /** The draft changes several. // {count} */
@@ -2106,6 +2225,8 @@ export interface FormsMessages {
         sliderMax: string;
         sliderStep: string;
         sliderDefault: string;
+        /** The default is where the handle rests, not an answer. */
+        sliderDefaultHint: string;
         /** V5 — Default outside min/max; `{min}`/`{max}` are the bounds. */
         sliderDefaultOutOfRange: string;
         /** V5 — Max typed below Min. */
@@ -2118,6 +2239,8 @@ export interface FormsMessages {
       options: {
         title: string;
         add: string;
+        /** What a new option is called, in the FORM's language. {n} = its number. */
+        newLabel: string;
         label: string;
         value: string;
         points: string;
@@ -3956,13 +4079,29 @@ export interface FormsMessages {
       stages: { account: string; profile: string; firstForm: string };
       next: string;
       back: string;
-      /** Headline of the interstitial shown while the first form is created. */
+      /** Headline of the interstitial shown while the wizard completes (no form is born on Dapti's path). */
       creating: string;
       creatingSubtitle: string;
-      /** Shown in place of the interstitial when the form could not be created. */
+      /** Shown in place of the interstitial when the wizard could not complete. */
       error: { headline: string; body: string; retry: string };
       /** Announced to assistive tech as the wizard advances. */
       progress: string; // {current} {total}
+      /**
+       * Someone on their way to a guide of the resource hub (the `hub` flow):
+       * the wizard talks about the guide, never about a first form. Its third
+       * stage, the eyebrow of its questions, its last screen and its wait.
+       */
+      hub: {
+        stage: string;
+        progress: string; // {current} {total}
+        question: string;
+        helper: string;
+        cta: string;
+        creating: string;
+        creatingSubtitle: string;
+        /** Helper of the use case question: what the answer is for, on the way to a guide. */
+        useCaseHelper: string;
+      };
       role: {
         question: string;
         helper: string;
@@ -3983,7 +4122,11 @@ export interface FormsMessages {
         helper: string;
         placeholder: string;
         search: string;
-        empty: string;
+        /** The row that takes what they typed when the list does not have it. */
+        useText: string; // {text}
+        /** The field under "Other": their industry in their own words, optional. */
+        ownLabel: string;
+        ownPlaceholder: string;
         options: {
           accounting: string;
           airlines_aviation: string;
@@ -4103,6 +4246,9 @@ export interface FormsMessages {
       useCase: {
         question: string;
         helper: string;
+        /** The field under "Something else": what they want the form for, in their own words. */
+        ownLabel: string;
+        ownPlaceholder: string;
         options: {
           leads: string;
           feedback: string;
@@ -4207,6 +4353,7 @@ export const en: FormsMessages = {
     notPublishedBody: 'It cannot be answered until it is published. Try again later.',
     schedulerUnconfigured: 'This scheduler has not been set up yet.',
     schedulerSkip: 'Skip for now',
+    sliderPrompt: 'Slide to answer',
     booking: {
       title: 'Pick a time',
       loading: 'Loading the calendar…',
@@ -4229,6 +4376,7 @@ export const en: FormsMessages = {
       option: 'Choose one of the available options.',
       file: 'Upload a file to continue.',
       consent: 'Check the box to continue.',
+      slider: 'Move or tap the slider to answer.',
       submit: 'Could not submit. Please try again.',
       captcha: 'We couldn’t verify that you’re human. Please try again.',
       captcha_required: 'This form now checks that you’re human. Refresh the page and submit again.',
@@ -4427,9 +4575,22 @@ export const en: FormsMessages = {
       nextMonth: 'Next month',
       clear: 'Clear date',
     },
+    crash: {
+      title: 'This screen stopped working',
+      body: 'Your forms and conversations are safe. Reload the page to pick up where you left off.',
+      reload: 'Reload the page',
+      home: 'Go to my forms',
+    },
     chrome: {
       collapse: 'Collapse sidebar',
       timezoneAutoSet: 'Workspace timezone set to {zone}. Change it in Account settings or on the submissions page.',
+      onboardingBar: {
+        account: 'Account and language',
+        language: 'Language',
+        finishLater: "I'll finish later",
+        saveError: 'Could not save that. Check your connection and try again.',
+        backToDapti: 'Back to Dapti',
+      },
       expand: 'Expand sidebar',
       openNav: 'Open navigation',
       theme: {
@@ -4445,7 +4606,6 @@ export const en: FormsMessages = {
       },
       productHunt: {
         lead: 'Like dForms?',
-        label: 'Review on Product Hunt',
         title: 'Like dForms? Review us on Product Hunt',
       },
       referral: {
@@ -4516,11 +4676,13 @@ export const en: FormsMessages = {
         analytics: 'Analytics',
         integrations: 'Integrations',
         developers: 'Connect your agent',
+        more: 'More',
         help: 'Help',
         tools: 'Tools',
         playbooks: 'Playbooks',
         docs: 'Docs',
         agents: 'Sales AI Agents',
+        productHunt: 'Product Hunt',
       },
       profileMenu: {
         label: 'Account menu',
@@ -4621,6 +4783,7 @@ export const en: FormsMessages = {
         tabsLabel: 'Chat and preview',
         tabChat: 'Chat',
         tabPreview: 'Preview',
+        viewForm: 'View my form',
         previewLabel: 'Live preview',
         previewEmpty: 'Your form shows up here while Dapti builds it.',
         previewLoading: 'Loading the form',
@@ -4805,29 +4968,82 @@ export const en: FormsMessages = {
           multiConfirmCount: 'Confirm ({count})',
         },
         script: {
-          websiteAsk: 'Let us build your first form with your brand. Paste your website and I will read your logo, colors and font.',
+          websiteAsk: 'Let us build your first form with your brand. What is your website? I will read your logo and colors, and your font when dForms has it.',
           websiteLabel: 'Your website',
           websitePlaceholder: 'yourbusiness.com',
           websiteSubmit: 'Continue',
           websiteNone: "I don't have a website",
-          websiteInvalid: 'That does not look like a web address. Check it, or go on without one.',
+          websiteOwn: 'I already have my questions',
+          websiteInvalid: 'Check the address: it should look like yourbusiness.com',
+          pasteAsk: 'Paste your questions, one per line. I will build the form with these and add no others.',
+          pasteLabel: 'Your questions',
+          pastePlaceholder: '1. What is your name?\n2. What are you looking for?\n- Option A\n- Option B',
+          pasteSubmit: 'Use these questions',
+          pasteBack: 'Back',
+          pasteEmpty: 'Write at least one question.',
+          pasteMany: 'That is more than {limit} questions. Leave {limit} at most.',
+          pasteLong: 'Question {n} is too long. Keep it to {limit} characters, options included.',
           brandReading: 'Reading the brand of {site}',
-          brandApplied: 'This is your brand. Your form will use it, and it is saved in Brand kit.',
-          brandFound: 'This is what I found on your website.',
+          businessAskNone: 'No problem. Tell me about your business and I will build the form from that.',
+          businessAskSocial: 'I cannot read that profile, so tell me about your business.',
+          businessAskUnread: 'I could not read {site}. Tell me about your business and we go on.',
+          businessAskOwn: 'Got your questions. What is your business called?',
+          businessName: 'What is it called?',
+          businessNamePlaceholder: 'Name of your business',
+          businessSells: 'What do you sell?',
+          businessSellsPlaceholder: 'For example: dental treatments',
+          businessCustomers: 'Who do you sell to?',
+          businessCustomersPlaceholder: 'For example: families in my city',
+          businessSubmit: 'Continue',
+          skip: 'Skip',
+          logoAsk: 'Is your logo online? Paste the address of the image.',
+          logoLabel: 'Address of your logo',
+          logoPlaceholder: 'https://yourbusiness.com/logo.png',
+          logoInvalid: 'Paste the address of an image, starting with https://',
+          brandAsk: 'This is your brand. Shall I build the form with it?',
+          brandAskKit: 'This is the brand of your workspace. Shall I build the form with it?',
+          brandAskNone: 'Choose how your form looks. You can change it later.',
           brandLogo: 'Logo',
           brandColor: 'Color',
           brandFont: 'Font',
+          brandBackground: 'Background',
+          brandBackgroundAuto: 'Automatic',
+          brandFontAuto: 'Automatic',
+          brandLogoAdd: 'Add a logo',
+          brandLogoChange: 'Change the logo',
+          brandLogoRemove: 'Remove',
+          brandDarkNote: 'Your logo is light, so I chose a dark background for it.',
+          brandPageNote: 'Your public page uses this brand too: it will change with it.',
+          brandConfirm: 'Use this brand',
+          brandConfirmNone: 'Continue without a brand',
+          brandSaving: 'Saving',
+          brandFailed: 'I could not save the brand, so the form starts without it. You can change it later.',
+          questionsRequest: 'Suggest the questions for my form',
+          questionsTitle: 'These are the questions of your form',
+          questionsKept: 'I left your questions as you wrote them. You change them here: take one out with the x, or add another one.',
+          questionsApprove: 'Looks good',
+          questionsAdd: 'Add another one',
+          questionsAddLabel: 'Your question',
+          questionsAddSubmit: 'Add',
+          questionsRemove: 'Remove: {question}',
+          questionsFailed: 'The questions did not arrive.',
+          questionsGate: 'The questions did not arrive: your messages for today ran out. You can write your own and come back to build the form.',
+          questionsRetry: 'Try again',
+          questionsWrite: 'Write my questions',
+          buildRequest: 'Build my form with these questions:',
           buildTitle: 'Building your form',
           buildDone: 'Your form is ready',
           buildStarting: 'Getting started',
-          buildSend: 'Build my form',
-          firstTurn: {
-            leads: 'Build a form to capture leads for my business with everything dForms can do',
-            feedback: 'Build a form to collect feedback from my customers with everything dForms can do',
-            event: 'Build a registration form for my event with everything dForms can do',
-            applications: 'Build a form to receive applications with everything dForms can do',
-            other: 'Build a form for my business with everything dForms can do',
-          },
+          buildStages: { cover: 'Cover', brand: 'Your brand', questions: 'Questions', ending: 'Ending' },
+          buildFailed: 'The form was not built. Your questions are still here.',
+          buildChecking: 'Checking how your form turned out',
+          waitingReply: "Looking for Dapti's last answer. Your buttons come back in a moment.",
+          partialTitle: 'Your form is half built',
+          partialBody: 'What you see in the preview is saved.',
+          partialFinish: 'Finish building it',
+          later: "I'll finish later",
+          laterFailed: 'That was not saved. Try again.',
+          viewForm: 'See my form',
           nextTitle: 'What do you want to do now?',
           publish: 'Publish and copy the link',
           publishing: 'Publishing',
@@ -4858,42 +5074,38 @@ export const en: FormsMessages = {
           backgroundGradientMessage: 'Use a gradient background',
           coverWithMessage: 'Add a cover with a banner',
           coverWithoutMessage: 'Remove the cover',
-          demo: {
-            buildTitle: 'Building your form',
-            buildDone: 'Your form is ready',
-            capabilities: {
-              cover: 'Cover',
-              logo: 'Logo',
-              background: 'Background image',
-              emoji_options: 'Options with emoji',
-              image_options: 'Options with images',
-              slider: 'Slider',
-              dropdown: 'Dropdown',
-              long_text: 'Open answer',
-              file: 'File upload',
-              contact: 'Contact details',
-              reveal: 'Reveal',
-              scoring: 'Score and results',
-            },
-            shown: 'Take a look at the form I built for you.',
-            touring: 'I am walking you through it on the right, screen by screen.',
-            tourLabel: 'Tour',
-            tourPosition: '{n} of {total}',
-            tourPause: 'Pause the tour',
-            tourPlay: 'Resume the tour',
-            tourReplay: 'Replay the tour',
-            tourClose: 'Close the tour',
-            tourOpen: 'See the tour',
-            adapt: 'Adapt it to my business',
-            change: 'Change the questions',
-            publish: 'Publish as is',
-            adaptNoWebsite: "Adapt it to my business. I don't have a website: adapt it with what you know about my business.",
-            websiteAsk: 'To adapt it, paste your company website and I will read your logo, colors and font.',
-            adaptTitle: 'Adapting your form',
-            adaptDone: 'Your form is adapted',
-            preparing: 'Preparing your form…',
-            previewBuilding: 'Dapti is building your form',
-            buildingLabel: 'Building: {capability}',
+          after: {
+            celebrate: 'Your form is live! It can take answers now.',
+            shareAsk: 'Where will you share it?',
+            tabLink: 'Link',
+            tabEmbed: 'Embed',
+            tabQr: 'QR',
+            linkHint: 'For WhatsApp, social media or email.',
+            embedHint: 'Paste this code into your website.',
+            qrHint: 'To print on flyers or show at your place.',
+            copyEmbed: 'Copy code',
+            embedCopied: 'Code copied',
+            copyFailed: 'It could not be copied. Select it and copy it.',
+            qrAlt: 'QR code of your form',
+            qrDownloadPng: 'Download PNG',
+            qrDownloadSvg: 'Download SVG',
+            qrPngFailed: 'The PNG could not be made. Download the SVG.',
+            badgeTitle: 'Remove the badge by inviting {goal} friends',
+            badgeBody: 'When {goal} friends create their account with your link, the "Made with dForms" badge leaves your forms.',
+            badgeProgress: '{count} of {goal} friends',
+            badgeLinkLabel: 'Your invite link',
+            badgeCopy: 'Copy link',
+            badgeCopied: 'Copied',
+            connectAsk: 'Where should your answers go?',
+            connectCrm: 'Your CRM',
+            connectCrmHint: 'HubSpot, Salesforce or GoHighLevel',
+            connectEmail: 'Email',
+            connectEmailHint: 'A message for every answer',
+            connectCalendar: 'Your calendar',
+            connectCalendarHint: 'Book a meeting in the form',
+            skip: 'Skip',
+            next: 'Next',
+            done: 'Done',
           },
           recursos: {
             greetingNameHandle: 'Hi {name}, I see you came for the guide by @{handle}.',
@@ -5025,6 +5237,39 @@ export const en: FormsMessages = {
           compareLabel: 'What changes when you publish',
           thumbnailAlt: '{state}: first screen of the form, "{question}"',
           thumbnailAltEmpty: '{state}: first screen of the form',
+          thumbnailAltAt: '{state}: {where}, "{question}"',
+          atQuestion: 'Question {n}',
+          atScreen: 'Screen {n}',
+          atCover: 'Cover',
+          atEnding: 'Final screen',
+          notThereYet: 'Not there yet',
+          notThereAnymore: 'No longer there',
+          formGone: 'This form no longer exists.',
+          openForm: 'See the form',
+          questionsOne: '1 question',
+          questionsOther: '{count} questions',
+          contentChange: {
+            added: 'Question {n} is new',
+            removed: 'Question {n} is removed',
+            moved: 'The questions are in a new order',
+            answer: 'Question {n}: new answer type',
+            text: 'Question {n}: new text',
+            options: 'Question {n}: new options',
+            logic: 'Question {n}: new logic',
+            settings: 'Question {n}: new settings',
+            cover: 'The cover changes',
+            ending: 'The final screen changes',
+            form: 'The form settings change',
+          },
+          contentChangeScreen: {
+            added: 'Screen {n} is new',
+            removed: 'Screen {n} is removed',
+            text: 'Screen {n}: new text',
+            logic: 'Screen {n}: new logic',
+            settings: 'Screen {n}: new settings',
+          },
+          contentMoreOne: '{change}, and 1 more change',
+          contentMoreOther: '{change}, and {count} more changes',
           designChangesOne: '1 design change',
           designChangesOther: '{count} design changes',
           designChangesNone: 'The design stays the same',
@@ -5649,7 +5894,8 @@ export const en: FormsMessages = {
         sliderMax: 'Max',
         sliderStep: 'Step',
         sliderDefault: 'Default',
-        sliderDefaultOutOfRange: 'Default sits outside {min}–{max}. Respondents will see {shown} instead.',
+        sliderDefaultHint: 'Where the handle starts. Nothing is saved until the person touches it.',
+        sliderDefaultOutOfRange: 'Default sits outside {min} to {max}. The handle will start at {shown} instead.',
         sliderMaxBelowMin: 'Max is below Min. The slider has nothing to move along.',
         sliderNoTravel: 'Min and Max are the same, so the handle cannot move. Respondents can only answer {min}.',
         sliderStepInvalid: 'Step must be greater than 0. Browsers ignore anything else and move in steps of 1.',
@@ -5657,6 +5903,7 @@ export const en: FormsMessages = {
       options: {
         title: 'Options',
         add: 'Add option',
+        newLabel: 'Option {n}',
         label: 'Label',
         value: 'Value',
         points: 'Points',
@@ -7600,14 +7847,24 @@ export const en: FormsMessages = {
       stages: { account: 'Your account', profile: 'Get to know you', firstForm: 'Your first form' },
       next: 'Continue',
       back: 'Back',
-      creating: 'Building your form…',
-      creatingSubtitle: 'Setting up your questions. This only takes a second.',
+      creating: 'Getting everything ready…',
+      creatingSubtitle: 'Saving your answers. This only takes a second.',
       error: {
-        headline: 'We could not create your form',
+        headline: 'We could not finish',
         body: 'Your answers are saved. Try again. It is usually a passing connection problem.',
         retry: 'Try again',
       },
       progress: 'Question {current} of {total}',
+      hub: {
+        stage: 'Your guide',
+        progress: 'Question {current} of {total}. Two questions and we open your guide.',
+        question: 'Your guide is ready',
+        helper: 'We open it for you right now.',
+        cta: 'Open my guide',
+        creating: 'Opening your guide…',
+        creatingSubtitle: 'One moment and it is yours.',
+        useCaseHelper: 'So we know what else to recommend after your guide.',
+      },
       role: {
         question: 'What best describes your role?',
         helper: 'Pick the closest one. It changes what we put in front of you first.',
@@ -7625,10 +7882,12 @@ export const en: FormsMessages = {
       },
       industry: {
         question: 'What industry are you in?',
-        helper: 'Start typing to find yours.',
+        helper: 'Start typing to find yours. If it is not there, use what you typed.',
         placeholder: 'Search industries',
         search: 'Search',
-        empty: 'Nothing matches. Pick Other.',
+        useText: 'Use “{text}”',
+        ownLabel: 'Which one? (optional)',
+        ownPlaceholder: 'Example: farming',
         options: {
           accounting: 'Accounting',
           airlines_aviation: 'Airlines/Aviation',
@@ -7727,8 +7986,10 @@ export const en: FormsMessages = {
         },
       },
       useCase: {
-        question: 'What do you want to use Forms for?',
+        question: 'What do you want to use dForms for?',
         helper: 'We will set your first form up for exactly that.',
+        ownLabel: 'Tell us what for',
+        ownPlaceholder: 'Example: book visits to a property',
         options: {
           leads: 'Get more customers and leads',
           feedback: 'Collect feedback',
@@ -7738,8 +7999,8 @@ export const en: FormsMessages = {
         },
       },
       templates: {
-        question: "We'll build you a sample form",
-        helper: 'It shows everything dForms can do. Then you adapt it to your business or publish it as it is.',
+        question: "We'll build your first form",
+        helper: 'It starts from what you told us. You can change anything before you publish it.',
         cta: 'Create my form',
         options: {
           'lead-qualifier': {
@@ -7849,6 +8110,7 @@ export const es: FormsMessages = {
     notPublishedBody: 'No se puede responder hasta que se publique. Vuelve a intentarlo más tarde.',
     schedulerUnconfigured: 'Este agendador aún no está configurado.',
     schedulerSkip: 'Omitir por ahora',
+    sliderPrompt: 'Desliza para responder',
     booking: {
       title: 'Elige un horario',
       loading: 'Cargando el calendario…',
@@ -7871,6 +8133,7 @@ export const es: FormsMessages = {
       option: 'Elige una de las opciones disponibles.',
       file: 'Sube un archivo para continuar.',
       consent: 'Marca la casilla para continuar.',
+      slider: 'Mueve o toca el control para responder.',
       submit: 'No se pudo enviar. Inténtalo de nuevo.',
       captcha: 'No pudimos verificar que eres una persona. Inténtalo de nuevo.',
       captcha_required:
@@ -8071,9 +8334,22 @@ export const es: FormsMessages = {
       nextMonth: 'Mes siguiente',
       clear: 'Borrar fecha',
     },
+    crash: {
+      title: 'Esta pantalla dejó de funcionar',
+      body: 'Tus formularios y conversaciones están a salvo. Recarga la página para seguir donde ibas.',
+      reload: 'Recargar la página',
+      home: 'Ir a mis formularios',
+    },
     chrome: {
       collapse: 'Contraer barra lateral',
       timezoneAutoSet: 'Zona horaria del workspace fijada en {zone}. Cámbiala en Ajustes de cuenta o en la página de respuestas.',
+      onboardingBar: {
+        account: 'Cuenta e idioma',
+        language: 'Idioma',
+        finishLater: 'Lo termino después',
+        saveError: 'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.',
+        backToDapti: 'Volver a Dapti',
+      },
       expand: 'Expandir barra lateral',
       openNav: 'Abrir navegación',
       theme: {
@@ -8089,7 +8365,6 @@ export const es: FormsMessages = {
       },
       productHunt: {
         lead: '¿Te gusta dForms?',
-        label: 'Reseña en Product Hunt',
         title: '¿Te gusta dForms? Déjanos una reseña en Product Hunt',
       },
       referral: {
@@ -8160,11 +8435,13 @@ export const es: FormsMessages = {
         analytics: 'Analíticas',
         integrations: 'Integraciones',
         developers: 'Conecta tu agente',
+        more: 'Más',
         help: 'Ayuda',
         tools: 'Herramientas',
         playbooks: 'Playbooks',
         docs: 'Documentación',
         agents: 'Agentes de ventas con IA',
+        productHunt: 'Product Hunt',
       },
       profileMenu: {
         label: 'Menú de cuenta',
@@ -8265,6 +8542,7 @@ export const es: FormsMessages = {
         tabsLabel: 'Chat y vista previa',
         tabChat: 'Chat',
         tabPreview: 'Vista previa',
+        viewForm: 'Ver mi form',
         previewLabel: 'Vista previa en vivo',
         previewEmpty: 'Aquí verás tu form mientras Dapti lo arma.',
         previewLoading: 'Cargando el form',
@@ -8449,29 +8727,82 @@ export const es: FormsMessages = {
           multiConfirmCount: 'Confirmar ({count})',
         },
         script: {
-          websiteAsk: 'Armemos tu primer form con tu marca. Pega tu web y leo tu logo, tus colores y tu fuente.',
+          websiteAsk: 'Armemos tu primer form con tu marca. ¿Cuál es tu web? Leo tu logo y tus colores, y tu fuente si dForms la tiene.',
           websiteLabel: 'Tu web',
           websitePlaceholder: 'tunegocio.com',
-          websiteSubmit: 'Continuar',
+          websiteSubmit: 'Seguir',
           websiteNone: 'No tengo web',
-          websiteInvalid: 'Eso no parece una dirección web. Revísala o sigue sin web.',
+          websiteOwn: 'Ya tengo mis preguntas',
+          websiteInvalid: 'Revisa la dirección: debe verse como tunegocio.com',
+          pasteAsk: 'Pega tus preguntas, una por línea. Armo el form con esas y no agrego otras.',
+          pasteLabel: 'Tus preguntas',
+          pastePlaceholder: '1. ¿Cómo te llamas?\n2. ¿Qué estás buscando?\n- Opción A\n- Opción B',
+          pasteSubmit: 'Usar estas preguntas',
+          pasteBack: 'Volver',
+          pasteEmpty: 'Escribe al menos una pregunta.',
+          pasteMany: 'Son más de {limit} preguntas. Deja máximo {limit}.',
+          pasteLong: 'La pregunta {n} es muy larga. Déjala en {limit} caracteres, con sus opciones.',
           brandReading: 'Leyendo la marca de {site}',
-          brandApplied: 'Esta es tu marca. Tu form la va a usar y quedó guardada en Kit de marca.',
-          brandFound: 'Esto encontré en tu web.',
+          businessAskNone: 'Sin problema. Cuéntame de tu negocio y armo el form con eso.',
+          businessAskSocial: 'Ese perfil no lo puedo leer, así que cuéntame de tu negocio.',
+          businessAskUnread: 'No pude leer {site}. Cuéntame de tu negocio y seguimos.',
+          businessAskOwn: 'Ya tengo tus preguntas. ¿Cómo se llama tu negocio?',
+          businessName: '¿Cómo se llama?',
+          businessNamePlaceholder: 'Nombre de tu negocio',
+          businessSells: '¿Qué vendes?',
+          businessSellsPlaceholder: 'Por ejemplo: tratamientos dentales',
+          businessCustomers: '¿A quién le vendes?',
+          businessCustomersPlaceholder: 'Por ejemplo: familias de mi ciudad',
+          businessSubmit: 'Seguir',
+          skip: 'Saltar',
+          logoAsk: '¿Tu logo está en internet? Pega la dirección de la imagen.',
+          logoLabel: 'Dirección de tu logo',
+          logoPlaceholder: 'https://tunegocio.com/logo.png',
+          logoInvalid: 'Pega la dirección de una imagen que empiece por https://',
+          brandAsk: 'Esta es tu marca. ¿Armo el form con ella?',
+          brandAskKit: 'Esta es la marca de tu espacio de trabajo. ¿Armo el form con ella?',
+          brandAskNone: 'Elige cómo se ve tu form. Lo puedes cambiar después.',
           brandLogo: 'Logo',
           brandColor: 'Color',
           brandFont: 'Fuente',
+          brandBackground: 'Fondo',
+          brandBackgroundAuto: 'Automático',
+          brandFontAuto: 'Automática',
+          brandLogoAdd: 'Agregar logo',
+          brandLogoChange: 'Cambiar el logo',
+          brandLogoRemove: 'Quitar',
+          brandDarkNote: 'Tu logo es claro, así que le puse un fondo oscuro.',
+          brandPageNote: 'Tu página pública usa esta misma marca: también va a cambiar.',
+          brandConfirm: 'Usar esta marca',
+          brandConfirmNone: 'Seguir sin marca',
+          brandSaving: 'Guardando',
+          brandFailed: 'No pude guardar la marca, así que el form empieza sin ella. La puedes cambiar después.',
+          questionsRequest: 'Propón las preguntas de mi form',
+          questionsTitle: 'Estas son las preguntas de tu form',
+          questionsKept: 'Dejé tus preguntas como las escribiste. Las cambias aquí: quita una con la x o agrega otra.',
+          questionsApprove: 'Así está bien',
+          questionsAdd: 'Agregar otra',
+          questionsAddLabel: 'Tu pregunta',
+          questionsAddSubmit: 'Agregar',
+          questionsRemove: 'Quitar: {question}',
+          questionsFailed: 'No me llegaron las preguntas.',
+          questionsGate: 'No me llegaron las preguntas: se acabaron tus mensajes de hoy. Puedes escribir las tuyas y volver para armar el form.',
+          questionsRetry: 'Intentar de nuevo',
+          questionsWrite: 'Escribir mis preguntas',
+          buildRequest: 'Arma mi form con estas preguntas:',
           buildTitle: 'Armando tu form',
           buildDone: 'Tu form está listo',
           buildStarting: 'Empezando',
-          buildSend: 'Armar mi form',
-          firstTurn: {
-            leads: 'Arma un form para captar leads de mi negocio con todo lo que dForms puede hacer',
-            feedback: 'Arma un form para recoger la opinión de mis clientes con todo lo que dForms puede hacer',
-            event: 'Arma un form de registro para mi evento con todo lo que dForms puede hacer',
-            applications: 'Arma un form para recibir postulaciones con todo lo que dForms puede hacer',
-            other: 'Arma un form para mi negocio con todo lo que dForms puede hacer',
-          },
+          buildStages: { cover: 'Portada', brand: 'Tu marca', questions: 'Preguntas', ending: 'Final' },
+          buildFailed: 'El form no quedó armado. Tus preguntas siguen aquí.',
+          buildChecking: 'Reviso cómo quedó tu form',
+          waitingReply: 'Busco la última respuesta de Dapti. Tus botones vuelven en un momento.',
+          partialTitle: 'Tu form quedó a medias',
+          partialBody: 'Lo que ves en la vista previa está guardado.',
+          partialFinish: 'Terminar de armar',
+          later: 'Lo termino después',
+          laterFailed: 'No se pudo guardar. Intenta de nuevo.',
+          viewForm: 'Ver mi form',
           nextTitle: '¿Qué quieres hacer ahora?',
           publish: 'Publicar y copiar el link',
           publishing: 'Publicando',
@@ -8502,42 +8833,38 @@ export const es: FormsMessages = {
           backgroundGradientMessage: 'Pon un fondo degradado',
           coverWithMessage: 'Ponle una portada con banner',
           coverWithoutMessage: 'Quítale la portada',
-          demo: {
-            buildTitle: 'Armando tu form',
-            buildDone: 'Tu form está listo',
-            capabilities: {
-              cover: 'Portada',
-              logo: 'Logo',
-              background: 'Fondo con imagen',
-              emoji_options: 'Opciones con emoji',
-              image_options: 'Opciones con imagen',
-              slider: 'Slider',
-              dropdown: 'Lista desplegable',
-              long_text: 'Respuesta abierta',
-              file: 'Subida de archivos',
-              contact: 'Datos de contacto',
-              reveal: 'Reveal',
-              scoring: 'Puntaje y resultados',
-            },
-            shown: 'Mira el form que te armé.',
-            touring: 'Te lo muestro a la derecha, pantalla por pantalla.',
-            tourLabel: 'Recorrido',
-            tourPosition: '{n} de {total}',
-            tourPause: 'Pausar el recorrido',
-            tourPlay: 'Seguir el recorrido',
-            tourReplay: 'Repetir el recorrido',
-            tourClose: 'Cerrar el recorrido',
-            tourOpen: 'Ver recorrido',
-            adapt: 'Adaptarlo a mi empresa',
-            change: 'Cambiar preguntas',
-            publish: 'Publicar así',
-            adaptNoWebsite: 'Adaptarlo a mi empresa. No tengo sitio web: adáptalo con lo que sabes de mi negocio.',
-            websiteAsk: 'Para adaptarlo, pega la web de tu empresa y leo tu logo, tus colores y tu fuente.',
-            adaptTitle: 'Adaptando tu form',
-            adaptDone: 'Tu form quedó adaptado',
-            preparing: 'Preparando tu form…',
-            previewBuilding: 'Dapti está armando tu form',
-            buildingLabel: 'Armando: {capability}',
+          after: {
+            celebrate: '¡Tu form ya está publicado! Ya puede recibir respuestas.',
+            shareAsk: '¿Dónde lo vas a poner?',
+            tabLink: 'Link',
+            tabEmbed: 'Embed',
+            tabQr: 'QR',
+            linkHint: 'Para WhatsApp, redes o correo.',
+            embedHint: 'Pega este código en tu página web.',
+            qrHint: 'Para imprimirlo en volantes o mostrarlo en tu local.',
+            copyEmbed: 'Copiar código',
+            embedCopied: 'Código copiado',
+            copyFailed: 'No se pudo copiar. Selecciónalo y cópialo.',
+            qrAlt: 'Código QR de tu form',
+            qrDownloadPng: 'Descargar PNG',
+            qrDownloadSvg: 'Descargar SVG',
+            qrPngFailed: 'No se pudo crear el PNG. Descarga el SVG.',
+            badgeTitle: 'Quita el badge invitando a {goal} amigos',
+            badgeBody: 'Cuando {goal} amigos creen su cuenta con tu link, el badge "Hecho con dForms" sale de tus forms.',
+            badgeProgress: '{count} de {goal} amigos',
+            badgeLinkLabel: 'Tu link de invitación',
+            badgeCopy: 'Copiar link',
+            badgeCopied: 'Copiado',
+            connectAsk: '¿A dónde quieres que lleguen tus respuestas?',
+            connectCrm: 'Tu CRM',
+            connectCrmHint: 'HubSpot, Salesforce o GoHighLevel',
+            connectEmail: 'Correo',
+            connectEmailHint: 'Un aviso por cada respuesta',
+            connectCalendar: 'Tu agenda',
+            connectCalendarHint: 'Agenda una reunión en el form',
+            skip: 'Saltar',
+            next: 'Siguiente',
+            done: 'Listo',
           },
           recursos: {
             greetingNameHandle: 'Hola {name}, vi que llegaste por la guía de @{handle}.',
@@ -8669,6 +8996,39 @@ export const es: FormsMessages = {
           compareLabel: 'Qué cambia al publicar',
           thumbnailAlt: '{state}: primera pantalla del form, "{question}"',
           thumbnailAltEmpty: '{state}: primera pantalla del form',
+          thumbnailAltAt: '{state}: {where}, "{question}"',
+          atQuestion: 'Pregunta {n}',
+          atScreen: 'Pantalla {n}',
+          atCover: 'Portada',
+          atEnding: 'Pantalla final',
+          notThereYet: 'Todavía no está',
+          notThereAnymore: 'Ya no está',
+          formGone: 'Este form ya no existe.',
+          openForm: 'Ver el form',
+          questionsOne: '1 pregunta',
+          questionsOther: '{count} preguntas',
+          contentChange: {
+            added: 'Pregunta {n}: es nueva',
+            removed: 'Pregunta {n}: se quita',
+            moved: 'Cambia el orden de las preguntas',
+            answer: 'Pregunta {n}: cambia el tipo de respuesta',
+            text: 'Pregunta {n}: cambia el texto',
+            options: 'Pregunta {n}: cambian las opciones',
+            logic: 'Pregunta {n}: cambia su lógica',
+            settings: 'Pregunta {n}: cambian sus ajustes',
+            cover: 'Cambia la portada',
+            ending: 'Cambia la pantalla final',
+            form: 'Cambian los ajustes del form',
+          },
+          contentChangeScreen: {
+            added: 'Pantalla {n}: es nueva',
+            removed: 'Pantalla {n}: se quita',
+            text: 'Pantalla {n}: cambia el texto',
+            logic: 'Pantalla {n}: cambia su lógica',
+            settings: 'Pantalla {n}: cambian sus ajustes',
+          },
+          contentMoreOne: '{change}, y 1 cambio más',
+          contentMoreOther: '{change}, y {count} cambios más',
           designChangesOne: '1 cambio en el diseño',
           designChangesOther: '{count} cambios en el diseño',
           designChangesNone: 'El diseño no cambia',
@@ -9296,7 +9656,8 @@ export const es: FormsMessages = {
         sliderMax: 'Máx',
         sliderStep: 'Paso',
         sliderDefault: 'Predeterminado',
-        sliderDefaultOutOfRange: 'El predeterminado está fuera de {min}–{max}. Los respondientes verán {shown}.',
+        sliderDefaultHint: 'Donde empieza el control. No se guarda nada hasta que la persona lo toque.',
+        sliderDefaultOutOfRange: 'El predeterminado está fuera del rango de {min} a {max}. El control empezará en {shown}.',
         sliderMaxBelowMin: 'El máximo es menor que el mínimo. El deslizador no tiene recorrido.',
         sliderNoTravel: 'El mínimo y el máximo son iguales, así que el control no se puede mover: solo se puede responder {min}.',
         sliderStepInvalid: 'El paso debe ser mayor que 0. Los navegadores ignoran cualquier otro valor y avanzan de 1 en 1.',
@@ -9304,6 +9665,7 @@ export const es: FormsMessages = {
       options: {
         title: 'Opciones',
         add: 'Añadir opción',
+        newLabel: 'Opción {n}',
         label: 'Etiqueta',
         value: 'Valor',
         points: 'Puntos',
@@ -11256,14 +11618,24 @@ export const es: FormsMessages = {
       stages: { account: 'Tu cuenta', profile: 'Conocerte', firstForm: 'Tu primer formulario' },
       next: 'Continuar',
       back: 'Atrás',
-      creating: 'Creando tu formulario…',
-      creatingSubtitle: 'Preparando tus preguntas. Solo toma un segundo.',
+      creating: 'Preparando todo…',
+      creatingSubtitle: 'Guardando tus respuestas. Solo toma un segundo.',
       error: {
-        headline: 'No pudimos crear tu formulario',
+        headline: 'No pudimos terminar',
         body: 'Tus respuestas están guardadas. Inténtalo de nuevo: casi siempre es la conexión.',
         retry: 'Reintentar',
       },
       progress: 'Pregunta {current} de {total}',
+      hub: {
+        stage: 'Tu guía',
+        progress: 'Pregunta {current} de {total}. Dos preguntas y te abrimos tu guía.',
+        question: 'Tu guía está lista',
+        helper: 'Te la abrimos ahora mismo.',
+        cta: 'Abrir mi guía',
+        creating: 'Abriendo tu guía…',
+        creatingSubtitle: 'Un momento y es tuya.',
+        useCaseHelper: 'Así sabemos qué más recomendarte después de tu guía.',
+      },
       role: {
         question: '¿Cuál es tu rol?',
         helper: 'Elige el más cercano. Cambia lo que te mostramos primero.',
@@ -11281,10 +11653,12 @@ export const es: FormsMessages = {
       },
       industry: {
         question: '¿En qué industria estás?',
-        helper: 'Empieza a escribir para encontrar la tuya.',
+        helper: 'Empieza a escribir para encontrar la tuya. Si no está, usa lo que escribiste.',
         placeholder: 'Buscar industrias',
         search: 'Buscar',
-        empty: 'No hay coincidencias. Elige Otra.',
+        useText: 'Usar “{text}”',
+        ownLabel: '¿Cuál? (opcional)',
+        ownPlaceholder: 'Ejemplo: agricultura',
         options: {
           accounting: 'Contabilidad',
           airlines_aviation: 'Aerolíneas y aviación',
@@ -11383,8 +11757,10 @@ export const es: FormsMessages = {
         },
       },
       useCase: {
-        question: '¿Para qué quieres usar Forms?',
+        question: '¿Para qué quieres usar dForms?',
         helper: 'Dejamos tu primer formulario listo para eso.',
+        ownLabel: 'Cuéntanos para qué',
+        ownPlaceholder: 'Ejemplo: agendar visitas a un inmueble',
         options: {
           leads: 'Captar clientes o leads',
           feedback: 'Recibir feedback',
@@ -11394,8 +11770,8 @@ export const es: FormsMessages = {
         },
       },
       templates: {
-        question: 'Te armamos un form de ejemplo',
-        helper: 'Con todo lo que puede hacer dForms. Después lo adaptas a tu empresa o lo publicas tal cual.',
+        question: 'Vamos a crear tu primer form',
+        helper: 'Parte de lo que nos contaste. Puedes cambiar lo que quieras antes de publicarlo.',
         cta: 'Crear mi form',
         options: {
           'lead-qualifier': {

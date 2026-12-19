@@ -32,9 +32,7 @@ import { announcementShownThisSession, resetAnnouncementLoad } from './announcem
 import { ToastProvider } from './toast';
 import { REFERRAL_SEEN_KEY_PREFIX } from '@/lib/referral-moments';
 import {
-  advanceScript,
   endScript,
-  markFirstTurn,
   patchScript,
   SCRIPT_MAX_AGE_MS,
   SCRIPT_QUIET_CLASS,
@@ -114,10 +112,8 @@ const quietClass = () => document.documentElement.classList.contains(SCRIPT_QUIE
 
 /** The script on its next steps with the form published from them: still running. */
 function published() {
-  const built = advanceScript(GENERAL_SCRIPT, markFirstTurn(advanceScript(GENERAL_SCRIPT, running(), 'website', { website: null })), 'build', {
-    formId: 'f1',
-  });
-  return patchScript(built, { published: { formId: 'f1', url: 'https://forms.example.test/f/acme/demo' } });
+  const built = { ...running(), step: 'next', firstTurnAt: 1, data: { ...running().data, formId: 'f1', ready: true } };
+  return patchScript(built, { published: { formId: 'f1', url: 'https://forms.example.test/f/acme/leads' } });
 }
 
 const ARRIVAL = 'start=chat&use_case=leads';

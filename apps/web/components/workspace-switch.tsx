@@ -170,12 +170,21 @@ export function WorkspaceSwitchProvider({
   const settled = useRef(false);
   const [readyTick, setReadyTick] = useState(0);
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  const switchingToRef = useRef(m.switchingTo);
+  switchingToRef.current = m.switchingTo;
+  // The action that moves the cookie answers with this page drawn again for the
+  // new workspace. A page of one form has no such form there, so Next swaps the
+  // whole admin, this provider included, for the not-found page. The switch
+  // goes on without it (`go` below); the probe's overlay takes over so that
+  // page is never seen on the way out.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+      const left = overlayRef.current;
+      if (left?.phase === 'switching') showProbe(t(switchingToRef.current, { name: left.name }));
+    };
+  }, []);
 
   // A page loaded by a switch: take over the overlay the probe script drew.
   // In a layout effect so the React overlay is on screen in the same frame as
@@ -258,15 +267,19 @@ export function WorkspaceSwitchProvider({
       const onBeforeUnload = (e: BeforeUnloadEvent) => {
         if (!e.defaultPrevented) return;
         window.setTimeout(() => {
-          if (!mounted.current) return;
+          if (!mounted.current) {
+            clearProbe();
+            return;
+          }
           setOverlay(null);
           router.refresh();
         }, LEAVE_PROMPT_GRACE_MS);
       };
       window.addEventListener('beforeunload', onBeforeUnload, { once: true });
+      if (!mounted.current) showProbe(t(m.switchingTo, { name: target.name }));
       switchNavigator.go(SWITCH_LANDING_PATH);
     },
-    [currentAccountId, router],
+    [currentAccountId, router, m.switchingTo],
   );
 
   const begin = useCallback((name: string, accountId: string | null): number => {
@@ -309,7 +322,12 @@ export function WorkspaceSwitchProvider({
       }
       if (!mounted.current) return false;
       const res = await callAction(call);
-      if (!mounted.current) return false;
+      // Gone while the call ran (see the unmount above): a switch that went
+      // through still lands, one that did not has no page left to say so on.
+      if (!mounted.current && (isTransportError(res) || res?.error)) {
+        clearProbe();
+        return false;
+      }
       if (isTransportError(res)) {
         fail(undefined, true);
         return false;
@@ -354,6 +372,14 @@ export function WorkspaceSwitchProvider({
       {overlay ? <SwitchOverlay overlay={overlay} m={m} /> : null}
     </WorkspaceSwitchContext.Provider>
   );
+}
+
+/** The probe script's overlay, for a page this provider is no longer on. Never past the safety cap. */
+function showProbe(label: string): void {
+  const el = document.documentElement;
+  el.style.setProperty(SWITCHING_LABEL_VAR, JSON.stringify(label));
+  el.classList.add(SWITCHING_CLASS);
+  window.setTimeout(clearProbe, SWITCH_SAFETY_MS);
 }
 
 function clearProbe(): void {

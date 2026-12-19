@@ -5,6 +5,7 @@ import { publicLocale } from '@/lib/locale';
 import { canonicalFor, PUBLIC_FORM_ROBOTS } from '@/lib/public-form-path';
 import { getMessages, t } from '@quill/shared';
 import { resolveFormLayout, publicTitle } from '@quill/engine';
+import { DocumentLang } from '@/components/document-lang';
 import { formLoadsHubspotTracking, resolveTracking } from '@/components/tracking/resolve-tracking';
 import { TrackingScripts } from '@/components/tracking/tracking-scripts';
 import { EmbedHeightReporter } from '@/components/public/embed-height-reporter';
@@ -178,6 +179,7 @@ export default async function PublicFormPage({
     const m = getMessages(locale).renderer;
     return (
       <div lang={locale} className={embedded ? 'pf-embed-root' : undefined}>
+        <DocumentLang locale={locale} />
         {embedded ? <EmbedHeightReporter /> : null}
         {/* Embedded, the reporter measures this root: a viewport min-height
             would pin the host's frame open, so the notice keeps its own size. */}
@@ -205,6 +207,7 @@ export default async function PublicFormPage({
 
   return (
     <>
+      <DocumentLang locale={locale} />
       <TrackingScripts tracking={tracking} />
       {embedded ? <EmbedHeightReporter /> : null}
       {/* The wrapper class relaxes the renderers' viewport-height rules so the
@@ -215,7 +218,8 @@ export default async function PublicFormPage({
           means a Spanish form reached with `?lang=es` is announced as Spanish to
           a screen reader and offered to a translator as Spanish, whatever the
           document element says, and an author previewing their own form does not
-          relabel it with their dashboard preference. */}
+          relabel it with their dashboard preference. `DocumentLang` puts it on
+          the document too, where the browser's translator reads it. */}
       <div lang={locale} className={embedded ? 'pf-embed-root' : undefined}>
         {/* The "Made with dForms" attribution is NOT a document footer:
             the renderers place it inside `.pf` themselves. As a sibling here it

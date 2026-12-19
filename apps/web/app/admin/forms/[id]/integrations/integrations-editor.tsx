@@ -80,6 +80,7 @@ import {
   pingWebhookAction,
   saveIntegrationsAction,
 } from './actions';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 type Msgs = FormsMessages['admin']['integrations'];
 
@@ -1891,7 +1892,7 @@ function KeySelect({
  * read the request and rejected the body; claiming the method was wrong there
  * would be a guess dressed as a diagnosis.
  */
-export function explainPingFailure(res: WebhookPingResult, m: Msgs): string {
+export function explainPingFailure(res: WebhookPingResult, m: Msgs): React.ReactNode {
   const REASON: Record<WebhookPingReason, string> = {
     method_not_allowed: m.pingMethodNotAllowed,
     unsupported_media_type: m.pingUnsupportedMedia,
@@ -1912,9 +1913,17 @@ export function explainPingFailure(res: WebhookPingResult, m: Msgs): string {
     // Not shown for `blocked` / `unreachable`: nothing was ever POSTed, so
     // telling the reader what we send would only be noise.
     res.status ? m.pingWeSend : null,
-    res.detail ? fill(m.pingEndpointSaid, { detail: res.detail }) : null,
   ].filter(Boolean);
-  return parts.join(' ');
+  if (!res.detail) return parts.join(' ');
+  // Endpoints echo the path and the key they were called with.
+  const [before, after] = m.pingEndpointSaid.split('{detail}');
+  return (
+    <>
+      {parts.join(' ')} {before}
+      <span className={PRIVATE}>{res.detail}</span>
+      {after}
+    </>
+  );
 }
 
 /** A grouped panel (Typeform-style) with a header, optional help, and an action slot. */
@@ -2070,6 +2079,7 @@ export function WebhookCard({
       <Field label={m.webhookUrl}>
         <Input
           type="url"
+          className={PRIVATE}
           value={state.url}
           placeholder={m.webhookUrlPlaceholder}
           aria-invalid={urlError ? true : undefined}
@@ -2109,6 +2119,7 @@ export function WebhookCard({
       <Field label={m.webhookSecret} help={m.webhookSecretHelp}>
         <Input
           type="text"
+          className={PRIVATE}
           value={state.secret}
           autoComplete="off"
           placeholder={state.hasSecret ? m.webhookSecretSetPlaceholder : undefined}

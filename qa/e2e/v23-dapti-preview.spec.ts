@@ -7,7 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
  *
  *  - each dForms write Dapti makes shows in the live preview, and the next one
  *    updates the same preview document, without reloading it;
- *  - on a phone a turn always ends on Chat: a dot on the Preview tab says
+ *  - on a phone a turn keeps the tab the person is on: from Chat, a dot on the Preview tab says
  *    the form changed (no sheet opens on its own), and when Dapti asks
  *    something a dot on Chat and a bar on Preview say so;
  *  - the preview draws the draft right after a write, labeled "Unpublished
@@ -199,6 +199,37 @@ test('each write shows in the preview without reloading it, and the builder open
   // the text is in the page without being on screen).
   await expect(page.getByText('Pregunta cambiada por Dapti').first()).toBeAttached({ timeout: 15_000 });
   await expect(page.getByText('Primera pregunta')).toHaveCount(0);
+});
+
+test("the browser's back and forward walk between Chat and Preview, after a turn and a reload too", async ({ page }) => {
+  test.skip(!isPhone(page), 'phone layout');
+  const id = await createForm('QA Atras', 'Nombre');
+  const write = { tool: 'dforms_update_form', input: { form_id: id }, output: JSON.stringify({ id }) };
+  // The second answer takes long enough to open Preview while it runs.
+  await setTurns([write, { ...write, answer: 'Cambié el título. '.repeat(40) }]);
+  await openHome(page);
+  await send(page, 'Cambia el título');
+  const home = page.getByTestId('dapti-home');
+  await page.getByTestId('dapti-input').fill('Otra vez');
+  await page.getByTestId('dapti-send').click();
+  await page.getByTestId('dapti-tab-preview').click();
+  await expect(page.getByTestId('dapti-assistant-message').last()).toHaveAttribute('data-status', 'done', { timeout: 15_000 });
+  // The page is read again after the write: its entry is still the preview's.
+  await page.waitForTimeout(1_500);
+  await expect(home).toHaveAttribute('data-tab', 'preview');
+  expect(await page.evaluate(() => Boolean(history.state?.daptiPreview))).toBe(true);
+
+  await page.evaluate(() => history.back());
+  await expect(home).toHaveAttribute('data-tab', 'chat');
+  await page.evaluate(() => history.forward());
+  await expect(home).toHaveAttribute('data-tab', 'preview');
+
+  // Loaded again on Preview, the home leaves that entry: one back leaves the home.
+  await page.reload();
+  await expect(home).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.daptiPreview))).toBe(false);
+  await page.evaluate(() => history.back());
+  await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
 });
 
 test('on a phone the composer is docked at the bottom of the screen, from the first load and while the page scrolls', async ({ page }) => {

@@ -1,0 +1,136 @@
+/*
+ * A form's screen as a small picture on a card of the chat: the public form's
+ * own markup and stylesheet (`public-form.css`), laid out on a 360 px square
+ * and scaled to the card. Only what a picture needs is said here, and every
+ * rule is kept to `.pf-pic`.
+ *
+ * `public-form.css` asks the WINDOW how wide it is (its 480 and 769 px bands),
+ * and a picture in a desktop window is still the size of a phone: the rules
+ * under "The phone's measures" hold the phone's values at any window width.
+ */
+.pf-pic {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+/* `--pic-zoom`: the card's width over 360. `--pic-room`: how much larger the
+   square is drawn so a long screen fits (both set by `FormPicture`). */
+.pf-pic__stage {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: calc(360px * var(--pic-room, 1));
+  height: calc(360px * var(--pic-room, 1));
+  transform: scale(calc(var(--pic-zoom, 0.5) / var(--pic-room, 1)));
+  transform-origin: 0 0;
+}
+.pf-pic.pf-pic .pf {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.pf-pic.pf-pic .pf .pf__main {
+  overflow: hidden;
+  padding: 0 !important;
+  justify-content: flex-start !important;
+}
+.pf-pic.pf-pic .pf__banner {
+  position: static;
+}
+/* Still: no entrance, no spinner going round on a card. */
+.pf-pic.pf-pic *,
+.pf-pic.pf-pic *::before,
+.pf-pic.pf-pic *::after {
+  animation: none !important;
+  transition: none !important;
+}
+/* Centered while it fits; once it does not, it starts at its top. */
+.pf-pic__body {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  margin: auto 0;
+  padding: 24px 22px;
+}
+.pf-pic__body .pf__logo-img,
+.pf-pic__body .pf__logo--fallback {
+  margin-bottom: 20px;
+}
+.pf-pic__body--cover {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: center;
+}
+.pf-pic__body--cover .pf__btn {
+  margin-top: 26px;
+}
+/* The button is a picture too (a span), so its label is centered by hand. */
+.pf-pic .pf__btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+/* The phone's measures. */
+.pf-pic.pf-pic .pf__question {
+  font-size: 23px;
+}
+.pf-pic.pf-pic .pf-s:not([data-pf-screen-size='1']) .pf-s__member:not(.pf-s__member--message) .pf__question {
+  font-size: 18px;
+}
+.pf-pic.pf-pic .pf__title {
+  font-size: 30px;
+}
+.pf-pic.pf-pic .pf__subheadline {
+  font-size: 16px;
+}
+.pf-pic.pf-pic .pf__fields {
+  margin-top: 22px;
+}
+.pf-pic.pf-pic .pf__btn--inline {
+  margin-top: 20px;
+}
+.pf-pic.pf-pic .pf-name-fields {
+  grid-template-columns: 1fr;
+}
+.pf-pic.pf-pic .pf-textarea {
+  min-height: 0;
+  height: 104px;
+  resize: none;
+}
+.pf-pic.pf-pic .pf__cover-content {
+  max-width: none;
+  padding: 0;
+  background: none;
+  border: none;
+}
+.pf-pic.pf-pic .pf-done__inner {
+  box-sizing: border-box;
+  padding: 24px;
+}
+
+/* A booking page is the scheduler's own site inside the form; here, the idea of it. */
+.pf-pic__calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--pf-radius-sm);
+}
+.pf-pic__calendar > i {
+  aspect-ratio: 1;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.pf-pic__calendar > i[data-free] {
+  background: color-mix(in srgb, var(--pf-primary) 26%, var(--card));
+}
+.pf-pic__calendar > i[data-picked] {
+  background: var(--pf-primary);
+}

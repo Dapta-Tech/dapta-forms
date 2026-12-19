@@ -15,6 +15,7 @@ import { callAction, isTransportError } from '@/lib/call-action';
 import { searchSummaryAnswersAction, type SummaryFilterQuery } from './actions';
 import type { SummaryHit } from './summary-hit';
 import { useOpenResponse } from './summary-response-panel';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 export interface TextAnswersLabels {
   latest: string;
@@ -221,7 +222,7 @@ export function TextAnswers({
       ) : null}
 
       {searching && items.length === 0 && !loading ? (
-        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+        <p className={`${PRIVATE} rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground`}>
           {t(labels.noMatches, { query: applied })}
         </p>
       ) : (
@@ -245,7 +246,7 @@ export function TextAnswers({
                 data-response-id={item.id}
                 className="group -mx-3 flex w-[calc(100%+1.5rem)] items-center gap-3 rounded-lg px-3 py-3 text-left transition-colors hover:bg-sidebar focus-visible:bg-sidebar focus-visible:outline-none aria-busy:cursor-wait"
               >
-                <span className="min-w-0 flex-1">
+                <span className={`${PRIVATE} min-w-0 flex-1`}>
                   <span className="line-clamp-3 whitespace-pre-line break-words text-sm text-foreground">
                     {searching ? highlight(item.text, applied) : item.text}
                   </span>

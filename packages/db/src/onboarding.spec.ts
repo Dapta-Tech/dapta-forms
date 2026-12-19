@@ -12,6 +12,11 @@ import {
   saveOnboardingProgress,
   claimOnboardingComplete,
   recordOnboardingFormId,
+  endGuidedOnboardingIfPublished,
+  finishGuidedOnboarding,
+  readGuidedOnboarding,
+  claimOnboardingCelebration,
+  declineGuideOffer,
 } from './onboarding';
 
 let db: Db;
@@ -393,6 +398,175 @@ describe('recordOnboardingFormId', () => {
   });
 });
 
+describe('the guided onboarding (the part after the wizard, in the chat)', () => {
+  const ME = 'mem_guided';
+  const guided = () => claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000, { guidedBy: ME });
+  const blob = async () => (await getAccountOnboarding(db, ACCOUNT))!.onboarding;
+  const read = async (memberId = ME) => readGuidedOnboarding(db, ACCOUNT, memberId, await blob(), 9000);
+  /** A form: live with one step, or a draft whose live version has none. */
+  const addForm = (id: string, live: boolean) => {
+    const config = jsonParam({ version: 1, steps: live ? [{ key: 'a', type: 'text', question: 'A' }] : [] });
+    return db.run(
+      sql`INSERT INTO form (id, account_id, name, slug, config, created_at, updated_at)
+          VALUES (${`${ACCOUNT}_${id}`}, ${ACCOUNT}, ${id}, ${id}, ${config}, 1, 1)`,
+    );
+  };
+
+  it('is on for the person whose wizard ended in the chat, with no form yet', async () => {
+    await guided();
+    expect((await blob())?.guidedBy).toBe(ME);
+    expect(await read()).toEqual({ hasForm: false });
+  });
+
+  it('says when a form exists, published or not', async () => {
+    await guided();
+    await addForm('draft', false);
+    expect(await read()).toEqual({ hasForm: true });
+  });
+
+  it('is never on for anyone else in the workspace', async () => {
+    await guided();
+    expect(await read('mem_invited')).toBeNull();
+  });
+
+  it('is never on for a wizard that did not end in the chat, or was finished before this existed', async () => {
+    await claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000);
+    expect((await blob())?.guidedBy).toBeUndefined();
+    expect(await read()).toBeNull();
+    expect(await readGuidedOnboarding(db, OTHER_ACCOUNT, ME, null)).toBeNull();
+  });
+
+  it('ends for good when the person leaves it for later, keeping the answers', async () => {
+    await saveOnboardingProgress(db, ACCOUNT, { role: 'sales', lastStep: 'role' }, 1000);
+    await guided();
+    expect(await finishGuidedOnboarding(db, ACCOUNT, ME, 8000)).toBe(true);
+    expect(await read()).toBeNull();
+    expect(await blob()).toMatchObject({ role: 'sales', guidedBy: ME, guidedEndedAt: 8000, startedAt: 1000 });
+    // A second click changes nothing: the first date stays.
+    expect(await finishGuidedOnboarding(db, ACCOUNT, ME, 9999)).toBe(false);
+    expect((await blob())?.guidedEndedAt).toBe(8000);
+  });
+
+  it('nobody else ends it, and a workspace without one is not touched', async () => {
+    await guided();
+    expect(await finishGuidedOnboarding(db, ACCOUNT, 'mem_invited', 8000)).toBe(false);
+    expect(await read()).toEqual({ hasForm: false });
+    expect(await finishGuidedOnboarding(db, OTHER_ACCOUNT, ME, 8000)).toBe(false);
+    expect(await getAccountOnboarding(db, OTHER_ACCOUNT)).toEqual({ onboarding: null, completedAt: null });
+  });
+
+  it('recording the first form never undoes an end that lands while it does', async () => {
+    await guided();
+    // The person leaves right after `recordOnboardingFormId` read the record.
+    let read1 = true;
+    const racing = Object.create(db) as Db;
+    racing.get = async (q) => {
+      const row = await db.get(q);
+      if (read1) {
+        read1 = false;
+        await finishGuidedOnboarding(db, ACCOUNT, ME, 8000);
+      }
+      return row as never;
+    };
+    expect(await recordOnboardingFormId(racing, ACCOUNT, 'form_x')).toBe(true);
+    expect(await blob()).toMatchObject({ formId: 'form_x', guidedBy: ME, guidedEndedAt: 8000 });
+  });
+
+  it('a published form about to be deleted ends it; a draft, or another workspace\'s form, does not', async () => {
+    await guided();
+    await addForm('draft', false);
+    expect(await endGuidedOnboardingIfPublished(db, ACCOUNT, 8000)).toBe(false);
+    expect(await endGuidedOnboardingIfPublished(db, OTHER_ACCOUNT, 8000)).toBe(false);
+    expect((await blob())?.guidedEndedAt).toBeUndefined();
+    await addForm('live', true);
+    expect(await endGuidedOnboardingIfPublished(db, ACCOUNT, 8000)).toBe(true);
+    expect((await blob())?.guidedEndedAt).toBe(8000);
+    expect(await endGuidedOnboardingIfPublished(db, ACCOUNT, 9999)).toBe(false);
+    expect((await blob())?.guidedEndedAt).toBe(8000);
+  });
+
+  it('ends with the first published form, and stays ended once that form is deleted', async () => {
+    await guided();
+    await addForm('live', true);
+    expect(await read()).toBeNull();
+    expect((await blob())?.guidedEndedAt).toBe(9000);
+    await db.run(sql`DELETE FROM form WHERE account_id = ${ACCOUNT}`);
+    expect(await read()).toBeNull();
+  });
+});
+
+describe('"No, thanks" to the offer of a guide (kept apart from the end of the guided onboarding)', () => {
+  const ME = 'mem_guided';
+  const guided = () => claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000, { guidedBy: ME });
+  const blob = async () => (await getAccountOnboarding(db, ACCOUNT))!.onboarding;
+
+  it('is recorded once for the guided person, and the first date stays', async () => {
+    await guided();
+    expect(await declineGuideOffer(db, ACCOUNT, ME, 8000)).toBe(true);
+    expect(await blob()).toMatchObject({ guidedBy: ME, guideOfferDeclinedAt: 8000 });
+    expect(await declineGuideOffer(db, ACCOUNT, ME, 9999)).toBe(false);
+    expect((await blob())?.guideOfferDeclinedAt).toBe(8000);
+  });
+
+  it('is recorded after the guided onboarding was left for later, and leaving it records none', async () => {
+    await guided();
+    await finishGuidedOnboarding(db, ACCOUNT, ME, 8000);
+    expect((await blob())?.guideOfferDeclinedAt).toBeUndefined();
+    expect(await declineGuideOffer(db, ACCOUNT, ME, 9000)).toBe(true);
+    expect(await blob()).toMatchObject({ guidedEndedAt: 8000, guideOfferDeclinedAt: 9000 });
+  });
+
+  it('nobody else records it, and a workspace without a guided onboarding is not touched', async () => {
+    await guided();
+    expect(await declineGuideOffer(db, ACCOUNT, 'mem_invited', 8000)).toBe(false);
+    expect((await blob())?.guideOfferDeclinedAt).toBeUndefined();
+    expect(await declineGuideOffer(db, OTHER_ACCOUNT, ME, 8000)).toBe(false);
+    expect(await getAccountOnboarding(db, OTHER_ACCOUNT)).toEqual({ onboarding: null, completedAt: null });
+  });
+});
+
+describe('the celebration of the first published form (once per workspace)', () => {
+  const blob = async () => (await getAccountOnboarding(db, ACCOUNT))!.onboarding;
+  const addForm = (id: string, live: boolean, account = ACCOUNT) => {
+    const config = jsonParam({ version: 1, steps: live ? [{ key: 'a', type: 'text', question: 'A' }] : [] });
+    return db.run(
+      sql`INSERT INTO form (id, account_id, name, slug, config, created_at, updated_at)
+          VALUES (${`${account}_${id}`}, ${account}, ${id}, ${id}, ${config}, 1, 1)`,
+    );
+  };
+
+  it('is claimed once, by the first call after a form went live, and kept next to the end of the onboarding', async () => {
+    await claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000, { guidedBy: 'mem_x' });
+    await addForm('live', true);
+    expect(await claimOnboardingCelebration(db, ACCOUNT, 8000)).toBe(true);
+    expect(await blob()).toMatchObject({ guidedBy: 'mem_x', celebratedAt: 8000 });
+    // A reload, a second tab, a later publish: never again.
+    expect(await claimOnboardingCelebration(db, ACCOUNT, 9000)).toBe(false);
+    expect((await blob())?.celebratedAt).toBe(8000);
+  });
+
+  it('is not claimed while nothing is published, nor by another workspace\'s form', async () => {
+    await claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000);
+    await addForm('draft', false);
+    await addForm('other', true, OTHER_ACCOUNT);
+    expect(await claimOnboardingCelebration(db, ACCOUNT, 8000)).toBe(false);
+    expect((await blob())?.celebratedAt).toBeUndefined();
+  });
+
+  it('a workspace that never ran the wizard has nothing to celebrate', async () => {
+    await addForm('live', true, OTHER_ACCOUNT);
+    expect(await claimOnboardingCelebration(db, OTHER_ACCOUNT, 8000)).toBe(false);
+    expect(await getAccountOnboarding(db, OTHER_ACCOUNT)).toEqual({ onboarding: null, completedAt: null });
+  });
+
+  it('two calls at once: exactly one wins', async () => {
+    await claimOnboardingComplete(db, ACCOUNT, 'blank', {}, undefined, 7000);
+    await addForm('live', true);
+    const both = await Promise.all([claimOnboardingCelebration(db, ACCOUNT, 8000), claimOnboardingCelebration(db, ACCOUNT, 8001)]);
+    expect(both.filter(Boolean)).toHaveLength(1);
+  });
+});
+
 describe('the 0011 backfill statement', () => {
   it('stamps a pre-existing account with its own created_at, not the deploy time', async () => {
     // What a row that predates the wizard experiences when the migration runs.
@@ -546,5 +720,61 @@ describe('the hub flow', () => {
     const blob = (await getAccountOnboarding(db, ACCOUNT))!.onboarding!;
     expect(blob.flow).toBeUndefined();
     expect(blob.sources?.phone).toBe('skipped');
+  });
+});
+
+describe('what the person wrote in their own words', () => {
+  it('keeps the purpose under "other" and the industry that is not on the list', async () => {
+    await saveOnboardingProgress(db, ACCOUNT, { industry: 'other', industryText: 'Farming', lastStep: 'crm' }, 1000);
+    await claimOnboardingComplete(
+      db,
+      ACCOUNT,
+      'blank',
+      { industry: 'other', industryText: 'Farming', useCase: 'other', purpose: 'Book visits', locale: 'es' },
+      'cold',
+      2000,
+    );
+    expect((await getAccountOnboarding(db, ACCOUNT))?.onboarding).toMatchObject({
+      industry: 'other',
+      industryText: 'Farming',
+      useCase: 'other',
+      purpose: 'Book visits',
+      locale: 'es',
+    });
+  });
+
+  it('drops each text once its question is answered with one from the list', async () => {
+    // They wrote something, went back and picked a card: the words no longer
+    // describe the answer, and Dapti must not read them.
+    await saveOnboardingProgress(
+      db,
+      ACCOUNT,
+      { industry: 'other', industryText: 'Farming', useCase: 'other', purpose: 'Book visits' },
+      1000,
+    );
+    const saved = await saveOnboardingProgress(db, ACCOUNT, { industry: 'retail', useCase: 'leads' }, 2000);
+    expect(saved).toMatchObject({ industry: 'retail', useCase: 'leads' });
+    expect(saved).not.toHaveProperty('industryText');
+    expect(saved).not.toHaveProperty('purpose');
+  });
+
+  it('never keeps a text whose question was not answered with "other"', async () => {
+    const saved = await saveOnboardingProgress(db, ACCOUNT, { useCase: 'leads', purpose: 'Book visits' }, 1000);
+    expect(saved).not.toHaveProperty('purpose');
+  });
+
+  it('a patch without the text keeps it; an emptied one clears it', async () => {
+    await saveOnboardingProgress(db, ACCOUNT, { industry: 'other', industryText: 'Farming' }, 1000);
+    expect(await saveOnboardingProgress(db, ACCOUNT, { industry: 'other' }, 2000)).toMatchObject({ industryText: 'Farming' });
+    expect(await saveOnboardingProgress(db, ACCOUNT, { industryText: null }, 3000)).toMatchObject({ industryText: 'Farming' });
+    expect(await saveOnboardingProgress(db, ACCOUNT, { industry: 'other', industryText: '' }, 4000)).not.toHaveProperty('industryText');
+  });
+
+  it('reads a stored text of the wrong shape as absent, never the whole record', async () => {
+    const blob = JSON.stringify({ version: 1, useCase: 'other', purpose: ['x'], locale: 'fr' });
+    await db.run(sql`UPDATE account SET onboarding = ${blob} WHERE id = ${ACCOUNT}`);
+    const state = await getAccountOnboarding(db, ACCOUNT);
+    expect(state?.onboarding?.useCase).toBe('other');
+    expect(state?.onboarding?.purpose).toBeUndefined();
   });
 });

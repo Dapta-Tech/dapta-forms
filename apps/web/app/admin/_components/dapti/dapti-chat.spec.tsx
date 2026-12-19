@@ -22,6 +22,9 @@ import { DAPTI_RECOVERY_TIMING } from '@/lib/dapti/recovery';
 import { resumedChatMessages } from '@/lib/dapti/resume';
 import { liveTurnFor, resetLiveTurnsForTests } from '@/lib/dapti/live-turn';
 import type { DaptiChatTurn } from './dapti-chat';
+import { PRIVATE, REPLAY_PRIVACY_JS } from '@/lib/replay-privacy';
+
+const PRIVATE_STARS = (text: string) => text.replace(/\S/g, '*');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -140,7 +143,7 @@ describe('DaptiChat', () => {
     expect(sent).toMatchObject({ question: 'Crea un form de leads', conversationId: null, formId: null });
     // The browser sends the chip's short line and which chip it was, never the
     // full request: the server reads that from the catalog.
-    expect(Object.keys(sent).sort()).toEqual(['conversationId', 'formId', 'liteUpgradeAck', 'question', 'suggestion', 'timezone']);
+    expect(Object.keys(sent).sort()).toEqual(['conversationId', 'device', 'formId', 'liteUpgradeAck', 'question', 'suggestion', 'timezone']);
     expect(sent.suggestion).toEqual({ id: 'leads', locale: 'es' });
     expect(init.body).not.toContain(es.suggestions[0]!.prompt.slice(0, 40));
     expect(JSON.stringify(init.headers).toLowerCase()).not.toContain('authorization');
@@ -794,6 +797,106 @@ describe('DaptiChat confirm cards', () => {
     expect(document.querySelector('[data-testid="dapti-responses-all"]')?.textContent).toContain(es.renders.responsesAll);
   });
 
+  it('hides from recordings the question and the answer that read responses, not the turn before', async () => {
+    fetchMock
+      .mockResolvedValueOnce(answerTurn('Listo, creé Leads Q1.', [{ name: 'dforms_create_form', status: 'done' }]))
+      .mockResolvedValueOnce(answerTurn('Laura respondió que sí.', [{ name: 'dforms_list_responses', status: 'done' }]));
+    await mountWith();
+    await type('Crea un form de leads');
+    await type('¿Qué respondió Laura?');
+    const hidden = (text: string) => {
+      const at = qa('p').find((p) => p.textContent === text)!;
+      return at.closest(`.${PRIVATE}`) !== null;
+    };
+    expect([hidden('Crea un form de leads'), hidden('Listo, creé Leads Q1.')]).toEqual([false, false]);
+    expect([hidden('¿Qué respondió Laura?'), hidden('Laura respondió que sí.')]).toEqual([true, true]);
+  });
+
+  /**
+   * The session recorder masks a text when it first records its node (the
+   * snapshot, a node added, a text changed). A class taken off later records
+   * as an attribute and the text is never sent again, so a turn shown in clear
+   * after its run must come back as new nodes. This keeps what a replay shows
+   * for each text node, the way the recorder fills it.
+   */
+  function record() {
+    const privacy = new Function(`return ${REPLAY_PRIVACY_JS}`)() as { text(s: string, e: Element | null): string };
+    const shown = new Map<Node, string>();
+    const take = (node: Node) => {
+      const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      for (let at: Node | null = node.nodeType === Node.TEXT_NODE ? node : texts.nextNode(); at; at = texts.nextNode())
+        shown.set(at, privacy.text(at.nodeValue ?? '', at.parentElement));
+    };
+    take(document.body);
+    const observer = new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === 'characterData') take(r.target);
+        else if (r.type === 'childList') r.addedNodes.forEach(take);
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    onTestFinished(() => observer.disconnect());
+    return (text: string) => {
+      observer.takeRecords().forEach((r) => (r.type === 'characterData' ? take(r.target) : r.type === 'childList' ? r.addedNodes.forEach(take) : null));
+      const node = qa('p').find((p) => p.textContent === text)!.firstChild!;
+      return shown.get(node);
+    };
+  }
+
+  it('shows a turn that read nothing private in clear in the recording once it ends, and keeps one that did starred', async () => {
+    const encoder = new TextEncoder();
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const turn = () =>
+      fetchMock.mockImplementationOnce(
+        async () =>
+          new Response(new ReadableStream<Uint8Array>({ start: (c) => void streams.push(c) }), {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+      );
+    const answer = (content: string, tool: string) => {
+      const c = streams.at(-1)!;
+      c.enqueue(
+        encoder.encode(
+          sseText([
+            { data: { type: 'tool_started', data: { tool } } },
+            { data: { type: 'tool_result', data: { tool, success: true } } },
+            { data: { type: 'llm_token', data: { token: content.slice(0, 6) } } },
+          ]),
+        ),
+      );
+      return () => {
+        c.enqueue(encoder.encode(sseText([{ data: { type: 'final_response', content } }, { data: { type: 'done' } }])));
+        c.close();
+      };
+    };
+    await mountWith();
+    const shown = record();
+
+    turn();
+    await type('Crea un form de leads');
+    const end = answer('Listo, creé Leads Q1.', 'dforms_create_form');
+    await settle();
+    // While the turn runs, its question is starred.
+    expect(shown('Crea un form de leads')).toBe(PRIVATE_STARS('Crea un form de leads'));
+    await act(async () => end());
+    await settle();
+    expect([shown('Crea un form de leads'), shown('Listo, creé Leads Q1.')]).toEqual(['Crea un form de leads', 'Listo, creé Leads Q1.']);
+
+    turn();
+    await type('¿Qué respondió Laura?');
+    const end2 = answer('Laura respondió que sí.', 'dforms_list_responses');
+    await settle();
+    await act(async () => end2());
+    await settle();
+    expect([shown('¿Qué respondió Laura?'), shown('Laura respondió que sí.')]).toEqual([
+      PRIVATE_STARS('¿Qué respondió Laura?'),
+      PRIVATE_STARS('Laura respondió que sí.'),
+    ]);
+    // The turn before stays in clear.
+    expect(shown('Crea un form de leads')).toBe('Crea un form de leads');
+  });
+
   it('keeps the answer language over a card that names a form written in another one', async () => {
     const es = getMessages('es').admin.home.dapti;
     fetchMock.mockResolvedValueOnce(
@@ -1234,13 +1337,13 @@ describe('DaptiChat, a dropped connection', () => {
   const streamPosts = () => fetchMock.mock.calls.filter(([url]) => url === '/api/dapti/stream');
   const status = () => q('[data-testid="dapti-assistant-message"]')?.getAttribute('data-status');
 
-  async function startAndCut(conversationId: string | null, onRecovery?: (found: unknown) => void) {
+  async function startAndCut(conversationId: string | null, onRecovery?: (found: unknown) => void, onRecovering?: (busy: boolean) => void) {
     const stream = droppingStream(conversationId);
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
     await act(async () => {
-      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} onRecovery={onRecovery} />);
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} onRecovery={onRecovery} onRecovering={onRecovering} />);
     });
     await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
     await settle();
@@ -1257,10 +1360,13 @@ describe('DaptiChat, a dropped connection', () => {
       return json({ error: 'NOT_FOUND' }, 404);
     });
     const onRecovery = vi.fn();
-    await startAndCut('conv-9', onRecovery);
+    const onRecovering = vi.fn();
+    await startAndCut('conv-9', onRecovery, onRecovering);
 
     expect(q('[data-testid="dapti-unavailable"]')).toBeNull();
     expect(status()).toBe('recovering');
+    // The script's buttons, which send through this chat, are told to wait.
+    expect(onRecovering.mock.calls).toEqual([[true]]);
     expect(q('[data-testid="dapti-recovering"]')!.textContent).toContain(es.recovery.checking);
     // While it looks, nothing can be sent in its place.
     const input = q('[data-testid="dapti-input"]') as HTMLTextAreaElement;
@@ -1281,6 +1387,7 @@ describe('DaptiChat, a dropped connection', () => {
     // Found by looking, never by sending the question again.
     expect(streamPosts()).toHaveLength(1);
     expect(onRecovery).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-9', reply: expect.objectContaining({ formIds: ['frm_1'] }) }));
+    expect(onRecovering.mock.calls).toEqual([[true], [false]]);
   });
 
   it('says the request may have run when nothing turns up, and Check again never resends', async () => {
@@ -1409,7 +1516,7 @@ describe('DaptiChat, a dropped connection', () => {
   ])('says Dapti ended the turn, not the connection, when its side %s, and looks for the answer the same way', async (_name, extra) => {
     const onTurnEnd = vi.fn();
     await startAndEnd(extra, onTurnEnd);
-    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false, empty: null });
+    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false, empty: null, closing: null, gated: false });
     expect(status()).toBe('recovering');
     const checking = q('[data-testid="dapti-recovering"]')!.textContent;
     expect(checking).toContain(es.recovery.checkingEnded);
@@ -1454,7 +1561,7 @@ describe('DaptiChat, a dropped connection', () => {
     await settle();
     await act(async () => stream.cut());
     await settle();
-    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false, empty: null });
+    expect(onTurnEnd).toHaveBeenCalledWith('dropped', { waiting: false, empty: null, closing: null, gated: false });
 
     fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Listo.', 'conv-9'))));
     await waitFor(() => status() === 'done');
@@ -1466,7 +1573,7 @@ describe('DaptiChat, a dropped connection', () => {
     });
     await act(async () => (q('[data-testid="dapti-send"]') as HTMLButtonElement).click());
     await settle();
-    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: false, empty: null });
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: false, empty: null, closing: null, gated: false });
   });
 });
 
@@ -1523,11 +1630,16 @@ describe('DaptiChat, the end of a turn', () => {
     await settle();
     // The answer ends on "publish it?": a select that waits for the person.
     expect(onTurnEnd).toHaveBeenCalledTimes(1);
-    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: true, empty: null });
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', {
+      waiting: true,
+      empty: null,
+      closing: expect.objectContaining({ type: 'dcb-select', question: '¿Qué hacemos ahora?' }),
+      gated: false,
+    });
 
     await type('Publícalo');
     expect(onTurnEnd).toHaveBeenCalledTimes(2);
-    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: false, empty: null });
+    expect(onTurnEnd).toHaveBeenLastCalledWith('finished', { waiting: false, empty: null, closing: null, gated: false });
   });
 
   it('says a turn Dapti finished with no text is empty, with its last tool and model', async () => {
@@ -1548,6 +1660,8 @@ describe('DaptiChat, the end of a turn', () => {
     expect(onTurnEnd).toHaveBeenCalledTimes(1);
     expect(onTurnEnd).toHaveBeenLastCalledWith('finished', {
       waiting: false,
+      closing: null,
+      gated: false,
       empty: { lastTool: 'dforms_get_form', agent: 'dapti-lite', modelVariant: 'lite-a', messageId: 'm-1', conversationId: 'conv-3', hasFiles: false },
     });
   });
@@ -1563,7 +1677,7 @@ describe('DaptiChat, the end of a turn', () => {
     await settle();
     expect(onTurnEnd).toHaveBeenCalledTimes(1);
     // Dapti named the conversation: the chat looks for the stored answer.
-    expect(onTurnEnd).toHaveBeenLastCalledWith('dropped', { waiting: false, empty: null });
+    expect(onTurnEnd).toHaveBeenLastCalledWith('dropped', { waiting: false, empty: null, closing: null, gated: false });
     expect(scrolled).toHaveLength(0);
   });
 
@@ -1640,6 +1754,27 @@ describe('DaptiChat, following what comes in', () => {
     await settle();
   }
 
+  it('keeps following when a card lands under a scroll to the end, before the list hears of that scroll', async () => {
+    const live = liveStream();
+    fetchMock.mockResolvedValueOnce(live.response);
+    await mount();
+    const log = q('[data-testid="dapti-log"]') as HTMLElement;
+    const box = geometry(log);
+    await send('Hola');
+    await act(async () => live.push(sseText([USAGE_FREE, { data: { type: 'llm_token', data: { token: 'Uno. ' } } }])));
+    await settle();
+    expect(box.top).toBe(700);
+    // The scroll to 700 is told once the content is already 170 px taller.
+    box.height = 1170;
+    await act(async () => log.dispatchEvent(new Event('scroll')));
+    await act(async () => live.push(sseText([{ data: { type: 'llm_token', data: { token: 'Dos.' } } }])));
+    await settle();
+    expect(box.top).toBe(870);
+    expect(q('[data-testid="dapti-new-messages"]')).toBeNull();
+    await act(async () => live.close());
+    await settle();
+  });
+
   it('follows the answer only from the bottom: scrolled up to read, nothing moves and "New messages" takes them down', async () => {
     const live = liveStream();
     fetchMock.mockResolvedValueOnce(live.response);
@@ -1670,6 +1805,39 @@ describe('DaptiChat, following what comes in', () => {
     expect(q('[data-testid="dapti-new-messages"]')).toBeNull();
     await act(async () => {
       live.push(sseText([{ data: { type: 'final_response', conversation_id: 'conv-1', content: 'Primera parte. Segunda parte. Tercera parte.' } }, { data: { type: 'done' } }]));
+      live.close();
+    });
+    await settle();
+  });
+
+  it('a card that lands before the list followed the last words does not leave the person above it', async () => {
+    const live = liveStream();
+    fetchMock.mockResolvedValueOnce(live.response);
+    await mount();
+    const log = q('[data-testid="dapti-log"]') as HTMLElement;
+    const box = geometry(log);
+    await send('Hola');
+    // The content came in and the browser moved the list on its own (a shorter
+    // answer, then the card), all before this event: nobody scrolled.
+    box.height = 1400;
+    box.top = 650;
+    await act(async () => log.dispatchEvent(new Event('scroll')));
+    await act(async () => live.push(sseText([USAGE_FREE, { data: { type: 'llm_token', data: { token: 'Algo. ' } } }])));
+    await settle();
+    expect(box.top).toBe(1100);
+    expect(q('[data-testid="dapti-new-messages"]')).toBeNull();
+    // The same with their finger on the list is theirs: it stays where they left it.
+    box.height = 1600;
+    box.top = 400;
+    await act(async () => {
+      log.dispatchEvent(new Event('wheel', { bubbles: true }));
+      log.dispatchEvent(new Event('scroll'));
+    });
+    await act(async () => live.push(sseText([{ data: { type: 'llm_token', data: { token: 'Más.' } } }])));
+    await settle();
+    expect(box.top).toBe(400);
+    await act(async () => {
+      live.push(sseText([{ data: { type: 'final_response', conversation_id: 'conv-1', content: 'Algo. Más.' } }, { data: { type: 'done' } }]));
       live.close();
     });
     await settle();
@@ -1717,7 +1885,7 @@ describe('DaptiChat, following what comes in', () => {
     expect(q('[data-testid="dapti-new-messages"]')).toBeNull();
   });
 
-  it('the script\'s first answer never draws its closing choice, not even its outline while it streams', async () => {
+  it('an answer whose closing choice the script replaces never draws it, not even its outline while it streams', async () => {
     const live = liveStream();
     fetchMock.mockResolvedValueOnce(live.response);
     host = document.createElement('div');
@@ -1725,7 +1893,7 @@ describe('DaptiChat, following what comes in', () => {
     root = createRoot(host);
     await act(async () => {
       root!.render(
-        <DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} scriptedAnswer={{ steps: () => null, hideClosingSelect: true }} />,
+        <DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} scriptedAnswer={{ steps: () => null, replaces: (_select, question) => question === 'Arma mi form' }} />,
       );
     });
     await send('Arma mi form');
@@ -1744,10 +1912,10 @@ describe('DaptiChat, following what comes in', () => {
   });
 
   it.each([
-    ['dforms-demo-extras', true],
     ['dforms-onboarding', false],
-    [null, false],
-  ] as const)("the script's first answer closing on a select with id %s: in sight %s, and the home learns the id", async (id, shown) => {
+    ['dforms-onboarding-questions', true],
+    [null, true],
+  ] as const)("an answer closing on a select with id %s: in sight %s, and the home gets the block", async (id, shown) => {
     const onTurnEnd = vi.fn();
     fetchMock.mockResolvedValueOnce(
       sseResponse(
@@ -1774,17 +1942,17 @@ describe('DaptiChat, following what comes in', () => {
           builderHref="/admin/forms"
           daptaUrl={null}
           onTurnEnd={onTurnEnd}
-          scriptedAnswer={{ steps: () => null, hideClosingSelect: true, replacesSelectIds: ['dforms-onboarding'] }}
+          scriptedAnswer={{ steps: () => null, replaces: (select) => select?.id === 'dforms-onboarding' }}
         />,
       );
     });
     await send('Adaptarlo a mi empresa');
     await settle();
     expect(host!.textContent).toContain('Listo, lo adapté.');
-    // The demo's extras stay, as the card with several options; the closing the next steps replace does not.
+    // Only the select the script names is left out; any other stays, as the card with several options.
     expect(q('[data-testid="dapti-multi-select"]') !== null).toBe(shown);
-    expect(onTurnEnd).toHaveBeenCalledWith('finished', expect.objectContaining({ waiting: true, ...(id ? { closingId: id } : {}) }));
-    if (!id) expect(onTurnEnd.mock.calls[0]![1]).not.toHaveProperty('closingId');
+    expect(onTurnEnd).toHaveBeenCalledWith('finished', expect.objectContaining({ waiting: true, closing: expect.objectContaining({ type: 'dcb-select' }) }));
+    expect(onTurnEnd.mock.calls[0]![1].closing.id).toBe(id ?? undefined);
   });
 
   it('a card stays the same card when the turn ends on it and when the next message goes out', async () => {
@@ -2865,7 +3033,7 @@ describe('DaptiChat, a turn the person leaves', () => {
     await settle();
     expect(status()).toBe('done');
     expect(q('[data-testid="dapti-assistant-message"]')!.textContent).toContain('Va listo.');
-    expect(onTurnEnd).toHaveBeenCalledWith('finished', { waiting: false, empty: null });
+    expect(onTurnEnd).toHaveBeenCalledWith('finished', { waiting: false, empty: null, closing: null, gated: false });
     expect(firstEnd).not.toHaveBeenCalled();
     expect(streamPosts()).toHaveLength(1);
     // Seen to its end: nothing is left to pick up.
@@ -3008,7 +3176,8 @@ describe('DaptiChat, a stored question with no answer that may still be running'
   });
 
   it('says no answer was saved for a recent one once the wait is over with nothing stored', async () => {
-    Object.assign(DAPTI_RECOVERY_TIMING, { reloadWindowMs: 30 });
+    // Long enough that a slow machine still sees the wait before it is over.
+    Object.assign(DAPTI_RECOVERY_TIMING, { reloadWindowMs: 250 });
     const askedAt = Date.now() - 30_000;
     serve(askedAt, { looksBeforeReply: Number.POSITIVE_INFINITY, streaming: false });
     await open(askedAt);
@@ -3057,55 +3226,79 @@ describe('DaptiChat composer and progress line', () => {
   });
 });
 
-describe('DaptiChat, the resource hub script around its recommendations', () => {
+describe('DaptiChat, the steps of the onboarding script', () => {
   const msg = (id: string, role: 'user' | 'assistant', text: string) => ({ id, role, text, tools: [], status: 'done' as const });
-
-  it('draws the steps after the recommendations right under them, and the scripted answer on the build', async () => {
+  const conversation = [
+    msg('1', 'user', '¿Cuánto cuesta?'),
+    msg('2', 'assistant', 'Nada.'),
+    msg('3', 'user', 'Arma mi form'),
+    msg('4', 'assistant', 'Listo, tu form está armado.'),
+  ];
+  const view = (name: string) => <div data-testid={`spec-${name}`} />;
+  async function mountWith(props: Partial<Parameters<typeof DaptiChat>[0]>) {
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
     await act(async () => {
-      root!.render(
-        <DaptiChat
-          m={es}
-          builderHref="/admin/forms"
-          daptaUrl={null}
-          initialConversationId="conv-recs"
-          initialMessages={[
-            msg('1', 'user', 'Recomiéndame otras guías'),
-            msg('2', 'assistant', 'Te recomiendo Meta Ads.'),
-            msg('3', 'user', 'Créame un formulario para calificar leads'),
-            msg('4', 'assistant', 'Listo, tu form está armado.'),
-          ]}
-          scriptBefore={<div data-testid="spec-before" />}
-          scriptBetween={<div data-testid="spec-between" />}
-          scriptedAnswer={{ steps: (m) => <span data-testid="spec-steps">{m.id}</span>, hideClosingSelect: true, answerIndex: 1 }}
-        />,
-      );
+      root!.render(<DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} {...props} />);
     });
-    const order = qa('[data-testid="spec-before"], [data-testid="dapti-user-message"], [data-testid="dapti-assistant-message"], [data-testid="spec-between"]').map(
-      (el) => el.getAttribute('data-testid'),
-    );
-    expect(order).toEqual([
-      'spec-before',
+  }
+  const order = () =>
+    qa('[data-testid^="spec-"], [data-testid="dapti-user-message"], [data-testid="dapti-assistant-message"]').map((el) => el.getAttribute('data-testid'));
+
+  it('each step answered goes before the message it was answered ahead of, the one on screen last', async () => {
+    await mountWith({
+      initialConversationId: 'conv-1',
+      initialMessages: conversation,
+      scriptAt: new Map([
+        [0, view('first')],
+        [2, view('middle')],
+        [9, view('late')],
+      ]),
+      scriptAfter: view('now'),
+    });
+    expect(order()).toEqual([
+      'spec-first',
       'dapti-user-message',
       'dapti-assistant-message',
-      'spec-between',
+      'spec-middle',
       'dapti-user-message',
       'dapti-assistant-message',
+      'spec-late',
+      'spec-now',
     ]);
+  });
+
+  it('is not the empty chat while a step is on screen', async () => {
+    await mountWith({ scriptAfter: view('now') });
+    expect(order()).toEqual(['spec-now']);
+    expect(host!.textContent).not.toContain(es.title);
+  });
+
+  it('asks the script how to draw each answer, with the message it answers', async () => {
+    await mountWith({
+      initialConversationId: 'conv-1',
+      initialMessages: conversation,
+      scriptedAnswer: { steps: (m, question) => (question === 'Arma mi form' ? <span data-testid="spec-steps">{m.id}</span> : undefined), replaces: () => false },
+    });
     expect(qa('[data-testid="spec-steps"]').map((el) => el.textContent)).toEqual(['4']);
   });
 
-  it('draws them at the end when the recommendations are not in the conversation', async () => {
-    host = document.createElement('div');
-    document.body.appendChild(host);
-    root = createRoot(host);
-    await act(async () => {
-      root!.render(
-        <DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} scriptBefore={<div data-testid="spec-before" />} scriptBetween={<div data-testid="spec-between" />} />,
-      );
-    });
-    expect(q('[data-testid="spec-between"]')).not.toBeNull();
+  it('a turn sent for a form names it in the request, with the preview closed too', async () => {
+    const sendRef: { current: ((text: string, opts?: { formId?: string }) => void) | null } = { current: null };
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(shortTurn(USAGE_FREE, 'Listo.', 'conv-1'))));
+    await mountWith({ sendRef, formId: null });
+    await act(async () => sendRef.current!('Arma mi form', { formId: 'f1' }));
+    await settle();
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1].body))).toMatchObject({ question: 'Arma mi form', formId: 'f1' });
+  });
+
+  it('a turn that hit the free messages limit says so as it ends', async () => {
+    const onTurnEnd = vi.fn();
+    fetchMock.mockResolvedValueOnce(sseResponse(sseText(gatedTurn(CREDITS_EXHAUSTED_PAYWALL))));
+    await mountWith({ onTurnEnd });
+    await act(async () => (qa('[data-testid="dapti-suggestions"] button')[0] as HTMLButtonElement).click());
+    await settle();
+    expect(onTurnEnd).toHaveBeenCalledWith('finished', expect.objectContaining({ gated: true }));
   });
 });

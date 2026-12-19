@@ -21,17 +21,15 @@ import { switchWorkspaceAction } from './workspace-actions';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { onboardingUseCase } from '@/lib/dapti/onboarding-context';
 import { loadRecursosArrival } from '@/lib/dapti/recursos-server';
-import { demoFromConfig } from '@/lib/dapti/demo-tour';
+import { onboardingArrival } from '@/lib/dapti/onboarding-arrival';
 import { hasNoOwnForm } from '@/lib/dapti/first-form';
 import { loadDaptiUsageSetup } from '@/lib/dapti/usage-server';
 import { daptaAiUrl } from '@/lib/dapta-ai-url';
 import { WorkspaceReady } from '@/components/workspace-switch';
 import { hasPublishedForm, onboardingQuiet } from '@/lib/onboarding-quiet';
+import { referralLockOf } from '@/lib/referral-lock';
 
 export const dynamic = 'force-dynamic';
-
-/** A form id as the API takes it: anything else in `demo=` is not looked up. */
-const DEMO_FORM_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 /**
  * The home only: on a phone the chat with Dapti docks its composer to the
@@ -55,7 +53,6 @@ export default async function AdminHome({
     flow?: string | string[];
     guide?: string | string[];
     pdf?: string | string[];
-    demo?: string | string[];
   }>;
 }) {
   const locale = await getLocale();
@@ -79,11 +76,16 @@ export default async function AdminHome({
   ]);
   // A new workspace's quiet start shows no announcement, its banner included
   // (`lib/onboarding-quiet.ts`, the same answer the layout gives the shell).
-  const quietStart = onboardingQuiet({
-    completedAt: me.onboardingCompletedAt,
-    hasPublishedForm: hasPublishedForm(forms),
-    now: Date.now(),
-  });
+  // The same while the chat leads the person to their first form, however long
+  // that takes: no announcement and no card that leads away from it.
+  const guided = daptiOn && !!me.guidedOnboarding;
+  const quietStart =
+    guided ||
+    onboardingQuiet({
+      completedAt: me.onboardingCompletedAt,
+      hasPublishedForm: hasPublishedForm(forms),
+      now: Date.now(),
+    });
   const bannerCopy =
     !quietStart && announcement?.showBanner && announcement.banner ? messages.announcements.items[announcement.copy] : undefined;
 
@@ -118,22 +120,8 @@ export default async function AdminHome({
             pdf: params.pdf === '1',
           })
         : null;
-    // The demo draft the wizard made for the chat path (`demo=<form id>`),
-    // read here once: what it has and the walk through it ride with the
-    // arrival. Gone (deleted since), unreadable or absent: the general script
-    // of before demos.
-    const demo =
-      !recursos && fromOnboarding && useCase && typeof params.demo === 'string' && DEMO_FORM_ID.test(params.demo)
-        ? await adminApi
-            .getForm(params.demo)
-            .then((form) => (form?.id ? demoFromConfig(form.id, form.draftConfig ?? form.config) : null))
-            .catch(() => null)
-        : null;
-    const arrival = recursos
-      ? ({ flow: 'recursos', useCase: recursos.useCase, recursos } as const)
-      : fromOnboarding && useCase
-        ? ({ flow: 'general', useCase, demo } as const)
-        : null;
+    const hasLiveForm = hasPublishedForm(forms);
+    const arrival = fromOnboarding ? onboardingArrival({ me, useCase, recursos, hasLiveForm }) : null;
     return (
       // From `md` up the home is one screen that never scrolls as a document
       // (`data-dapti-home`, read by the shell in admin-shell.tsx): this box
@@ -162,17 +150,19 @@ export default async function AdminHome({
             // The two banners of the home without the chat, made small and
             // with a close button, in the chat's column: as wide as the
             // composer and the recent conversations (`StartBanners`).
-            <StartBanners
-              accountId={me.accountId}
-              m={start}
-              closed={await getClosedHomeCards(me.accountId)}
-              announcement={
-                announcement?.banner && bannerCopy
-                  ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
-                  : null
-              }
-              className={DAPTI_COLUMN}
-            />
+            guided ? null : (
+              <StartBanners
+                accountId={me.accountId}
+                m={start}
+                closed={await getClosedHomeCards(me.accountId)}
+                announcement={
+                  announcement?.banner && bannerCopy
+                    ? { id: announcement.id, copy: bannerCopy, cta: announcement.cta, logos: announcement.banner.logos }
+                    : null
+                }
+                className={DAPTI_COLUMN}
+              />
+            )
           }
           previewM={getMessages(locale).admin.editor.preview}
           builderHref="/admin/forms"
@@ -187,18 +177,21 @@ export default async function AdminHome({
           analytics={{
             signupCohort: signupCohort(me.onboardingCompletedAt),
             // The onboarding demo is not the person's first form: it exists
-            // before they made anything (`lib/dapti/first-form.ts`). An API
-            // older than `onboardingDemoFormId` leaves the `demo=` it landed with.
-            firstForm: hasNoOwnForm(
-              forms,
-              me.onboardingDemoFormId !== undefined ? me.onboardingDemoFormId : demo?.formId,
-            ),
+            // before they made anything (`lib/dapti/first-form.ts`).
+            firstForm: hasNoOwnForm(forms, me.onboardingDemoFormId),
             // The wizard's "build it with Dapti" lands here (onboarding/actions.ts).
             fromOnboarding,
+            // The deployment's own team, for the onboarding funnel to leave out.
+            staff: me.staff,
           }}
           // What the wizard's person wants the form for: it starts Dapti's
           // onboarding script. Anything not in the enum starts nothing.
           onboardingArrival={arrival}
+          hasLiveForm={hasLiveForm}
+          // After the first form is published the script offers to remove its
+          // badge with the referral program, where that can: the badge shows
+          // and the person owns the workspace and has not reached the goal.
+          referralLock={me.attributionBadge?.showing !== false && me.referral?.enabled && !me.referral.unlocked ? referralLockOf(me) : null}
           allowance={daptiAllowance}
         />
         {/* The docked composer's height, kept free at the end of the page so the

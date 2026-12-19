@@ -144,6 +144,24 @@ export function previewChangeFor(event: DaptiStreamEvent): PreviewChange | null 
 }
 
 /**
+ * Whether a finished step of an answer left a form to look at (`previewChangeFor`
+ * said from the tool's name alone, all a stored answer keeps): made or changed
+ * one, not its notifications, its link, a folder or a removal.
+ */
+export function leavesForm(tool: string | null | undefined): boolean {
+  const bare = bareDformsTool(tool);
+  return bare !== null && isDformsWriteTool(tool) && !QUIET.has(bare) && !ELSEWHERE.has(bare) && bare !== 'delete_form';
+}
+
+/** The form a finished `publish_form` made live, or null (with nothing to publish it made nothing live). */
+export function publishedFormIn(event: DaptiStreamEvent): string | null {
+  if (event.type !== 'tool_result' || event.data?.success === false || bareDformsTool(toolNameOf(event)) !== 'publish_form') return null;
+  const data = event.data as Record<string, unknown>;
+  if (/"nothing_published\\?"\s*:\s*true/.test(JSON.stringify(data.output ?? ''))) return null;
+  return formId(record(data.input)?.form_id);
+}
+
+/**
  * The one form a dForms tool that only reads was about (`get_form`,
  * `list_responses`, `get_form_analytics` with a `form_id`...), or null. A read
  * of several forms (`form_ids`, a `folder_id`) or of none (`list_forms`, the

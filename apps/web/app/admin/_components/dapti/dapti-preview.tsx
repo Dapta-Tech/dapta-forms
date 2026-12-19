@@ -8,7 +8,6 @@ import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { changedStepKey } from '@/lib/dapti/changed-step';
 import { fetchPreviewForm, type DaptiPreviewForm } from '@/lib/dapti/preview-form';
 import { PreviewFrame, type PreviewBarParts, type PreviewDevice } from '../../forms/[id]/edit/_components/preview-frame';
-import { DemoBuildVeil } from './dapti-script-demo';
 import type { EditorMessages } from '../../forms/[id]/edit/_components/messages';
 import { useChoiceOverride, type ChoiceOverrideStore } from './dapti-choice';
 
@@ -78,15 +77,15 @@ export function DaptiPreview({
   onLoaded,
   onGone,
   onClose,
+  openAt = null,
+  onOpened,
   accountCode,
   locale,
   showAttribution,
   narrow = false,
+  bare = false,
   overrideStore = null,
-  tourFocus = null,
-  veil = null,
-  locked = false,
-  guided = false,
+  buildFocus = null,
   m,
   previewM,
 }: {
@@ -103,11 +102,21 @@ export function DaptiPreview({
   onGone: (id: string) => void;
   /** The person closed the preview. */
   onClose?: () => void;
+  /**
+   * The person asked for a form from a card of the chat: once it is read, the
+   * preview opens `key` (null: where it stands) and takes the focus, and a ring
+   * says where to look when it was already in sight. `onOpened` is told, so it
+   * happens once.
+   */
+  openAt?: { formId: string; key: string | null } | null;
+  onOpened?: () => void;
   accountCode: string;
   locale: string;
   showAttribution: boolean;
   /** On a phone: the form at the panel's size, without the device switch or the address bar. */
   narrow?: boolean;
+  /** On a phone with the keyboard open: the form alone, its bar back when the keyboard goes. */
+  bare?: boolean;
   /**
    * An option of a choice card the person is pointing at (a font, the
    * buttons' color): drawn on the form for now, in the frame only. Nothing
@@ -115,23 +124,10 @@ export function DaptiPreview({
    */
   overrideStore?: ChoiceOverrideStore | null;
   /**
-   * The onboarding demo's walk (`lib/dapti/demo-tour.ts`): the screen to open,
-   * a new `tick` per move. Null: the preview is the person's.
+   * The screen the onboarding's build just saved, a new `tick` per stage: it
+   * opens instead of the step the write changed. Null: the preview is the person's.
    */
-  tourFocus?: { key: string; tick: number } | null;
-  /**
-   * The onboarding demo before Dapti built any of it: this covers the preview
-   * (the form behind it is not shown yet). Null shows the form.
-   */
-  veil?: string | null;
-  /** Dapti is building the demo in the preview: the form is shown, not handed to the person yet. */
-  locked?: boolean;
-  /**
-   * The onboarding demo's own bar is over the preview (its build or its walk)
-   * and says where it is: the pager keeps its arrows but not its position, so
-   * "2 of 5" over the preview never sits beside a "Step 1 of 6" under it.
-   */
-  guided?: boolean;
+  buildFocus?: { key: string; tick: number } | null;
   m: HomeMessages;
   previewM: EditorMessages['preview'];
 }) {
@@ -145,15 +141,13 @@ export function DaptiPreview({
   const edited = useRef(editedFormId);
   edited.current = editedFormId;
 
-  // Each move of the walk (or of the demo's build) opens its screen, as a
-  // write opens the step it changed. Only a newer move: the build and the
-  // walk count their moves together, and one handed back again is not a move.
-  const tourTick = useRef<number | null>(null);
+  // Each stage of the onboarding's build opens its screen, once.
+  const buildTick = useRef<number | null>(null);
   useEffect(() => {
-    if (!tourFocus || (tourTick.current !== null && tourFocus.tick <= tourTick.current)) return;
-    tourTick.current = tourFocus.tick;
-    setFocus((f) => ({ key: tourFocus.key, tick: (f?.tick ?? 0) + 1 }));
-  }, [tourFocus]);
+    if (!buildFocus || (buildTick.current !== null && buildFocus.tick <= buildTick.current)) return;
+    buildTick.current = buildFocus.tick;
+    setFocus((f) => ({ key: buildFocus.key, tick: (f?.tick ?? 0) + 1 }));
+  }, [buildFocus]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -186,6 +180,16 @@ export function DaptiPreview({
     // Read again on a new form or a new write only: `onGone` and `onLoaded` are
     // the parent's callbacks, and a new identity of theirs is not a new read.
   }, [formId, version]);
+
+  const panelRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!openAt || state !== 'ready' || form?.id !== openAt.formId) return;
+    const { key } = openAt;
+    if (key !== null) setFocus((f) => ({ key, tick: (f?.tick ?? 0) + 1 }));
+    panelRef.current?.focus({ preventScroll: true });
+    panelRef.current?.animate?.([{ boxShadow: '0 0 0 3px var(--signal)' }, { boxShadow: '0 0 0 3px transparent' }], { duration: 1200, easing: 'ease-in' });
+    onOpened?.();
+  }, [openAt, state, form, onOpened]);
 
   // The form on screen while the next read is in flight: the last one drawn, so
   // the frame never blanks between two writes.
@@ -265,7 +269,7 @@ export function DaptiPreview({
     // A phone: one row (status dot, name, Copy link, Open, Open in the
     // builder, the pager and More), then the form edge to edge in the card.
     const phoneBar = (parts: PreviewBarParts | null) => (
-      <>
+      <div className={cn('shrink-0', bare && 'hidden')}>
         <PhoneBar
           name={shown?.name ?? ''}
           status={statusKind}
@@ -281,22 +285,22 @@ export function DaptiPreview({
           previewM={previewM}
         />
         {switcher}
-      </>
+      </div>
     );
     return (
       <section
+        ref={panelRef}
+        tabIndex={-1}
+        style={{ outline: 'none' }}
         aria-label={m.previewLabel}
         data-testid="dapti-preview"
         data-form-id={shown?.id ?? formId}
         data-state={state}
         data-compact=""
-        data-building={locked || undefined}
         className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-3xl border border-border bg-card"
       >
-        {veil ? <DemoBuildVeil text={veil} /> : null}
         {shown ? (
           <div className="relative min-h-0 flex-1">
-            {locked ? <div aria-hidden className="absolute inset-0 z-[5]" data-testid="dapti-preview-lock" /> : null}
             <PreviewFrame
               device="mobile"
               deviceSwitch={false}
@@ -313,7 +317,6 @@ export function DaptiPreview({
               layout={resolveFormLayout(shown.config)}
               showAttribution={showAttribution}
               bar={phoneBar}
-              hidePosition={guided}
               m={previewM}
             />
           </div>
@@ -336,14 +339,15 @@ export function DaptiPreview({
 
   return (
     <section
+      ref={panelRef}
+      tabIndex={-1}
+      style={{ outline: 'none' }}
       aria-label={m.previewLabel}
       data-testid="dapti-preview"
       data-form-id={shown?.id ?? formId}
       data-state={state}
-      data-building={locked || undefined}
       className="relative flex h-full min-h-0 flex-col gap-3 rounded-3xl border border-border bg-card p-3 sm:p-4"
     >
-      {veil ? <DemoBuildVeil text={veil} /> : null}
       {/* One line at every width: the name gives way (truncated), and the
           longer "previewing" note too; the status stays whole; never the row.
           A row that wrapped when the status got longer ("Not published") and
@@ -406,7 +410,6 @@ export function DaptiPreview({
 
       {shown ? (
         <div className="relative min-h-0 flex-1">
-          {locked ? <div aria-hidden className="absolute inset-0 z-[5]" data-testid="dapti-preview-lock" /> : null}
           <PreviewFrame
             device={device}
             compactToolbar
@@ -420,7 +423,6 @@ export function DaptiPreview({
             formLocale={shown.config.language ?? locale}
             layout={resolveFormLayout(shown.config)}
             showAttribution={showAttribution}
-            hidePosition={guided}
             m={previewM}
           />
         </div>

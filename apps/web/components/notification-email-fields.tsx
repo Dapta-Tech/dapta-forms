@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { NotificationEmailMock, type NotificationMockLabels } from '@/components/notification-email-mock';
 import { interpolate, interpolateBody, NOTIFICATION_SAMPLE as SAMPLE } from '@/lib/notification-preview';
+import { PRIVATE } from '@/lib/replay-privacy';
 
 /**
  * The editable fields for ONE notification email — enable toggle, subject,
@@ -238,7 +239,7 @@ export function NotificationEmailFields({
                         data-testid={
                           testIdPrefix ? `${testIdPrefix}-recipient-${index}` : undefined
                         }
-                        className={invalid ? 'border-destructive' : undefined}
+                        className={invalid ? `${PRIVATE} border-destructive` : PRIVATE}
                       />
                       {invalid ? (
                         <p

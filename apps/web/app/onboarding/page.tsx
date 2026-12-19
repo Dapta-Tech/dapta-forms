@@ -4,14 +4,35 @@ import { getMessages } from '@quill/shared';
 import { adminApi, ApiError } from '@/lib/admin-api';
 import { PH_ID_COOKIE, sanitizeLandingDistinctId } from '@/lib/attribution';
 import { preferredLocale } from '@/lib/locale';
-import { hubEntry } from '@/lib/hub-entry';
+import { chatHomePath, hubEntry, recursosHomePath } from '@/lib/hub-entry';
 import { NEXT_COOKIE } from '@/lib/return-path';
 import { currentOnboardingCohort } from '@/lib/dapta-onboarding';
+import { visitorCountry } from '@/lib/visitor-country';
 import { resolveProductAnalytics } from '@/lib/product-analytics';
 import { ProductAnalytics } from '@/components/analytics/product-analytics';
+import { DocumentLang } from '@/components/document-lang';
 import { PlatformGtm, resolvePlatformGtmId } from '@/components/analytics/platform-gtm';
 import { daptiChatEnabled } from '@/lib/dapti/config';
 import { OnboardingWizard } from './wizard';
+import { WizardRestart } from './wizard-restart';
+
+/**
+ * Where someone the wizard is done with goes from here: the home. Unless the
+ * chat with Dapti leads them and there is no form yet, which is a reload while
+ * the completion was on its way (the API took it, the page never got its
+ * redirect): the chat's start, as that redirect would have been.
+ *
+ * `/v1/me` does not carry the wizard's use case, so the general script starts
+ * on "other": exact when they wrote what the form is for, its neutral start
+ * otherwise. A guide still parked (the completion spends it) is the resource
+ * hub's script for it.
+ */
+async function onboardedHome(me: Awaited<ReturnType<typeof adminApi.me>>): Promise<string> {
+  if (!daptiChatEnabled() || !me.daptaWorkspaceId || !me.guidedOnboarding || me.guidedOnboarding.hasForm) return '/admin';
+  const hub = hubEntry((await cookies()).get(NEXT_COOKIE)?.value);
+  if (hub) return recursosHomePath(hub.playbook, null, { pdf: hub.pdf });
+  return chatHomePath('other');
+}
 
 /**
  * The first-run wizard.
@@ -41,17 +62,18 @@ export default async function OnboardingPage({
     throw e;
   }
 
-  if (!me.onboardingRequired) redirect('/admin');
+  if (!me.onboardingRequired) redirect(await onboardedHome(me));
 
   // The wizard mirrors its screen into `?step=N` as it moves, but the answers
   // live only in client state — a reload or deep link restarts at question one
   // regardless, so honoring a stale `?step=5` here would only make the URL lie
-  // to analytics. Normalize to the bare path; the wizard re-stamps `?step=1`
+  // to analytics. Normalize to the bare path (in the browser, which first takes
+  // the steps behind it out of the history); the wizard re-stamps `?step=1`
   // itself. AFTER the gates above, so a stale step URL from someone already
   // onboarded still exits to /admin in one hop. No loop: the target carries no
   // `step`.
   const { step } = await searchParams;
-  if (step !== undefined) redirect('/onboarding');
+  if (step !== undefined) return <WizardRestart />;
 
   // Their browser's language, not the cookie's default — nobody arriving here
   // has ever seen the switcher.
@@ -75,6 +97,8 @@ export default async function OnboardingPage({
 
   return (
     <>
+      {/* The root layout only knows a saved language, and nobody here has one yet. */}
+      <DocumentLang locale={locale} />
       {/* The only surface that passes `signupAccountId`: this page renders once
           per brand-new workspace, and its first paint is the conversion the ad
           platforms are optimizing for. The tags come from `account.attribution`
@@ -110,6 +134,7 @@ export default async function OnboardingPage({
         // The first form can be born in the chat with Dapti where the home has
         // it: the deployment turned it on and the workspace can reach Dapti.
         chat={daptiChatEnabled() && Boolean(me.daptaWorkspaceId)}
+        phoneCountry={await visitorCountry()}
       />
     </>
   );

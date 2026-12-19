@@ -15,6 +15,9 @@ import { loadConnectIntegrationsAction, type ConnectIntegrationsData } from './c
 import { ConnectEmailsSection } from './connect-emails-section';
 import { Field, PanelSection, TextField } from './fields';
 import type { EditorMessages } from './messages';
+import { PRIVATE } from '@/lib/replay-privacy';
+import { cn } from '@/lib/cn';
+import { FOCUS_RING, useFocusTarget } from '@/lib/focus-target';
 
 /**
  * The editor's Connect tab (Typeform parity): per-form Integrations (webhook +
@@ -62,6 +65,8 @@ export function ConnectPanel({
 }) {
   const mc = m.connect;
   const loc: Locale = locale === 'es' ? 'es' : 'en';
+  // A link to one card of the tab (`?focus=crm|emails`, the chat's connection buttons).
+  useFocusTarget();
   // The shared catalog is a plain typed object (already used by client
   // components, e.g. publish-button) — safe to resolve in the browser.
   const im = useMemo(() => getMessages(loc).admin.integrations, [loc]);
@@ -247,7 +252,8 @@ function IntegrationsSection({
   }, [formId, locale, attempt]);
 
   return (
-    <section data-testid="connect-integrations" className="flex flex-col gap-3">
+    // `focus=crm`: the chat's CRM button lands here (lib/focus-target.ts).
+    <section data-testid="connect-integrations" data-focus-target="crm" className={cn('flex flex-col gap-3', FOCUS_RING)}>
       <div className="min-w-0">
         <h3 className="text-sm font-semibold text-foreground">{mc.integrationsTitle}</h3>
         <p className="mt-0.5 text-xs text-muted-foreground">{mc.integrationsSubtitle}</p>
@@ -522,6 +528,7 @@ function TrackingSection({
         <Field label={mc.posthogKeyLabel} hint={mc.posthogKeyHelp}>
           <TextField
             data-testid="tracking-posthog-key"
+            className={PRIVATE}
             value={tracking.posthogKey ?? ''}
             placeholder="phc_..."
             maxLength={128}

@@ -2972,6 +2972,37 @@ export const ONBOARDING_ANSWER_SOURCES = ['asked', 'skipped', 'dapta'] as const;
 export type OnboardingAnswerSource = (typeof ONBOARDING_ANSWER_SOURCES)[number];
 
 /**
+ * The most a person can write in the wizard in their own words: what they want
+ * the form for (`purpose`, under the use case `other`) and an industry the list
+ * does not have (`industryText`, under the industry `other`).
+ *
+ * Both sit BESIDE their closed list, never in it: the list keeps `other`, which
+ * is what the Dapta IAM and HubSpot take. The text is for Dapti alone.
+ */
+export const ONBOARDING_TEXT_MAX = 200;
+
+/**
+ * One of those texts in a request body. On one line and cut at the limit rather
+ * than refused, and anything that is no text reads as absent: it comes from a
+ * wizard nobody can skip, where a 400 is a dead end. An EMPTY text is kept
+ * apart from an absent one: it clears what was written before.
+ */
+const onboardingText = z
+  .string()
+  .transform((text) =>
+    text
+      .replace(/[\p{Cc}\s]+/gu, ' ')
+      .trim()
+      .slice(0, ONBOARDING_TEXT_MAX)
+      // A cut in the middle of an emoji leaves half of it, which is not valid text.
+      .replace(/[\uD800-\uDBFF]$/, '')
+      .trimEnd(),
+  )
+  .nullable()
+  .optional()
+  .catch(undefined);
+
+/**
  * `account.onboarding` (migration 0011) — the wizard's working state AND result.
  *
  * Every field is optional because this row is written on EVERY step advance, not
@@ -2993,7 +3024,11 @@ export const accountOnboardingSchema = z.object({
   version: z.literal(1),
   role: z.enum(ONBOARDING_ROLES).nullable().optional(),
   industry: z.enum(ONBOARDING_INDUSTRIES).nullable().optional(),
+  /** The industry in their own words, only beside `industry: 'other'`. */
+  industryText: onboardingText,
   useCase: z.enum(ONBOARDING_USE_CASES).nullable().optional(),
+  /** What they want the form for in their own words, only beside `useCase: 'other'`. */
+  purpose: onboardingText,
   crm: z.enum(ONBOARDING_CRMS).nullable().optional(),
   leadVolume: z.enum(ONBOARDING_LEAD_VOLUMES).nullable().optional(),
   leadSource: z.enum(ONBOARDING_LEAD_SOURCES).nullable().optional(),
@@ -3008,6 +3043,8 @@ export const accountOnboardingSchema = z.object({
    */
   phone: z.string().trim().max(32).nullable().optional(),
   template: z.enum(FORM_TEMPLATE_IDS).nullable().optional(),
+  /** The language the wizard was finished in: the one they read the options in. */
+  locale: z.enum(['en', 'es']).nullable().optional().catch(undefined),
   /** Which set of screens this person was shown — cold, or arriving from Dapta. */
   cohort: z.enum(['cold', 'dapta']).nullable().optional(),
   /** The path that shortened the wizard, if one did (see `ONBOARDING_FLOWS`). */
@@ -3044,12 +3081,39 @@ export const accountOnboardingSchema = z.object({
    */
   formId: z.string().nullable().optional(),
   /**
-   * True when `formId` is the onboarding DEMO draft (the chat path's, or the
-   * resource hub's), not a form the person chose. Analytics read it to keep
-   * the demo out of "has this workspace made its first form": the demo exists
-   * before the person has made anything. Absent on a template form's record.
+   * True when `formId` is the onboarding DEMO draft earlier versions made for
+   * the chat path, not a form the person chose. Nothing writes it any more.
+   * Analytics read it to keep those demos out of "has this workspace made its
+   * first form": the demo existed before the person had made anything.
    */
   formIsDemo: z.boolean().optional(),
+  /**
+   * The member whose wizard handed over to the chat with Dapti, where their
+   * first form is made (the guided onboarding). While it is on, the dashboard
+   * shows this person no menu. Written by the winning claim only. Absent on
+   * every wizard that ended anywhere else and on every account from before
+   * this field: those always have the menu.
+   */
+  guidedBy: z.string().max(100).nullable().optional(),
+  /**
+   * Epoch-ms the guided onboarding ended: the person left it for later, or
+   * their workspace published its first form. Written once, never cleared, so
+   * every device agrees and the menu never goes away again.
+   */
+  guidedEndedAt: z.number().int().nonnegative().nullable().optional(),
+  /**
+   * Epoch-ms the workspace's first published form was celebrated in the chat
+   * (the confetti). Written once by the call that claims it, never cleared:
+   * a reload, another device or a later publish never celebrates again.
+   */
+  celebratedAt: z.number().int().nonnegative().nullable().optional(),
+  /**
+   * Epoch-ms the guided person answered "No, thanks" to the offer of a guide
+   * to build their form. Apart from `guidedEndedAt`, which "I'll finish later"
+   * also writes: only this one keeps a guide from making the offer again.
+   * Written once, never cleared.
+   */
+  guideOfferDeclinedAt: z.number().int().nonnegative().nullable().optional(),
 });
 export type AccountOnboarding = z.infer<typeof accountOnboardingSchema>;
 
@@ -3064,7 +3128,11 @@ export type AccountOnboarding = z.infer<typeof accountOnboardingSchema>;
 export const onboardingProgressSchema = z.object({
   role: z.enum(ONBOARDING_ROLES).nullable().optional(),
   industry: z.enum(ONBOARDING_INDUSTRIES).nullable().optional(),
+  /** The industry in their own words, only beside `industry: 'other'`. */
+  industryText: onboardingText,
   useCase: z.enum(ONBOARDING_USE_CASES).nullable().optional(),
+  /** What they want the form for in their own words, only beside `useCase: 'other'`. */
+  purpose: onboardingText,
   crm: z.enum(ONBOARDING_CRMS).nullable().optional(),
   leadVolume: z.enum(ONBOARDING_LEAD_VOLUMES).nullable().optional(),
   leadSource: z.enum(ONBOARDING_LEAD_SOURCES).nullable().optional(),
@@ -3098,7 +3166,11 @@ export const onboardingCompleteSchema = z.object({
   template: z.enum(FORM_TEMPLATE_IDS),
   role: z.enum(ONBOARDING_ROLES).nullable().optional(),
   industry: z.enum(ONBOARDING_INDUSTRIES).nullable().optional(),
+  /** The industry in their own words, only beside `industry: 'other'`. */
+  industryText: onboardingText,
   useCase: z.enum(ONBOARDING_USE_CASES).nullable().optional(),
+  /** What they want the form for in their own words, only beside `useCase: 'other'`. */
+  purpose: onboardingText,
   crm: z.enum(ONBOARDING_CRMS).nullable().optional(),
   leadVolume: z.enum(ONBOARDING_LEAD_VOLUMES).nullable().optional(),
   leadSource: z.enum(ONBOARDING_LEAD_SOURCES).nullable().optional(),
@@ -3129,9 +3201,10 @@ export const onboardingCompleteSchema = z.object({
   start: z.enum(ONBOARDING_STARTS).optional().catch(undefined),
   /**
    * `false`: the signup is on its way somewhere else (a `next` destination such
-   * as the landing's «Connect your agent»), so the chat path builds no demo
-   * draft: nobody would see it, and it would count as a created form. Absent
-   * means the demo is built, as before. Tolerant like the fields above.
+   * as the landing's «Connect your agent»), so the chat does not lead this
+   * person: the guided onboarding stays off (`guidedBy`) and their menu is
+   * there at once. The name is from when the chat path built a demo form; no
+   * value builds one any more. Tolerant like the fields above.
    */
   demo: z.boolean().optional().catch(undefined),
 });

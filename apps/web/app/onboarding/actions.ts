@@ -6,7 +6,7 @@ import { cookies } from 'next/headers';
 import { adminApi, type OnboardingComplete, type OnboardingProgress } from '@/lib/admin-api';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from '@/lib/locale';
 import { NEXT_COOKIE, safeNextPath } from '@/lib/return-path';
-import { hubEntry, recursosHomePath } from '@/lib/hub-entry';
+import { chatHomePath, hubEntry, recursosHomePath } from '@/lib/hub-entry';
 
 /**
  * Persist one screen's worth of answers.
@@ -71,22 +71,14 @@ export interface CompleteOnboardingFailure {
  * that beat it), so the gate lets them through to an empty dashboard where "New
  * form" is the obvious next click.
  */
-/** The Dapti home the chat path lands on, with the use case and the demo when there are. */
-function chatHomePath(useCase: string | null | undefined, demoFormId: string | null | undefined): string {
-  const params = ['start=chat'];
-  if (useCase) params.push(`use_case=${encodeURIComponent(useCase)}`);
-  if (demoFormId) params.push(`demo=${encodeURIComponent(demoFormId)}`);
-  return `/admin?${params.join('&')}`;
-}
-
 export async function completeOnboardingAction(
   input: OnboardingComplete,
 ): Promise<CompleteOnboardingFailure> {
   let target: string;
   // Read before the completion: a signup on its way to another destination (the
   // landing's «Connect your agent» asks for the API keys) never sees the Dapti
-  // home, so the API is told to build no demo draft for it. The hub's playbook
-  // arrival is left alone: its flow builds none already.
+  // home, so the API is told the chat does not lead this person. The hub's
+  // playbook arrival is left alone: there the chat does.
   const pendingNext = safeNextPath((await cookies()).get(NEXT_COOKIE)?.value);
   const body: OnboardingComplete =
     pendingNext && input.start === 'chat' && input.flow !== 'hub' ? { ...input, demo: false } : input;
@@ -97,10 +89,8 @@ export async function completeOnboardingAction(
       : // The first form is left to the chat with Dapti, which leads the home.
         // The wizard's answer rides along: it starts Dapti's onboarding script
         // (app/admin/_components/dapti/dapti-script.tsx) for that use case.
-        // So does the demo draft the API built for it (`demo=<form id>`), which
-        // the home shows; an API that made none sends no id and none is added.
         input.start === 'chat'
-        ? chatHomePath(input.useCase, result.demoFormId)
+        ? chatHomePath(input.useCase)
         : '/admin';
   } catch (e) {
     unstable_rethrow(e);
@@ -139,5 +129,7 @@ export async function completeOnboardingAction(
   // OUTSIDE the try: `redirect` throws, so calling it inside would hand the
   // catch above its own control-flow exception. `unstable_rethrow` would let it
   // back out correctly, but keeping it out here says the intent plainly.
-  redirect(target);
+  // It REPLACES the wizard's entry (the wizard took its steps out already): back
+  // from where this lands must not return to a wizard that is over.
+  redirect(target, 'replace');
 }

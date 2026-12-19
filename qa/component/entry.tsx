@@ -24,6 +24,7 @@ import type { FormConfig } from '@quill/engine';
  *   <div data-modal-select='{"options":[...]}'></div>
  *   <div data-connections='{"locale":"en","providers":[...],"dcal":true}'></div>
  *   <div data-admin-home='{"locale":"en","collapsed":false}'></div>
+ *   <div data-admin-home='{"path":"/admin/forms/f1/edit","referral":true}'></div>
  *
  * A `data-select` placeholder is `display: contents`, so the component's own
  * root is what takes part in the surrounding layout (a flex row sizes the
@@ -31,7 +32,9 @@ import type { FormConfig } from '@quill/engine';
  * `data-modal-select` puts the same Select inside the app's real `Modal`.
  * `data-admin-home` is the real admin shell (desktop rail, mobile drawer, two
  * workspaces so the switcher has a list) around the Home's "Connect your
- * agent" card, the animated content that sits under the rail's dialogs.
+ * agent" card, the animated content that sits under the rail's dialogs. `path`
+ * is the page the shell believes it is on, `referral` adds the referral entry,
+ * `dapti` draws the home's row as Dapti's and `productHunt` sets that row.
  *
  * A spec can replace a mounted Select's options, the way a list that finishes
  * loading would, by dispatching `qa:options` on its placeholder:
@@ -112,7 +115,15 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-connections]'))
   );
 }
 for (const host of document.querySelectorAll<HTMLElement>('[data-admin-home]')) {
-  const spec = JSON.parse(host.dataset.adminHome ?? '{}') as { locale?: Locale; collapsed?: boolean };
+  const spec = JSON.parse(host.dataset.adminHome ?? '{}') as {
+    locale?: Locale;
+    collapsed?: boolean;
+    path?: string;
+    referral?: boolean;
+    dapti?: boolean;
+    productHunt?: boolean;
+  };
+  if (spec.path) document.documentElement.dataset.pathname = spec.path;
   const messages = getMessages(spec.locale ?? 'en').admin;
   const workspace = (accountId: string, accountName: string) => ({
     accountId,
@@ -134,6 +145,13 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-admin-home]')) 
         workspaces={[workspace('acme', 'Acme Inc.'), workspace('globex', 'Globex')]}
         currentAccountId="acme"
         initialCollapsed={spec.collapsed ?? false}
+        dapti={spec.dapti}
+        productHunt={spec.productHunt}
+        referral={
+          spec.referral
+            ? { link: 'https://app.example.com/r/abc123', count: 0, goal: 5, badgeLabel: 'Made with dForms' }
+            : null
+        }
       >
         <div className="mx-auto max-w-[1520px] px-4 py-8 sm:px-8 sm:py-10">
           {/* Stands in for the greeting and the stats band above the card on

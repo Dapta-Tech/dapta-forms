@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The MCP item's icon: Claude, ChatGPT and Cursor take turns every 2.6s, hold
+ * The MCP item's icon: Claude and ChatGPT take turns every 3.6s, hold
  * still while the pointer is on the row, and never move under
  * prefers-reduced-motion.
  */
@@ -48,12 +48,12 @@ const active = () => host.querySelector('[data-active="true"]')?.getAttribute('d
 const tick = (ms = MCP_ROTATE_MS) => act(async () => void vi.advanceTimersByTime(ms));
 
 describe('McpLogos', () => {
-  it('draws the five logos as inline SVG, hidden from screen readers', async () => {
+  it('draws the two logos as inline SVG, hidden from screen readers', async () => {
     await mount();
     const stack = host.querySelector<HTMLElement>('[data-testid="mcp-logos"]')!;
     expect(stack.getAttribute('aria-hidden')).toBe('true');
     const logos = [...stack.querySelectorAll<HTMLElement>('.mcp-logos__logo')];
-    expect(logos.map((l) => l.dataset.logo)).toEqual(['claude', 'openai', 'cursor', 'openclaw', 'hermes']);
+    expect(logos.map((l) => l.dataset.logo)).toEqual(['claude', 'openai']);
     for (const logo of logos) {
       const svg = logo.tagName.toLowerCase() === 'svg' ? logo : logo.querySelector('svg')!;
       expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
@@ -74,29 +74,22 @@ describe('McpLogos', () => {
     expect(host.innerHTML).not.toMatch(/url\((?!#)|\bhref=|\bsrc=/i);
   });
 
-  it('paints Claude in its brand orange and leaves ChatGPT and Cursor on the text color', async () => {
+  it('paints Claude in its brand orange and leaves ChatGPT on the text color', async () => {
     await mount();
     const color = (logo: string) =>
       host.querySelector<SVGElement>(`[data-logo="${logo}"]`)!.style.color.toLowerCase();
     expect(['#d97757', 'rgb(217, 119, 87)']).toContain(color('claude'));
-    // No inline color: the stylesheet's currentColor applies, so they follow the theme and the row state.
+    // No inline color: the stylesheet's currentColor applies, so it follows the theme and the row state.
     expect(color('openai')).toBe('');
-    expect(color('cursor')).toBe('');
   });
 
-  it('takes turns every 2.6s, Claude, ChatGPT, Cursor, and round again', async () => {
+  it('takes turns every 3.6 s, Claude, ChatGPT, and round again', async () => {
     await mount();
     expect(active()).toBe('claude');
     await tick(MCP_ROTATE_MS - 1);
     expect(active()).toBe('claude');
     await tick(1);
     expect(active()).toBe('openai');
-    await tick();
-    expect(active()).toBe('cursor');
-    await tick();
-    expect(active()).toBe('openclaw');
-    await tick();
-    expect(active()).toBe('hermes');
     await tick();
     expect(active()).toBe('claude');
   });
@@ -110,7 +103,7 @@ describe('McpLogos', () => {
     expect(active()).toBe('openai');
     await rerender(false);
     await tick();
-    expect(active()).toBe('cursor');
+    expect(active()).toBe('claude');
   });
 
   it('never moves under prefers-reduced-motion', async () => {

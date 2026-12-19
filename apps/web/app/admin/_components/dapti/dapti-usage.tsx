@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { t } from '@quill/shared';
 import type { DaptiUsage } from '@/lib/dapti/chat-state';
 import { meterFraction, usageFooter, type DaptiGate, type DaptiUsageLinks } from '@/lib/dapti/usage';
@@ -227,10 +227,69 @@ export function DaptiLimitScreen({
   );
 }
 
-/** One line, once per person: what Dapti remembers, and where to see it. */
-export function DaptiMemoryNotice({ m, href }: { m: DaptiMessages; href: string | null }) {
+/** Long enough to read the two lines it takes on a phone. */
+export const MEMORY_NOTICE_MS = 5000;
+const MEMORY_NOTICE_FADE_MS = 300;
+const MEMORY_NOTICE_TICK_MS = 250;
+
+/**
+ * Nobody can read it now: another browser tab, a dialog, the phone's menu (no
+ * `aria-modal`: the page under it is inert), or anything else drawn over its
+ * middle (the phone's Conversations sheet).
+ */
+function noticeCovered(note: HTMLElement | null): boolean {
+  if (document.hidden || document.querySelector('[aria-modal="true"], dialog[open]')) return true;
+  if (!note) return false;
+  if (note.closest('[inert]')) return true;
+  const box = note.getBoundingClientRect();
+  const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return top !== null && !note.contains(top);
+}
+
+/**
+ * One line, once per person: what Dapti remembers, and where to see it. It
+ * leaves by itself after `MEMORY_NOTICE_MS` in sight without a break: the
+ * count starts over while something covers it, and while someone is pointing
+ * at it or on its link.
+ */
+export function DaptiMemoryNotice({ m, href, onGone }: { m: DaptiMessages; href: string | null; onGone: () => void }) {
+  const note = useRef<HTMLParagraphElement>(null);
+  // Apart: a mouse that leaves does not let go of the link the keyboard is on.
+  const hovered = useRef(false);
+  const focused = useRef(false);
+  // A finger on it: held while it stays down. A phone sends a mouse's
+  // `mouseover` after a tap and no leave until the next tap elsewhere, so
+  // only a real mouse counts as hovering.
+  const held = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useEffect(() => {
+    /** How long it has been in sight; null while it is not, so the next look starts at 0. */
+    let seen: number | null = 0;
+    const timer = window.setInterval(() => {
+      if (hovered.current || focused.current || held.current || noticeCovered(note.current)) seen = null;
+      else seen = seen === null ? 0 : seen + MEMORY_NOTICE_TICK_MS;
+      setLeaving(seen !== null && seen >= MEMORY_NOTICE_MS);
+      if (seen === null || seen < MEMORY_NOTICE_MS + MEMORY_NOTICE_FADE_MS) return;
+      window.clearInterval(timer);
+      gone.current();
+    }, MEMORY_NOTICE_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
   return (
-    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground" data-testid="dapti-memory-notice">
+    <p
+      ref={note}
+      className={`flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground transition-opacity duration-300 motion-reduce:transition-none ${leaving ? 'opacity-0' : ''}`}
+      data-testid="dapti-memory-notice"
+      onPointerEnter={(e) => void (e.pointerType === 'mouse' && (hovered.current = true))}
+      onPointerLeave={(e) => void (e.pointerType === 'mouse' && (hovered.current = false))}
+      onPointerDown={(e) => void (e.pointerType !== 'mouse' && (held.current = true))}
+      onPointerUp={(e) => void (e.pointerType !== 'mouse' && (held.current = false))}
+      onPointerCancel={() => void (held.current = false)}
+      onFocus={() => void (focused.current = true)}
+      onBlur={() => void (focused.current = false)}
+    >
       <i aria-hidden className="pi pi-bookmark" style={{ fontSize: 11 }} />
       <span>{m.usage.memory}</span>
       {href ? (

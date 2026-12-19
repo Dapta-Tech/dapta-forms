@@ -20,6 +20,8 @@ import {
   TokenConnectForm,
   salesforceProblem,
 } from './connect-forms';
+import { PRIVATE } from '@/lib/replay-privacy';
+import { useFocusTarget } from '@/lib/focus-target';
 
 // Re-exported for the callers that learned it here before the connect forms
 // moved out to be shared with a form's Connect tab.
@@ -125,6 +127,8 @@ export function ConnectionsPanel({
   messages: Msgs;
   locale: Locale;
 }) {
+  // A link to one card (`?focus=calendar`, the chat's calendar button).
+  useFocusTarget();
   const providers: ProviderMeta[] = [
     { id: 'hubspot', name: m.hubspotName, desc: m.hubspotDesc, how: 'paste' },
     { id: 'calendly', name: m.calendlyName, desc: m.calendlyDesc, how: 'paste' },
@@ -579,7 +583,7 @@ function ConnectedView({
         </div>
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <dl className="min-w-0 space-y-0.5 text-sm">
+        <dl className={`${PRIVATE} min-w-0 space-y-0.5 text-sm`}>
           {status.label ? (
             <dd className="font-medium text-foreground [overflow-wrap:anywhere]">
               {fill(labelTemplate ?? m.connectedAs, { label: status.label })}
@@ -652,7 +656,9 @@ function DcalCard({ createEventUrl, m }: { createEventUrl: string | null; m: Msg
   const [showSteps, setShowSteps] = useState(false);
   const available = createEventUrl !== null;
   return (
-    <section className={CARD} data-testid="dcal-card">
+    // `focus=calendar`: the chat's calendar button lands here (lib/focus-target.ts).
+    // Only room above it when scrolled to: the section draws nothing of its own.
+    <section className={`${CARD} scroll-mt-4 outline-none`} data-testid="dcal-card" data-focus-target="calendar">
       <header className={CARD_TOP}>
         <div className="flex min-w-0 items-center gap-3">
           <span

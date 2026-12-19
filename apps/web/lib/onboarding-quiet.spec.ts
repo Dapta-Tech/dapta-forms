@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   hasPublishedForm,
+  ONBOARDING_EXIT_GRACE_MS,
+  onboardingMenuHold,
   ONBOARDING_QUIET_CLOCK_SKEW_MS,
   ONBOARDING_QUIET_MS,
   onboardingQuiet,
@@ -74,5 +76,37 @@ describe('onboardingQuietFor (the layout)', () => {
 
   it('stays quiet when the forms cannot be read (bounded by the 24 hours)', async () => {
     expect(await onboardingQuietFor(NOW - HOUR, NOW, () => Promise.reject(new Error('down')))).toBe(true);
+  });
+});
+
+describe('onboardingMenuHold (no menu while the chat leads the first form)', () => {
+  const hold = (over: Partial<Parameters<typeof onboardingMenuHold>[0]> = {}) =>
+    onboardingMenuHold({ guided: { hasForm: false }, dapti: true, completedAt: NOW, now: NOW, ...over });
+
+  it('holds the menu right after the wizard, with no way out offered yet', () => {
+    expect(hold()).toEqual({ exitDue: false, exitDueAt: NOW + ONBOARDING_EXIT_GRACE_MS });
+  });
+
+  it('offers the way out once a form exists', () => {
+    expect(hold({ guided: { hasForm: true } })?.exitDue).toBe(true);
+  });
+
+  it('offers it without a form once it has taken too long (the build failed, Dapti is away)', () => {
+    expect(hold({ completedAt: NOW - ONBOARDING_EXIT_GRACE_MS + 1 })?.exitDue).toBe(false);
+    expect(hold({ completedAt: NOW - ONBOARDING_EXIT_GRACE_MS })?.exitDue).toBe(true);
+    expect(hold({ completedAt: null })?.exitDue).toBe(true);
+  });
+
+  it('does not end by itself after the 24 hours of the notices', () => {
+    expect(hold({ completedAt: NOW - 40 * ONBOARDING_QUIET_MS })).not.toBeNull();
+  });
+
+  it('never holds it for a person the API reports none for (an old account, an invited member, it ended)', () => {
+    expect(hold({ guided: null })).toBeNull();
+    expect(hold({ guided: undefined })).toBeNull();
+  });
+
+  it('never holds it on a deployment without the chat: nothing there leads the person', () => {
+    expect(hold({ dapti: false })).toBeNull();
   });
 });

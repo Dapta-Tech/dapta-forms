@@ -923,6 +923,24 @@
   line-height: 1;
   color: var(--muted-foreground);
 }
+/* Not answered yet: a prompt where the number goes, in a box as tall as the
+   number's so the pill does not jump on the first touch. The handle is hollow
+   and the track has no fill (Firefox draws its own, so it is turned off). */
+.pf-slider__prompt {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 38px;
+  color: var(--muted-foreground);
+}
+.pf-slider--empty .pf-slider__input::-webkit-slider-thumb {
+  border-color: var(--muted-foreground);
+}
+.pf-slider--empty .pf-slider__input::-moz-range-thumb {
+  border-color: var(--muted-foreground);
+}
+.pf-slider--empty .pf-slider__input::-moz-range-progress {
+  background: transparent;
+}
 .pf-slider__input {
   -webkit-appearance: none;
   appearance: none;

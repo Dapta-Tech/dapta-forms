@@ -5,8 +5,8 @@
  * the shell, the topbar, the body rhythm, the question type scale and every
  * option control already come from the form renderer itself. What is left here
  * is only what a real form has no equivalent for: the three-stage bar in
- * `FormProgress`'s slot, the template picker, and the "building your form"
- * interstitial.
+ * `FormProgress`'s slot, the text field under "Something else", and the
+ * interstitial at the end.
  *
  * An earlier version of this file hand-copied the renderer's styles. That is
  * exactly what made the wizard look almost-but-not-quite like a Dapta form, and
@@ -200,6 +200,16 @@
   margin: 0 0 8px;
 }
 
+/* The text field under "Something else" and "Other industry": as wide as the
+   dropdown it sits under, and as far from the options as the button is. */
+.ob__own {
+  max-width: 480px;
+  margin: 22px auto 0;
+}
+.ob__own .ob__label {
+  display: block;
+}
+
 /* The industry dropdown at the grid's 640px reads as a search bar; cap it at
    the question's own measure so it reads as a field under it. */
 .ob .pf-dropdown {
@@ -256,10 +266,10 @@
   }
 }
 
-/* --- The "building your form" interstitial --------------------------------
+/* --- The interstitial at the end -------------------------------------------
  *
- * Shown between "Create my form" and the builder. The wait is a real round trip
- * — claim the completion, resolve the template, create the form — and it ends on
+ * Shown between "Create my form" and the next screen. The wait is a real round
+ * trip (claim the completion, store the answers) and it ends on
  * a screen the person has never seen. Leaving the picker up with a greyed-out
  * button reads as a hang; an interstitial reads as work happening.
  *

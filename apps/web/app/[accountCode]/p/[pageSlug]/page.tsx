@@ -3,6 +3,7 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { getMessages, publicFormPath, t } from '@quill/shared';
 import { getPublicForm, getPublicLinkPageBySlug } from '@/lib/api';
 import { publicLocale } from '@/lib/locale';
+import { DocumentLang } from '@/components/document-lang';
 import {
   linkPageOgPath,
   linkPagePublicPath,
@@ -94,6 +95,7 @@ export default async function WorkspaceExtraLinkPage({ params, searchParams }: P
   const locale = await publicLocale(langOf(query));
   return (
     <>
+      <DocumentLang locale={locale} />
       <LinkPageView page={page} locale={locale} />
       <LinkPageTracker accountCode={page.accountCode} pageSlug={current} />
     </>

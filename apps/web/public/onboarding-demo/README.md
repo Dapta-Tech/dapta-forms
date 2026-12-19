@@ -1,13 +1,11 @@
 # Onboarding demo image bank
 
-The images of the demo form dForms builds when a person finishes the first-run
-wizard choosing Dapti (`packages/db/src/templates/onboarding-demo.ts`). The
-templates point at these files with absolute URLs built at runtime from the
-app's public origin (`PUBLIC_APP_URL`), so nothing here depends on a third-party
-host being up.
+The images of the demo form earlier versions built when a person finished the
+first-run wizard choosing Dapti. No new demo is built, but the ones people have
+point at these files with absolute URLs on the app's public origin
+(`PUBLIC_APP_URL`).
 
-Renaming or deleting a file breaks every demo already created with it: add a new
-file instead and point the template at it.
+Renaming or deleting a file breaks every demo created with it.
 
 ## Files
 

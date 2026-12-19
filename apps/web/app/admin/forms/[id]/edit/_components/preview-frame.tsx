@@ -12,7 +12,7 @@ import {
   type PreviewConfigMessage,
 } from '@/app/preview/protocol';
 import { getPreviewExtras, type EditorMessages } from './messages';
-import { DEMO_COVER_KEY as PREVIEW_COVER_KEY } from '@/lib/dapti/demo-tour';
+import { PREVIEW_COVER_KEY } from '@/lib/preview-cover';
 
 export type PreviewDevice = 'mobile' | 'tablet' | 'desktop';
 
@@ -185,7 +185,6 @@ export function PreviewFrame({
   focus,
   live = true,
   bar,
-  hidePosition = false,
   m,
 }: {
   device: PreviewDevice;
@@ -249,14 +248,6 @@ export function PreviewFrame({
    * other controls here. Absent, the frame draws its toolbar.
    */
   bar?: (parts: PreviewBarParts) => ReactNode;
-  /**
-   * Keep the pager's position ("Step 2 of 6", "2/6", "Cover") out of sight,
-   * its room kept so nothing moves when it comes back: the host shows its own
-   * position over the preview (the onboarding demo's build and walk, which
-   * count capabilities and stops, never screens), and two counters that count
-   * different things read as one of them being wrong. Absent = shown.
-   */
-  hidePosition?: boolean;
   m: EditorMessages['preview'];
 }) {
   const panel = fit === 'panel';
@@ -427,11 +418,7 @@ export function PreviewFrame({
               <i aria-hidden className="pi pi-chevron-left" style={{ fontSize: 12 }} />
             </button>
             <span
-              className={cn(
-                'inline-flex h-8 shrink-0 items-center whitespace-nowrap text-xs tabular-nums text-muted-foreground',
-                hidePosition && 'invisible',
-              )}
-              aria-hidden={hidePosition || undefined}
+              className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-xs tabular-nums text-muted-foreground"
               aria-label={effectiveScreen !== 'cover' ? positionLabel : undefined}
               title={effectiveScreen !== 'cover' ? positionLabel : undefined}
               data-testid="preview-position"
@@ -495,9 +482,7 @@ export function PreviewFrame({
                 className={cn(
                   'inline-flex h-8 items-center text-xs tabular-nums text-muted-foreground',
                   panel ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate',
-                  hidePosition && 'invisible',
                 )}
-                aria-hidden={hidePosition || undefined}
                 aria-label={panel && effectiveScreen !== 'cover' ? positionLabel : undefined}
                 title={panel && effectiveScreen !== 'cover' ? positionLabel : undefined}
                 data-testid="preview-position"
@@ -680,8 +665,9 @@ export function PreviewFrame({
 
         {/* `min-h` rather than `min-h-0`: on a narrow admin window this column
             has no definite height, and a stage of zero height would compute a
-            scale of nothing. */}
-        <div className={cn('flex min-h-[420px] flex-1 overflow-hidden bg-panel', panel ? 'p-0' : 'p-3')}>
+            scale of nothing. Not for the panel fit on a phone: with the
+            keyboard open its room is far less than that floor. */}
+        <div className={cn('flex min-h-[420px] flex-1 overflow-hidden bg-panel', panel ? 'p-0 max-md:min-h-0' : 'p-3')}>
           {/* The stage is sized by the PANEL and never by the frame it holds —
               the framed box is taken OUT OF FLOW for exactly that reason. In
               flow, shrinking the frame would shrink the stage that measured it,
