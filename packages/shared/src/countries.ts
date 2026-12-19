@@ -282,6 +282,12 @@ function isInsertion(before: string, after: string): boolean {
 export function countryOfPhone(phone: string | null | undefined): string | null {
   const dial = longestDialPrefix(phone?.trim() ?? '');
   if (!dial) return null;
+  return countryOfDial(dial)?.code ?? null;
+}
+
+/** The country a dial code names: `current` while it has that code, else US for `+1`, else the first listed. */
+export function countryOfDial(dial: string, current?: Country): Country | undefined {
+  if (current?.dial === dial) return current;
   const sharing = COUNTRIES.filter((c) => c.dial === dial);
-  return (sharing.find((c) => c.code === 'US') ?? sharing[0])?.code ?? null;
+  return sharing.find((c) => c.code === 'US') ?? sharing[0];
 }

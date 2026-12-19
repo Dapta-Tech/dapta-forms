@@ -318,7 +318,10 @@ export function startTurn(state: DaptiScriptState, kind: DaptiScriptTurnOut['kin
     turn: { kind, text, at: now },
     ...(kind === 'questions' ? { askTexts: add(state.askTexts) } : {}),
     ...(kind === 'build' ? { buildTexts: add(state.buildTexts) } : {}),
-    ...(kind === 'typed' && beforeBuild(state) ? { typedTexts: add(state.typedTexts) } : {}),
+    // The same words after the build are another message: the card Dapti answers them with does show.
+    ...(kind === 'typed'
+      ? { typedTexts: beforeBuild(state) ? add(state.typedTexts) : state.typedTexts?.filter((t) => t !== text) }
+      : {}),
   };
 }
 

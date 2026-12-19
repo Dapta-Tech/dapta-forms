@@ -68,6 +68,13 @@ describe('websiteInText', () => {
     ['Vendo carros.Vendemos motos también', null],
     ['mi perfil es instagram.com/acme', null],
     ['¿Esto cuánto cuesta?', null],
+    ['my site is acme.co, not acme.com', 'https://acme.co'],
+    ['acme.com is not my site, use acme.co', 'https://acme.co'],
+    ['es acme.co en vez de acme.com', 'https://acme.co'],
+    ['No, es acme.co', 'https://acme.co'],
+    ["it isn't acme.com", null],
+    ['acme.com or acme.co', null],
+    ['My site is ACME.CO', 'https://acme.co'],
   ])('%s', (text, url) => {
     expect(websiteInText(text)).toBe(url);
   });

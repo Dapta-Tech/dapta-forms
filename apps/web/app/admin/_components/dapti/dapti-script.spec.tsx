@@ -1221,6 +1221,19 @@ describe('a message typed on every step', () => {
     expect(q('dapti-script-publish')).not.toBeNull();
   });
 
+  it.each(['share', 'badge', 'connect'] as const)('%s: words already typed before the build get the card Dapti answers with', async (step) => {
+    const words = '¿Qué fuentes hay?';
+    keep(step, { formId: 'f1', ready: true });
+    storeScript(WS, { ...script(), typedTexts: [words, 'otra'] });
+    await mount({ arrival: null });
+    act(() => void handle.onboardingFor(words));
+    const choice = waitingBlock('```dcb-select\nid: fonts\nquestion: "q"\noptions:\n  - label: Inter\n  - label: Poppins\n```');
+    await end({ how: 'finished', closing: choice });
+    expect(script().data.cardOpen).toBe(true);
+    expect(handle.scriptedAnswer!.replaces(choice as never, words)).toBe(false);
+    expect(script().typedTexts).toEqual(['otra']);
+  });
+
   it('before the build, a choice of Dapti under what they typed is left out: the step keeps the only card', async () => {
     keep('business', { website: 'https://acme.co', unread: true, brand: null });
     await mount({ arrival: null });
