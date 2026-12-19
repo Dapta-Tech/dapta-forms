@@ -12,10 +12,19 @@ const page = readFileSync(join(__dirname, 'page.tsx'), 'utf8');
 const shell = readFileSync(join(__dirname, '../../../../components/admin-shell.tsx'), 'utf8');
 
 const px = (cls: string, prefix: string) => {
-  const m = cls.match(new RegExp(`(?:^|\\s)${prefix.replace(/[[\]().*&]/g, '\\$&')}(?:\\[(\\d+)px\\]|(\\d+))(?:\\s|$)`));
-  if (!m) return null;
-  return m[1] ? Number(m[1]) : Number(m[2]) * 4;
+  for (const token of cls.split(/\s+/)) {
+    if (!token.startsWith(prefix)) continue;
+    const m = token.slice(prefix.length).match(/^(?:\[(\d+)px\]|(\d+))$/);
+    if (m) return m[1] ? Number(m[1]) : Number(m[2]) * 4;
+  }
+  return null;
 };
+
+it('matches class prefixes literally, including backslashes and regex metacharacters', () => {
+  expect(px('md:top-8 md\\:top-3', 'md\\:top-')).toBe(12);
+  expect(px('aab:top-8 a+b:top-[9px]', 'a+b:top-')).toBe(9);
+  expect(px('md:top-8 top-4x', 'top-')).toBeNull();
+});
 
 describe("a guide's side column", () => {
   const sticky = page.match(/<aside[^>]*>[\s\S]*?<div className="([^"]*\bsticky\b[^"]*)"/)?.[1];
