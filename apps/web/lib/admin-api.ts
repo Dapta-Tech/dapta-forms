@@ -363,6 +363,12 @@ export interface Me {
    */
   onboardingAbout?: { purpose?: string; industry?: string } | null;
   /**
+   * The CRM they said they use (never `none`) and the country (ISO alpha-2) of
+   * the phone they gave in the wizard: the first form is built with both.
+   * Optional so an older API reads as neither.
+   */
+  onboardingSetup?: { crm?: string; phoneCountry?: string } | null;
+  /**
    * Set while the chat with Dapti leads THIS person to their workspace's first
    * form (the dashboard then shows them no menu); null once they published one
    * or left it for later, and for everyone else. Optional so an older API

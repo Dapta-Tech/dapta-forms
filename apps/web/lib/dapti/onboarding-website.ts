@@ -181,6 +181,24 @@ export function normalizeOnboardingWebsite(input: unknown): OnboardingWebsite {
   return { kind: 'website', url: `https://${url.hostname.toLowerCase()}${path}` };
 }
 
+/** The endings a bare address in a sentence may have: `carros.Vendemos` is two sentences, not a site. */
+const SENTENCE_TLD = /\.(?:com|net|org|info|biz|app|dev|shop|store|online|site|tech|agency|[a-z]{2})(?:\/|$)/;
+
+/**
+ * The website named in a message ("my site is acme.co, not acme.com"), or
+ * null. The last one wins: a correction names the right one last. An email is
+ * no website.
+ */
+export function websiteInText(text: string): string | null {
+  const found = text.split(/[\s,;()<>"']+/).flatMap((token) => {
+    const word = token.replace(/[.:!?¡¿]+$/, '');
+    if (!/^(?:https?:\/\/|www\.)/i.test(word) && !SENTENCE_TLD.test(word)) return [];
+    const site = normalizeOnboardingWebsite(word);
+    return site.kind === 'website' ? [site.url] : [];
+  });
+  return found[found.length - 1] ?? null;
+}
+
 /**
  * The logo of a website read, as the brand kit keeps it and every form page
  * draws it: an https image, or the `data:image/` URL the reader makes of an

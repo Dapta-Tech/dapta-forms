@@ -1,5 +1,6 @@
 import type { OnboardingUseCase } from '@quill/types';
 import type { Me } from '@/lib/admin-api';
+import { countryFromTimezone } from '@/lib/timezones';
 import { companyDomain } from './company-domain';
 import type { RecursosArrival } from './script-recursos';
 
@@ -19,12 +20,20 @@ export function onboardingArrival({
   recursos,
   hasLiveForm,
 }: {
-  me: Pick<Me, 'email' | 'onboardingAbout' | 'guidedOnboardingEnded' | 'guideOfferDeclined'>;
+  me: Partial<Pick<Me, 'timezone'>> & Pick<Me, 'email' | 'onboardingAbout' | 'onboardingSetup' | 'guidedOnboardingEnded' | 'guideOfferDeclined'>;
   useCase: OnboardingUseCase | null;
   recursos: RecursosArrival | null;
   hasLiveForm: boolean;
 }) {
-  const known = { domain: companyDomain(me.email), about: me.onboardingAbout ?? null };
+  const crm = me.onboardingSetup?.crm;
+  // Their own phone first; without one, where their clock says they are.
+  const phoneCountry = me.onboardingSetup?.phoneCountry ?? countryFromTimezone(me.timezone ?? null);
+  const known = {
+    domain: companyDomain(me.email),
+    about: me.onboardingAbout ?? null,
+    ...(crm ? { crm } : {}),
+    ...(phoneCountry ? { phoneCountry } : {}),
+  };
   if (recursos) return { flow: 'recursos' as const, useCase: recursos.useCase, recursos: { ...recursos, noOffer: hasLiveForm || !!me.guideOfferDeclined }, ...known };
   return useCase && !hasLiveForm ? { flow: 'general' as const, useCase, ...known } : null;
 }
