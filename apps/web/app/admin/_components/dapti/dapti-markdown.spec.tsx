@@ -258,3 +258,10 @@ describe('DaptiMarkdown: the words as they stream', () => {
     expect((await render('Price: 2 **', false)).textContent).toBe('Price: 2 **');
   });
 });
+
+describe('playbook markers in an answer', () => {
+  it('draws nothing for a media or a Dapta card marker, and keeps the text around it', async () => {
+    const el = await render('Antes.\n\n<!-- dapta: whatsapp | Prueba -->\n\n<!-- img: guia/panel | Panel -->\n\nDespués.');
+    expect(el.textContent).toBe('Antes.Después.');
+  });
+});

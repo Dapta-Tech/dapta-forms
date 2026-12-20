@@ -380,7 +380,8 @@ function BlockView({ block, nested = false, growing = false }: { block: Block; n
     case 'rule':
       return <hr className="my-5 border-border" />;
     case 'media':
-      // A playbook media marker means nothing in a chat answer.
+    case 'dapta':
+      // A playbook media or Dapta card marker means nothing in a chat answer.
       return null;
   }
 }
