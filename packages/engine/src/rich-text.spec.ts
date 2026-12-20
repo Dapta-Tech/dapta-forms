@@ -12,28 +12,20 @@ import {
   type RichBlock,
 } from './index';
 
-/** Best of three runs, in ms: one slow run on a busy machine is noise. */
-function timeParse(input: string): number {
-  let best = Infinity;
-  for (let run = 0; run < 3; run++) {
-    const t0 = performance.now();
-    parseRichText(input);
-    best = Math.min(best, performance.now() - t0);
-  }
-  return best;
+/**
+ * Linear, judged on an input big enough that quadratic work cannot hide: at
+ * 128k characters this parser takes about 10 ms on a laptop, while a quadratic
+ * scan takes seconds. The budget is a hundred times what it needs, so a slow
+ * or busy CI runner cannot fail it; a ratio of two timings could (a GC pause
+ * in one run is enough).
+ */
+function expectLinear(make: (n: number) => string): void {
+  const input = make(128_000);
+  const t0 = performance.now();
+  parseRichText(input);
+  expect(performance.now() - t0).toBeLessThan(1000);
 }
 
-/**
- * Linear, judged by growth rather than a wall-clock budget, so a slow CI
- * runner cannot fail it: four times the input may take at most about eight
- * times as long (a quadratic parser takes sixteen). The slack absorbs timer
- * noise on inputs that parse in well under a millisecond.
- */
-function expectLinear(make: (n: number) => string, n: number): void {
-  const small = timeParse(make(n));
-  const large = timeParse(make(4 * n));
-  expect(large).toBeLessThan(8 * small + 25);
-}
 describe('parseRichText', () => {
   it('returns no blocks for empty input', () => {
     expect(parseRichText('')).toEqual([]);
@@ -367,7 +359,7 @@ describe('review fixes', () => {
       (n) => '`' + 'a`'.repeat(n / 2),
       (n) => '[a](b c '.repeat(n / 8),
     ];
-    for (const make of inputs) expectLinear(make, 10000);
+    for (const make of inputs) expectLinear(make);
   });
 
   it('escapes indented text that would start a block', () => {
@@ -470,7 +462,7 @@ describe('second review fixes', () => {
 
   it('stays linear on runs of links whose URL never closes', () => {
     for (const unit of ['[a](', '[a](b', '[a](b c']) {
-      expectLinear((n) => unit.repeat(n), 8000);
+      expectLinear((n) => unit.repeat(n / unit.length));
     }
   });
 
