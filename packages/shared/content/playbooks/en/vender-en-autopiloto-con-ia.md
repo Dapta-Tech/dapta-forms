@@ -82,11 +82,11 @@ High-return sales come from plugging those leaks, not from getting more traffic.
 
 **Works with:** Claude, ChatGPT, HubSpot and Google Sheets.
 
-## 02 · An AI agent on your WhatsApp (Dapta WhatsApp agent)
+## 02 · An AI agent on your WhatsApp
 
 *With AI · Free plan · Plugs leak 2: you reply late*
 
-**What it does.** An artificial intelligence agent that answers your WhatsApp Business in seconds, 24 hours a day, in the customer's language. It learns from your documents, FAQs and website, so it answers like your team. If the conversation gets complicated, it hands it to a person with all the context.
+**What it does.** Use a WhatsApp agent like Dapta's to, for example, give prices, qualify the customer and book the appointment while you're offline. It's artificial intelligence that answers your WhatsApp Business in seconds, 24 hours a day, in the customer's language. It learns from your documents, FAQs and website, so it answers like your team. If the conversation gets complicated, it hands it to a person with all the context.
 
 **How it fits your sales.** It's your on-call salesperson: it answers questions, gives prices, qualifies, books the appointment on your calendar and sends the lead to your CRM. It also chases unanswered messages. The customer who writes at 11 at night no longer waits until tomorrow.
 
@@ -105,11 +105,13 @@ High-return sales come from plugging those leaks, not from getting more traffic.
 
 **Works with:** WhatsApp, Google Calendar, HubSpot and Salesforce.
 
-## 03 · An AI agent that calls for you (Dapta voice agent)
+<!-- dapta: whatsapp | Try your WhatsApp agents today for free using Dapta -->
+
+## 03 · An AI agent that calls for you
 
 *With AI · Free plan · Plugs leak 3: you don't call in time*
 
-**What it does.** An AI voice agent that makes and takes calls with a voice that sounds human. You create it in minutes with no code and teach it your business with your website URL and your documents. During the call it notes name, budget and intent, detects voicemail and can transfer the call to a person.
+**What it does.** Use a voice agent like Dapta's to, for example, call every lead as soon as they fill out your form and book the appointment on that same call. It's artificial intelligence that makes and takes calls with a voice that sounds human. You create it in minutes with no code and teach it your business with your website URL and your documents. During the call it notes name, budget and intent, detects voicemail and can transfer the call to a person.
 
 **How it fits your sales.** It calls the lead as soon as they come in, while their intent is still fresh. It asks your questions, checks your calendar and books the appointment on the same call, and logs everything in your CRM. You only show up to appointments with people who are already qualified.
 
@@ -127,11 +129,13 @@ High-return sales come from plugging those leaks, not from getting more traffic.
 
 **Works with:** Google Calendar, HubSpot, Salesforce and Google Sheets.
 
-## 04 · AI notes from your meetings (Dapta Notetaker)
+<!-- dapta: voice | Try your voice agents today for free using Dapta -->
+
+## 04 · AI notes from your meetings
 
 *With AI · 100 hours free · Plugs leak 4: you forget what you promised*
 
-**What it does.** An AI note taker that joins your Zoom, Google Meet and Teams calls. When the call ends, it leaves you a summary, decisions, tasks with an owner and a searchable transcript. Ask it for the executive summary, the objections or the follow-up email ready to send.
+**What it does.** Use a note taker like Dapta's Notetaker to, for example, leave every meeting with the objections written down and the follow-up email ready. It's artificial intelligence that joins your Zoom, Google Meet and Teams calls. When the call ends, it leaves you a summary, decisions, tasks with an owner and a searchable transcript. Ask it for the executive summary, the objections or the follow-up email ready to send.
 
 **How it fits your sales.** You focus on the customer, not your notebook. Its assistants score the meeting with BANT (budget, authority, need, timing) and save it in HubSpot, send tasks to Google Sheets or alert you in Slack if a customer sounds like they're about to walk.
 
@@ -149,11 +153,13 @@ High-return sales come from plugging those leaks, not from getting more traffic.
 
 **Works with:** Google Meet, Zoom, Microsoft Teams and Slack.
 
-## 05 · AI flows that connect everything (Dapta flows)
+<!-- dapta: notetaker | Try AI meeting notes today for free using Dapta -->
+
+## 05 · AI flows that connect everything
 
 *With AI · Free plan · Plugs leak 5: you copy data by hand*
 
-**What it does.** It connects your apps and puts AI to work between them, with no coding. It has more than 2,000 integrations and you can use the AI model you prefer. Use it to enrich and score your leads, trigger personalized emails and alert your team when someone important comes in.
+**What it does.** Use a flow tool like Dapta's to, for example, send every form response to your CRM and alert your team. It connects your apps and puts AI to work between them, with no coding. It has more than 2,000 integrations and you can use the AI model you prefer. Use it to enrich and score your leads, trigger personalized emails and alert your team when someone important comes in.
 
 **How it fits your sales.** It's the glue that turns the other four into a system. When someone fills out your form, the flow sends them to your CRM, kicks off the WhatsApp and the call, and emails you. No lead gets stuck in a forgotten app.
 
@@ -173,6 +179,8 @@ High-return sales come from plugging those leaks, not from getting more traffic.
 **Sales tip:** have the flow record where each customer came from. In a month you'll know which channel brings you the people who actually buy.
 
 **Works with:** Gmail, Google Sheets, HubSpot and Slack.
+
+<!-- dapta: flows | Try your AI flows today for free using Dapta -->
 
 ## The complete system: your sales on autopilot
 

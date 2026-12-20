@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { headingId } from '@/lib/playbooks';
+import { formerHeadingId, headingId } from '@/lib/playbooks';
 import { inlineText, parseInline, type Block, type Inline } from '@/lib/markdown';
+import { DaptaCard, type DaptaCardContext } from './dapta-card';
 import { PlaybookMediaView } from './playbook-media';
 
 /**
@@ -8,7 +9,8 @@ import { PlaybookMediaView } from './playbook-media';
  * type: Hanken Grotesk throughout, the code blocks included (the design system
  * has no monospaced face; they keep their line breaks instead). Nothing here
  * sets HTML from a string. An inline media marker becomes a figure
- * (`playbook-media.tsx`).
+ * (`playbook-media.tsx`), and a Dapta card marker a card (`dapta-card.tsx`)
+ * when the page passes its context.
  */
 
 function InlineRun({ nodes }: { nodes: Inline[] }): ReactNode {
@@ -74,21 +76,25 @@ function BlockView({
   ids,
   tight,
   locale,
+  dapta,
 }: {
   block: Block;
   ids?: Map<Block, string>;
   tight?: boolean;
   /** The playbook's language, which picks the folder of its inline media. */
   locale: string;
+  dapta?: DaptaCardContext;
 }): ReactNode {
   switch (block.kind) {
     case 'heading': {
       if (block.level <= 2) {
+        const former = formerHeadingId(ids?.get(block));
         return (
           <h2
             id={ids?.get(block)}
             className="mt-12 scroll-mt-24 text-2xl font-semibold tracking-tight text-foreground first:mt-0"
           >
+            {former ? <span id={former} aria-hidden className="scroll-mt-24" /> : null}
             <Text text={block.text} />
           </h2>
         );
@@ -172,6 +178,8 @@ function BlockView({
       return <hr className="my-8 border-border" />;
     case 'media':
       return <PlaybookMediaView media={block.media} locale={locale} />;
+    case 'dapta':
+      return dapta ? <DaptaCard card={block.card} context={dapta} locale={locale} /> : null;
   }
 }
 
@@ -184,17 +192,20 @@ export function MarkdownView({
   blocks,
   ids,
   locale,
+  dapta,
   className = '',
 }: {
   blocks: Block[];
   ids?: Map<Block, string>;
   locale: string;
+  /** What the Dapta cards of the text need; without it they are not drawn. */
+  dapta?: DaptaCardContext;
   className?: string;
 }) {
   return (
     <div className={`text-base leading-7 text-foreground/90 ${className}`}>
       {blocks.map((b, i) => (
-        <BlockView key={i} block={b} ids={ids} locale={locale} />
+        <BlockView key={i} block={b} ids={ids} locale={locale} dapta={dapta} />
       ))}
     </div>
   );

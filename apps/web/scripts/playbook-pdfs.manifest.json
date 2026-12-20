@@ -1,92 +1,92 @@
 {
   "en/calificador-claude": {
-    "source": "6d12550c4846f95c5ab240b2cabeccae90d31730e76315e9f4f93f38f538e2b5",
-    "pdf": "a8e838d0ecbe83e4d8c51f7fab7a8f3bd853af440b65b20af6910dd26cc09fc8",
-    "bytes": 301204
+    "source": "2139ce8ff6ebd06b4a2af0e7c03c2a259a979a17ca01f4cdf333d31a717c24c1",
+    "pdf": "b358921b9786f2e3f44aac31f62e6ca02b1c7ca019e04ad5eac95672251c1fd4",
+    "bytes": 301025
   },
   "en/chatgpt-recomiende-tu-marca": {
-    "source": "763d099059c0063f587e6c64902adbfd9c58ec377c3fd98b13f88731afb7355b",
-    "pdf": "951b1023a5b1ebd0dd8df31354f09c1406e7c23b9551eb1e84466d606a52c5a4",
-    "bytes": 445141
+    "source": "aa6ec68db9c474373ef082382878097ffe7cffe6f7ca244102f6396574d2cade",
+    "pdf": "729ea521ebf0f15fd7130804cf914777e7ff451a0d42f0242cc343b96d90a876",
+    "bytes": 445218
   },
   "en/equipo-4-subagentes-ventas": {
-    "source": "9b80b948e37fc6d4d57ad088b2a51ad026fccb0570f94c07c61ea024524709cb",
-    "pdf": "9ae7712011ca65cd47db2a5875e7d5ec1491a09304871546a6f5bf7c9ee9213c",
-    "bytes": 367785
+    "source": "d43acadc35a300fa6789a030a05f532118898c4adf2209d9aa06aaa2de424ea1",
+    "pdf": "b76a16ca2c7cd9096327044f3fd3dd229c9b59531641bf7742ac842a59ce0b12",
+    "bytes": 367693
   },
   "en/formularios-que-venden-con-ia": {
-    "source": "a7dadd895d3ca04cbf0e0c8d2013e50ad01403ff88c9a3be6742e1c7428a68c5",
-    "pdf": "ae4e4a02cdc04cac1c19865635782fb5f6bb8cf9f970f7270741c224b32676dd",
-    "bytes": 449484
+    "source": "b8a1c3afd0e025b428186c6c9e267cca9ee8ff1fbd8595e7c6be5a2430d37910",
+    "pdf": "1063d753b01d53a53e95d1fab8749c85020ebf5b66c9c769d706dfce71e3f498",
+    "bytes": 449384
   },
   "en/hook-de-dolor": {
-    "source": "6c6642e3bc15f7007157c210c7984a91b3572af700acd023243cf1111cb1f252",
-    "pdf": "7364598f3a22ec2404a533c141d538b3d33f6b213746c9c4931736d8548d751c",
-    "bytes": 449601
+    "source": "33487c6965ef2a6164400d77d34e08ad8f3da1f5c8c275f90b2cd6ff85e8a5df",
+    "pdf": "3b2bd09d288a8b74c34c4da976712ef8c5147ba72dacec6c90134d786abcb1d3",
+    "bytes": 448754
   },
   "en/manual-del-vendedor": {
-    "source": "f2fbdccbb957cf818e4d2fb5c3b658d48f401b74d44a0a794eeeb642e78f7cb0",
-    "pdf": "388753e6f42a0091cd20d72d0694e527d8ee0658f0db76d12a3ea24cf0fbf2a3",
-    "bytes": 446793
+    "source": "e8b2ff48dc2aca8a2524a3c8987ea77da28130511ae85bde3f5ce3acadc61ae6",
+    "pdf": "61941defcc8043ca933ea231a84a630f261f481bbd85cc385bba48caae1ac814",
+    "bytes": 446157
   },
   "en/meta-ads-leads-calificados": {
-    "source": "565f784b83c19d41f30d514c784e9eb4b12b221914e8c9cd288817f8a1850780",
-    "pdf": "8f990a3f6241acd461327380a59a34c3215671407a2908c53aa6d05c296667e5",
-    "bytes": 378800
+    "source": "2051f8cad724794cc61542e9ff0f29b3146558355ff3366e3ad6d3034aa36ec7",
+    "pdf": "1797f562ed2c137be91b0019a9abe622fa1d22c65a6876e8f90d16090a25033d",
+    "bytes": 378803
   },
   "en/prompts-prohibidos-vender-con-ia": {
-    "source": "0925cdcea7ed207d9675adfa3d2a51326a6fd64d061660e0f859227c5ba65586",
-    "pdf": "91ed777507c32badc985cf532862ea35524f64f45feb6d283cf6926c5693bc15",
-    "bytes": 331441
+    "source": "db49bb3394bfcada532451d9e38cabeb39d6d4501d24743eba59f020747b855c",
+    "pdf": "d6f983015eaeae51b80a45b007f3e26551d466e3b6069ba5e6dbdcf63992a44b",
+    "bytes": 330984
   },
   "en/vender-en-autopiloto-con-ia": {
-    "source": "d83cb7b33e7a259d3aabb5a6b4fa724e45174ee8f35e3966dc7481179b89d28c",
-    "pdf": "217ed74f1247f457854a28608b7eeedb57ec2a55e47c4978cc909347f4b229b6",
-    "bytes": 353548
+    "source": "96332cc1d48cd81325763c6cf50f1969f5477ee6bb4ce2fb55aeb379402ee27a",
+    "pdf": "8d85766d0e931e7b467334b040d47f9d3f5ce87302d6901fc89d9ead6e4e8e74",
+    "bytes": 371979
   },
   "es/calificador-claude": {
-    "source": "f79da89d3405cce03643b8d759c3b712ca00da94eabcf4f6655adb2c7397e76e",
-    "pdf": "4a6d96da0d2841a6759de9530f0dc4e15fce4cd34592f88a8af444ab21d0b681",
-    "bytes": 316157
+    "source": "0283443365965796d56d7d4d3d3ee86128c4631931592f0252e9c495b19901ae",
+    "pdf": "63985623b5ee901afe8de49cdddc45cedc721c08c23e554dac0b734c5d8638cd",
+    "bytes": 315824
   },
   "es/chatgpt-recomiende-tu-marca": {
-    "source": "9facf0f43d532d86a383c67e737b453ddd3c61e545f6aa42614d75d421aedd86",
-    "pdf": "4b621b2fc1cbfc40770873e095d0b1244bbce720241cd1eeddc0821ec4d7d310",
-    "bytes": 453588
+    "source": "ca097ab6cddcfe48236d18d8be94efe7f6829797e4d820a9c62c7b991dbe295d",
+    "pdf": "1df167100f5f3837ffeea46c4517a36786f91fba5a9ac90bd89aa18509d00ca2",
+    "bytes": 453595
   },
   "es/equipo-4-subagentes-ventas": {
-    "source": "1fa2b8d895eb2f7433adfe4379ee0eafabc6e4936a36d237508baefb8f08cc69",
-    "pdf": "3874b0a8261801fd971892a223a419951db4c945d4fc56d5d34152ca7945de22",
-    "bytes": 383542
+    "source": "3cb4c8713e55431de0672b7f5a0ad984b5c41ffcca4188604ba4403c6394dd61",
+    "pdf": "866303503a89e30682b35f61939510398554252e568de6e6d61d74c7ca90cfc0",
+    "bytes": 383273
   },
   "es/formularios-que-venden-con-ia": {
-    "source": "30244cab7937dc64b66173e4ccb6ff79d346de4ae3fd3885de1fbab565901055",
-    "pdf": "8f7eaefd03bec3b2bddf76400bbafa54e9ea35969ee698737d7af9d5313acd7e",
-    "bytes": 473894
+    "source": "e80d53a0a4314badb8c5ec8c906c28053492e13967e7ab38e6c784075b1d0e42",
+    "pdf": "c23f4e70a410e60c3dc3d640b4cc964d156b18bd6933db4c0f21435283450b2e",
+    "bytes": 474172
   },
   "es/hook-de-dolor": {
-    "source": "8c27b3f2a2c95611c7cfc2e2ae3f520819cb4aa8697701516b6f9c8f93035b77",
-    "pdf": "4216751cf5ce8e8bf399090697ba9b55525fdf66e5670376787c6bc90199921c",
-    "bytes": 461748
+    "source": "ff15d0e3c2e25f000c8bccbf40a76eff9e955ba221e0c1f78d6f57bbc08aea2d",
+    "pdf": "7b63fb93f4b56dce6f6ba4bed62f1b7198608f86d6786d3d5590aad6d483cb69",
+    "bytes": 460940
   },
   "es/manual-del-vendedor": {
-    "source": "f442de7a6ad8e9c71db372093b5361c3a3ef7c38b9d040536a5b6ee4b771bc17",
-    "pdf": "9a05de6d1c2674853dded7d7c19d08d918f7703e7d0bb552a12bf03c1e1be012",
-    "bytes": 453286
+    "source": "10db20cf7e0686aa7455ed0c6174dc209265afbe08401dcd4ed54d89944d349a",
+    "pdf": "bce6e62b8a2ebbddcd45eb31ece93ae67d7bbb596df38bccca2da1a3062fd46f",
+    "bytes": 452382
   },
   "es/meta-ads-leads-calificados": {
-    "source": "7e7675d61ebe18a4cb337cfc2438df9a484b77eab718d42546ae49bea3d82a15",
-    "pdf": "1bb8c7296deff6addf01d4b7d027b9a51390e4d7e4e266e29049a60b70e12de6",
-    "bytes": 392438
+    "source": "e8dd338eae4353a8dcf758e375a9393983d418a9cfe848e23deca6b4805f7804",
+    "pdf": "0b9cd0974a3a430b9ec8fa4d09692c64279d305084d0ad61d8755c375ab1dd09",
+    "bytes": 392660
   },
   "es/prompts-prohibidos-vender-con-ia": {
-    "source": "6a97778d71fc4699c417e50211a0aaa1f339803ab71f070072af34876b9b623c",
-    "pdf": "2827b912e94ec09e1e20f3ce92eb87616dbbd09a1a85330fb193d0a5a4c4f349",
-    "bytes": 339506
+    "source": "7c1c2c5f768ea7f66e7cb6a314a604f2c4151ce1019b1b1ef876c97e56e0a36c",
+    "pdf": "a3f437dc02560b279f51d96ceba34e014889a2671adde7211307b7759f222d57",
+    "bytes": 339153
   },
   "es/vender-en-autopiloto-con-ia": {
-    "source": "45698872763cad0c351801e0a60f5ab6f0c874e0f58c2db4531f1618bc194e2b",
-    "pdf": "51f1ad999c58d5c041bf389e6413a583a14655b46eaffd9e8993be0346eb4e03",
-    "bytes": 366876
+    "source": "b34265438a0e5c92442d923f04372fad093a29c8f198d743f64aa0dd82c492a3",
+    "pdf": "d5ff0a7f238f8b9d86a44cc2ad2eaab86e8dafac11572501e8fc06f275438b2c",
+    "bytes": 384336
   }
 }

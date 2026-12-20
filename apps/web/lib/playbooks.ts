@@ -288,6 +288,27 @@ export function headingId(text: string): string {
 }
 
 /**
+ * The anchors of headings that were renamed, by the new one: a link shared
+ * with the old anchor still lands on its section. The landing's resource hub
+ * keeps the same list (`deploy/make-recursos-page.py` there).
+ */
+const FORMER_HEADING_IDS: Readonly<Record<string, string>> = {
+  '02-un-agente-de-ia-en-tu-whatsapp': '02-un-agente-de-ia-en-tu-whatsapp-agente-de-whatsapp-de-dapta',
+  '03-un-agente-de-ia-que-llama-por-ti': '03-un-agente-de-ia-que-llama-por-ti-agente-de-voz-de-dapta',
+  '04-notas-de-tus-reuniones-con-ia': '04-notas-de-tus-reuniones-con-ia-notetaker-de-dapta',
+  '05-flujos-con-ia-que-conectan-todo': '05-flujos-con-ia-que-conectan-todo-flujos-de-dapta',
+  '02-an-ai-agent-on-your-whatsapp': '02-an-ai-agent-on-your-whatsapp-dapta-whatsapp-agent',
+  '03-an-ai-agent-that-calls-for-you': '03-an-ai-agent-that-calls-for-you-dapta-voice-agent',
+  '04-ai-notes-from-your-meetings': '04-ai-notes-from-your-meetings-dapta-notetaker',
+  '05-ai-flows-that-connect-everything': '05-ai-flows-that-connect-everything-dapta-flows',
+};
+
+/** The anchor this heading had before it was renamed, or null. */
+export function formerHeadingId(id: string | undefined): string | null {
+  return id !== undefined && Object.hasOwn(FORMER_HEADING_IDS, id) ? FORMER_HEADING_IDS[id]! : null;
+}
+
+/**
  * The playbook to suggest after this one: the next of the same category in
  * gallery order (wrapping round), else the next of any category, else none.
  */
