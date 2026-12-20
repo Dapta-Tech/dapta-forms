@@ -31,8 +31,9 @@ PATTERN='[a-z0-9-]+\.dapta\.(ai|dev|com)|daptatech|amazonaws|aurora|\bdapta_form
 # Public hosts the product legitimately links to, pinned to the files that may
 # carry them: the marketing site in the growth helpers, and the documentation
 # site (docs.dapta.ai, a public page in either language, the rail's "Docs"
-# item) in the message catalog and the two specs that pin those URLs.
-PUBLIC_HOST_ALLOW='^\./(README\.md|\.env\.example|apps/web/lib/growth\.ts|packages/shared/src/growth\.(ts|spec\.ts))\b.*\b(app|www)\.dapta\.ai|^\./(packages/shared/src/i18n/(index|chrome\.spec)\.ts|apps/web/lib/suite\.spec\.ts)\b.*\bdocs\.dapta\.ai'
+# item) in the message catalog and the two specs that pin those URLs. The
+# printed playbooks' script carries the platform's public sign-up page.
+PUBLIC_HOST_ALLOW='^\./(README\.md|\.env\.example|apps/web/lib/growth\.ts|packages/shared/src/growth\.(ts|spec\.ts)|apps/web/scripts/playbook-pdfs\.mjs)\b.*\b(app|www)\.dapta\.ai|^\./(packages/shared/src/i18n/(index|chrome\.spec)\.ts|apps/web/lib/suite\.spec\.ts)\b.*\bdocs\.dapta\.ai'
 
 # Scan tracked/working files, excluding vendored/build/self paths. The deploy/
 # overlay is gitignored (never in public history) so it is not scanned here.

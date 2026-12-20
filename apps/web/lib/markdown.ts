@@ -9,17 +9,18 @@
  * characters it is), and a link only becomes a link when it points at
  * `https:`, `http:` or a path of this app.
  *
- * The one comment that means something is an inline media marker, on a line
+ * Two comments mean something. One is an inline media marker, on a line
  * of its own: `<!-- anim: slug/name | alt -->` or `<!-- img: slug/name | alt -->`
  * (grammar in `@quill/shared`, `playbook-media.ts`). It becomes a `media`
  * block, drawn as a figure; a marker that does not parse is dropped like any
- * other comment.
+ * other comment. A Dapta card, `<!-- dapta: product | text -->`
+ * (`playbook-dapta.ts`), is the other one: it becomes a `dapta` block.
  *
  * No library: the repo has no markdown dependency, and the playbooks are ours,
  * reviewed in a pull request, so the subset is known.
  */
 
-import { parsePlaybookMediaMarker, type PlaybookMedia } from '@quill/shared';
+import { parsePlaybookDaptaMarker, parsePlaybookMediaMarker, type PlaybookDaptaCard, type PlaybookMedia } from '@quill/shared';
 
 export type Inline =
   | { kind: 'text'; text: string }
@@ -31,6 +32,7 @@ export type Inline =
 export type Block =
   | { kind: 'heading'; level: 1 | 2 | 3 | 4; text: string }
   | { kind: 'media'; media: PlaybookMedia }
+  | { kind: 'dapta'; card: PlaybookDaptaCard }
   | { kind: 'paragraph'; text: string }
   | { kind: 'list'; ordered: boolean; start: number; items: Block[][] }
   | { kind: 'quote'; blocks: Block[] }
@@ -132,6 +134,12 @@ function parseLines(input: string[], options: MarkdownOptions): Block[] {
       const media = parsePlaybookMediaMarker(line);
       if (media) {
         out.push({ kind: 'media', media });
+        i += 1;
+        continue;
+      }
+      const card = parsePlaybookDaptaMarker(line);
+      if (card) {
+        out.push({ kind: 'dapta', card });
         i += 1;
         continue;
       }

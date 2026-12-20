@@ -14,7 +14,7 @@
  * inlines them into the client bundle. Empty on a bare fork → the callers render
  * nothing, so the rail never carries a dead item.
  */
-export type SuiteMedium = 'app_switcher' | 'sidebar';
+export type SuiteMedium = 'app_switcher' | 'sidebar' | 'playbook';
 
 export const PLATFORM_URL = process.env.NEXT_PUBLIC_PLATFORM_URL || '';
 export const CALENDARS_URL = process.env.NEXT_PUBLIC_CALENDARS_URL || '';
@@ -28,5 +28,24 @@ export function suiteHref(base: string, medium: SuiteMedium): string {
     return url.toString();
   } catch {
     return base;
+  }
+}
+
+/**
+ * The door of a playbook's Dapta card (`components/playbooks/dapta-card.tsx`):
+ * the platform, tagged like every other door plus which playbook
+ * (`utm_campaign`) and which product (`utm_content`) it was. The reader is
+ * signed in with a Dapta account already, so it opens the platform itself,
+ * not its sign-up.
+ */
+export function playbookDaptaHref(base: string, slug: string, product: string): string {
+  const href = suiteHref(base, 'playbook');
+  try {
+    const url = new URL(href);
+    url.searchParams.set('utm_campaign', slug);
+    url.searchParams.set('utm_content', product);
+    return url.toString();
+  } catch {
+    return href;
   }
 }

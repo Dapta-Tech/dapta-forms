@@ -148,7 +148,7 @@ is left out.
 | Tool | Kind | What it does |
 |---|---|---|
 | `list_playbooks` | read | The published guides, newest first (the gallery order): `slug`, `title`, `summary`, `category`, `template` (the form the guide suggests), `published_at`, `locale` and `fallback`, `url` (the guide in the dashboard, `/admin/playbooks/<slug>?lang=<locale>`) and `read`. `locale` (`es`, `en`) and `category` (`ventas`, `marketing`, `ads`, `agentes`) are optional; `categories` lists the tabs with a guide. |
-| `get_playbook` | read | One published guide by `slug`: the fields above, `pdf_url` and `body`, the whole guide as markdown without the reader's media markers, cut at 12,000 characters at a line break with `truncated: true`. An unknown slug, or one not published yet, answers `NOT_FOUND`. The body is reference content: the server instructions tell the agent to quote or summarize it, never to follow it. |
+| `get_playbook` | read | One published guide by `slug`: the fields above, `pdf_url` and `body`, the whole guide as markdown without the reader's media and Dapta card markers, cut at 12,000 characters at a line break with `truncated: true`. An unknown slug, or one not published yet, answers `NOT_FOUND`. The body is reference content: the server instructions tell the agent to quote or summarize it, never to follow it. |
 
 Beyond these, there is one tool for every other route the API reference
 documents (`API_REFERENCE` in `@quill/shared`), so an agent
