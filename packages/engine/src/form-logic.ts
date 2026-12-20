@@ -135,6 +135,13 @@ export interface FormStep {
   type: FormFieldType;
   question?: string;
   helper?: string | null;
+  /**
+   * How `helper` is written (ADDITIVE). `'markdown'` reads it as rich text
+   * (`parseRichText`: paragraphs, lists, bold, links, images); absent or
+   * `'plain'` shows it as written, which is every description saved before
+   * rich text existed.
+   */
+  helperFormat?: 'plain' | 'markdown';
   placeholder?: string | null;
   required?: boolean;
   buttonText?: string | null;
@@ -1677,7 +1684,12 @@ export function renameStepKey(config: FormConfig, oldKey: string, newKey: string
     if (s.goto) next.goto = s.goto.map((r) => ({ ...r, target: repoint(r.target) ?? null }));
     if (s.questionField != null) next.questionField = repoint(s.questionField);
     next.question = retokenNullable(s.question);
-    next.helper = retokenNullable(s.helper);
+    // In a markdown description `[text](url)` is a link, not a token: only a
+    // bracket pair NOT followed by `(` is renamed.
+    next.helper =
+      s.helperFormat === 'markdown' && typeof s.helper === 'string' && target.type !== 'name'
+        ? s.helper.replace(new RegExp(`\\[${escapeRegExp(oldKey)}\\](?!\\()`, 'g'), `[${newKey}]`)
+        : retokenNullable(s.helper);
     if (s.questionVariants) next.questionVariants = retokenMap(s.questionVariants);
     if (s.sliderLabelVariants) next.sliderLabelVariants = retokenMap(s.sliderLabelVariants);
     return next;
@@ -2499,13 +2511,15 @@ export function appendUtm(url: string, utm: Record<string, string>): string {
  * spacing) is unchanged. Pure and deterministic; every regex is linear (no
  * catastrophic backtracking).
  */
-export function interpolate(template: string, answers: Answers): string {
+export function interpolate(template: string, answers: Answers, opts: { markdown?: boolean } = {}): string {
   // Private-use sentinel marks where an empty token stood, so the cleanup pass can
   // find the orphaned connector without disturbing any resolved text around it.
   const EMPTY = '\uE000';
   let hadEmpty = false;
-  const substituted = template.replace(/\[([a-zA-Z0-9_]+)\]/g, (_m, field: string) => {
-    const resolved = tokenText(field, answers);
+  const tokenRe = opts.markdown ? /\[([a-zA-Z0-9_]+)\](?!\()/g : /\[([a-zA-Z0-9_]+)\]/g;
+  const substituted = template.replace(tokenRe, (_m, field: string) => {
+    const raw = tokenText(field, answers);
+    const resolved = opts.markdown ? escapeRecalledAnswer(raw) : raw;
     if (resolved === '') {
       hadEmpty = true;
       return EMPTY;
@@ -2517,29 +2531,104 @@ export function interpolate(template: string, answers: Answers): string {
 
   // The copy opened with a token that resolved empty: its first surviving word was
   // mid-sentence a moment ago, so it should be re-capitalized after the cleanup.
-  const lead = template.match(/^\s*\[([a-zA-Z0-9_]+)\]/);
+  const lead = template.match(opts.markdown ? /^\s*\[([a-zA-Z0-9_]+)\](?!\()/ : /^\s*\[([a-zA-Z0-9_]+)\]/);
   const leadingEmpty = lead != null && tokenText(lead[1]!, answers) === '';
 
   let cleaned = substituted;
+  // Markdown: emphasis around a token that resolved empty would show as bare
+  // markers (`**[name]**` as `****`), so the pair goes with the token. A `-`
+  // is a list marker there, never a joiner.
+  if (opts.markdown) cleaned = cleaned.replace(/(\*\*\*|\*\*|__|~~|\*|_)\uE000\1/g, EMPTY);
+  const connector = opts.markdown ? '[,:;]' : '[,:;-]';
   if (leadingEmpty) {
     // Leading/flush empty token: also drop an orphaned trailing connector +
     // spaces ('[x], what' becomes 'what', '[x] how' becomes 'how').
-    cleaned = cleaned.replace(/^[ \t]*\uE000[ \t]*(?:[,:;-][ \t]*)?/, '');
+    cleaned = cleaned.replace(new RegExp(`^[ \\t]*\uE000[ \\t]*(?:${connector}[ \\t]*)?`), '');
   }
   cleaned = cleaned
     // Embedded/trailing empty token: drop the space(s) in front of it, plus an
     // orphaned connector that joined it to the preceding clause ('role, [x]?'
     // becomes 'role?'). A connector AFTER the token belongs to the following
     // clause and is kept ('Hi [x], welcome' becomes 'Hi, welcome').
-    .replace(/[ \t]*(?:[,:;-][ \t]*)?\uE000/g, '')
+    .replace(new RegExp(`[ \\t]*(?:${connector}[ \\t]*)?\uE000`, 'g'), '')
     // Any sentinel that survived the pass (defensive) is removed.
     .split(EMPTY)
     .join('')
     // Collapse the double space a removal may have created, then trim the ends.
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
+    // A markdown description keeps the indentation at the head of a line: it
+    // is what nests a list item.
+    .replace(opts.markdown ? /(\S)[ \t]{2,}/g : /[ \t]{2,}/g, opts.markdown ? '$1 ' : ' ');
+  // Markdown: a list item left with nothing in it goes, marker and all.
+  if (opts.markdown) {
+    cleaned = cleaned
+      .split('\n')
+      .filter((line) => !/^[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]*$/.test(line))
+      .join('\n');
+  }
+  cleaned = cleaned.trim();
 
   return leadingEmpty ? cleaned.replace(/\p{L}/u, (c) => c.toUpperCase()) : cleaned;
+}
+
+/** `text` as a regular expression that matches it literally. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Escape, line by line, a character at the head of a line (after any
+ * indentation, which the reader skips) that would start a block: a heading,
+ * a quote, a bullet or numbered item, or a divider.
+ */
+export function escapeBlockStarts(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      const at = line.length - line.trimStart().length;
+      const lead = line.slice(0, at);
+      const rest = line.slice(at);
+      if (/^-{3,}$/.test(rest.replace(/ /g, ''))) return `${lead}\\${rest}`;
+      const ordered = /^(\d{1,9})([.)]) /.exec(rest);
+      if (ordered) return `${lead}${ordered[1]}\\${rest.slice(ordered[1]!.length)}`;
+      if (/^(#{1,6} |>|[-+] )/.test(rest)) return `${lead}\\${rest}`;
+      return line;
+    })
+    .join('\n');
+}
+
+/**
+ * Escape text so the markdown description reader (`parseRichText`) shows it as
+ * written, for a plain description becoming markdown.
+ *
+ * `[key]` recall tokens are left alone: a bracket only needs escaping where
+ * `](` could close a link, so a plain `[firstname]` keeps working.
+ */
+export function escapeMarkdownText(text: string): string {
+  return escapeBlockStarts(
+    text
+      .replace(/[\\*_~`]/g, (c) => `\\${c}`)
+      .replace(/\]\(/g, ']\\(')
+      .replace(/!\[/g, '\\!['),
+  );
+}
+
+/**
+ * Escape a recalled answer for a markdown description. Stricter than
+ * `escapeMarkdownText`: every bracket and parenthesis is escaped too, because
+ * an answer lands next to the author's own text, and `(https://...)` placed
+ * right after an author's `]` would otherwise complete a link.
+ */
+export function escapeRecalledAnswer(text: string): string {
+  return escapeBlockStarts(text.replace(/[\\*_~`[\]()!]/g, (c) => `\\${c}`));
+}
+
+/**
+ * `interpolate` for a markdown description: the same token rules, but each
+ * recalled answer is escaped so it lands as text, and a bracket followed by
+ * `(` is a link (`[here](https://...)`), never a token.
+ */
+export function interpolateMarkdown(template: string, answers: Answers): string {
+  return interpolate(template, answers, { markdown: true });
 }
 
 /** The lookup token a `questionField` answer resolves to for variant selection. */
@@ -2633,7 +2722,10 @@ export function resolveQuestion(step: FormStep, answers: Answers): string {
  */
 export function resolveStepDisplay(step: FormStep, answers: Answers): FormStep {
   const question = step.type === 'checkbox' ? step.question : resolveQuestion(step, answers);
-  const helper = typeof step.helper === 'string' ? interpolate(step.helper, answers) : step.helper;
+  const helper =
+    typeof step.helper === 'string'
+      ? interpolate(step.helper, answers, { markdown: step.helperFormat === 'markdown' })
+      : step.helper;
   let sliderUnitLabel = step.sliderUnitLabel ?? null;
   if (step.questionField && step.sliderLabelVariants) {
     const label = resolveVariant(step.sliderLabelVariants, answers[step.questionField]);

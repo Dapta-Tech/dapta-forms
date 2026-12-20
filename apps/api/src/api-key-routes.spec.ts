@@ -163,6 +163,9 @@ const DENIED = new Set([
   // decision: its answer carries a Google access token for a browser to open a
   // file chooser with, and a key has no browser and no chooser.
   'GET /v1/integrations/google-sheets/picker',
+  // The builder's image uploads: a presign and a browser PUT, session only.
+  'POST /v1/forms/:formId/images',
+  'POST /v1/forms/:formId/images/:uploadId/complete',
 ]);
 
 /** Allowlisted ahead of the route landing in its own change (revert, #60). */

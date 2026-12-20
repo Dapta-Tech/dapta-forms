@@ -42,6 +42,16 @@ export const UPLOADS_PREFIX = 'uploads';
 export interface StoredObject {
   size: number;
   contentType: string | null;
+  /** The version's entity tag, when the store reports one (see `copy`'s `ifMatch`). */
+  etag?: string | null;
+}
+
+/** A conditional `copy` whose source no longer matches the version that was checked. */
+export class SourceChangedError extends Error {
+  constructor() {
+    super('The source object changed after it was checked.');
+    this.name = 'SourceChangedError';
+  }
 }
 
 /**
@@ -73,7 +83,12 @@ export interface ObjectStorage {
   head(key: string): Promise<StoredObject | null>;
   /** The first `bytes` of the object, for magic-byte sniffing. Null when absent. */
   readHead(key: string, bytes: number): Promise<Uint8Array | null>;
-  copy(fromKey: string, toKey: string): Promise<void>;
+  /**
+   * Copy one object. With `ifMatch`, copy only that version of the source
+   * (an etag from `head`); a source written since throws SourceChangedError,
+   * so what was checked is what gets copied.
+   */
+  copy(fromKey: string, toKey: string, opts?: { ifMatch?: string | null }): Promise<void>;
   /** Delete everything under a prefix, ALL VERSIONS. Returns how many objects went. */
   deletePrefix(prefix: string): Promise<number>;
 }
@@ -175,7 +190,7 @@ export class S3Storage implements ObjectStorage {
   async head(key: string): Promise<StoredObject | null> {
     try {
       const r = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
-      return { size: r.ContentLength ?? 0, contentType: r.ContentType ?? null };
+      return { size: r.ContentLength ?? 0, contentType: r.ContentType ?? null, etag: r.ETag ?? null };
     } catch (err) {
       if (isNotFound(err)) return null;
       throw err;
@@ -196,11 +211,24 @@ export class S3Storage implements ObjectStorage {
     }
   }
 
-  async copy(fromKey: string, toKey: string): Promise<void> {
+  async copy(fromKey: string, toKey: string, opts: { ifMatch?: string | null } = {}): Promise<void> {
+    try {
+      await this.copyObject(fromKey, toKey, opts.ifMatch ?? undefined);
+    } catch (err) {
+      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+      if (e?.name === 'PreconditionFailed' || e?.$metadata?.httpStatusCode === 412) {
+        throw new SourceChangedError();
+      }
+      throw err;
+    }
+  }
+
+  private async copyObject(fromKey: string, toKey: string, ifMatch: string | undefined): Promise<void> {
     await this.client.send(
       new CopyObjectCommand({
         Bucket: this.bucket,
         Key: toKey,
+        ...(ifMatch ? { CopySourceIfMatch: ifMatch } : {}),
         // CopySource is a path, so the key has to be encoded even though the
         // key itself is already URL-safe by construction.
         CopySource: `${this.bucket}/${encodeURIComponent(fromKey).replace(/%2F/g, '/')}`,

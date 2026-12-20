@@ -7,6 +7,7 @@ import { DoneScreen, PhaseShell } from '@/app/[accountCode]/[handle]/[slug]/rend
 import { FormLogo } from '@/components/public/form-logo';
 import { RevealScreen, revealShellProps } from '@/components/public/reveal-screen';
 import { StepInput } from '@/components/public/step-input';
+import { StepDescription } from '@/components/public/rich-text';
 import { pictureSteps, type PictureScreen } from '@/lib/dapti/form-change';
 import { formDesignProps } from '@/lib/form-design';
 import '@/app/[accountCode]/[handle]/[slug]/public-form.css';
@@ -179,7 +180,7 @@ function Question({ step, lang }: { step: FormStep; lang: Locale }) {
       {step.type === 'checkbox' ? null : (
         <div className="pf__question-wrap">
           <p className="pf__question">{step.question ?? step.key}</p>
-          {step.helper && step.type !== 'message' ? <p className="pf__helper">{step.helper}</p> : null}
+          {step.type !== 'message' ? <StepDescription step={step} className="pf__helper" zoomLabel={m.imageZoom} /> : null}
         </div>
       )}
       <div className="pf__fields">

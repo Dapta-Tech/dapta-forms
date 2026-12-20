@@ -17,6 +17,7 @@ import {
   sliderHasNoTravel,
   screensActive,
   stepQuestionText,
+  helperPlainText,
 } from '@quill/engine';
 import { COUNTRIES, countryName, getMessages, PHONE_NSN_MAX, phoneNsnRange } from '@quill/shared';
 import { defaultCountryForLocale } from '@/components/public/phone-input';
@@ -245,6 +246,11 @@ export function QuestionSettings({
       patch.max = 100;
       patch.step = 1;
       patch.default = 50;
+    }
+    // A checkbox's description is plain text: a rich one keeps its words, not its markup.
+    if (item.type === 'checkbox' && step.helperFormat === 'markdown') {
+      patch.helper = helperPlainText(step.helper, 'markdown') || null;
+      patch.helperFormat = undefined;
     }
     // Leaving a choice type drops choice-only forward rules (nothing to match on).
     if (!hasOptions(item.type) && step.goto) patch.goto = undefined;

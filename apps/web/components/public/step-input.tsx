@@ -15,9 +15,11 @@ import {
   checkboxText,
   isCheckboxChecked,
   parseInlineLinks,
+  helperPlainText,
 } from '@quill/engine';
 import { getMessages } from '@quill/shared';
 import { SearchableDropdown } from './searchable-dropdown';
+import { StepDescription } from './rich-text';
 import { PhoneInput } from './phone-input';
 import { FileUploadInput, type RequestTicket } from './file-upload-input';
 
@@ -237,7 +239,13 @@ export function StepInput({
       // has. Links open in a new tab and never toggle the box.
       // No text but a description: the description becomes the box's text.
       // Neither: a localized "I agree". Never the internal step key.
-      const own = checkboxText(step);
+      // A checkbox's description is plain text: a markdown one (written by an
+      // agent, or left from before the type changed) shows without its markup.
+      const own = checkboxText(
+        step.helperFormat === 'markdown'
+          ? { ...step, helper: helperPlainText(step.helper, 'markdown') }
+          : step,
+      );
       const segments = parseInlineLinks(own.text ?? '');
       const text =
         segments.length > 0
@@ -580,7 +588,13 @@ export function StepInput({
       return <SliderInput step={step} value={value} onChange={onChange} locale={locale} invalid={invalid} />;
 
     case 'message':
-      return step.helper ? <p className="pf-message__body">{step.helper}</p> : null;
+      return (
+        <StepDescription
+          step={step}
+          className="pf-message__body"
+          zoomLabel={getMessages(locale ?? 'en').renderer.imageZoom}
+        />
+      );
 
     default:
       return null;

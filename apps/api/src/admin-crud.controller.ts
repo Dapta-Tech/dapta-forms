@@ -280,9 +280,12 @@ export class AdminCrudController {
     // here, next to `staff`, because the editor already fetches this and a
     // capability the dashboard reads from its own env would be a second copy of
     // a switch that lives in the API.
+    // `enabled` also says whether the builder can upload an image into a
+    // question (same bucket, same switch); `imageMaxMb` is that ceiling.
     const uploads = {
       enabled: this.uploads?.enabled ?? false,
       maxFileMb: this.env?.UPLOAD_MAX_FILE_MB ?? 10,
+      imageMaxMb: this.env?.IMAGE_UPLOAD_MAX_MB ?? 10,
     };
     // Whether spam protection can run on this DEPLOYMENT (it has challenge
     // keys). The editor disables the switch without it, for the same reason the

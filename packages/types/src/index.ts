@@ -28,6 +28,7 @@ import {
   FORM_REVEAL_SIZES,
   FORM_STEP_WIDTHS,
   FORM_TRANSITIONS,
+  HELPER_FORMATS,
   isImageIcon,
   isSafeHttpUrl,
   isSafeImageUrl,
@@ -259,7 +260,17 @@ export const formStepSchema = z.object({
   key: z.string().min(1).max(64),
   type: z.enum(formFieldType),
   question: z.string().max(500).optional(),
-  helper: z.string().max(1000).nullable().optional(),
+  /**
+   * The description under the question. Plain text up to 1000 characters was
+   * the original cap; a markdown description carries image URLs and longer
+   * scenarios, so the cap is 10000 (relaxing it is additive).
+   */
+  helper: z.string().max(10000).nullable().optional(),
+  /**
+   * ADDITIVE. `'markdown'` reads `helper` as rich text (see `parseRichText` in
+   * @quill/engine); absent or `'plain'` shows it as written.
+   */
+  helperFormat: z.enum(HELPER_FORMATS).optional(),
   placeholder: z.string().max(200).nullable().optional(),
   required: z.boolean().optional(),
   buttonText: z.string().max(80).nullable().optional(),

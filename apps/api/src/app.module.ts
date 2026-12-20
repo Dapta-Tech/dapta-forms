@@ -69,6 +69,8 @@ import { AttributionController } from './attribution.controller';
 import { ANNOUNCEMENTS_OPTIONS, AnnouncementsController, isDaptaDeployment } from './announcements.controller';
 import { NoticesController } from './notices.controller';
 import { PLAYBOOKS_OPTIONS, PlaybooksController, PublicPlaybooksController } from './playbooks.controller';
+import { FormImagesController, PublicImagesController } from './form-images.controller';
+import { FormImageService } from './form-image.service';
 import { AttributionService } from './attribution.service';
 import { ReferralService, referralOptions } from './referral.service';
 import { PersonReferralUnlocks } from './referral-unlocks';
@@ -141,6 +143,12 @@ function newPersonObserver(referrals: ReferralService): NewPersonObserver | unde
     // GET /v1/public/playbooks: what the landing's resource hub may show to
     // anyone (previews, and the whole body of the promised ones). Rate limited.
     PublicPlaybooksController,
+    // POST /v1/forms/:formId/images(+/:uploadId/complete): the builder's image
+    // uploads into a question's description, and GET /v1/public/images/:name,
+    // what the web host's `/img/<name>` link redirects through. Off (404) with
+    // no bucket configured.
+    FormImagesController,
+    PublicImagesController,
     // POST /v1/me/referral/claim: the sign-in callback credits a new person
     // to a referral link's owner. Per person, any role, session only.
     ReferralController,
@@ -299,6 +307,7 @@ function newPersonObserver(referrals: ReferralService): NewPersonObserver | unde
     // editor shows the switch disabled. Factory so `fetch` isn't DI-reflected.
     { provide: CAPTCHA, useFactory: (env: ServerEnv) => createCaptchaVerifier(env), inject: [ENV] },
     UploadService,
+    FormImageService,
     SubmissionService,
     AnalyticsService,
     AdminService,

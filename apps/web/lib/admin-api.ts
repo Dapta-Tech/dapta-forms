@@ -131,6 +131,21 @@ async function req<T>(method: string, path: string, body?: unknown, opts: ReqOpt
   return (await res.json().catch(() => ({}))) as T;
 }
 
+/** `POST /v1/forms/:formId/images`: where to PUT one image, with exactly `contentType`. */
+export interface FormImagePresign {
+  uploadId: string;
+  uploadUrl: string;
+  contentType: string;
+  expiresInSec: number;
+}
+
+/** `POST /v1/forms/:formId/images/:uploadId/complete`: the permanent link (`url` null without PUBLIC_APP_URL). */
+export interface FormImageComplete {
+  name: string;
+  path: string;
+  url: string | null;
+}
+
 export type AccountRole = 'owner' | 'admin' | 'member';
 export type MemberStatus = 'active' | 'invited' | 'disabled';
 
@@ -398,7 +413,16 @@ export interface Me {
    * no bucket is configured, which is every bare fork: the builder hides the
    * question type rather than offering one that could never be answered.
    */
-  uploads: { enabled: boolean; maxFileMb: number };
+  uploads: {
+    enabled: boolean;
+    maxFileMb: number;
+    /**
+     * The per-image ceiling for an image pasted into a question in the builder.
+     * Image uploads ride the same switch (`enabled`). Optional so an API older
+     * than this field reads as the default rather than crashing the editor.
+     */
+    imageMaxMb?: number;
+  };
   /**
    * Whether this DEPLOYMENT can run spam protection's human check (it has
    * challenge keys). `false` on every bare fork: the Connect tab shows the
@@ -1144,6 +1168,18 @@ export const adminApi = {
     req<SubmissionFile>(
       'GET',
       `/v1/forms/${formId}/submissions/${submissionId}/files/${encodeURIComponent(stepKey)}`,
+    ),
+  /**
+   * The builder's image uploads into a question. A presign (the browser then
+   * PUTs the bytes straight to `uploadUrl`), and a completion that checks the
+   * object and returns its permanent public link. See `lib/form-image-upload.ts`.
+   */
+  presignFormImage: (formId: string, b: { contentType: string; size: number }) =>
+    req<FormImagePresign>('POST', `/v1/forms/${encodeURIComponent(formId)}/images`, b),
+  completeFormImage: (formId: string, uploadId: string) =>
+    req<FormImageComplete>(
+      'POST',
+      `/v1/forms/${encodeURIComponent(formId)}/images/${encodeURIComponent(uploadId)}/complete`,
     ),
   createForm: (b: { name: string; slug?: string; config?: unknown; folderId?: string | null }) =>
     req<FormDetail>('POST', '/v1/forms', b),

@@ -81,6 +81,8 @@ export interface FormsMessages {
     /** The live status under the match's label while the screen plays. */
     revealVersusStatus: string;
     noSteps: string;
+    /** Accessible name of a description image that opens full size (when it has no alt text). */
+    imageZoom: string;
     dropdownPlaceholder: string;
     dropdownEmpty: string;
     trustedBy: string;
@@ -4345,6 +4347,7 @@ export const en: FormsMessages = {
     revealVersusMatch: 'Your match',
     revealVersusStatus: 'Searching…',
     noSteps: 'This form has no steps yet.',
+    imageZoom: 'Open the image full size',
     dropdownPlaceholder: 'Type to search…',
     dropdownEmpty: 'No results found',
     trustedBy: 'Trusted by',
@@ -8106,6 +8109,7 @@ export const es: FormsMessages = {
     revealVersusMatch: 'Tu match',
     revealVersusStatus: 'Buscando…',
     noSteps: 'Este formulario aún no tiene pasos.',
+    imageZoom: 'Abrir la imagen en tamaño completo',
     dropdownPlaceholder: 'Escribe para buscar…',
     dropdownEmpty: 'No se encontraron resultados',
     trustedBy: 'Confían en nosotros',

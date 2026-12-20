@@ -467,6 +467,13 @@ export const serverEnvSchema = z.object({
   // Life of the owner's download URL. Minted per click, never stored, never
   // mailed. A link with a longer life than this is a bug, not a feature.
   UPLOAD_DOWNLOAD_TTL_SEC: z.coerce.number().int().positive().max(3600).default(300),
+  // Hard ceiling, in MB, for an image a form author pastes into a question's
+  // description in the builder. Separate from UPLOAD_MAX_FILE_MB because the
+  // two serve different people: that one bounds what a respondent may send,
+  // this one what every respondent of the form will download. Same bucket and
+  // same switch (STORAGE_BUCKET); the presign and the post-upload check both
+  // enforce it.
+  IMAGE_UPLOAD_MAX_MB: z.coerce.number().int().positive().max(50).default(10),
   // Signing secret for the permanent file links a webhook payload carries
   // (`url` on every file answer, resolved on the web host at click time).
   // Optional on purpose: unset, the key is derived from FORMS_ENCRYPTION_KEY

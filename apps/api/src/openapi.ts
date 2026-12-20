@@ -356,6 +356,19 @@ export const openapiSpec = {
         },
       },
     },
+    '/v1/public/images/{name}': {
+      get: {
+        summary: 'Resolve an image placed in a question',
+        description:
+          'The API side of an image link a form author put in a question (`/img/{name}` on the web host, which calls this endpoint and redirects the browser to the URL it returns). No session is needed: an image in a question is public content, and `name` is a random id plus an extension (`<uuid>.png`, `.jpg`, `.webp` or `.gif`), checked against that exact shape before anything else. Returns { url, maxAgeSec }: `url` is a signed GET that lives a few minutes and opens the image in the browser, with a content type decided by the extension (which was checked against the bytes on upload), never by the type declared at upload; `maxAgeSec` is how long a redirect to it may be cached, half its life. Every miss (malformed name, image storage not enabled) is the same 404. Rate limited per client like the rest of the public surface.',
+        responses: {
+          '200': { description: 'Where to send the browser, and for how long that answer may be reused' },
+          '404': { description: 'NOT_FOUND, for every kind of miss' },
+          '429': { description: 'RATE_LIMITED' },
+          '503': { description: 'UPLOAD_UNAVAILABLE' },
+        },
+      },
+    },
     '/v1/public/forms/{accountCode}/{slug}/events': {
       post: {
         summary: 'Record a funnel event',
@@ -668,6 +681,32 @@ export const openapiSpec = {
         responses: {
           '200': { description: 'Short-lived URLs for that file' },
           '404': { description: 'No such submission in this workspace, or no file on that question' },
+          '503': { description: 'UPLOAD_UNAVAILABLE' },
+        },
+      },
+    },
+    '/v1/forms/{formId}/images': {
+      post: {
+        summary: 'Authorize one image upload into a question (host)',
+        description:
+          'For the builder: an image placed in a question\u2019s description. Body { contentType, size }, where `contentType` is image/png, image/jpeg, image/webp or image/gif (SVG is never accepted) and `size` is in bytes, up to the deployment\u2019s ceiling (`uploads.imageMaxMb` on `GET /v1/me`). Returns { uploadId, uploadUrl, contentType, expiresInSec }: PUT the bytes straight to `uploadUrl` with exactly that Content-Type header, then call `POST /v1/forms/{formId}/images/{uploadId}/complete`. The form must belong to the caller\u2019s workspace. 404 IMAGE_UPLOADS_DISABLED when the deployment stores no files, 400 IMAGE_TYPE_NOT_ALLOWED or IMAGE_TOO_LARGE for a claim it refuses, 503 UPLOAD_UNAVAILABLE when the URL cannot be signed. Session only.',
+        responses: {
+          '200': { description: 'Where to PUT, and the id to complete the upload with' },
+          '400': { description: 'IMAGE_TYPE_NOT_ALLOWED, IMAGE_TOO_LARGE, or an invalid body' },
+          '404': { description: 'No such form in this workspace (NOT_FOUND), or IMAGE_UPLOADS_DISABLED' },
+          '503': { description: 'UPLOAD_UNAVAILABLE' },
+        },
+      },
+    },
+    '/v1/forms/{formId}/images/{uploadId}/complete': {
+      post: {
+        summary: 'Verify an uploaded image and get its permanent link (host)',
+        description:
+          'Checks the uploaded object itself: it exists, its real size is within the ceiling, and its bytes are the image type it was uploaded as. Then it becomes permanent and public. Returns { name, path, url }: `path` is `/img/{name}` on the web host and `url` the same link as an absolute URL on PUBLIC_APP_URL (null when the deployment does not set it). The link never expires and is safe to place in a form\u2019s config, where anonymous respondents load it. Completing the same upload again returns the same link. 400 IMAGE_NOT_UPLOADED (missing or expired), IMAGE_TOO_LARGE or IMAGE_TYPE_MISMATCH; 404 for a form outside the caller\u2019s workspace or IMAGE_UPLOADS_DISABLED; 503 UPLOAD_UNAVAILABLE. Session only.',
+        responses: {
+          '200': { description: 'The permanent link' },
+          '400': { description: 'IMAGE_NOT_UPLOADED, IMAGE_TOO_LARGE, IMAGE_TYPE_MISMATCH, or a malformed upload id' },
+          '404': { description: 'No such form in this workspace (NOT_FOUND), or IMAGE_UPLOADS_DISABLED' },
           '503': { description: 'UPLOAD_UNAVAILABLE' },
         },
       },
