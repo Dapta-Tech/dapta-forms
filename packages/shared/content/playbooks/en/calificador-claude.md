@@ -26,8 +26,6 @@ The right questions do the SDR's job. A lead who answers "I have an approved bud
 
 The problem was never asking questions, it was knowing which ones. That's where Claude comes in: it reads your business and works out your ideal customer, writes the questions that separate buyers from browsers, scores each answer and sets the threshold for booking.
 
-<!-- muro -->
-
 ## What the system does, end to end
 
 1. **The lead enters the form,** from your LinkedIn, your website, a QR code or anywhere else.
@@ -66,6 +64,8 @@ No intro and no wrap-up. Here's the site: [your website URL]
 ```
 
 **Prompt 2 · Write the questions that qualify.**
+
+<!-- muro -->
 
 ```
 You are a B2B qualification form designer. Using the ICP above, design the exact questions for a form that separates buyers from browsers.

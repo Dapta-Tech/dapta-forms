@@ -58,8 +58,6 @@ High-return sales come from plugging those leaks, not from getting more traffic.
 - One afternoon to get all five running.
 - Your usual apps: WhatsApp, Gmail, your calendar and your CRM.
 
-<!-- muro -->
-
 ## 01 · dForms: the form builder for AI agents
 
 *With AI · Free forever and open source · Plugs leak 1: you treat everyone the same*
@@ -106,6 +104,8 @@ High-return sales come from plugging those leaks, not from getting more traffic.
 **Works with:** WhatsApp, Google Calendar, HubSpot and Salesforce.
 
 <!-- dapta: whatsapp | Try your WhatsApp agents today for free using Dapta -->
+
+<!-- muro -->
 
 ## 03 · An AI agent that calls for you
 

@@ -30,8 +30,6 @@ Three things make it useful for sales:
 
 You can create them with the `/agents` command inside Claude Code, or by writing the file yourself.
 
-<!-- muro -->
-
 ## The 4 roles
 
 | Subagent | Its only job | Tools | Delivers |
@@ -107,6 +105,8 @@ Don't use anything that isn't in the profile.
 <!-- anim: equipo-4-subagentes-ventas/puntaje-del-calificador | The qualifier adds up fit, signs of the problem and timing to a max of 10 points and gives the verdict; a disqualifier sets the score to 0 -->
 
 **`writer.md`**
+
+<!-- muro -->
 
 ```
 ---

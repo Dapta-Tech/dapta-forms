@@ -52,8 +52,6 @@ To start: reply only "Ready" and wait for my first instruction.
 
 Why it works: the "never make up" and "ask me before" lines are the ones that change the result the most. Without them, the AI fills the gaps with guesses.
 
-<!-- muro -->
-
 ## Moment 1: first contact
 
 **$2K · Prompt 02 · The email that actually gets read.** Before you reach out to someone new. You get 2 emails and 3 subject lines.
@@ -119,6 +117,8 @@ Deliver: 3 versions: warm, direct and funny.
 ```
 
 **$6K · Prompt 07 · The anti no-show chain.** Whenever you book a meeting.
+
+<!-- muro -->
 
 ```
 Context: A [type] meeting, booked [X] days in advance.

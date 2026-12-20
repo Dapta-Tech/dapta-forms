@@ -28,8 +28,6 @@ Cuando alguien pide «los mejores [categoría] para [caso]», ChatGPT, Gemini, P
 
 **Hazlo hoy:** escribe las 5 preguntas que tu cliente ideal le haría a una IA antes de comprarte.
 
-<!-- muro -->
-
 ## 2. El test de 15 minutos
 
 Antes de cambiar nada, mira dónde estás. Abre un chat nuevo en ChatGPT, Gemini y Perplexity. Pega cada prompt, cambia lo que está entre [corchetes] y córrelo 3 veces, porque las respuestas cambian.
@@ -74,6 +72,8 @@ SEO es aparecer en los resultados de Google. GEO (generative engine optimization
 La primera importa porque OpenAI dice en su documentación que si bloqueas a OAI-SearchBot, tu sitio no aparece en las respuestas de búsqueda de ChatGPT.
 
 **Mitos que no debes comprar:** que necesitas un archivo llms.txt (Google dice que no lo usa), que necesitas schema especial para IA, que alguien te puede poner «en el puesto 1 de ChatGPT» o que lo único que importa son los backlinks.
+
+<!-- muro -->
 
 ## 4. Reddit y foros
 

@@ -30,8 +30,6 @@ In 1979, Daniel Kahneman and Amos Tversky published prospect theory: people feel
 
 In your feed, that means "Learn how to make more this year" competes with every promise your audience has already heard and no longer believes. "You're letting [amount] slip away every month without knowing it" feels like a threat to something they already own. This doesn't mean scary hooks. It means the reader feels, down to the number, that they're already losing something.
 
-<!-- muro -->
-
 ## The 3 types of pain
 
 Before you write, figure out how aware your audience is of their problem:
@@ -70,6 +68,8 @@ A formatting detail: "2 hours a day" hurts more than "730 hours a year," and "[a
 ## The 4-part formula
 
 In this exact order:
+
+<!-- muro -->
 
 1. **Specific number.** It goes first because it's what stops the scroll.
 2. **Consequence.** The translation into a loss the reader can calculate for their own business.

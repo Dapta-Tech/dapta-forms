@@ -49,8 +49,6 @@ A form that qualifies asks the questions for you before you talk to anyone. Ever
 
 **The rule:** the questions you ask on the call, ask them in the form. Save the call for the one thing that's worth your time: selling.
 
-<!-- muro -->
-
 ## Step 1: create your dForms account, free
 
 dForms is a free AI form builder: no plans, no response limits and no credit card. You sign in with a Dapta account (the company behind dForms), which is also free.
@@ -122,6 +120,8 @@ Create it and give me the public link.
 ```
 
 **Tip:** change the amounts to your currency and your real prices. Make the middle range your usual service.
+
+<!-- muro -->
 
 ## 02 · A 5-question quiz instead of “Contact us” (template: quiz)
 

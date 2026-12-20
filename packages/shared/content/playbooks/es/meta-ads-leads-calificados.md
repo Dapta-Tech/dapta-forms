@@ -31,8 +31,6 @@ Meta necesita del orden de 50 eventos de optimización en una semana para salir 
 
 **Regla práctica:** sube el presupuesto máximo 20% cada 3 o 4 días.
 
-<!-- muro -->
-
 ## Estructura: CBO o ABO
 
 Tres niveles: la campaña define el para qué, el conjunto el para quién y cuánto, y el anuncio lo que ven.
@@ -68,6 +66,8 @@ Cómo montar el test: ABO para que cada variante gaste parejo, mismo conjunto y 
 El mismo creativo en todas las ubicaciones pierde eficiencia: se corta el texto, se pierde el contexto o el formato no encaja. Y el panel te muestra un costo por lead promedio que esconde las ubicaciones caras.
 
 <!-- anim: meta-ads-leads-calificados/promedio-esconde-ubicaciones | Un costo por lead promedio se abre en barras por ubicación; la que cuesta más de 1,5 veces la mejor se pausa y su dinero pasa a las que rinden -->
+
+<!-- muro -->
 
 1. Abre el desglose por ubicación de los últimos 30 días.
 2. Pausa la que tenga un costo por lead mayor a 1,5 veces el de la mejor y pasa ese dinero a las que rinden.

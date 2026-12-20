@@ -30,8 +30,6 @@ Tres cosas lo hacen útil para ventas:
 
 Puedes crearlos con el comando `/agents` dentro de Claude Code, o escribiendo el archivo a mano.
 
-<!-- muro -->
-
 ## Los 4 roles
 
 | Subagente | Su único trabajo | Herramientas | Entrega |
@@ -107,6 +105,8 @@ No uses nada que no esté en la ficha.
 <!-- anim: equipo-4-subagentes-ventas/puntaje-del-calificador | El calificador suma encaje, señales del problema y momento hasta 10 puntos y da el veredicto; un descalificador deja el puntaje en 0 -->
 
 **`redactor.md`**
+
+<!-- muro -->
 
 ```
 ---
