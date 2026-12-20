@@ -13,7 +13,7 @@ import {
   type RichBlock,
   type RichInline,
 } from '@quill/engine';
-import { devLoopbackImages } from '@/lib/dev-loopback-images';
+import { displayImages, storedImageSrc } from '@/lib/dev-loopback-images';
 
 /** The subset of Tiptap's `JSONContent` this bridge reads and writes. */
 export interface DocNode {
@@ -36,7 +36,7 @@ export function helperToDoc(
   helper: string | null | undefined,
   format: HelperFormat | null | undefined,
 ): DocNode {
-  const content = blocksToNodes(devLoopbackImages(helperBlocks(helper, format)));
+  const content = blocksToNodes(displayImages(helperBlocks(helper, format)));
   return {
     type: 'doc',
     content: content.length ? content : [{ type: 'paragraph' }],
@@ -195,7 +195,7 @@ function nodesToBlocks(nodes: DocNode[]): RichBlock[] {
       case 'horizontalRule':
         return [{ type: 'divider' }];
       case 'image': {
-        const src = typeof n.attrs?.src === 'string' ? n.attrs.src : '';
+        const src = typeof n.attrs?.src === 'string' ? storedImageSrc(n.attrs.src) : '';
         const alt = typeof n.attrs?.alt === 'string' ? n.attrs.alt : '';
         return src && isSafeHttpUrl(src) ? [{ type: 'image', src, alt }] : [];
       }

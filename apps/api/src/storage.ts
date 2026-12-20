@@ -81,8 +81,12 @@ export interface ObjectStorage {
   presignGet(key: string, filename: string, inline?: InlineDisposition): Promise<string>;
   /** Object metadata, or null when the key does not exist. */
   head(key: string): Promise<StoredObject | null>;
-  /** The first `bytes` of the object, for magic-byte sniffing. Null when absent. */
-  readHead(key: string, bytes: number): Promise<Uint8Array | null>;
+  /**
+   * The first `bytes` of the object, for magic-byte sniffing. Null when absent.
+   * With `ifMatch`, read only that version (an etag from `head`); a source
+   * written since throws SourceChangedError, as `copy` does.
+   */
+  readHead(key: string, bytes: number, opts?: { ifMatch?: string | null }): Promise<Uint8Array | null>;
   /**
    * Copy one object. With `ifMatch`, copy only that version of the source
    * (an etag from `head`); a source written since throws SourceChangedError,
@@ -197,16 +201,26 @@ export class S3Storage implements ObjectStorage {
     }
   }
 
-  async readHead(key: string, bytes: number): Promise<Uint8Array | null> {
+  async readHead(
+    key: string,
+    bytes: number,
+    opts: { ifMatch?: string | null } = {},
+  ): Promise<Uint8Array | null> {
     try {
       const r = await this.client.send(
-        new GetObjectCommand({ Bucket: this.bucket, Key: key, Range: `bytes=0-${bytes - 1}` }),
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Range: `bytes=0-${bytes - 1}`,
+          ...(opts.ifMatch ? { IfMatch: opts.ifMatch } : {}),
+        }),
       );
       const body = r.Body as { transformToByteArray?: () => Promise<Uint8Array> } | undefined;
       if (!body?.transformToByteArray) return null;
       return await body.transformToByteArray();
     } catch (err) {
       if (isNotFound(err)) return null;
+      if (isPreconditionFailed(err)) throw new SourceChangedError();
       throw err;
     }
   }
@@ -215,10 +229,7 @@ export class S3Storage implements ObjectStorage {
     try {
       await this.copyObject(fromKey, toKey, opts.ifMatch ?? undefined);
     } catch (err) {
-      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
-      if (e?.name === 'PreconditionFailed' || e?.$metadata?.httpStatusCode === 412) {
-        throw new SourceChangedError();
-      }
+      if (isPreconditionFailed(err)) throw new SourceChangedError();
       throw err;
     }
   }
@@ -282,6 +293,12 @@ export class S3Storage implements ObjectStorage {
 
     return removed;
   }
+}
+
+/** A conditional request (`IfMatch`, `CopySourceIfMatch`) whose version no longer matches. */
+function isPreconditionFailed(err: unknown): boolean {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return e?.name === 'PreconditionFailed' || e?.$metadata?.httpStatusCode === 412;
 }
 
 function isNotFound(err: unknown): boolean {

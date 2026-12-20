@@ -16,6 +16,8 @@ describe('rich-doc', () => {
     '![Screen](https://x.test/a.png)\n\nWhat do you do, [firstname]?',
     'Line one\nline two',
     'Before\n\n---\n\nAfter',
+    // An upload: shown scheme-relative in the editor, stored on https again.
+    '![Shot](http://forms.example.org/img/0b6f1c4e-8d2a-4c1e-9f3b-2a7d5e6c8b90.png)',
   ];
   for (const md of samples) {
     it(`round-trips ${JSON.stringify(md)}`, () => {

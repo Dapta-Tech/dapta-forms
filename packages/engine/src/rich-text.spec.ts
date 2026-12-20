@@ -12,6 +12,28 @@ import {
   type RichBlock,
 } from './index';
 
+/** Best of three runs, in ms: one slow run on a busy machine is noise. */
+function timeParse(input: string): number {
+  let best = Infinity;
+  for (let run = 0; run < 3; run++) {
+    const t0 = performance.now();
+    parseRichText(input);
+    best = Math.min(best, performance.now() - t0);
+  }
+  return best;
+}
+
+/**
+ * Linear, judged by growth rather than a wall-clock budget, so a slow CI
+ * runner cannot fail it: four times the input may take at most about eight
+ * times as long (a quadratic parser takes sixteen). The slack absorbs timer
+ * noise on inputs that parse in well under a millisecond.
+ */
+function expectLinear(make: (n: number) => string, n: number): void {
+  const small = timeParse(make(n));
+  const large = timeParse(make(4 * n));
+  expect(large).toBeLessThan(8 * small + 25);
+}
 describe('parseRichText', () => {
   it('returns no blocks for empty input', () => {
     expect(parseRichText('')).toEqual([]);
@@ -334,21 +356,18 @@ describe('review fixes', () => {
   });
 
   it('stays linear on the reviewed pathological inputs', () => {
-    const inputs = [
-      '['.repeat(10000),
-      '!['.repeat(5000),
-      '- a' + '\n'.repeat(10000) + '  b',
-      Array.from({ length: 8 }, (_, d) => `${'  '.repeat(d)}- x`).join('\n') +
-        '\n'.repeat(10000) +
+    const inputs: Array<(n: number) => string> = [
+      (n) => '['.repeat(n),
+      (n) => '!['.repeat(n / 2),
+      (n) => '- a' + '\n'.repeat(n) + '  b',
+      (n) =>
+        Array.from({ length: 8 }, (_, d) => `${'  '.repeat(d)}- x`).join('\n') +
+        '\n'.repeat(n) +
         'y',
-      '`'.repeat(1) + 'a`'.repeat(5000),
-      '[a](b c '.repeat(1500),
+      (n) => '`' + 'a`'.repeat(n / 2),
+      (n) => '[a](b c '.repeat(n / 8),
     ];
-    for (const input of inputs) {
-      const t0 = performance.now();
-      parseRichText(input);
-      expect(performance.now() - t0).toBeLessThan(40);
-    }
+    for (const make of inputs) expectLinear(make, 10000);
   });
 
   it('escapes indented text that would start a block', () => {
@@ -450,10 +469,8 @@ describe('second review fixes', () => {
   });
 
   it('stays linear on runs of links whose URL never closes', () => {
-    for (const input of ['[a]('.repeat(10000), '[a](b'.repeat(8000), '[a](b c'.repeat(6000)]) {
-      const t0 = performance.now();
-      parseRichText(input);
-      expect(performance.now() - t0).toBeLessThan(40);
+    for (const unit of ['[a](', '[a](b', '[a](b c']) {
+      expectLinear((n) => unit.repeat(n), 8000);
     }
   });
 

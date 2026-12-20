@@ -343,7 +343,9 @@ function safeImageSrc(url: string): string | null {
   if (src.length > MAX_URL || !isSafeHttpUrl(src)) return null;
   // Always upgraded, a loopback host included: an http image on a hosted form
   // would have every respondent's browser call its own machine in plain http.
-  // A local development server reverts loopback images itself (web app).
+  // The web app draws the deployment's own uploads scheme-relative, so an
+  // http-only self-host still loads them, and reverts loopback images in
+  // development (`apps/web/lib/dev-loopback-images.ts`).
   return upgradeHttpImageUrl(src);
 }
 

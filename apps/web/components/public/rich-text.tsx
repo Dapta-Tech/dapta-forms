@@ -8,7 +8,7 @@ import {
   type RichBlock,
   type RichInline,
 } from '@quill/engine';
-import { devLoopbackImages } from '@/lib/dev-loopback-images';
+import { displayImages } from '@/lib/dev-loopback-images';
 import { cn } from '@/lib/cn';
 
 /**
@@ -32,7 +32,7 @@ export function RichText({
   /** Accessible name of an image's zoom button when the image has no alt text. */
   zoomLabel?: string;
 }) {
-  const blocks = devLoopbackImages(parseRichText(source));
+  const blocks = displayImages(parseRichText(source));
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   if (blocks.length === 0) return null;

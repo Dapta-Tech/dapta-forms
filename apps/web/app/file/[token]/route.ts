@@ -1,5 +1,5 @@
-import { getMessages, type Locale } from '@quill/shared';
 import { serverApiUrl } from '@/lib/api-url';
+import { textResponse as routeTextResponse } from '@/lib/route-text-response';
 
 /**
  * The permanent file link a webhook payload carries on every file answer
@@ -30,11 +30,6 @@ const BASE_HEADERS = {
   'x-robots-tag': 'noindex',
 } as const;
 
-function localeOf(req: Request): Locale {
-  const accept = req.headers.get('accept-language') ?? '';
-  return accept.trim().toLowerCase().startsWith('es') ? 'es' : 'en';
-}
-
 /** A plain-text answer in the visitor's language. A bare tab needs no more. */
 function textResponse(
   req: Request,
@@ -42,12 +37,7 @@ function textResponse(
   kind: 'notFound' | 'error',
   extra: Record<string, string> = {},
 ): Response {
-  const m = getMessages(localeOf(req)).renderer;
-  const body = kind === 'notFound' ? `${m.notFoundTitle}\n\n${m.notFoundBody}` : `${m.errorTitle}\n\n${m.errorBody}`;
-  return new Response(body, {
-    status,
-    headers: { ...BASE_HEADERS, 'content-type': 'text/plain; charset=utf-8', ...extra },
-  });
+  return routeTextResponse(req, status, kind, { ...BASE_HEADERS, ...extra });
 }
 
 export async function GET(req: Request, ctx: { params: Promise<{ token: string }> }): Promise<Response> {

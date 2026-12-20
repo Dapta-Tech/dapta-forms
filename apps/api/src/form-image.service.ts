@@ -279,8 +279,18 @@ export class FormImageService {
       // `presign` believed a claimed size; this is the real one.
       if (head.size > this.maxBytes) return this.tooLarge();
 
+      // Every read and the copy below are pinned to this one version. Without
+      // an etag a re-PUT could swap an image in for the sniff and the original
+      // back for the copy, so a store that reports none promotes nothing.
+      if (!head.etag) {
+        this.log.error(`image upload for form ${formId}: the store reported no etag for ${staged}`);
+        return UNAVAILABLE;
+      }
+
       const ext = extOfName(uploadId);
-      const sample = await this.storage.readHead(staged, MAGIC_BYTES_SAMPLE);
+      const sample = await this.storage.readHead(staged, MAGIC_BYTES_SAMPLE, {
+        ifMatch: head.etag,
+      });
       const sniffed = sample ? await fileTypeFromBuffer(sample) : undefined;
       // An animated PNG is still a PNG to every browser.
       const actual = sniffed ? canonicalExt(sniffed.ext === 'apng' ? 'png' : sniffed.ext) : null;

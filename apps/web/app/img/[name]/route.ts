@@ -1,5 +1,5 @@
-import { getMessages, type Locale } from '@quill/shared';
 import { serverApiUrl } from '@/lib/api-url';
+import { textResponse as routeTextResponse } from '@/lib/route-text-response';
 
 /**
  * The permanent link of an image a form author placed in a question
@@ -33,11 +33,6 @@ const BASE_HEADERS = {
 /** A cached redirect may never be reused past this, whatever the API says. */
 const MAX_CACHE_SEC = 1800;
 
-function localeOf(req: Request): Locale {
-  const accept = req.headers.get('accept-language') ?? '';
-  return accept.trim().toLowerCase().startsWith('es') ? 'es' : 'en';
-}
-
 /** A plain-text miss, never cached: a transient failure must not stick. */
 function textResponse(
   req: Request,
@@ -45,19 +40,10 @@ function textResponse(
   kind: 'notFound' | 'error',
   extra: Record<string, string> = {},
 ): Response {
-  const m = getMessages(localeOf(req)).renderer;
-  const body =
-    kind === 'notFound'
-      ? `${m.notFoundTitle}\n\n${m.notFoundBody}`
-      : `${m.errorTitle}\n\n${m.errorBody}`;
-  return new Response(body, {
-    status,
-    headers: {
-      ...BASE_HEADERS,
-      'cache-control': 'no-store',
-      'content-type': 'text/plain; charset=utf-8',
-      ...extra,
-    },
+  return routeTextResponse(req, status, kind, {
+    ...BASE_HEADERS,
+    'cache-control': 'no-store',
+    ...extra,
   });
 }
 

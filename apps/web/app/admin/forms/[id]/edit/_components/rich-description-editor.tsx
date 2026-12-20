@@ -112,32 +112,32 @@ export function RichDescriptionEditor({
       setStatus({ kind: 'error', text: m.uploadUnavailable });
       return;
     }
+    // One file of a batch that fails keeps its message up after the batch:
+    // a later file that uploads must not clear it before it can be read.
+    let failure: string | null = null;
     for (const file of files) {
       if (!IMAGE_TYPES.includes(file.type)) {
-        setStatus({ kind: 'error', text: m.uploadWrongType });
+        failure = m.uploadWrongType;
         continue;
       }
       setStatus({ kind: 'busy', text: m.uploading });
       const result = await upload(file);
       if ('url' in result) {
-        setStatus(null);
         const node = { type: 'image', attrs: { src: result.url, alt: '' } };
         const ed = editorRef.current;
         if (!ed) return;
         if (insertAt != null) ed.chain().focus().insertContentAt(insertAt, node).run();
         else ed.chain().focus().insertContent(node).run();
       } else {
-        setStatus({
-          kind: 'error',
-          text:
-            result.error === 'too_large'
-              ? m.uploadTooLarge
-              : result.error === 'wrong_type'
-                ? m.uploadWrongType
-                : m.uploadFailed,
-        });
+        failure =
+          result.error === 'too_large'
+            ? m.uploadTooLarge
+            : result.error === 'wrong_type'
+              ? m.uploadWrongType
+              : m.uploadFailed;
       }
     }
+    setStatus(failure ? { kind: 'error', text: failure } : null);
   };
   const runUploadRef = useRef(runUpload);
   useLayoutEffect(() => {

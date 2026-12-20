@@ -59,16 +59,34 @@ class FakeStorage implements ObjectStorage {
     this.reads.push({ key, filename, inline });
     return `https://bucket.example/${key}?sig=get`;
   }
+  /** One etag per stored object, as S3 gives each PUT its own. */
+  private etags = new WeakMap<object, string>();
+  private nextEtag = 0;
+  etagOf(o: object): string {
+    let tag = this.etags.get(o);
+    if (!tag) this.etags.set(o, (tag = `"v${++this.nextEtag}"`));
+    return tag;
+  }
+  private pinned(key: string, ifMatch: string | null | undefined) {
+    const o = this.objects.get(key);
+    if (o && ifMatch && this.etagOf(o) !== ifMatch) throw new SourceChangedError();
+    return o;
+  }
+
   async head(key: string): Promise<StoredObject | null> {
     const o = this.objects.get(key);
-    return o ? { size: o.size, contentType: 'text/html' } : null;
+    return o ? { size: o.size, contentType: 'text/html', etag: this.etagOf(o) } : null;
   }
-  async readHead(key: string, bytes: number): Promise<Uint8Array | null> {
-    return this.objects.get(key)?.head.slice(0, bytes) ?? null;
+  async readHead(
+    key: string,
+    bytes: number,
+    opts: { ifMatch?: string | null } = {},
+  ): Promise<Uint8Array | null> {
+    return this.pinned(key, opts.ifMatch)?.head.slice(0, bytes) ?? null;
   }
-  async copy(from: string, to: string): Promise<void> {
+  async copy(from: string, to: string, opts: { ifMatch?: string | null } = {}): Promise<void> {
+    const o = this.pinned(from, opts.ifMatch);
     this.copies.push({ from, to });
-    const o = this.objects.get(from);
     if (o) this.objects.set(to, o);
   }
   async deletePrefix(): Promise<number> {
@@ -308,6 +326,53 @@ describe('complete', () => {
       error: 'IMAGE_NOT_UPLOADED',
       status: 400,
     });
+  });
+
+  it('sniffs only the version it checked: an image swapped in for the read is refused', async () => {
+    // A re-PUT on the live upload URL swaps a real image in after the HEAD,
+    // so the sniff would pass, and could put the original back before the
+    // copy, whose etag pin would then pass too. The pinned read refuses it.
+    class SwappingStorage extends FakeStorage {
+      override async readHead(
+        key: string,
+        bytes: number,
+        opts: { ifMatch?: string | null } = {},
+      ): Promise<Uint8Array | null> {
+        const original = this.objects.get(key)!;
+        this.objects.set(key, { size: PNG.length, head: PNG });
+        try {
+          return await super.readHead(key, bytes, opts);
+        } finally {
+          this.objects.set(key, original); // same object, same etag
+        }
+      }
+    }
+    const swapping = new SwappingStorage();
+    const svc2 = new FormImageService(db, ENV, swapping);
+    const r = await svc2.presign(form.accountId, form.id, { contentType: 'image/png', size: HTML.length });
+    const id = (r as { uploadId: string }).uploadId;
+    swapping.objects.set(swapping.signed.at(-1)!.key, { size: HTML.length, head: HTML });
+    expect(await svc2.complete(form.accountId, form.id, id)).toMatchObject({
+      error: 'IMAGE_NOT_UPLOADED',
+      status: 400,
+    });
+    expect(swapping.copies).toEqual([]);
+  });
+
+  it('promotes nothing when the store reports no etag to pin the checks to', async () => {
+    class UntaggedStorage extends FakeStorage {
+      override async head(key: string): Promise<StoredObject | null> {
+        const h = await super.head(key);
+        return h ? { ...h, etag: null } : null;
+      }
+    }
+    const untagged = new UntaggedStorage();
+    const svc2 = new FormImageService(db, ENV, untagged);
+    const r = await svc2.presign(form.accountId, form.id, { contentType: 'image/png', size: PNG.length });
+    const id = (r as { uploadId: string }).uploadId;
+    untagged.objects.set(untagged.signed.at(-1)!.key, { size: PNG.length, head: PNG });
+    expect(await svc2.complete(form.accountId, form.id, id)).toMatchObject({ status: 503 });
+    expect(untagged.copies).toEqual([]);
   });
 
   it('returns a null url, and the path, without PUBLIC_APP_URL', async () => {
