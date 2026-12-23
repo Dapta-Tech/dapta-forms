@@ -1934,6 +1934,40 @@ describe('DaptiChat, following what comes in', () => {
     expect(onTurnEnd.mock.calls[0]![1].closing.id).toBe(id ?? undefined);
   });
 
+  it.each([
+    ['dforms-onboarding-questions', false],
+    ['dforms-formats', true],
+  ] as const)('a line after a replaced select (%s) does not bring the card back; the line stays: %s', async (id, lineStays) => {
+    // Seen in dev on 2026-12-23: Dapti wrote a line after its list, and the list was drawn twice.
+    const live = liveStream();
+    fetchMock.mockResolvedValueOnce(live.response);
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <DaptiChat m={es} builderHref="/admin/forms" daptaUrl={null} scriptedAnswer={{ steps: () => null, replaces: (select) => !select || select.id === id }} />,
+      );
+    });
+    await send('Propón las preguntas de mi form');
+    const text = `Estas preguntas le hablan a tus pacientes.\n\n\`\`\`dcb-select\nid: ${id}\nquestion: Estas son las preguntas de tu form\nmultiple: true\noptions:\n  - label: ¿Cuál es tu correo?\n  - label: ¿Cuál es tu WhatsApp?\n\`\`\`\n\nPuedes marcar las que quieras y confirmar.`;
+    const noCard = () => {
+      expect(host!.textContent).toContain('Estas preguntas le hablan a tus pacientes.');
+      expect(q('[data-testid="dapti-multi-select"]')).toBeNull();
+      expect(q('[data-dcb-type="dcb-select"]')).toBeNull();
+    };
+    await act(async () => live.push(sseText([USAGE_FREE, { data: { type: 'llm_token', data: { token: text } } }])));
+    await settle();
+    noCard();
+    await act(async () => {
+      live.push(sseText([{ data: { type: 'final_response', conversation_id: 'conv-1', content: text } }, { data: { type: 'done' } }]));
+      live.close();
+    });
+    await settle();
+    noCard();
+    expect(host!.textContent!.includes('Puedes marcar las que quieras')).toBe(lineStays);
+  });
+
   it('a card stays the same card when the turn ends on it and when the next message goes out', async () => {
     const PUBLISH_TURN = 'Listo.\n\n```dcb-confirm\ntitle: "Publicar los cambios"\ndescription: "Color nuevo."\nconfirm: Publicar\ncancel: Descartar cambios\n```';
     const form = {

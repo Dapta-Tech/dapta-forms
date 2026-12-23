@@ -206,7 +206,10 @@ export type DaptiSelect = Extract<DaptiBlock, { type: 'dcb-select' }>;
  * How the onboarding script draws Dapti's answers in its conversation
  * (`DaptiChat`'s `scriptedAnswer`): `steps` draws the steps of the answer to
  * `question` (undefined: the chat's own), and a closing select that
- * `replaces` names is left out, the script's own card standing in for it.
+ * `replaces` names is left out, the script's own card standing in for it. The
+ * model may still write a line after its card: the card is left out all the
+ * same, and so is that line under a card of the onboarding's own ("tick the
+ * ones you want"), which speaks of what is not there.
  * While one streams its `id` is not known yet (null): `replaces` then says
  * whether that answer ends on one of those, so nothing shows and then goes.
  */
@@ -214,6 +217,9 @@ export interface DaptiScriptedAnswer {
   steps: (message: DaptiChatMessage, question: string) => ReactNode | undefined;
   replaces: (select: DaptiSelect | null, question: string) => boolean;
 }
+
+/** The `id` of the cards of the onboarding contract: `dforms-onboarding` and `dforms-onboarding-questions`. */
+const ONBOARDING_CARD = /^dforms-onboarding(-|$)/;
 
 /** The person asked the system for less motion: scrolls jump instead of gliding. */
 function reducedMotion(): boolean {
@@ -1907,13 +1913,14 @@ function AssistantMessage({
   // A closing card the script's own one stands in for. Left out while it
   // streams too (its "Preparing options" outline included), so the card that
   // stays is drawn once: never the choice first and the script's a moment later.
-  const closing = scripted ? (message.status === 'done' ? lastFenceIndex(all) : all.length - 1) : -1;
-  const closingSeg = closing >= 0 && closing === all.length - 1 ? all[closing]! : null;
+  const closing = scripted ? lastFenceIndex(all) : -1;
+  const closingSeg = closing >= 0 ? all[closing]! : null;
   const closingSelect =
     closingSeg !== null &&
     ((closingSeg.kind === 'block' && closingSeg.block.type === 'dcb-select' && scripted!.replaces(closingSeg.block, question)) ||
       (closingSeg.kind === 'pending' && closingSeg.type === 'dcb-select' && scripted!.replaces(null, question)));
-  const segments = closingSelect ? all.slice(0, closing) : all;
+  const onboardingCard = closingSeg?.kind === 'block' && closingSeg.block.type === 'dcb-select' && ONBOARDING_CARD.test(closingSeg.block.id ?? '');
+  const segments = closingSelect ? [...all.slice(0, closing), ...(onboardingCard ? [] : all.slice(closing + 1))] : all;
   // The script draws the steps of its build; undefined leaves the chat's own.
   const scriptedSteps = scripted ? scripted.steps(message, question) : undefined;
   // The language Dapti answered in, read from its text: the cards and files
