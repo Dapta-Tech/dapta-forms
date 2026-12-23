@@ -83,8 +83,7 @@ import { DaptiWorkspaceChanged } from './dapti-workspace';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
 import { suggestionTurnFor, type DaptiSuggestionTurn } from '@/lib/dapti/suggestions';
 import { isEmptyAnswer, noteTurnEvent, NO_TURN_FACTS, type DaptiEmptyTurn, type DaptiTurnFacts } from '@/lib/dapti/empty-turn';
-import { PRIVATE } from '@/lib/replay-privacy';
-import { privateTurnsFrom } from '@/lib/dapti/private-turns';
+import { REPLAY_READABLE } from '@/lib/replay-privacy';
 
 /**
  * The side padding around the column, the same for the log and every row of
@@ -1433,7 +1432,6 @@ export function DaptiChat({
   // A confirm card is answered by its own buttons only: typing something else
   // leaves it open until a newer card or a change made by Dapti replaces it.
   const confirmStates = useMemo(() => daptiConfirmStates(messages), [messages]);
-  const privateFrom = privateTurnsFrom(messages, { pending: streaming || recovering });
   const confirmChoices = useMemo(() => daptiConfirmChoices(messages), [messages]);
   // A card's click is sent in fixed protocol words (`Cancelo`); its bubble
   // says what it did, in the card's language. Those clicks say nothing about
@@ -1611,6 +1609,8 @@ export function DaptiChat({
     <section
       aria-label={m.label}
       data-testid="dapti-chat"
+      // What the person writes to Dapti, and its cards' fields, read in recordings.
+      {...REPLAY_READABLE}
       data-free-used={usage?.freeUsed}
       data-free-limit={usage?.freeLimit}
       data-collapsed={collapsed || undefined}
@@ -1696,10 +1696,7 @@ export function DaptiChat({
                 // an `sr-only` box placed at the end of a flex row stuck out
                 // 1 px past the column (its -1 px margin), and that pixel gave
                 // the whole message list a side-to-side scrollbar.
-                // Keyed on the mark: the recorder masks a text when it first
-                // records its node and never sends it again for a class taken
-                // off, so a question shown in clear after its turn is a new node.
-                <div key={i >= privateFrom ? 'private' : 'clear'} data-testid="dapti-user-message" className={i >= privateFrom ? PRIVATE : undefined}>
+                <div data-testid="dapti-user-message">
                   <p className="sr-only">{m.you}</p>
                   <div className="flex justify-end">
                     <UserBubble text={bubbleText(i)} m={m} />
@@ -1708,7 +1705,6 @@ export function DaptiChat({
               ) : (
                 <AssistantMessage
                   message={msg}
-                  hidden={i >= privateFrom}
                   m={m}
                   answer={answerAfter(messages, i)}
                   confirmStates={confirmStates[i] ?? []}
@@ -1835,7 +1831,6 @@ function lastFenceIndex(segments: ReturnType<typeof splitDaptiSegments>): number
 
 function AssistantMessage({
   message,
-  hidden = false,
   m: platformMessages,
   answer,
   confirmStates,
@@ -1864,8 +1859,6 @@ function AssistantMessage({
   formCard = null,
 }: {
   message: DaptiChatMessage;
-  /** The answer may repeat responses or credentials: hidden from session recordings (`privateTurnsFrom`). */
-  hidden?: boolean;
   m: DaptiMessages;
   answer: string | null;
   /** The state of each confirm card of the message, in order (`daptiConfirmStates`). */
@@ -1956,8 +1949,7 @@ function AssistantMessage({
       {segments.length ? (
         // The cards beside the text draw this app's public links as the text does.
         <DaptiLinksProvider value={linkChips}>
-          {/* A new node when the mark comes off, for the recorder (see the question's). */}
-          <div key={hidden ? 'private' : 'clear'} className={cn(hidden && PRIVATE, 'w-full min-w-0')}>
+          <div className="w-full min-w-0">
             {segments.map((seg, i) => {
               switch (seg.kind) {
                 case 'markdown':

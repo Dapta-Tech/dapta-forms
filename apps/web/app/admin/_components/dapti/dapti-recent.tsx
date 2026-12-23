@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { t, type FormsMessages } from '@quill/shared';
 import { historyStamp } from '@/lib/dapti/history-time';
 import { daptiFetch } from '@/lib/dapti/workspace-pin';
-import { PRIVATE } from '@/lib/replay-privacy';
 import { DAPTI_CONVERSATIONS_PATH, type DaptiHistoryRow } from './dapti-history';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
@@ -84,7 +83,7 @@ export function DaptiRecent({
               onClick={() => onOpen(row.conversationId)}
               className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-accent"
             >
-              <span className={`${PRIVATE} min-w-0 truncate text-sm text-foreground`}>{row.title ?? m.untitled}</span>
+              <span className="min-w-0 truncate text-sm text-foreground">{row.title ?? m.untitled}</span>
               {row.updatedAt ? (
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{when(row.updatedAt)}</span>
               ) : null}

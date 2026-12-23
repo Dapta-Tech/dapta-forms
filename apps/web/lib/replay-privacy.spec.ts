@@ -52,10 +52,32 @@ describe('inputs', () => {
     expect(privacy.input('Ana', el('<input data-at>'))).toBe('***');
   });
 
-  it('read on the builder canvas, except a password or one inside the mark', () => {
+  it('read inside the readable mark, except a password or one inside the mark', () => {
     expect(privacy.input('What is your name?', el('<div data-replay-readable><textarea data-at></textarea></div>'))).toBe('What is your name?');
     expect(privacy.input('abc', el('<div data-replay-readable><input type="password" data-at></div>'))).toBe('***');
     expect(privacy.input('abc', el(`<div data-replay-readable><input class="${PRIVATE}" data-at></div>`))).toBe('***');
+  });
+});
+
+describe('inside the readable mark', () => {
+  const inside = () => el('<div data-replay-readable><textarea data-at></textarea></div>');
+
+  it('a web address keeps its page, typed or drawn', () => {
+    const s = 'Copia las preguntas de https://acme.example.com/servicios/citas?lang=es';
+    expect(privacy.input(s, inside())).toBe(s);
+    expect(privacy.text(s, inside())).toBe(s);
+  });
+
+  it('webhooks, keys and emails stay starred', () => {
+    for (const read of [privacy.input, privacy.text]) {
+      const out = read(`Send ana@example.com to ${HOOK} with whsec_9f8e7d6c5b4a and A1b2C3d4E5f6G7h8I9j0K1, or https://example.com/t/A1b2C3d4E5f6G7h8I9j0K1`, inside());
+      expect(out).not.toMatch(/ana@|catch|s3cr3t|9f8e|A1b2/);
+      expect(out).toMatch(/^Send \*+ to https:\/\/hooks\.example\.com/);
+    }
+  });
+
+  it('gives way to the private mark', () => {
+    expect(privacy.text('Ana', el(`<div data-replay-readable><p class="${PRIVATE}" data-at></p></div>`))).toBe('***');
   });
 });
 
