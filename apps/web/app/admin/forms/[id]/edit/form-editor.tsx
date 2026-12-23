@@ -1577,7 +1577,7 @@ export function FormEditor({
               </main>
 
               {/* Right settings */}
-              <aside className="min-h-0 overflow-y-auto border-t border-border lg:border-t-0">
+              <aside className="min-h-0 overflow-y-auto border-t border-border lg:border-t-0" {...REPLAY_READABLE}>
                 {selectedStep && selected != null ? (
                   <QuestionSettings
                     formId={id}

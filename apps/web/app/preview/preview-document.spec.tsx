@@ -162,3 +162,10 @@ describe("the preview with a phone's keyboard open", () => {
     expect(barAside()).toBe(false);
   });
 });
+
+describe('the builder preview in session recordings', () => {
+  it('reads what its owner tries in it: the mark is inside the frame, where the builder\'s own does not reach', async () => {
+    await preview('slides');
+    expect(document.querySelector('[data-testid="live-preview"]')!.hasAttribute('data-replay-readable')).toBe(true);
+  });
+});

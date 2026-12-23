@@ -15,13 +15,19 @@
  * and buttons next to the value should stay readable. A portal leaves its
  * parent in the DOM, so mark what is inside it.
  *
- * Inputs need no mark to be hidden: every field is starred in recordings. The
- * builder's canvas, whose fields ARE the form on screen, opts out with
- * `REPLAY_READABLE`. `PRIVATE` wins over it.
+ * Inputs need no mark to be hidden: every field is starred in recordings. What
+ * the member writes to use the product opts out with `REPLAY_READABLE`: the
+ * whole chat with Dapti, the builder's canvas and settings, the preview, and
+ * their own words in the onboarding. Without it a recording does not say what
+ * the person came for. `PRIVATE` wins over it: in the chat, the cards that list
+ * responses and the files stay starred. What Dapti says in its own words about
+ * a response does read.
  *
  * Unmarked text still goes through a pattern net (emails, web addresses past
- * their host, keys), for what people paste into the chat. It is a net, not a
- * reason to leave the mark out.
+ * their host, keys), for what people paste. It is a net, not a reason to leave
+ * the mark out. Inside `REPLAY_READABLE` a link of this app keeps its path; one
+ * of another site shows its host only, since a private endpoint can look like
+ * any page. Fields for an email, a phone or a password are starred there too.
  *
  * `replay-privacy.surfaces.spec.ts` fails when a credential field is drawn
  * without the mark. It goes by names, so it cannot know every answer: a new
@@ -35,7 +41,7 @@
  */
 export const PRIVATE = 'ph-sensitive';
 
-/** Spread on a wrapper whose fields stay readable in recordings: `<div {...REPLAY_READABLE}>`. */
+/** Spread on a wrapper (or a field) that stays readable in recordings: `<div {...REPLAY_READABLE}>`. */
 export const REPLAY_READABLE = { 'data-replay-readable': '' } as const;
 
 /**
@@ -73,23 +79,30 @@ export const REPLAY_PRIVACY_JS =
   `function link(s){return light(String(s).replace(W,function(m,a,b){return a+(/hook/i.test(m)?star(b):a===location.origin&&/^\\/admin\\b/.test(b)?b:keys(b))}))}` +
   `function words(s){return keys(address(String(s).replace(W,function(m,a,b){return a+star(b)})).replace(M,star).replace(K,star))}` +
   `function has(e,q){return !e||!e.closest||!!e.closest(q)}` +
-  `function text(s,e){return has(e,P)?star(s):words(s)}` +
-  `function input(s,e){return !e||!e.closest||e.type==='password'||has(e,P)||!has(e,R)?star(s):words(s)}` +
+  // Inside the readable mark: another site's address may be a webhook with no sign of it, so only its host shows.
+  `function near(s){return light(String(s).replace(W,function(m,a,b){return a+(a===location.origin?(/^\\/admin\\b/.test(b)?b:keys(b)):star(b))}))}` +
+  `function said(s){return keys(near(s))}` +
+  // A field is read at every keystroke: an email is starred from its @ on, before it is whole.
+  `function typed(s){return said(String(s).replace(/[^\\s@]+@\\S*/g,star))}` +
+  `function text(s,e){return has(e,P)?star(s):has(e,R)?said(s):words(s)}` +
+  `function input(s,e){return !e||!e.closest||/^(password|email|tel)$/.test(e.type)||has(e,P)||!has(e,R)?star(s):typed(s)}` +
   `function attr(n,v,e){if(!A.test(n))return v;if(has(e,P))return star(v);if(/^data:/i.test(v))return v;` +
-  `if(n==='href'&&/^a$/i.test(e.tagName))return link(v);` +
-  `return /^(href|xlink:href|src|srcset|rr_src|action|poster|cite|content|name|data-.+)$/i.test(n)?light(v):words(v)}` +
+  `var r=has(e,R);if(n==='href'&&/^a$/i.test(e.tagName))return r?near(v):link(v);` +
+  `return /^(href|xlink:href|src|srcset|rr_src|action|poster|cite|content|name|data-.+)$/i.test(n)?light(v):r?said(v):words(v)}` +
   // `$elements_chain` is one string: its words are scrubbed in full, the rest lightly, so selectors still match.
-  `function chain(s){return link(s.replace(/((?:text|attr__(?:title|alt|placeholder|value|aria-label))=")((?:[^"\\\\]|\\\\.)*)/g,function(m,a,b){return a+words(b)}))}` +
+  // `L` is `near` for an event from inside the readable mark, which its elements carry as an attribute.
+  `var L=link;` +
+  `function chain(s){return L(s.replace(/((?:text|attr__(?:title|alt|placeholder|value|aria-label))=")((?:[^"\\\\]|\\\\.)*)/g,function(m,a,b){return a+words(b)}))}` +
   `function walk(v,k,d){if(typeof v==='string'){` +
   `if(k==='$elements_chain')return chain(v);` +
   `if(k==='$el_text'||/^attr__(title|alt|placeholder|value|aria-label)$/.test(k)||/^\\$exception/.test(k))return words(v);` +
-  `return k.indexOf('attr__')===0||k==='$external_click_url'?link(v):address(v)}` +
+  `return k.indexOf('attr__')===0||k==='$external_click_url'?L(v):address(v)}` +
   `if(!v||typeof v!=='object'||d>8)return v;` +
   `if(Array.isArray(v))return v.map(function(x){return walk(x,k,d+1)});` +
   `if(Object.prototype.toString.call(v)!=='[object Object]')return v;` +
   `var o={};Object.keys(v).forEach(function(x){o[address(x)]=walk(v[x],/^\\$exception/.test(k)?k:x,d+1)});return o}` +
   // The recorder's own event is compressed by now and was masked node by node.
-  `function event(e){if(e&&e.event!=='$snapshot')['properties','$set','$set_once'].forEach(function(k){if(e[k])e[k]=walk(e[k],k,0)});return e}` +
+  `function event(e){if(e&&e.event!=='$snapshot'){var q=e.properties||{};L=/data-replay-readable/.test(JSON.stringify([q.$elements,q.$elements_chain]))?near:link;['properties','$set','$set_once'].forEach(function(k){if(e[k])e[k]=walk(e[k],k,0)})}return e}` +
   `return{text:text,input:input,attr:attr,address:address,request:request,event:event}})()`;
 
 /**

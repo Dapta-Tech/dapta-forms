@@ -38,7 +38,7 @@ import { PanelHeader, ResponseDetailView } from '@/app/admin/forms/[id]/submissi
 import { ChoiceBody } from '@/app/admin/forms/[id]/submissions/summary/summary-cards';
 import { ToastProvider } from '@/components/toast';
 import { splitDaptiSegments } from '@/lib/dapti/dcb';
-import { REPLAY_PRIVACY_JS } from './replay-privacy';
+import { REPLAY_PRIVACY_JS, REPLAY_READABLE } from './replay-privacy';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -193,8 +193,9 @@ describe('answers', () => {
       ['```dcb-responses', 'form_id: "f1"', 'title: "Last responses"', 'rows:', '  - response_id: "r1"', `    name: "${ANSWER}"`, '    q1: "Company"', `    a1: "${ANSWER} Ltd"`, '```'].join('\n'),
     ).find((s) => s.kind === 'block');
     if (seg?.kind !== 'block') throw new Error('no block');
+    // As the chat draws them: the mark wins over its readable wrapper.
     await draw(
-      <>
+      <div {...REPLAY_READABLE}>
         <DaptiBlockView block={seg.block} m={m} onSend={vi.fn()} answer={null} disabled={false} daptaUrl={null} confirmState="open" />
         <DaptiAttachments
           {...({
@@ -203,13 +204,15 @@ describe('answers', () => {
             m,
           } as unknown as Parameters<typeof DaptiAttachments>[0])}
         />
-      </>,
+      </div>,
     );
     expectHidden(ANSWER, 'Last responses');
   });
+});
 
-  it('in the titles of past conversations, which start with the question', async () => {
-    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ conversations: [{ conversationId: 'c1', title: `What did ${ANSWER} answer?`, updatedAt: null }] })));
+describe('what the member writes to Dapti', () => {
+  it('reads in the titles of past conversations', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ conversations: [{ conversationId: 'c1', title: `Create a form for ${ANSWER}`, updatedAt: null }] })));
     await draw(
       <>
         <DaptiHistory m={en.home.daptiHome} locale="en" timeZone="UTC" currentId={null} onOpen={vi.fn()} />
@@ -217,8 +220,7 @@ describe('answers', () => {
       </>,
     );
     await act(async () => new Promise((r) => setTimeout(r, 0)));
-    expect(document.querySelectorAll('[data-testid="dapti-history-row"], [data-testid="dapti-recent-row"]')).toHaveLength(2);
-    expectHidden(ANSWER, en.home.daptiHome.historyTitle);
+    expect(recorded().split('\n').filter((line) => line === `Create a form for ${ANSWER}`)).toHaveLength(2);
   });
 });
 

@@ -5,6 +5,7 @@ import type { FormConfig as PublicFormConfig } from '@quill/types';
 import { FormRenderer } from '@/app/[accountCode]/[handle]/[slug]/form-renderer';
 import { VerticalFormRenderer } from '@/app/[accountCode]/[handle]/[slug]/vertical-form-renderer';
 import { isTextEntry, revealInScrollers } from '@/lib/keyboard-reveal';
+import { REPLAY_READABLE } from '@/lib/replay-privacy';
 import { useDocumentLang } from '@/components/document-lang';
 import {
   PREVIEW_ACCOUNT_CODE,
@@ -111,7 +112,14 @@ export function PreviewDocument() {
           inside one plain div), so nothing about the box tree differs. */}
       {/* `lang` mirrors the public page's wrapper: the FORM's language, not the
           editor's, so the preview is announced the way the real page will be. */}
-      <div data-testid="live-preview" data-preview-state={input ? 'ready' : 'waiting'} lang={input?.locale}>
+      {/* Whoever builds the form fills this one: what they try reads in
+          recordings. The builder's own mark does not reach into the frame. */}
+      <div
+        data-testid="live-preview"
+        data-preview-state={input ? 'ready' : 'waiting'}
+        lang={input?.locale}
+        {...REPLAY_READABLE}
+      >
         {input ? (
           input.layout === 'vertical' ? (
             // One page scrolls — there is no screen to start at, so no `startAt`.
