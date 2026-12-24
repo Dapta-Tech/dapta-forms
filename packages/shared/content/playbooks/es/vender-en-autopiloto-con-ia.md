@@ -58,8 +58,6 @@ Las ventas de alto retorno son las que salen de tapar esas fugas, no de consegui
 - Una tarde para tener las cinco funcionando.
 - Tus apps de siempre: WhatsApp, Gmail, tu calendario y tu CRM.
 
-<!-- muro -->
-
 ## 01 · dForms: el creador de formularios para agentes de IA
 
 *Con IA · Gratis para siempre y de código abierto · Tapa la fuga 1: hablas con todos por igual*
@@ -106,6 +104,8 @@ Las ventas de alto retorno son las que salen de tapar esas fugas, no de consegui
 **Se usa con:** WhatsApp, Google Calendar, HubSpot y Salesforce.
 
 <!-- dapta: whatsapp | Prueba tus agentes de WhatsApp hoy de forma gratuita usando Dapta -->
+
+<!-- muro -->
 
 ## 03 · Un agente de IA que llama por ti
 

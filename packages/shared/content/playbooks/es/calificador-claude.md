@@ -26,8 +26,6 @@ Las preguntas correctas hacen el trabajo del SDR. Un lead que responde «tengo p
 
 El problema nunca fue hacer preguntas, fue saber cuáles. Ahí entra Claude: lee tu negocio y deduce tu cliente ideal, escribe las preguntas que separan compradores de curiosos, le pone puntaje a cada respuesta y define el umbral para agendar.
 
-<!-- muro -->
-
 ## Qué hace el sistema de punta a punta
 
 1. **El lead entra al formulario,** desde tu LinkedIn, tu web, un QR o donde sea.
@@ -66,6 +64,8 @@ Sin introducción ni cierre. Este es el sitio: [URL DE TU SITIO]
 ```
 
 **Prompt 2 · Escribe las preguntas que califican.**
+
+<!-- muro -->
 
 ```
 Eres un diseñador de formularios de calificación B2B. Con el ICP de arriba, diseña las preguntas exactas de un formulario que separa compradores de curiosos.

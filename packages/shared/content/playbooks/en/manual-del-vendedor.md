@@ -44,8 +44,6 @@ Quick win:           [what they get in 24 hours or in the first week]
 I do it for them:    [what you take off their plate]
 ```
 
-<!-- muro -->
-
 ## Method 2: find your real price
 
 Nobody knows their right price on day one. Instead of guessing, raise it in steps and let buyers tell you where to stop.
@@ -88,6 +86,8 @@ Ratio = what you make ÷ C                   = ______
 ```
 
 Illustrative example from a yoga studio: ($80 - $30) × 6 months = $300 each client brings in. Getting one costs $20 × 5 leads = $100. A 3 to 1 ratio: at 3 or more, you can spend more on getting clients. If it's lower, raise your price (method 2), get them to stay longer, sell them something else or close more of the people already coming in (part 3).
+
+<!-- muro -->
 
 ## Method 5: sell to your best clients
 

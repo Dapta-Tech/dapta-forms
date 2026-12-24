@@ -44,8 +44,6 @@ Victoria rápida:    [lo que logran en 24 horas o en la primera semana]
 Lo hago por ellos:  [qué les quitas de encima]
 ```
 
-<!-- muro -->
-
 ## Método 2: encuentra tu precio real
 
 Nadie sabe su precio correcto el primer día. En vez de adivinar, súbelo por escalones y deja que los compradores te digan dónde parar.
@@ -88,6 +86,8 @@ Relación = lo que sale ÷ C               = ______
 ```
 
 Ejemplo ilustrativo de un estudio de yoga: ($80 − $30) × 6 meses = $300 que deja cada cliente. Conseguirlo cuesta $20 × 5 leads = $100. Relación 3 a 1: con 3 o más, puedes invertir más en conseguir clientes. Si está por debajo, sube el precio (método 2), haz que se queden más tiempo, véndeles algo más o cierra más de los que ya llegan (parte 3).
+
+<!-- muro -->
 
 ## Método 5: véndele a tus mejores clientes
 

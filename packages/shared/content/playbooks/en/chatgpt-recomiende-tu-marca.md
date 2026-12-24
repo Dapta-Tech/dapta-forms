@@ -28,8 +28,6 @@ When someone asks for "the best [category] for [use case]," ChatGPT, Gemini, Per
 
 **Do it today:** write down the 5 questions your ideal client would ask an AI before buying from you.
 
-<!-- muro -->
-
 ## 2. The 15-minute test
 
 Before you change anything, see where you stand. Open a new chat in ChatGPT, Gemini and Perplexity. Paste each prompt, swap what's in [brackets] and run it 3 times, because the answers change.
@@ -74,6 +72,8 @@ SEO is showing up in Google's results. GEO (generative engine optimization) is s
 The first one matters because OpenAI says in its documentation that if you block OAI-SearchBot, your site won't show up in ChatGPT's search answers.
 
 **Myths not to buy into:** that you need an llms.txt file (Google says it doesn't use it), that you need special schema for AI, that someone can put you "at number 1 on ChatGPT" or that backlinks are the only thing that matters.
+
+<!-- muro -->
 
 ## 4. Reddit and forums
 

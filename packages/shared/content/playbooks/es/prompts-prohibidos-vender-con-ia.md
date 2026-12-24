@@ -52,8 +52,6 @@ PARA EMPEZAR: responde solo "Listo" y espera mi primera instrucción.
 
 Por qué funciona: las líneas de «nunca inventes» y «pregúntame antes» son las que más cambian el resultado. Sin ellas, la IA rellena con supuestos.
 
-<!-- muro -->
-
 ## Momento 1: el primer contacto
 
 **$2K · Prompt 02 · El correo que sí se lee.** Antes de escribirle a alguien nuevo. Te da 2 correos y 3 asuntos.
@@ -119,6 +117,8 @@ ENTREGA: 3 versiones: cálida, directa y con humor.
 ```
 
 **$6K · Prompt 07 · Cadena anti no-show.** Al agendar cualquier reunión.
+
+<!-- muro -->
 
 ```
 CONTEXTO: Reunión de [tipo], agendada con [X] días de anticipación.

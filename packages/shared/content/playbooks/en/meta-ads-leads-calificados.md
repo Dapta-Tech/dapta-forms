@@ -31,8 +31,6 @@ Meta needs roughly 50 optimization events in a week to exit the learning phase. 
 
 **Rule of thumb:** raise the budget by 20% at most every 3 or 4 days.
 
-<!-- muro -->
-
 ## Structure: CBO or ABO
 
 Three levels: the campaign sets the why, the ad set sets the who and how much, and the ad is what people see.
@@ -68,6 +66,8 @@ How to set up the test: ABO so each variant spends evenly, same ad set and same 
 The same creative across every placement loses efficiency: the copy gets cut off, the context gets lost or the format doesn't fit. And the dashboard shows you an average cost per lead that hides the expensive placements.
 
 <!-- anim: meta-ads-leads-calificados/promedio-esconde-ubicaciones | An average cost per lead breaks out into bars by placement; the one costing more than 1.5x the best gets paused and its money moves to the ones that perform -->
+
+<!-- muro -->
 
 1. Open the placement breakdown for the last 30 days.
 2. Pause any placement with a cost per lead more than 1.5x your best one and move that money to the ones that perform.

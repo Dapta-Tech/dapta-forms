@@ -49,8 +49,6 @@ Un formulario que califica hace las preguntas por ti antes de que hables con nad
 
 **La regla:** las preguntas que haces en la llamada, hazlas en el formulario. La llamada queda para lo único que vale caro: venderle.
 
-<!-- muro -->
-
 ## Paso 1: crea tu cuenta de dForms, gratis
 
 dForms es un creador de formularios con IA, gratis: sin planes, sin límite de respuestas y sin tarjeta. Entras con una cuenta de Dapta (la empresa detrás de dForms), que también es gratis.
@@ -122,6 +120,8 @@ Créalo y dame el link público.
 ```
 
 **Tip:** cambia los montos a tu moneda y a tus precios reales. Que el rango del medio sea tu servicio de siempre.
+
+<!-- muro -->
 
 ## 02 · Un quiz de 5 preguntas en vez de «Contáctanos» (plantilla: quiz)
 

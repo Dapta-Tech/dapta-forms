@@ -30,8 +30,6 @@ En 1979, Daniel Kahneman y Amos Tversky publicaron la teoría prospectiva: las p
 
 Traducido a tu feed: «Aprende a ganar más este año» compite contra todas las promesas que tu audiencia ya escuchó y ya no cree. «Estás dejando ir [monto] cada mes sin saberlo» se siente como una amenaza a algo que ya le pertenece. Esto no significa hooks que asusten. Significa que el lector sienta, con precisión de número, que ya está perdiendo algo.
 
-<!-- muro -->
-
 ## Los 3 tipos de dolor
 
 Antes de escribir, identifica qué tan consciente está tu audiencia de su problema:
@@ -70,6 +68,8 @@ Un detalle de formato: «2 horas al día» duele más que «730 horas al año»,
 ## La fórmula de 4 partes
 
 En este orden exacto:
+
+<!-- muro -->
 
 1. **Número específico.** Va primero porque es lo que detiene el scroll.
 2. **Consecuencia.** La traducción a pérdida que el lector puede calcular para su negocio.
