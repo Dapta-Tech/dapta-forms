@@ -21,7 +21,7 @@ import {
   type VanityOutcome,
 } from '@quill/db';
 import { canClaimVanitySlug, withNewFormBranding } from '@quill/engine';
-import { getMessages } from '@quill/shared';
+import { countryOfPhone, getMessages } from '@quill/shared';
 import type {
   AccountOnboarding,
   FormTemplateId,
@@ -85,6 +85,18 @@ function onboardingAbout(
     (listed && getMessages(blob.locale ?? locale ?? 'en').admin.onboarding.industry.options[listed]);
   if (!blob.purpose && !industry) return null;
   return { ...(blob.purpose ? { purpose: blob.purpose } : {}), ...(industry ? { industry } : {}) };
+}
+
+/**
+ * What else of the wizard the first form is built with: the CRM they use (its
+ * contacts are matched by email, so the form has to ask for one) and the
+ * country of the phone they gave. `none` is no CRM. Null with neither.
+ */
+function onboardingSetup(blob: AccountOnboarding | null | undefined, phone: string | null | undefined): { crm?: string; phoneCountry?: string } | null {
+  const crm = blob?.crm && blob.crm !== 'none' ? blob.crm : null;
+  const phoneCountry = countryOfPhone(phone);
+  if (!crm && !phoneCountry) return null;
+  return { ...(crm ? { crm } : {}), ...(phoneCountry ? { phoneCountry } : {}) };
 }
 
 /** Authed host/dashboard operations. All are scoped to the caller's account. */
@@ -182,6 +194,7 @@ export class AdminService {
       onboardingDemoFormId,
       // Only for whoever can answer the wizard: it is what the home hands Dapti.
       onboardingAbout: isAdmin(p.role) && !view.accessGrant ? onboardingAbout(onboarding, view.locale) : null,
+      onboardingSetup: isAdmin(p.role) && !view.accessGrant ? onboardingSetup(onboarding, onboarding?.phone) : null,
       guidedOnboarding,
       // Ended for this person, for good ("later", "No, thanks" or a publish).
       guidedOnboardingEnded: onboarding?.guidedBy === p.memberId && onboarding.guidedEndedAt != null,

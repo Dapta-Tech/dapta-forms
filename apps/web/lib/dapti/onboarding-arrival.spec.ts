@@ -51,3 +51,16 @@ describe('onboardingArrival', () => {
     expect(onboardingArrival({ me, useCase: null, recursos: null, hasLiveForm: false })).toBeNull();
   });
 });
+
+describe('what the first form is built with', () => {
+  const arrive = (extra: object) => onboardingArrival({ me: { ...me, ...extra } as never, useCase: 'leads', recursos: null, hasLiveForm: false });
+
+  it('carries the CRM and the country of their phone', () => {
+    expect(arrive({ onboardingSetup: { crm: 'hubspot', phoneCountry: 'CO' }, timezone: 'America/Mexico_City' })).toMatchObject({ crm: 'hubspot', phoneCountry: 'CO' });
+  });
+
+  it('with no phone given, the country of their time zone; with neither, nothing', () => {
+    expect(arrive({ timezone: 'America/Bogota' })).toMatchObject({ phoneCountry: 'CO' });
+    expect(arrive({ timezone: null })).not.toHaveProperty('phoneCountry');
+  });
+});

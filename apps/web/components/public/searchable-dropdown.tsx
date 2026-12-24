@@ -37,7 +37,7 @@ export function SearchableDropdown({
   placeholder: string;
   emptyLabel: string;
   /** `label` draws the row and holds `{text}`; `className` goes on the row. */
-  freeText?: { label: string; onPick: (text: string) => void; className?: string };
+  freeText?: { label: string; onPick: (text: string) => void };
 }) {
   const listId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -193,7 +193,7 @@ export function SearchableDropdown({
                   optionRefs.current[0] = el;
                 }}
                 type="button"
-                className={`pf-dropdown__option${freeText.className ? ` ${freeText.className}` : ''}`}
+                className="pf-dropdown__option"
                 onMouseDown={(e) => e.preventDefault()}
                 onKeyDown={(e) => onOptionKeyDown(e, 0)}
                 onClick={pickTyped}

@@ -27,7 +27,6 @@ vi.mock('@/lib/timezones', async (original) => ({
   browserTimezone: () => zone,
 }));
 
-import { PRIVATE } from '@/lib/replay-privacy';
 import type { VisitorCountry } from '@/lib/visitor-country';
 import { OnboardingWizard } from './wizard';
 
@@ -172,10 +171,10 @@ describe('an industry the list does not have', () => {
     await toIndustry();
     await type(COMBO, 'Agricultura');
     expect(options()).toEqual(['Usar “Agricultura”']);
-    // Starred in the recordings: it draws what they typed.
-    expect($('[role="option"] button')!.classList.contains(PRIVATE)).toBe(true);
     await click($('[role="option"] button'));
     expect(question()).toBe(m.industry.question);
+    // Reads in the recordings.
+    expect($(OWN)!.hasAttribute('data-replay-readable')).toBe(true);
     expect($<HTMLInputElement>(OWN)!.value).toBe('Agricultura');
     await click(cta());
     expect(lastSave()).toMatchObject({ industry: 'other', industryText: 'Agricultura', lastStep: 'crm' });

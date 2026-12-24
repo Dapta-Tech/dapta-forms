@@ -749,6 +749,19 @@ describe('/v1/me: what the person said about their business in the wizard', () =
     expect((await c.me(asMember()))?.onboardingAbout).toBeNull();
   });
 
+  it('hands the web the CRM and the country of the phone, to the owner only', async () => {
+    const c = controllerWith(true);
+    await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', locale: 'es', useCase: 'leads', crm: 'hubspot', phone: '+573005550142' });
+    expect((await c.me(asOwner()))?.onboardingSetup).toEqual({ crm: 'hubspot', phoneCountry: 'CO' });
+    expect((await c.me(asMember()))?.onboardingSetup).toBeNull();
+  });
+
+  it('no CRM and no phone: nothing to hand', async () => {
+    const c = controllerWith(true);
+    await c.completeOnboarding(asOwner(), { template: 'blank', start: 'chat', locale: 'es', useCase: 'leads', crm: 'none' });
+    expect((await c.me(asOwner()))?.onboardingSetup).toBeNull();
+  });
+
   it('a text that is no text costs neither the progress nor the completion', async () => {
     const c = controllerWith(true);
     expect((await c.saveOnboarding(asOwner(), { useCase: 'other', purpose: { a: 1 }, lastStep: 'template' })).saved).toBe(true);

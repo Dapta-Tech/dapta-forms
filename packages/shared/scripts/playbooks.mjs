@@ -39,6 +39,9 @@
  * valid one, or names another playbook, fails the build, and so does an HTML
  * comment that is never closed (the reader would hide the rest of the text)
  * or that wraps the `<!-- muro -->` line.
+ * It may also place a Dapta card, `<!-- dapta: <product> | <text> -->` (grammar of
+ * `src/playbook-dapta.ts`), checked the same way; every language has the same
+ * cards in the same order, with the text translated.
  * A root-relative thumbnail must sit in its language's folder,
  * `/playbooks/<locale>/<slug>...`, so a translation never shows the Spanish
  * card by accident. Whether the files exist is checked in the web app, which
@@ -65,6 +68,10 @@ export const MEDIA_KINDS = ['anim', 'img'];
 const MEDIA_HINT = /<!--\s*(?:anim|img)\b/;
 const MEDIA_LOOSE = /^<!--\s*(anim|img):\s*([^/|\s]*)\/([^|\s]*)\s*(?:\|(.*?))?\s*-->$/;
 const MEDIA_TOKEN = /^[a-z0-9-]+$/;
+/** Keep in step with `src/playbook-dapta.ts`. */
+export const DAPTA_PRODUCTS = ['whatsapp', 'voice', 'notetaker', 'flows'];
+const DAPTA_HINT = /<!--\s*dapta\b/;
+const DAPTA_LOOSE = /^<!--\s*dapta:\s*([^|\s]*)\s*(?:\|(.*?))?\s*-->$/;
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** A social account handle as the landing reads it from `utm_source`, e.g. `ig_homerovende`. */
@@ -113,8 +120,26 @@ export function readMediaMarker(file, lineNo, line, slug) {
   return { kind, slug: markerSlug, name, alt };
 }
 
+/** One Dapta card marker line, read: `{ kind: 'dapta', product, text }`. Throws like `readMediaMarker`. */
+export function readDaptaMarker(file, lineNo, line) {
+  const stripped = line.replace(/\s+$/, '');
+  if (stripped !== stripped.trimStart() || !stripped.startsWith('<!--')) {
+    fail(file, lineNo, 'a dapta marker must be a line of its own, unindented');
+  }
+  const m = DAPTA_LOOSE.exec(stripped);
+  if (!m) fail(file, lineNo, `malformed marker, expected <!-- dapta: <product> | <text> -->: ${stripped}`);
+  const [, product, rawText] = m;
+  if (!DAPTA_PRODUCTS.includes(product)) {
+    fail(file, lineNo, `dapta marker names the product ${product || '(none)'}, it must be one of ${DAPTA_PRODUCTS.join(', ')}`);
+  }
+  const text = (rawText ?? '').trim();
+  if (text === '') fail(file, lineNo, `dapta marker ${product} needs a text after |`);
+  if (text.includes('-->') || text.includes('<!--')) fail(file, lineNo, `dapta marker ${product}: the text cannot hold <!-- or -->`);
+  return { kind: 'dapta', product, text };
+}
+
 /**
- * The inline media markers of a body, checked; also refuses an HTML comment
+ * The inline media and Dapta card markers of a body, in order, checked; also refuses an HTML comment
  * that never closes, and one that wraps the `<!-- muro -->` line (body index
  * `wallAt`), which would hide the end of the preview and show a stray `-->`
  * at the top of the rest. Fenced code is skipped: a marker shown as code is
@@ -142,6 +167,10 @@ export function readMediaMarkers(file, body, firstLine, slug, wallAt = -1) {
   const read = (text, lineNo) => {
     if (MEDIA_HINT.test(text)) {
       out.push(readMediaMarker(file, lineNo, text, slug));
+      return;
+    }
+    if (DAPTA_HINT.test(text)) {
+      out.push(readDaptaMarker(file, lineNo, text));
       return;
     }
     // Any other comment is free, but it must close, or the reader would drop everything after it.
@@ -366,7 +395,7 @@ function checkParity(byLocale) {
           fail(file, 0, `${key} must be set in both languages or in neither (${baseFile} ${b.entry[key] === null ? 'has none' : 'has one'})`);
         }
       }
-      const ids = (r) => r.media.map((m) => `${m.kind}: ${m.slug}/${m.name}`);
+      const ids = (r) => r.media.map((m) => (m.kind === 'dapta' ? `dapta: ${m.product}` : `${m.kind}: ${m.slug}/${m.name}`));
       const want = ids(b);
       const got = ids(t);
       if (!sameList(got, want)) {
@@ -375,7 +404,7 @@ function checkParity(byLocale) {
         fail(
           file,
           0,
-          `its anim and img markers must name the same assets, in the same order, as ${baseFile} (only the alt is translated): marker ${at + 1} is ${got[at] ?? '(none)'}, ${BASE_LOCALE} has ${want[at] ?? '(none)'}`,
+          `its anim, img and dapta markers must name the same assets and products, in the same order, as ${baseFile} (only the text is translated): marker ${at + 1} is ${got[at] ?? '(none)'}, ${BASE_LOCALE} has ${want[at] ?? '(none)'}`,
         );
       }
     }

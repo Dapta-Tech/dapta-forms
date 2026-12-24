@@ -1,4 +1,4 @@
-import { ONBOARDING_USE_CASES, type OnboardingUseCase } from '@quill/types';
+import { ONBOARDING_CRMS, ONBOARDING_USE_CASES, type OnboardingUseCase } from '@quill/types';
 import { MAX_QUESTIONS } from './onboarding-questions';
 import { normalizeOnboardingWebsite } from './onboarding-website';
 import { quotedText } from './quoted-text';
@@ -87,6 +87,10 @@ export interface DaptiOnboardingTurn {
   /** The workspace brand kit is the brand the person confirmed, with a website or without one. */
   brand?: 'applied';
   about?: DaptiOnboardingAbout;
+  /** The CRM they said they use (`ONBOARDING_CRMS`, never `none`): the form has to ask for an email. */
+  crm?: string;
+  /** The country (ISO alpha-2) the form's phone question starts on. */
+  phoneCountry?: string;
   /**
    * The form of a script kept from when the onboarding opened on a demo
    * (`onboarding_demo=<form id>`): its conversation still edits THAT form. No
@@ -149,6 +153,14 @@ export function parseOnboardingTurn(raw: unknown): DaptiOnboardingTurn | null | 
     if (b.brand !== 'applied') return undefined;
     turn.brand = 'applied';
   }
+  if (b.crm !== undefined) {
+    if (b.crm === 'none' || !(ONBOARDING_CRMS as readonly unknown[]).includes(b.crm)) return undefined;
+    turn.crm = b.crm as string;
+  }
+  if (b.phoneCountry !== undefined) {
+    if (typeof b.phoneCountry !== 'string' || !/^[A-Z]{2}$/.test(b.phoneCountry)) return undefined;
+    turn.phoneCountry = b.phoneCountry;
+  }
   if (b.about !== undefined) {
     if (typeof b.about !== 'object' || b.about === null || Array.isArray(b.about)) return undefined;
     const given = b.about as Record<string, unknown>;
@@ -193,6 +205,8 @@ export function onboardingContextLine(turn: DaptiOnboardingTurn): string {
   if (turn.website) pairs.push(`website=${turn.website}`);
   if (turn.noWebsite) pairs.push('no_website=1');
   if (turn.brand) pairs.push(`brand=${turn.brand}`);
+  if (turn.crm) pairs.push(`crm=${turn.crm}`);
+  if (turn.phoneCountry) pairs.push(`phone_country=${turn.phoneCountry}`);
   if (turn.demo) pairs.push(`onboarding_demo=${turn.demo}`);
   pairs.push(`onboarding_flow=${turn.flow}`);
   if (turn.flow === 'recursos') {

@@ -72,6 +72,12 @@ export const MAX_PDF_BYTES = 1_500_000;
 
 /** Where the playbooks are read on the web, per language. */
 const SITE = { es: 'https://dforms.ai/recursos/', en: 'https://dforms.ai/en/recursos/' };
+/**
+ * Where the button of a printed Dapta card goes: the platform's sign-up. A file
+ * that leaves the app cannot read the deployment's address, like SITE above.
+ */
+const DAPTA_SIGN_UP = 'https://app.dapta.ai/register';
+const DAPTA_LOGO_FILE = join(PUBLIC_DIR, 'dapta_wordmark.svg');
 /** A link of the text that points at a page of the app. */
 const APP_ORIGIN = 'https://app.dforms.ai';
 
@@ -145,6 +151,10 @@ section.do-it{margin-top:8mm;padding:1mm 6mm 3mm;border:1px solid #BFEFD3;border
 section.do-it h2{margin-top:4mm}
 footer{margin-top:6mm;padding-top:3mm;border-top:1px solid #D5EFE0;font-size:9pt;color:#67676F}
 .tail{break-inside:avoid}
+.dapta{display:flex;align-items:center;gap:6mm;margin:5mm 0 4mm;padding:4mm 5mm;border:1px solid #E6E6E8;border-radius:3mm;background:#F5F5F7;break-inside:avoid}
+.dapta img{display:block;height:7mm;width:auto;margin-bottom:2mm}
+.dapta p{flex:1;margin:0;font-weight:600;color:#1A1A1C}
+.dapta a{flex:none;padding:2mm 5mm;border-radius:99mm;background:#3DDC84;font-size:10.5pt;font-weight:700;text-decoration:none}
 `;
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
@@ -169,7 +179,7 @@ function appSources() {
       setup(b) {
         b.onResolve({ filter: /^@quill\/shared$/ }, () => ({ path: 'root', namespace: 'quill-shared' }));
         b.onLoad({ filter: /.*/, namespace: 'quill-shared' }, () => ({
-          contents: "export * from './playbook-media'; export * from './i18n/index';",
+          contents: "export * from './playbook-media'; export * from './playbook-dapta'; export * from './i18n/index';",
           resolveDir: shared,
           loader: 'ts',
         }));
@@ -220,7 +230,7 @@ const symbolsFace = () =>
 
 const words = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-function renderer(app, locale) {
+function renderer(app, locale, slug) {
   const inline = (nodes) =>
     nodes
       .map((n) => {
@@ -268,6 +278,11 @@ function renderer(app, locale) {
         const file = join(PUBLIC_DIR, app.PLAYBOOK_MEDIA_BASE, app.playbookMediaStill(b.media, locale));
         return `<figure><img src="${assetRef(file)}" alt="${escapeHtml(b.media.alt)}"></figure>`;
       }
+      case 'dapta': {
+        const query = new URLSearchParams({ utm_source: 'forms', utm_medium: 'playbook_pdf', utm_campaign: slug, utm_content: b.card.product });
+        const label = app.getMessages(locale).admin.playbooks.dapta.button;
+        return `<div class="dapta"><p><img src="${assetRef(DAPTA_LOGO_FILE)}" alt="Dapta">${escapeHtml(b.card.text)}</p><a href="${escapeHtml(`${DAPTA_SIGN_UP}?${query}`)}">${escapeHtml(label)}</a></div>`;
+      }
       default:
         throw new Error(`playbook-pdfs: the reader draws a "${b.kind}" block this script does not`);
     }
@@ -280,7 +295,7 @@ export async function playbookPage(playbook) {
   const app = await appSources();
   const { locale, slug } = playbook;
   const m = app.getMessages(locale).admin.playbooks;
-  const { block, text } = renderer(app, locale);
+  const { block, text } = renderer(app, locale, slug);
   const markdown = splitQuoteLines(`${playbook.preview}\n\n${playbook.rest}`);
   const { body, doIt, heading } = app.splitDoIt(app.parseMarkdown(markdown));
   // Most playbooks open on their summary; read twice in a row it looks like a mistake.

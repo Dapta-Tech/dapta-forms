@@ -82,11 +82,11 @@ Las ventas de alto retorno son las que salen de tapar esas fugas, no de consegui
 
 **Se usa con:** Claude, ChatGPT, HubSpot y Google Sheets.
 
-## 02 · Un agente de IA en tu WhatsApp (agente de WhatsApp de Dapta)
+## 02 · Un agente de IA en tu WhatsApp
 
 *Con IA · Plan gratis · Tapa la fuga 2: contestas tarde*
 
-**Qué hace.** Un agente de inteligencia artificial que responde tu WhatsApp Business en segundos, las 24 horas y en el idioma del cliente. Aprende de tus documentos, preguntas frecuentes y sitio web, así que contesta como tu equipo. Si la conversación se complica, se la pasa a una persona con todo el contexto.
+**Qué hace.** Usa un agente de WhatsApp como el de Dapta para, por ejemplo, dar precios, calificar al cliente y agendarle la cita sin que tú estés conectado. Es inteligencia artificial que responde tu WhatsApp Business en segundos, las 24 horas y en el idioma del cliente. Aprende de tus documentos, preguntas frecuentes y sitio web, así que contesta como tu equipo. Si la conversación se complica, se la pasa a una persona con todo el contexto.
 
 **Cómo encaja en tus ventas.** Es tu vendedor de guardia: responde dudas, da precios, califica, agenda la cita en tu calendario y manda el lead a tu CRM. También persigue los mensajes sin respuesta. El cliente que escribe a las 11 de la noche ya no espera hasta mañana.
 
@@ -105,11 +105,13 @@ Las ventas de alto retorno son las que salen de tapar esas fugas, no de consegui
 
 **Se usa con:** WhatsApp, Google Calendar, HubSpot y Salesforce.
 
-## 03 · Un agente de IA que llama por ti (agente de voz de Dapta)
+<!-- dapta: whatsapp | Prueba tus agentes de WhatsApp hoy de forma gratuita usando Dapta -->
+
+## 03 · Un agente de IA que llama por ti
 
 *Con IA · Plan gratis · Tapa la fuga 3: no llamas a tiempo*
 
-**Qué hace.** Un agente de voz con inteligencia artificial que hace y recibe llamadas con una voz que suena humana. Lo creas en minutos sin código y le enseñas tu negocio con la URL de tu sitio y tus documentos. Durante la llamada anota nombre, presupuesto e intención, detecta buzones de voz y puede transferir la llamada a una persona.
+**Qué hace.** Usa un agente de voz como el de Dapta para, por ejemplo, llamar a cada lead en cuanto llena tu formulario y agendarle la cita en esa misma llamada. Es inteligencia artificial que hace y recibe llamadas con una voz que suena humana. Lo creas en minutos sin código y le enseñas tu negocio con la URL de tu sitio y tus documentos. Durante la llamada anota nombre, presupuesto e intención, detecta buzones de voz y puede transferir la llamada a una persona.
 
 **Cómo encaja en tus ventas.** Le llama al lead en cuanto llega, cuando todavía tiene la intención fresca. Le hace tus preguntas, revisa tu calendario y agenda la cita durante la misma llamada, y deja todo registrado en tu CRM. Tú solo apareces en las citas de gente que ya está calificada.
 
@@ -127,11 +129,13 @@ Las ventas de alto retorno son las que salen de tapar esas fugas, no de consegui
 
 **Se usa con:** Google Calendar, HubSpot, Salesforce y Google Sheets.
 
-## 04 · Notas de tus reuniones con IA (Notetaker de Dapta)
+<!-- dapta: voice | Prueba tus agentes de voz hoy de forma gratuita usando Dapta -->
+
+## 04 · Notas de tus reuniones con IA
 
 *Con IA · 100 horas gratis · Tapa la fuga 4: se te olvida lo que prometiste*
 
-**Qué hace.** Un tomador de notas con inteligencia artificial que entra a tus llamadas de Zoom, Google Meet y Teams. Al terminar te deja resumen, decisiones, tareas con responsable y la transcripción con búsqueda. Le pides el resumen ejecutivo, las objeciones o el correo de seguimiento listo para enviar.
+**Qué hace.** Usa un tomador de notas como el Notetaker de Dapta para, por ejemplo, salir de cada reunión con las objeciones anotadas y el correo de seguimiento listo. Es inteligencia artificial que entra a tus llamadas de Zoom, Google Meet y Teams. Al terminar te deja resumen, decisiones, tareas con responsable y la transcripción con búsqueda. Le pides el resumen ejecutivo, las objeciones o el correo de seguimiento listo para enviar.
 
 **Cómo encaja en tus ventas.** Te concentras en el cliente, no en tu libreta. Sus asistentes califican la reunión con BANT (presupuesto, autoridad, necesidad, tiempo) y lo guardan en HubSpot, mandan tareas a Google Sheets o te avisan en Slack si un cliente suena a que se va.
 
@@ -149,11 +153,13 @@ Las ventas de alto retorno son las que salen de tapar esas fugas, no de consegui
 
 **Se usa con:** Google Meet, Zoom, Microsoft Teams y Slack.
 
-## 05 · Flujos con IA que conectan todo (flujos de Dapta)
+<!-- dapta: notetaker | Prueba las notas de reuniones con IA hoy de forma gratuita usando Dapta -->
+
+## 05 · Flujos con IA que conectan todo
 
 *Con IA · Plan gratis · Tapa la fuga 5: copias datos a mano*
 
-**Qué hace.** Conecta tus apps y pone a la IA a trabajar entre una y otra, sin programar. Tiene más de 2,000 integraciones y puedes usar el modelo de IA que prefieras. Sirve para enriquecer y ponerle puntaje a tus leads, disparar correos personalizados y avisarle a tu equipo cuando llega alguien importante.
+**Qué hace.** Usa una herramienta de flujos como la de Dapta para, por ejemplo, mandar cada respuesta de tu formulario a tu CRM y avisarle a tu equipo. Conecta tus apps y pone a la IA a trabajar entre una y otra, sin programar. Tiene más de 2,000 integraciones y puedes usar el modelo de IA que prefieras. Sirve para enriquecer y ponerle puntaje a tus leads, disparar correos personalizados y avisarle a tu equipo cuando llega alguien importante.
 
 **Cómo encaja en tus ventas.** Es el pegamento que convierte las otras cuatro en un sistema. Cuando alguien llena tu formulario, el flujo lo manda a tu CRM, le activa el WhatsApp y la llamada, y te avisa por correo. Ningún lead se queda en una app olvidada.
 
@@ -173,6 +179,8 @@ Las ventas de alto retorno son las que salen de tapar esas fugas, no de consegui
 **Tip de vendedor:** que el flujo anote de dónde llegó cada cliente. En un mes sabes qué canal te trae a los que sí compran.
 
 **Se usa con:** Gmail, Google Sheets, HubSpot y Slack.
+
+<!-- dapta: flows | Prueba tus flujos con IA hoy de forma gratuita usando Dapta -->
 
 ## El sistema completo: tus ventas en autopiloto
 

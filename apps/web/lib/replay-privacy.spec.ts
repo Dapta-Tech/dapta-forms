@@ -52,10 +52,66 @@ describe('inputs', () => {
     expect(privacy.input('Ana', el('<input data-at>'))).toBe('***');
   });
 
-  it('read on the builder canvas, except a password or one inside the mark', () => {
+  it('read inside the readable mark, except a password or one inside the mark', () => {
     expect(privacy.input('What is your name?', el('<div data-replay-readable><textarea data-at></textarea></div>'))).toBe('What is your name?');
     expect(privacy.input('abc', el('<div data-replay-readable><input type="password" data-at></div>'))).toBe('***');
     expect(privacy.input('abc', el(`<div data-replay-readable><input class="${PRIVATE}" data-at></div>`))).toBe('***');
+  });
+});
+
+describe('inside the readable mark', () => {
+  const inside = () => el('<div data-replay-readable><textarea data-at></textarea></div>');
+
+  it('a link of this app keeps its page; another site shows its host, for it may be a private endpoint', () => {
+    const own = `Cambia ${location.origin}/f/citas`;
+    const endpoint = 'Envía las respuestas a https://api.example.com/v1/leads/acme?x=1';
+    for (const read of [privacy.input, privacy.text, (v: string, e: Element) => privacy.attr('title', v, e)]) {
+      expect(read(own, inside())).toBe(own);
+      expect(read(endpoint, inside())).toMatch(/^Envía las respuestas a https:\/\/api\.example\.com\*+$/);
+    }
+    const a = el('<div data-replay-readable><a data-at></a></div>');
+    expect(privacy.attr('href', 'https://api.example.com/v1/leads/acme', a)).not.toContain('leads');
+    expect(privacy.attr('href', `${location.origin}/f/citas`, a)).toBe(`${location.origin}/f/citas`);
+  });
+
+  it('a click on a link there sends the host only', () => {
+    const url = 'https://api.example.com/v1/leads/acme';
+    const e = {
+      event: '$autocapture',
+      properties: {
+        $external_click_url: url,
+        $elements_chain: `a:attr__href="${url}"nth-child="1"text="Ver";section.md:w-10:attr__data-replay-readable=""nth-child="2"`,
+      },
+    };
+    const out = JSON.stringify(privacy.event(e));
+    expect(out).toContain('api.example.com');
+    expect(out).not.toContain('leads');
+    expect(out).toContain('section.md:w-10');
+    // The next event, from outside the mark, keeps the page of a docs link.
+    const docs = 'https://docs.example.com/forms/share';
+    expect(JSON.stringify(privacy.event({ event: '$autocapture', properties: { $external_click_url: docs } }))).toContain(docs);
+  });
+
+  it('an email or a phone field is starred at every keystroke, and an email in a text from its @', () => {
+    for (const type of ['email', 'tel', 'password']) {
+      const field = el(`<div data-replay-readable><input type="${type}" data-at></div>`);
+      for (const s of ['a', 'ana', 'ana@exam', 'ana@example.com', '300555']) expect(privacy.input(s, field), type).toBe('*'.repeat(s.length));
+    }
+    expect(privacy.input('Avísale a ana@exam', inside())).toBe('Avísale a ********');
+    // A recall token of the builder is not an email.
+    expect(privacy.input('Hola @first_name', inside())).toBe('Hola @first_name');
+  });
+
+  it('webhooks, keys and emails stay starred', () => {
+    for (const read of [privacy.input, privacy.text]) {
+      const out = read(`Send ana@example.com to ${HOOK} with whsec_9f8e7d6c5b4a and A1b2C3d4E5f6G7h8I9j0K1, or https://example.com/t/A1b2C3d4E5f6G7h8I9j0K1`, inside());
+      expect(out).not.toMatch(/ana@|catch|s3cr3t|9f8e|A1b2/);
+      expect(out).toMatch(/^Send \*+ to https:\/\/hooks\.example\.com/);
+    }
+  });
+
+  it('gives way to the private mark', () => {
+    expect(privacy.text('Ana', el(`<div data-replay-readable><p class="${PRIVATE}" data-at></p></div>`))).toBe('***');
   });
 });
 

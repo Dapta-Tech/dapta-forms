@@ -33,6 +33,7 @@ import { FontPicker } from './font-picker';
 import { ThemePresets } from './theme-presets';
 import { PreviewFrame, type PreviewDevice } from './preview-frame';
 import { cn } from '@/lib/cn';
+import { REPLAY_READABLE } from '@/lib/replay-privacy';
 import type { AttributionStatus } from '@/lib/admin-api';
 import { fillLock, type ReferralLock } from '@/lib/referral-lock';
 import { ReferralBadgeLock } from '@/components/referral/referral-badge-lock';
@@ -171,7 +172,10 @@ export function DesignPanel({
     // at gets the room. The settings used to take the wider half and leave the
     // preview at under half size. The panel is as wide as the Build tab's
     // settings panel, so switching tabs does not move the edge.
-    <div className="grid h-full min-h-0 lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[420px_minmax(0,1fr)]">
+    <div
+      {...REPLAY_READABLE}
+      className="grid h-full min-h-0 lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[420px_minmax(0,1fr)]"
+    >
       {/* ── Controls ───────────────────────────────────────────────────── */}
       <div
         data-testid="design-controls"

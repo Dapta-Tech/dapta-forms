@@ -458,7 +458,15 @@ line of its own: `<!-- anim: <slug>/<name> | <alt> -->` or
 the same order (only the alt is translated), and each language has its own
 files, with the same names, in `apps/web/public/playbooks/inline/<locale>/<slug>/`:
 `<name>.webm`, `<name>.mp4` and `<name>-poster.webp` for an animation,
-`<name>.webp` for an image. The English closing section is
+`<name>.webp` for an image. A section that presents a Dapta product as an
+example closes with a card that invites to try it, on a line of its own:
+`<!-- dapta: <product> | <text> -->` (`product` is `whatsapp`, `voice`,
+`notetaker` or `flows`; same cards, same order in both languages). Never name
+Dapta in a heading. Each surface adds its own address and tags: the reader
+the deployment's platform (no card without `NEXT_PUBLIC_PLATFORM_URL`), the
+PDF and the landing the platform's sign-up. Renaming a published heading
+changes its anchor: add the old one to `FORMER_HEADING_IDS` in
+`apps/web/lib/playbooks.ts`. The English closing section is
 `## Do it with dForms` (the Spanish one, `## Hazlo con dForms`); the reader
 moves either into its template panel. Then run
 `pnpm --filter @quill/shared playbooks`, which regenerates

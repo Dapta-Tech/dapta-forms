@@ -83,8 +83,7 @@ import { DaptiWorkspaceChanged } from './dapti-workspace';
 import { DaptiAvatar } from '@/components/brand/dapti-avatar';
 import { suggestionTurnFor, type DaptiSuggestionTurn } from '@/lib/dapti/suggestions';
 import { isEmptyAnswer, noteTurnEvent, NO_TURN_FACTS, type DaptiEmptyTurn, type DaptiTurnFacts } from '@/lib/dapti/empty-turn';
-import { PRIVATE } from '@/lib/replay-privacy';
-import { privateTurnsFrom } from '@/lib/dapti/private-turns';
+import { REPLAY_READABLE } from '@/lib/replay-privacy';
 
 /**
  * The side padding around the column, the same for the log and every row of
@@ -207,7 +206,10 @@ export type DaptiSelect = Extract<DaptiBlock, { type: 'dcb-select' }>;
  * How the onboarding script draws Dapti's answers in its conversation
  * (`DaptiChat`'s `scriptedAnswer`): `steps` draws the steps of the answer to
  * `question` (undefined: the chat's own), and a closing select that
- * `replaces` names is left out, the script's own card standing in for it.
+ * `replaces` names is left out, the script's own card standing in for it. The
+ * model may still write a line after its card: the card is left out all the
+ * same, and so is that line under a card of the onboarding's own ("tick the
+ * ones you want"), which speaks of what is not there.
  * While one streams its `id` is not known yet (null): `replaces` then says
  * whether that answer ends on one of those, so nothing shows and then goes.
  */
@@ -215,6 +217,9 @@ export interface DaptiScriptedAnswer {
   steps: (message: DaptiChatMessage, question: string) => ReactNode | undefined;
   replaces: (select: DaptiSelect | null, question: string) => boolean;
 }
+
+/** The `id` of the cards of the onboarding contract: `dforms-onboarding` and `dforms-onboarding-questions`. */
+const ONBOARDING_CARD = /^dforms-onboarding(-|$)/;
 
 /** The person asked the system for less motion: scrolls jump instead of gliding. */
 function reducedMotion(): boolean {
@@ -1433,7 +1438,6 @@ export function DaptiChat({
   // A confirm card is answered by its own buttons only: typing something else
   // leaves it open until a newer card or a change made by Dapti replaces it.
   const confirmStates = useMemo(() => daptiConfirmStates(messages), [messages]);
-  const privateFrom = privateTurnsFrom(messages, { pending: streaming || recovering });
   const confirmChoices = useMemo(() => daptiConfirmChoices(messages), [messages]);
   // A card's click is sent in fixed protocol words (`Cancelo`); its bubble
   // says what it did, in the card's language. Those clicks say nothing about
@@ -1611,6 +1615,8 @@ export function DaptiChat({
     <section
       aria-label={m.label}
       data-testid="dapti-chat"
+      // What the person writes to Dapti, and its cards' fields, read in recordings.
+      {...REPLAY_READABLE}
       data-free-used={usage?.freeUsed}
       data-free-limit={usage?.freeLimit}
       data-collapsed={collapsed || undefined}
@@ -1696,10 +1702,7 @@ export function DaptiChat({
                 // an `sr-only` box placed at the end of a flex row stuck out
                 // 1 px past the column (its -1 px margin), and that pixel gave
                 // the whole message list a side-to-side scrollbar.
-                // Keyed on the mark: the recorder masks a text when it first
-                // records its node and never sends it again for a class taken
-                // off, so a question shown in clear after its turn is a new node.
-                <div key={i >= privateFrom ? 'private' : 'clear'} data-testid="dapti-user-message" className={i >= privateFrom ? PRIVATE : undefined}>
+                <div data-testid="dapti-user-message">
                   <p className="sr-only">{m.you}</p>
                   <div className="flex justify-end">
                     <UserBubble text={bubbleText(i)} m={m} />
@@ -1708,7 +1711,6 @@ export function DaptiChat({
               ) : (
                 <AssistantMessage
                   message={msg}
-                  hidden={i >= privateFrom}
                   m={m}
                   answer={answerAfter(messages, i)}
                   confirmStates={confirmStates[i] ?? []}
@@ -1835,7 +1837,6 @@ function lastFenceIndex(segments: ReturnType<typeof splitDaptiSegments>): number
 
 function AssistantMessage({
   message,
-  hidden = false,
   m: platformMessages,
   answer,
   confirmStates,
@@ -1864,8 +1865,6 @@ function AssistantMessage({
   formCard = null,
 }: {
   message: DaptiChatMessage;
-  /** The answer may repeat responses or credentials: hidden from session recordings (`privateTurnsFrom`). */
-  hidden?: boolean;
   m: DaptiMessages;
   answer: string | null;
   /** The state of each confirm card of the message, in order (`daptiConfirmStates`). */
@@ -1914,13 +1913,14 @@ function AssistantMessage({
   // A closing card the script's own one stands in for. Left out while it
   // streams too (its "Preparing options" outline included), so the card that
   // stays is drawn once: never the choice first and the script's a moment later.
-  const closing = scripted ? (message.status === 'done' ? lastFenceIndex(all) : all.length - 1) : -1;
-  const closingSeg = closing >= 0 && closing === all.length - 1 ? all[closing]! : null;
+  const closing = scripted ? lastFenceIndex(all) : -1;
+  const closingSeg = closing >= 0 ? all[closing]! : null;
   const closingSelect =
     closingSeg !== null &&
     ((closingSeg.kind === 'block' && closingSeg.block.type === 'dcb-select' && scripted!.replaces(closingSeg.block, question)) ||
       (closingSeg.kind === 'pending' && closingSeg.type === 'dcb-select' && scripted!.replaces(null, question)));
-  const segments = closingSelect ? all.slice(0, closing) : all;
+  const onboardingCard = closingSeg?.kind === 'block' && closingSeg.block.type === 'dcb-select' && ONBOARDING_CARD.test(closingSeg.block.id ?? '');
+  const segments = closingSelect ? [...all.slice(0, closing), ...(onboardingCard ? [] : all.slice(closing + 1))] : all;
   // The script draws the steps of its build; undefined leaves the chat's own.
   const scriptedSteps = scripted ? scripted.steps(message, question) : undefined;
   // The language Dapti answered in, read from its text: the cards and files
@@ -1956,8 +1956,7 @@ function AssistantMessage({
       {segments.length ? (
         // The cards beside the text draw this app's public links as the text does.
         <DaptiLinksProvider value={linkChips}>
-          {/* A new node when the mark comes off, for the recorder (see the question's). */}
-          <div key={hidden ? 'private' : 'clear'} className={cn(hidden && PRIVATE, 'w-full min-w-0')}>
+          <div className="w-full min-w-0">
             {segments.map((seg, i) => {
               switch (seg.kind) {
                 case 'markdown':

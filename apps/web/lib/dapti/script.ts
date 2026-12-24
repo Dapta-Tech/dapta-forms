@@ -2,6 +2,7 @@ import type { BrandKit } from '@quill/types';
 import type { DaptiOnboardingAbout, DaptiOnboardingFlow, DaptiOnboardingStart, DaptiOnboardingTurn } from './onboarding-context';
 import type { DaptiScriptQuestion } from './onboarding-questions';
 import type { RecursosContext } from './script-recursos';
+import { websiteInText } from './onboarding-website';
 import { AFTER_BUILD_STEPS } from './script-form';
 
 /**
@@ -79,6 +80,9 @@ export interface DaptiScriptData {
   pasted?: string;
   /** What they said of their business, and what the wizard knows of it. */
   about?: DaptiOnboardingAbout;
+  /** The CRM they use and the country of their phone, from the wizard (`DaptiOnboardingTurn`). */
+  crm?: string;
+  phoneCountry?: string;
   /** The business step was answered (with a name of `about`, or skipped). */
   businessGiven?: boolean;
   /** The address of their logo, or null when they skipped it. */
@@ -235,6 +239,8 @@ export interface DaptiScriptState {
   /** The messages that asked for the questions and for the build, to know their answers in the conversation. */
   askTexts?: string[];
   buildTexts?: string[];
+  /** What they typed before the build: the script's card waits under its answer, never another of Dapti's. */
+  typedTexts?: string[];
   /** When the first turn went out. */
   firstTurnAt?: number;
   /**
@@ -312,6 +318,10 @@ export function startTurn(state: DaptiScriptState, kind: DaptiScriptTurnOut['kin
     turn: { kind, text, at: now },
     ...(kind === 'questions' ? { askTexts: add(state.askTexts) } : {}),
     ...(kind === 'build' ? { buildTexts: add(state.buildTexts) } : {}),
+    // The same words after the build are another message: the card Dapti answers them with does show.
+    ...(kind === 'typed'
+      ? { typedTexts: beforeBuild(state) ? add(state.typedTexts) : state.typedTexts?.filter((t) => t !== text) }
+      : {}),
   };
 }
 
@@ -387,7 +397,31 @@ export function scriptTurn(state: DaptiScriptState, kind: DaptiScriptTurnOut['ki
   }
   withWebsite(turn, d);
   if (d.about && Object.values(d.about).some(Boolean)) turn.about = d.about;
+  if (d.crm) turn.crm = d.crm;
+  if (d.phoneCountry) turn.phoneCountry = d.phoneCountry;
   return withGuide(turn, state);
+}
+
+/** The steps that go on without a website that was read: one typed there starts over from it. */
+const WITHOUT_SITE_STEPS: readonly string[] = ['business', 'logo', 'brand'];
+
+/**
+ * A website typed in the chat on a step that goes on without one (the first
+ * could not be read, or they said they had none): the script takes it, and
+ * `readsTypedWebsite` sends it to be read once Dapti answered.
+ */
+export function takeTypedWebsite(state: DaptiScriptState, text: string): DaptiScriptState {
+  const d = state.data;
+  if (!WITHOUT_SITE_STEPS.includes(state.step) || d.own || d.brand || !(d.unread || d.website === null)) return state;
+  const url = websiteInText(text);
+  if (!url || url === d.website) return state;
+  return patchScript(state, { website: url, unread: undefined, noWebsite: undefined, social: undefined });
+}
+
+/** Whether the script holds a website nobody read yet (`takeTypedWebsite`). */
+export function readsTypedWebsite(state: DaptiScriptState): boolean {
+  const d = state.data;
+  return WITHOUT_SITE_STEPS.includes(state.step) && Boolean(d.website) && !d.unread && !d.brand;
 }
 
 /** The website the script knows, or that the person has none (`no_website=1`), and whether the kit is their brand. */

@@ -5,7 +5,6 @@ import { t, type FormsMessages } from '@quill/shared';
 import { cn } from '@/lib/cn';
 import { historyStamp } from '@/lib/dapti/history-time';
 import { daptiFetch } from '@/lib/dapti/workspace-pin';
-import { PRIVATE } from '@/lib/replay-privacy';
 
 type HomeMessages = FormsMessages['admin']['home']['daptiHome'];
 
@@ -166,7 +165,7 @@ export function DaptiHistory({
                       current && 'bg-muted',
                     )}
                   >
-                    <span className={`${PRIVATE} min-w-0 truncate text-sm text-foreground`}>{row.title ?? m.untitled}</span>
+                    <span className="min-w-0 truncate text-sm text-foreground">{row.title ?? m.untitled}</span>
                     <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                       {current ? <span className="font-medium text-foreground">{m.current}</span> : null}
                       {row.updatedAt ? (

@@ -84,6 +84,13 @@ export default async function PlaybookPage({
   const next = list ? nextPlaybook(list.playbooks, playbook.slug) : null;
   const storageKey = playbookLangStorageKey(memberId);
   const campaign = campaignProperties(attribution);
+  // The card sits in the text, so its copy is in the text's language.
+  const dapta = {
+    slug: playbook.slug,
+    category: playbook.category,
+    m: getMessages(playbook.locale).admin.playbooks.dapta,
+    campaign,
+  };
   const categoryHref = withPlaybookLang(
     `/admin/playbooks?${PLAYBOOK_TAB_PARAM}=${encodeURIComponent(playbook.category)}`,
     contentLocale,
@@ -193,7 +200,7 @@ export default async function PlaybookPage({
           <hr className="my-8 border-border" />
 
           <div lang={playbook.locale}>
-            <MarkdownView blocks={body} ids={ids} locale={playbook.locale} />
+            <MarkdownView blocks={body} ids={ids} locale={playbook.locale} dapta={dapta} />
           </div>
 
           <section
@@ -207,7 +214,7 @@ export default async function PlaybookPage({
             </h2>
             {doIt.length > 0 ? (
               <div lang={playbook.locale}>
-                <MarkdownView blocks={doIt} locale={playbook.locale} className="mt-4" />
+                <MarkdownView blocks={doIt} locale={playbook.locale} dapta={dapta} className="mt-4" />
               </div>
             ) : null}
             <div className="mt-6 flex flex-wrap items-center gap-3">

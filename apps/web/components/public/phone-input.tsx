@@ -6,6 +6,7 @@ import {
   countryName,
   formatPhoneDigits,
   getMessages,
+  countryOfDial,
   longestDialPrefix,
   parsePhoneEntry,
   phoneNsnRange,
@@ -56,9 +57,7 @@ function initialCountry(defaultCountry: string | null | undefined, locale: strin
  *  keep the already-picked country when it fits, else fall back to US. */
 function deriveCountry(value: string, picked: Country): Country {
   const dial = longestDialPrefix(value);
-  if (!dial || picked.dial === dial) return picked;
-  const candidates = COUNTRIES.filter((c) => c.dial === dial);
-  return candidates.find((c) => c.code === 'US') ?? candidates[0] ?? picked;
+  return (dial && countryOfDial(dial, picked)) || picked;
 }
 
 export function PhoneInput({

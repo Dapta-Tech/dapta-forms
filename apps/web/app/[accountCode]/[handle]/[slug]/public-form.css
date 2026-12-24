@@ -2159,6 +2159,19 @@
   background-size: cover;
   background-position: center;
 }
+/* The helper grey is a 62% mix made for the flat background: over a photograph
+   it drops to about 2:1 wherever the picture is far from that color. The text
+   that sits straight on the photo takes the form's own text color, and the
+   hierarchy stays in its size and weight. */
+.pf[data-pf-bg='image'] .pf__subheadline,
+.pf[data-pf-bg='image'] .pf__trust,
+.pf[data-pf-bg='image'] .pf__helper,
+.pf[data-pf-bg='image'] .pf-message__body,
+.pf[data-pf-bg='image']:not([data-pf-reveal-bg='accent']) .pf-reveal__subtitle,
+.pf[data-pf-bg='image'] .pf-done__body,
+.pf[data-pf-bg='image'] .pf-done__cta-question {
+  color: var(--foreground);
+}
 /* With a photograph behind it the top bar's flat `--card` fill reads as a stuck
    panel, so it becomes a translucent blur over the image instead. */
 .pf[data-pf-bg='image'] .pf__topbar {

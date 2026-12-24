@@ -1632,6 +1632,13 @@ export interface FormsMessages {
         /** The pill beside the disabled button. */
         soon: string;
       };
+      /** The card inside a playbook that invites to try a Dapta product. Its sentence is in the playbook's own text. */
+      dapta: {
+        /** The button, in the reader and in the PDF. */
+        button: string;
+        /** Read after the button by a screen reader. */
+        opensNewTab: string;
+      };
       /**
        * The download of one playbook, in the language being read: the reader's
        * button, the notice of an automatic download (`?pdf=1`), and the line
@@ -5378,6 +5385,10 @@ export const en: FormsMessages = {
         doIt: 'Do it with dForms',
         useTemplate: 'Use this template',
         soon: 'Coming soon',
+      },
+      dapta: {
+        button: 'Try Dapta for free',
+        opensNewTab: 'Opens in a new tab',
       },
       pdf: {
         download: 'Download PDF',
@@ -9137,6 +9148,10 @@ export const es: FormsMessages = {
         doIt: 'Hazlo con dForms',
         useTemplate: 'Usa esta plantilla',
         soon: 'Próximamente',
+      },
+      dapta: {
+        button: 'Prueba Dapta gratis',
+        opensNewTab: 'Se abre en una pestaña nueva',
       },
       pdf: {
         download: 'Descargar PDF',

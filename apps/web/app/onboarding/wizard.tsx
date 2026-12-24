@@ -78,7 +78,7 @@ import {
 } from '@/lib/onboarding';
 import { hideRewind, pushStep, restoreStep, rewindSteps } from '@/lib/onboarding-history';
 import type { HubEntry } from '@/lib/hub-entry';
-import { PRIVATE } from '@/lib/replay-privacy';
+import { REPLAY_READABLE } from '@/lib/replay-privacy';
 import { browserTimezone, countryFromTimezone } from '@/lib/timezones';
 import type { VisitorCountry } from '@/lib/visitor-country';
 import {
@@ -628,8 +628,6 @@ export function OnboardingWizard({
                   // in the field below, under "Other".
                   dropdownFreeText={{
                     label: m.industry.useText,
-                    // Their own words: starred in recordings, like the field.
-                    className: PRIVATE,
                     onPick: (text) => {
                       setWords((w) => ({ ...w, industryText: text.slice(0, ONBOARDING_TEXT_MAX) }));
                       setPending('other');
@@ -750,6 +748,8 @@ function OwnWords({
         type="text"
         className="pf-input"
         data-testid="onboarding-own-words"
+        // What they want the form for reads in recordings.
+        {...REPLAY_READABLE}
         value={value}
         maxLength={ONBOARDING_TEXT_MAX}
         placeholder={own.placeholder}
