@@ -492,6 +492,35 @@ export interface BuilderMessages {
     empty: string;
   };
   /** The `@` recall-information picker + `[token]` authoring warnings. */
+  richText: {
+    toolbarLabel: string;
+    bold: string;
+    italic: string;
+    strike: string;
+    heading: string;
+    bulletList: string;
+    orderedList: string;
+    quote: string;
+    link: string;
+    image: string;
+    recall: string;
+    linkPlaceholder: string;
+    imageUrlPlaceholder: string;
+    apply: string;
+    removeLink: string;
+    cancel: string;
+    uploadImage: string;
+    orPasteUrl: string;
+    uploading: string;
+    uploadFailed: string;
+    uploadTooLarge: string;
+    uploadWrongType: string;
+    urlInvalid: string;
+    pasteHint: string;
+    uploadUnavailable: string;
+    imageAlt: string;
+    imageAltPlaceholder: string;
+  };
   tokens: {
     hint: string;
     pickerLabel: string;
@@ -1026,6 +1055,35 @@ const en: BuilderMessages = {
     deleteConfirm: 'Delete this question?',
     empty: 'Select a question to edit it.',
   },
+  richText: {
+    toolbarLabel: 'Description formatting',
+    bold: 'Bold',
+    italic: 'Italic',
+    strike: 'Strikethrough',
+    heading: 'Heading',
+    bulletList: 'Bulleted list',
+    orderedList: 'Numbered list',
+    quote: 'Quote',
+    link: 'Link',
+    image: 'Image',
+    recall: 'Recall an answer',
+    linkPlaceholder: 'https://example.com',
+    imageUrlPlaceholder: 'https://example.com/screenshot.png',
+    apply: 'Apply',
+    removeLink: 'Remove link',
+    cancel: 'Cancel',
+    uploadImage: 'Upload an image',
+    orPasteUrl: 'or paste an image URL',
+    uploading: 'Uploading image...',
+    uploadFailed: 'The image could not be uploaded. Try again.',
+    uploadTooLarge: 'That image is too large.',
+    uploadWrongType: 'Use a PNG, JPG, WebP or GIF image.',
+    urlInvalid: 'Enter a full https:// address.',
+    pasteHint: 'Paste or drop a screenshot to add it.',
+    uploadUnavailable: 'Image uploads are not set up here. Add the image by its URL instead.',
+    imageAlt: 'Image description',
+    imageAltPlaceholder: 'What the image shows, for screen readers',
+  },
   tokens: {
     hint: 'Type @ or [field] to insert a previous answer',
     pickerLabel: 'Insert a previous answer',
@@ -1542,6 +1600,35 @@ const es: BuilderMessages = {
     delete: 'Eliminar pregunta',
     deleteConfirm: '¿Eliminar esta pregunta?',
     empty: 'Selecciona una pregunta para editarla.',
+  },
+  richText: {
+    toolbarLabel: 'Formato de la descripción',
+    bold: 'Negrita',
+    italic: 'Cursiva',
+    strike: 'Tachado',
+    heading: 'Título',
+    bulletList: 'Lista con viñetas',
+    orderedList: 'Lista numerada',
+    quote: 'Cita',
+    link: 'Enlace',
+    image: 'Imagen',
+    recall: 'Recordar una respuesta',
+    linkPlaceholder: 'https://ejemplo.com',
+    imageUrlPlaceholder: 'https://ejemplo.com/captura.png',
+    apply: 'Aplicar',
+    removeLink: 'Quitar enlace',
+    cancel: 'Cancelar',
+    uploadImage: 'Subir una imagen',
+    orPasteUrl: 'o pega la URL de una imagen',
+    uploading: 'Subiendo imagen...',
+    uploadFailed: 'No se pudo subir la imagen. Inténtalo de nuevo.',
+    uploadTooLarge: 'La imagen es demasiado grande.',
+    uploadWrongType: 'Usa una imagen PNG, JPG, WebP o GIF.',
+    urlInvalid: 'Escribe una dirección completa con https://.',
+    pasteHint: 'Pega o arrastra una captura de pantalla para añadirla.',
+    uploadUnavailable: 'Aquí no se pueden subir imágenes. Añade la imagen con su URL.',
+    imageAlt: 'Descripción de la imagen',
+    imageAltPlaceholder: 'Qué muestra la imagen, para lectores de pantalla',
   },
   tokens: {
     hint: 'Escribe @ o [campo] para insertar una respuesta anterior',

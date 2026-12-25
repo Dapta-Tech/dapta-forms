@@ -81,7 +81,10 @@ export const GUIDE_STEP_TYPES: ReadonlyArray<{ type: string; use_for: string }> 
   { type: 'textarea', use_for: 'A long written answer.' },
   { type: 'url', use_for: 'A web address.' },
   { type: 'file', use_for: 'An upload. Only works when the deployment has file storage.' },
-  { type: 'message', use_for: 'An info screen with no input. Its body text is `helper`.' },
+  {
+    type: 'message',
+    use_for: 'An info screen with no input. Its body text is `helper`, which can be rich text (see `helperFormat` in the logic notes).',
+  },
   { type: 'reveal', use_for: 'A result screen that asks nothing.' },
   {
     type: 'scheduler',
@@ -97,6 +100,7 @@ export const GUIDE_LOGIC: readonly string[] = [
   '"@score" is the running score of the steps shown before this one, not counting the step itself. Only gt, lt, eq and between apply to it. Put a step gated by score after the last scored question.',
   'Scoring: each answer adds points and the total picks one of `outcomes` by minScore and maxScore (inclusive). Leave maxScore off the highest range so every score lands somewhere.',
   'Placeholders: [step_key] inserts an earlier answer into a question, helper, outcome label or message, ending texts, reveal texts and redirectUrl. A name step exposes [firstname], [lastname] and [name]. A placeholder with no answer disappears with the comma or space that joined it. A checkbox step does not take placeholders in its question.',
+  'Rich descriptions: set a step\'s `helperFormat: "markdown"` and its `helper` (the text under the question, or a message step\'s body) is read as markdown: paragraphs split by a blank line, a single newline as a line break, **bold**, *italic*, ~~strike~~, `code`, [text](https://url), # / ## / ### headings, "- " bullet and "1. " numbered lists (indent to nest), "> " quotes, --- dividers, and ![alt](https://image-url) images on a line of their own. Links and images must be http(s); there is no HTML. Placeholders work as elsewhere, and a placeholder never reads a link text: [here](https://url) stays a link. Without helperFormat the helper shows exactly as written. Use it for quizzes and scenarios that need a list, emphasis or a screenshot; the image URL must already be public (a form editor upload gives one). A checkbox step\'s helper stays plain.',
   'An answer placed in redirectUrl (an email, say) ends up in the destination site\'s browser history and server logs, so prefer a non-identifying one. When the form runs embedded, redirectUrl never carries answers: every query parameter with a placeholder is dropped.',
   'ending.forwardUtm true appends the visitor\'s utm_* parameters to every redirect (the ending one, an outcome\'s own redirectUrl and the one after a booking), embedded or not. It never overwrites a utm_* key already written in the URL. Absent or false forwards nothing.',
 ];

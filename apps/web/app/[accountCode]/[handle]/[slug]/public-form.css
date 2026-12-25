@@ -331,6 +331,184 @@
   margin-top: 32px;
 }
 
+/* ── Rich description (helperFormat: markdown) ──
+   Same size and color as the plain description it replaces, laid out as a
+   document: paragraphs keep the form's alignment, but a list, a quote or a
+   heading reads left to right from one edge, so those sit in a box as wide as
+   their content and centred as a whole. Text-wrap is `pretty`, not `balance`:
+   a scenario runs to several lines and balance only helps a short line. */
+.pf-rich {
+  text-wrap: pretty;
+}
+.pf-rich > :first-child {
+  margin-top: 0;
+}
+.pf-rich > :last-child {
+  margin-bottom: 0;
+}
+.pf-rich p {
+  margin: 0 0 0.75em;
+}
+.pf-rich strong,
+.pf-rich .pf-rich__h {
+  color: var(--foreground);
+}
+.pf-rich .pf-rich__h {
+  margin: 1em 0 0.4em;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.pf-rich .pf-rich__h1 {
+  font-size: 1.25em;
+}
+.pf-rich .pf-rich__h2 {
+  font-size: 1.12em;
+}
+.pf-rich .pf-rich__h3 {
+  font-size: 1em;
+}
+.pf-rich ul,
+.pf-rich ol,
+.pf-rich blockquote {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 0.75em;
+  text-align: left;
+  box-sizing: border-box;
+}
+.pf-rich ul,
+.pf-rich ol {
+  padding-left: 1.4em;
+}
+.pf-rich ul {
+  list-style: disc;
+}
+.pf-rich ul ul {
+  list-style: circle;
+}
+.pf-rich ol {
+  list-style: decimal;
+}
+.pf-rich li > p {
+  margin: 0 0 0.25em;
+}
+.pf-rich li > ul,
+.pf-rich li > ol {
+  margin: 0.25em 0 0.25em;
+}
+.pf-rich blockquote {
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid color-mix(in srgb, var(--pf-primary) 55%, transparent);
+}
+.pf-rich hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 1em 0;
+}
+.pf-rich a {
+  color: var(--pf-primary-edge, var(--pf-primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.pf-rich code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+/* An image is a button (it opens full size), drawn as nothing but the image. */
+.pf-rich__img {
+  display: inline-block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  vertical-align: middle;
+  max-width: 100%;
+}
+.pf-rich__img--block {
+  display: block;
+  margin: 0.25em auto 0.9em;
+}
+.pf-rich__img img {
+  display: block;
+  max-width: 100%;
+  /* A screenshot sets the scene, it is not the question: kept short enough
+     that the answers follow it on a laptop screen. A click opens it full size. */
+  max-height: min(340px, 40vh);
+  height: auto;
+  border-radius: var(--pf-radius-sm);
+  border: 1px solid var(--border);
+}
+.pf-rich__img-inline {
+  display: inline-block;
+  max-width: 100%;
+  max-height: min(340px, 40vh);
+  vertical-align: middle;
+  border-radius: var(--pf-radius-sm);
+}
+.pf-rich__img:focus-visible {
+  outline: 2px solid var(--pf-primary-edge);
+  outline-offset: 3px;
+  border-radius: var(--pf-radius-sm);
+}
+.pf-rich .pf-rich__zoom {
+  /* A modal dialog centres on auto margins, which the global reset and the
+     first/last-child rules above would otherwise zero. */
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: 96vw;
+  max-height: 96vh;
+  cursor: zoom-out;
+}
+.pf-rich__zoom::backdrop {
+  background: rgb(0 0 0 / 0.8);
+}
+.pf-rich__zoom img {
+  display: block;
+  max-width: 96vw;
+  max-height: 96vh;
+  object-fit: contain;
+}
+/* A document (several blocks, or a list, quote, heading or image) is one
+   left-aligned column the width of the answers below it, whatever the form's
+   alignment: centred paragraphs around a left-aligned list read as broken. A
+   one-line description keeps the form's alignment. */
+.pf .pf-rich--doc {
+  text-align: left;
+}
+.pf .pf-rich--doc ul,
+.pf .pf-rich--doc ol,
+.pf .pf-rich--doc blockquote {
+  width: auto;
+  margin-left: 0;
+  margin-right: 0;
+}
+.pf .pf-rich--doc .pf-rich__img--block {
+  margin-left: 0;
+}
+/* The question sits in equal space: the gap under it (to its description)
+   matches the gap above it (the body's top padding on a document screen,
+   set below: 24px on a phone, 28px from 769px up). */
+.pf .pf-rich--doc.pf__helper {
+  margin-top: 24px;
+}
+
+/* Left-aligned forms: lists and quotes start at the edge like the text. */
+.pf[data-pf-align='left'] .pf-rich ul,
+.pf[data-pf-align='left'] .pf-rich ol,
+.pf[data-pf-align='left'] .pf-rich blockquote,
+.pf[data-pf-align='left'] .pf-rich__img--block,
+.pf-v__question .pf-rich ul,
+.pf-v__question .pf-rich ol,
+.pf-v__question .pf-rich blockquote,
+.pf-v__question .pf-rich__img--block {
+  margin-left: 0;
+}
+
 /* ── Inputs ── */
 .pf-input {
   width: 100%;
@@ -1857,7 +2035,9 @@
      never on .pf itself, which would drag the banner down with the group (and
      the padding would inset the banner off the viewport edges). */
   .pf:not(.pf--cover):not(.pf--reveal):not(.pf--done):not(.pf--vertical) .pf__main {
-    justify-content: center;
+    /* `safe`: a card taller than the window starts at the top. Plain centring
+       pushed its top bar above the scroll origin, out of reach. */
+    justify-content: safe center;
     padding: 40px 24px;
   }
   .pf:not(.pf--cover):not(.pf--reveal):not(.pf--done) .pf__topbar {
@@ -3101,3 +3281,37 @@
 .pf .pf-v__question .pf-checkbox__helper { margin-left: 28px; text-align: left; }
 /* A checkbox has no title above it, so its fields keep no title gap. */
 .pf .pf__fields:has(> .pf-checkbox-field:first-child) { margin-top: 0; }
+
+/* ── A screen whose description is a document ──────────────────────────────
+   A scenario with a screenshot is read top to bottom, so the fit-to-viewport
+   model above (title and description keep their height, the answers shrink
+   into a scroll box with a ~3-row floor) does not apply: with a tall
+   description that floor pushed the answers out of the bottom of the card.
+   Such a screen keeps every box at its content height, its answers are drawn
+   in full, and the page scrolls (`.pf__main`, the last resort above). */
+.pf--fit:has(.pf__question-wrap .pf-rich--doc) :is(.pf__body, .pf__inner, .pf__content, .pf__fields) {
+  min-height: auto;
+}
+.pf--fit
+  .pf__content:not(.pf-s):has(> .pf__question-wrap .pf-rich--doc)
+  > .pf__fields
+  > :is(.pf-choices--list, .pf-choices--icons) {
+  flex-shrink: 0;
+  min-height: 0;
+  overflow: visible;
+  padding: 0;
+  margin: 0;
+  mask-image: none;
+  animation: none;
+}
+.pf:not(.pf--cover):not(.pf--reveal):not(.pf--done):has(.pf__question-wrap .pf-rich--doc) .pf__body {
+  padding-top: 24px;
+}
+@media (min-width: 769px) {
+  .pf:not(.pf--cover):not(.pf--reveal):not(.pf--done):has(.pf__question-wrap .pf-rich--doc) .pf__body {
+    padding-top: 28px;
+  }
+  .pf .pf-rich--doc.pf__helper {
+    margin-top: 28px;
+  }
+}

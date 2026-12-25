@@ -56,6 +56,7 @@ import type { FormConfig, PublicCaptcha } from '@quill/types';
 import { FormLogo } from '@/components/public/form-logo';
 import { ClientLogosMarquee } from '@/components/public/client-logos-marquee';
 import { StepInput } from '@/components/public/step-input';
+import { StepDescription } from '@/components/public/rich-text';
 import { BookingScreen } from '@/components/public/booking-screen';
 import { RevealScreen, revealShellProps } from '@/components/public/reveal-screen';
 import { MadeWithBadge } from '@/components/made-with-badge';
@@ -987,6 +988,7 @@ export function VerticalFormRenderer({
       stepViewSent={stepViewSent}
       track={track}
       onBlur={(e) => onQuestionBlur(step, e)}
+      zoomLabel={m.imageZoom}
     >
       {step.type === 'scheduler' ? (
         <SchedulerQuestion
@@ -1160,10 +1162,13 @@ function VerticalQuestion({
   stepViewSent,
   track,
   onBlur,
+  zoomLabel,
   children,
 }: {
   step: FormStep;
   index: number;
+  /** Accessible name of a description image's zoom button. */
+  zoomLabel: string;
   error: string | null;
   stepViewSent: React.MutableRefObject<Set<string>>;
   track: (type: string, stepIndex?: number, stepKey?: string) => void;
@@ -1197,7 +1202,7 @@ function VerticalQuestion({
               </span>
             ) : null}
           </h2>
-          {step.helper && step.type !== 'message' ? <p className="pf__helper">{step.helper}</p> : null}
+          {step.type !== 'message' ? <StepDescription step={step} className="pf__helper" zoomLabel={zoomLabel} /> : null}
         </div>
       )}
       <div className="pf__fields">

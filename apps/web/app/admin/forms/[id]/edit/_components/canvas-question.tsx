@@ -25,6 +25,7 @@ import { galleryIdForStep, iconForStep, hasOptions, newOptionLabel } from './que
 import { maxStepPoints } from './scoring-util';
 import type { BuilderMessages } from './builder-messages';
 import { tb } from './builder-messages';
+import { RichDescriptionEditor } from './rich-description-editor';
 import { TokenTextarea, recallTokenOptionsBefore, allTokenKeys } from './token-textarea';
 import { SchedulerEmbedPreview } from './scheduler-embed-preview';
 
@@ -574,22 +575,41 @@ function QuestionEditableBody({
       ) : null}
 
       {/* Inline editable description — same @ picker as the title (tokens =
-          fields captured before this step). No hint here so the single
-          discoverability chip stays under the title. */}
-      <div className="mt-1.5">
-        <TokenTextarea
-          value={step.helper ?? ''}
-          onChange={(v) => onUpdate({ helper: v || null })}
-          placeholder={m.canvas.descriptionPlaceholder}
-          ariaLabel={m.canvas.descriptionPlaceholder}
-          autoGrow
-          tokens={recallTokenOptionsBefore(config.steps, index)}
-          allKeys={allTokenKeys(config.steps)}
-          m={m.tokens}
-          testId="canvas-description-input"
-          className={cn('text-[15px] leading-relaxed text-muted-foreground', centred && 'text-center')}
-        />
-      </div>
+          fields captured before this step). Rich text (lists, links,
+          screenshots) on every step but a checkbox, whose description stays
+          plain like the box's own text. A message step's body is its
+          description, edited below, so it gets no second field here. */}
+      {step.type === 'message' ? null : step.type === 'checkbox' ? (
+        <div className="mt-1.5">
+          <TokenTextarea
+            value={step.helper ?? ''}
+            onChange={(v) => onUpdate({ helper: v || null })}
+            placeholder={m.canvas.descriptionPlaceholder}
+            ariaLabel={m.canvas.descriptionPlaceholder}
+            autoGrow
+            tokens={recallTokenOptionsBefore(config.steps, index)}
+            allKeys={allTokenKeys(config.steps)}
+            m={m.tokens}
+            testId="canvas-description-input"
+            className={cn('text-[15px] leading-relaxed text-muted-foreground', centred && 'text-center')}
+          />
+        </div>
+      ) : (
+        <div className="mt-1.5">
+          <RichDescriptionEditor
+            value={step.helper ?? ''}
+            format={step.helperFormat}
+            onChange={(md) => onUpdate({ helper: md, helperFormat: 'markdown' })}
+            placeholder={m.canvas.descriptionPlaceholder}
+            ariaLabel={m.canvas.descriptionPlaceholder}
+            tokens={recallTokenOptionsBefore(config.steps, index)}
+            allKeys={allTokenKeys(config.steps)}
+            m={{ ...m.richText, tokens: m.tokens }}
+            testId="canvas-description-input"
+            className={cn('text-[15px] leading-relaxed text-muted-foreground', centred && 'text-center')}
+          />
+        </div>
+      )}
 
       {/* Body: the real rendered input */}
       <div className="mt-6">
@@ -707,12 +727,16 @@ function QuestionEditableBody({
         ) : step.type === 'slider' ? (
           <SliderPreview step={step} prompt={getMessages(config.language ?? clientLocale()).renderer.sliderPrompt} />
         ) : step.type === 'message' ? (
-          <AutoTextarea
+          <RichDescriptionEditor
             value={step.helper ?? ''}
-            onChange={(v) => onUpdate({ helper: v || null })}
+            format={step.helperFormat}
+            onChange={(md) => onUpdate({ helper: md, helperFormat: 'markdown' })}
             placeholder={m.canvas.messagePlaceholder}
             ariaLabel={m.canvas.messagePlaceholder}
-            rows={2}
+            tokens={recallTokenOptionsBefore(config.steps, index)}
+            allKeys={allTokenKeys(config.steps)}
+            m={{ ...m.richText, tokens: m.tokens }}
+            testId="canvas-message-input"
             className="text-[15px] leading-relaxed text-foreground"
           />
         ) : step.type === 'textarea' ? (

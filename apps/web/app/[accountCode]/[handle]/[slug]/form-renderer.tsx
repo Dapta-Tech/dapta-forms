@@ -42,6 +42,7 @@ import { FormLogo } from '@/components/public/form-logo';
 import { FormProgress } from '@/components/public/form-progress';
 import { ClientLogosMarquee } from '@/components/public/client-logos-marquee';
 import { StepInput } from '@/components/public/step-input';
+import { StepDescription } from '@/components/public/rich-text';
 import { BookingScreen } from '@/components/public/booking-screen';
 import { RevealScreen, revealShellProps } from '@/components/public/reveal-screen';
 import { MadeWithBadge } from '@/components/made-with-badge';
@@ -576,12 +577,16 @@ export function FormRenderer({
 
   // A screen of several questions can outgrow the viewport, so each new
   // screen starts at the top. Only on a form with screens: one without them
-  // keeps its scroll exactly as before. Never on load (compared by value).
+  // keeps its window scroll exactly as before. Never on load (compared by value).
+  // The fit layout scrolls `.pf__main` instead of the window (a long
+  // description, a short phone), and that box outlives the screen: without a
+  // reset, the next question opened as far down as the last one was scrolled.
   const scrolledFor = useRef(animKey);
   useEffect(() => {
     if (scrolledFor.current === animKey) return;
     scrolledFor.current = animKey;
     if (hasScreens) window.scrollTo(0, 0);
+    document.querySelector('.pf--fit .pf__main')?.scrollTo(0, 0);
   }, [animKey, hasScreens]);
 
   // Focus the first invalid question once its error is on screen, and bring
@@ -1380,8 +1385,8 @@ export function FormRenderer({
                             </span>
                           ) : null}
                         </h2>
-                        {member.helper && member.type !== 'message' ? (
-                          <p className="pf__helper">{member.helper}</p>
+                        {member.type !== 'message' ? (
+                          <StepDescription step={member} className="pf__helper" zoomLabel={m.imageZoom} />
                         ) : null}
                       </div>
                     )}
@@ -1527,7 +1532,7 @@ export function FormRenderer({
             <div className="pf__content pf-animate" key={animKey}>
               <div className="pf__question-wrap">
                 <h2 className="pf__question">{step.question ?? step.key}</h2>
-                {step.helper ? <p className="pf__helper">{step.helper}</p> : null}
+                <StepDescription step={step} className="pf__helper" zoomLabel={m.imageZoom} />
               </div>
               <div className="pf__fields">
                 {booking ? (
@@ -1616,8 +1621,8 @@ export function FormRenderer({
             {step.type === 'checkbox' ? null : (
               <div className="pf__question-wrap">
                 <h2 className="pf__question">{step.question ?? step.key}</h2>
-                {step.helper && step.type !== 'message' ? (
-                  <p className="pf__helper">{step.helper}</p>
+                {step.type !== 'message' ? (
+                  <StepDescription step={step} className="pf__helper" zoomLabel={m.imageZoom} />
                 ) : null}
               </div>
             )}

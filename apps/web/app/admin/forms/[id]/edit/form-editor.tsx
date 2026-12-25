@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { FormBranding, FormConfig, FormCover, FormEnding, FormLabels, FormLanguage, FormLayout, FormOutcome, FormStep } from '@quill/engine';
@@ -78,6 +78,8 @@ import { publishFormSave, useCombinedSave } from '@/lib/integrations-save-status
 import { runDestinationWrite } from '@/lib/integrations-save-queue';
 import { ConnectTabMark } from './_components/connect-tab-mark';
 import './_components/builder.css';
+import { ImageUploadContext, type ImageUploadResult } from './_components/rich-description-editor';
+import { uploadFormImage } from '@/lib/form-image-upload';
 import { REPLAY_READABLE } from '@/lib/replay-privacy';
 
 const AUTOSAVE_MS = 900;
@@ -237,7 +239,7 @@ export function FormEditor({
    * file question from the gallery: offering an author a question the server
    * would refuse to accept an answer to is worse than not offering it.
    */
-  uploads?: { enabled: boolean; maxFileMb: number };
+  uploads?: { enabled: boolean; maxFileMb: number; imageMaxMb?: number };
   /**
    * Whether this deployment can run spam protection's human check. Absent or
    * unavailable disables the switch in Connect and describes partials exactly
@@ -1143,6 +1145,23 @@ export function FormEditor({
     </>
   );
 
+  // A screenshot pasted into a description uploads to the deployment's bucket;
+  // with no bucket the editors offer images by URL only.
+  const imageMaxMb = uploads?.imageMaxMb;
+  const uploadDescriptionImage = useMemo(
+    () =>
+      uploads?.enabled
+        ? async (file: File): Promise<ImageUploadResult> => {
+            const result = await uploadFormImage(id, file, { maxMb: imageMaxMb });
+            if ('url' in result) return result;
+            if (result.error === 'too_large') return { error: 'too_large' };
+            if (result.error === 'type' || result.error === 'mismatch') return { error: 'wrong_type' };
+            return { error: 'failed' };
+          }
+        : undefined,
+    [id, uploads?.enabled, imageMaxMb],
+  );
+
   return (
     // Fills what the admin shell leaves it (`flex-1 min-h-0` in a one-screen
     // column <main>), never the viewport: the referral banner and, below
@@ -1481,57 +1500,60 @@ export function FormEditor({
                   <DeviceToggle device={device} onChange={setDevice} m={bm} />
                 </div>
                 <div className="flex-1 px-4 py-6 sm:px-8" {...REPLAY_READABLE}>
-                  {selectedStep && selected != null ? (
-                    layout === 'vertical' ? (
-                      // The one-page canvas IS the page: every question stacked
-                      // and editable, one Submit — no remount on selection, so
-                      // switching questions scrolls instead of swapping cards.
-                      <CanvasPage
-                        config={config}
-                        selected={selected}
-                        device={device}
-                        focusSignal={focusCanvas}
-                        onSelect={setSelected}
-                        onUpdateStep={patchStep}
-                        onOptionLabel={setOptionLabel}
-                        m={bm}
-                      />
-                    ) : selectedScreen ? (
-                      // A screen of several questions is ONE card, as the
-                      // respondent sees it. Keyed by the screen, not the
-                      // question: moving between its questions keeps the card.
-                      <CanvasScreen
-                        key={`screen:${selectedScreen.id}`}
-                        config={config}
-                        members={selectedScreen.members}
-                        selected={selected}
-                        position={stopOf(selected)}
-                        total={stops.length}
-                        device={device}
-                        onSelect={setSelected}
-                        onUpdateStep={patchStep}
-                        onOptionLabel={setOptionLabel}
-                        m={bm}
-                      />
+                  {/* Description editors upload pasted screenshots through this. */}
+                  <ImageUploadContext.Provider value={uploadDescriptionImage}>
+                    {selectedStep && selected != null ? (
+                      layout === 'vertical' ? (
+                        // The one-page canvas IS the page: every question stacked
+                        // and editable, one Submit — no remount on selection, so
+                        // switching questions scrolls instead of swapping cards.
+                        <CanvasPage
+                          config={config}
+                          selected={selected}
+                          device={device}
+                          focusSignal={focusCanvas}
+                          onSelect={setSelected}
+                          onUpdateStep={patchStep}
+                          onOptionLabel={setOptionLabel}
+                          m={bm}
+                        />
+                      ) : selectedScreen ? (
+                        // A screen of several questions is ONE card, as the
+                        // respondent sees it. Keyed by the screen, not the
+                        // question: moving between its questions keeps the card.
+                        <CanvasScreen
+                          key={`screen:${selectedScreen.id}`}
+                          config={config}
+                          members={selectedScreen.members}
+                          selected={selected}
+                          position={stopOf(selected)}
+                          total={stops.length}
+                          device={device}
+                          onSelect={setSelected}
+                          onUpdateStep={patchStep}
+                          onOptionLabel={setOptionLabel}
+                          m={bm}
+                        />
+                      ) : (
+                        <CanvasQuestion
+                          key={`${selected}-${focusCanvas}`}
+                          config={config}
+                          step={selectedStep}
+                          index={selected}
+                          position={hasScreens ? stopOf(selected) : undefined}
+                          total={hasScreens ? stops.length : config.steps.length}
+                          device={device}
+                          onUpdate={(patch) => patchStep(selected, patch)}
+                          onOptionLabel={(optionIndex, label) => setOptionLabel(selected, optionIndex, label)}
+                          m={bm}
+                        />
+                      )
                     ) : (
-                      <CanvasQuestion
-                        key={`${selected}-${focusCanvas}`}
-                        config={config}
-                        step={selectedStep}
-                        index={selected}
-                        position={hasScreens ? stopOf(selected) : undefined}
-                        total={hasScreens ? stops.length : config.steps.length}
-                        device={device}
-                        onUpdate={(patch) => patchStep(selected, patch)}
-                        onOptionLabel={(optionIndex, label) => setOptionLabel(selected, optionIndex, label)}
-                        m={bm}
-                      />
-                    )
-                  ) : (
-                    <p className="py-16 text-center text-sm text-muted-foreground">
-                      {bm.settings.empty}
-                    </p>
-                  )}
+                      <p className="py-16 text-center text-sm text-muted-foreground">
+                        {bm.settings.empty}
+                      </p>
+                    )}
+                  </ImageUploadContext.Provider>
                   {/* Add a question from where the questions are. The spine has
                       its own button too; this one is in reach when the spine is
                       not (it is hidden below `lg`). */}
